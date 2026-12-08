@@ -1,0 +1,43 @@
+# Candidate only; not production or a standalone compose file.
+# Merge with the patched pinned AnythingLLM docker/docker-compose.yml.
+# Upstream sources:
+# https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/.devops/cpu.Dockerfile
+# https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/tools/server/README.md
+# https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/docker/.env.example
+# https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/
+# Only synthetic test credentials. Real identity/authorization must be separate.
+services:
+  llama-server:
+    build:
+      context: ../../llama.cpp
+      dockerfile: .devops/cpu.Dockerfile
+      target: server
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["-m", "/models/model.gguf", "-c", "1024", "--alias", "qwen-test", "--no-webui"]
+    environment:
+      LLAMA_API_KEY: "${LYSLE_TEST_LLM_KEY:?synthetic test key required}"
+    volumes:
+      - type: bind
+        source: ../../models/Qwen3-0.6B-Q4_0.gguf
+        target: /models/model.gguf
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - anything-llm
+  anything-llm:
+    environment:
+      LLM_PROVIDER: generic-openai
+      GENERIC_OPEN_AI_BASE_PATH: http://llama-server:8080/v1
+      GENERIC_OPEN_AI_MODEL_PREF: qwen-test
+      GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT: "1024"
+      GENERIC_OPEN_AI_API_KEY: "${LYSLE_TEST_LLM_KEY:?synthetic test key required}"
+    depends_on:
+      llama-server:
+        condition: service_healthy
+networks:
+  anything-llm:
+    internal: true

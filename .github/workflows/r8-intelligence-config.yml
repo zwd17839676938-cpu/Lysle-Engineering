@@ -1,0 +1,47 @@
+# Existing R5 patch + native Docker Compose merge/config validation.
+# No image build, service startup or personal data in this static test.
+name: R8 intelligence integration configuration verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r8-intelligence-config.yml'
+      - 'integrations/intelligence/compose.test-overlay.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      - name: Apply validated local restriction patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      - name: Validate merged native Compose configuration
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml config --quiet
