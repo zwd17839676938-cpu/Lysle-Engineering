@@ -4,14 +4,17 @@
 name: R6 Android upstream sample APK
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/r6-android-sample.yml'
+    inputs:
+      accept_sdk_licenses:
+        description: 'I have reviewed and accept the required Android SDK package license terms'
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 jobs:
   build:
+    if: inputs.accept_sdk_licenses == true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -27,6 +30,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # https://github.com/android-actions/setup-android/blob/9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407/README.md
+      - name: Set up Android SDK after explicit Owner consent
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'true'
+          packages: 'platforms;android-36 ndk;29.0.13113456 cmake;3.31.6'
       - name: Build unmodified upstream debug APK
         working-directory: llama.cpp/examples/llama.android
         run: bash gradlew assembleDebug --no-daemon
