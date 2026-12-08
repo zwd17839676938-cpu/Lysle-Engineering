@@ -37,6 +37,9 @@ jobs:
       # Pinned upstream HOW_TO_USE_DOCKER.md and official SQLite permission fix:
       # https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/docker/HOW_TO_USE_DOCKER.md
       # https://docs.anythingllm.com/installation-docker/local-docker
+      - name: Create upstream Compose bind mount directories before Docker
+        working-directory: anything-llm
+        run: mkdir -p server/storage collector/hotdir collector/outputs
       - name: Prepare disposable SQLite file
         working-directory: anything-llm
         run: touch server/storage/anythingllm.db
