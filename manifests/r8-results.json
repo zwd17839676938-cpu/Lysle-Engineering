@@ -1,0 +1,60 @@
+{
+  "revision": "R8",
+  "baseline": "V1.8.0",
+  "anythingllm": {
+    "diagnostic_run": 48128978506,
+    "job": 147699654997,
+    "result": "Prisma client generation passed; SQLite unable to open database file",
+    "source_doc": "https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/docker/HOW_TO_USE_DOCKER.md",
+    "troubleshooting": "https://docs.anythingllm.com/installation-docker/local-docker",
+    "first_repair_commit": "587e814c10f69b2a84234fbac01e1f00a7883146",
+    "first_repair_run": 48130767318,
+    "first_repair_failure": "collector/outputs did not exist before chown",
+    "second_repair_commit": "76bd608ab77b153d13df32483e528eba76012118",
+    "second_repair_run": 48130934680,
+    "observed": "directory creation, database initialization file, scoped ownership correction succeeded; image building; application health not verified"
+  },
+  "inference": {
+    "run": 48129800292,
+    "status": "in_progress",
+    "observed": "portable CPU configuration passed, compilation in progress; model inference not confirmed"
+  },
+  "security": {
+    "upstream": "open-policy-agent/opa-envoy-plugin",
+    "commit": "8bda54761dbbdca06488ebefc49be98f95e5e4e7",
+    "run": 48130857369,
+    "job": 147706339847,
+    "conclusion": "success",
+    "grpc_content_type_subtests_passed": 23,
+    "internal_tests_passed": [
+      "TestCheckContextTimeout",
+      "TestCheckContextCancelled",
+      "TestCheckIllegalDecisionWithLogger",
+      "TestCheckEvalErrorWithLogger"
+    ],
+    "cumulative_selected_upstream_cases": 31,
+    "scope": "loopback authorization service regression; no actual Lysle Envoy gateway, Owner credentials or OS isolation proven"
+  },
+  "integration": {
+    "run": 48131219541,
+    "job": 147707581422,
+    "commit": "5a0d7cb2329575c8f5536e5bb9a25066d844a7e8",
+    "config": "integrations/intelligence/compose.test-overlay.yml",
+    "conclusion": "success",
+    "scope": "native Docker Compose static merge/validation only; no image builds, services or model inference in this test; synthetic key, read-only model bind, internal network; no production enablement"
+  },
+  "android": {
+    "status": "SDK terms consent pending; no new run observed"
+  },
+  "acceptance": {
+    "full_requirements": "0/78 verified",
+    "system_end_to_end": "0/8",
+    "no_production_data": true
+  },
+  "runs": {
+    "total": 17,
+    "success": 10,
+    "failure": 5,
+    "in_progress": 2
+  }
+}
