@@ -1,0 +1,16 @@
+# R17 candidate; merge AFTER R13 four-service test overlay.
+# Native Compose hybrid networking: https://docs.docker.com/compose/how-tos/networking/
+# Full replacement of prior memberships: https://docs.docker.com/reference/compose-file/merge/
+# Existing R13 upstream demo authorization remains unchanged. Not production.
+services:
+  llama-server:
+    networks: !override [anything-llm]
+  anything-llm:
+    networks: !override [anything-llm, gateway-app-test]
+  envoy:
+    networks: !override [gateway-app-test, gateway-test-ingress, authorization-test]
+  opa-envoy:
+    networks: !override [authorization-test]
+networks:
+  gateway-app-test:
+    internal: true
