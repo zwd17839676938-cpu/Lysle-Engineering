@@ -1,0 +1,71 @@
+[
+  {
+    "id": "r13testtab",
+    "type": "tab",
+    "label": "R13 disposable read-only project fixture",
+    "disabled": false,
+    "info": "No function, exec, or dynamic URL node."
+  },
+  {
+    "id": "r13get",
+    "type": "http in",
+    "z": "r13testtab",
+    "name": "Read synthetic projects",
+    "url": "/r13/projects",
+    "method": "get",
+    "wires": [
+      [
+        "r13header"
+      ]
+    ],
+    "x": 150,
+    "y": 100
+  },
+  {
+    "id": "r13header",
+    "type": "change",
+    "z": "r13testtab",
+    "name": "Forward authorization only",
+    "rules": [
+      {
+        "t": "set",
+        "p": "headers.authorization",
+        "pt": "msg",
+        "to": "req.headers.authorization",
+        "tot": "msg"
+      }
+    ],
+    "wires": [
+      [
+        "r13request"
+      ]
+    ],
+    "x": 360,
+    "y": 100
+  },
+  {
+    "id": "r13request",
+    "type": "http request",
+    "z": "r13testtab",
+    "name": "Fixed native Gitea API",
+    "method": "GET",
+    "ret": "obj",
+    "url": "http://127.0.0.1:3002/api/v1/user/projects",
+    "wires": [
+      [
+        "r13response"
+      ]
+    ],
+    "x": 590,
+    "y": 100
+  },
+  {
+    "id": "r13response",
+    "type": "http response",
+    "z": "r13testtab",
+    "name": "Native response",
+    "wires": [],
+    "x": 800,
+    "y": 100
+  }
+]
