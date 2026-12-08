@@ -1,0 +1,25 @@
+# Reuse pinned download-artifact documentation and native log display.
+# https://github.com/actions/download-artifact/blob/d3f86a106a0bac45b974a628896c90dbdf5c8093/README.md
+name: R7 inference startup diagnostics
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r7-inference-diagnostics.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download failed test log
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r7-local-inference-evidence
+          run-id: 48129150839
+          github-token: ${{ github.token }}
+      - name: Display synthetic test server log
+        run: cat server.log
