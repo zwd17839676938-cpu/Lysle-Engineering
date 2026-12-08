@@ -1,0 +1,27 @@
+# Reuse upstream config-validator; no repository credentials or bot activation.
+# https://github.com/renovatebot/renovate/blob/11abf92cfc6fcf94a8c4f4142348a6c37cf18cbf/docs/usage/config-validation.md
+name: R12 evolution candidate configuration validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r12-renovate-config.yml'
+      - 'integrations/evolution/renovate.disabled.json'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout candidate configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up compatible Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Validate disabled configuration using fixed published release
+        run: npx --yes --package renovate@45.23.1 -- renovate-config-validator --no-global --strict integrations/evolution/renovate.disabled.json
