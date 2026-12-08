@@ -1,0 +1,186 @@
+# Existing Gitea R11 native build and Node-RED R12 source build.
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/custom/conf/app.example.ini
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/tests/integration/api_project_test.go
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/cmd/admin_user_generate_access_token.go
+# https://github.com/node-red/node-red/blob/f613ba109eff360a1c8f8cb9add7b39531c75f12/packages/node_modules/node-red/settings.js
+# https://github.com/node-red/node-red/blob/f613ba109eff360a1c8f8cb9add7b39531c75f12/test/nodes/core/network/21-httprequest_spec.js
+# https://cookbook.nodered.org/http/create-an-http-endpoint
+# https://cookbook.nodered.org/http/include-data-from-another-flow
+name: R17 native project recovery and revoked token regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r17-project-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TAGS: bindata
+      RESTIC_PASSWORD: synthetic-r17-test-only-not-a-real-credential
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      # Reuse R3 pinned restic build to avoid depending on an expiring artifact.
+      - name: Checkout pinned restic
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: restic/restic
+          ref: f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          path: restic
+          persist-credentials: false
+      - name: Set up restic upstream toolchain
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: restic/go.mod
+          cache: false
+      - name: Build and verify restic using R3 native procedure
+        working-directory: restic
+        run: |
+          go run build.go
+          ./restic version
+          go clean -cache -modcache
+      - name: Checkout pinned project component
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: go-gitea/gitea
+          ref: 2e315998d3ea05cdb674568ec7eb96871a1c709e
+          path: gitea
+          persist-credentials: false
+      - name: Checkout pinned workflow component
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: node-red/node-red
+          ref: f613ba109eff360a1c8f8cb9add7b39531c75f12
+          path: node-red
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: gitea/go.mod
+          cache: false
+      - name: Prepare native Gitea backend dependencies
+        working-directory: gitea
+        run: make deps-backend
+      - name: Build native Gitea backend
+        working-directory: gitea
+        run: make backend
+      - name: Set up upstream Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install Node-RED locked dependencies
+        working-directory: node-red
+        run: npm ci
+      - name: Build upstream workflow components
+        working-directory: node-red
+        run: npm run build
+      - name: Prepare disposable loopback-only configurations
+        run: |
+          cp engineering/integrations/project/r13-test/app.ini gitea/r13-app.ini
+          mkdir -p flow-runtime
+          cp engineering/integrations/project/r13-test/flows.json flow-runtime/flows.json
+          cp node-red/packages/node_modules/node-red/settings.js flow-runtime/settings.js
+          sed -i 's|//uiHost: "127.0.0.1",|uiHost: "127.0.0.1",|; s|//httpAdminRoot:.*|httpAdminRoot: false,|' flow-runtime/settings.js
+          grep -F 'uiHost: "127.0.0.1",' flow-runtime/settings.js
+          grep -F 'httpAdminRoot: false,' flow-runtime/settings.js
+      - name: Start native project API on loopback
+        working-directory: gitea
+        run: |
+          ./gitea web --config "$PWD/r13-app.ini" > r13-gitea.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/r17-gitea.pid"
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+      - name: Confirm protected version endpoint denies anonymous access
+        run: |
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/api/v1/version)" = 403
+      - name: Start fixed native workflow with admin editor disabled
+        working-directory: node-red
+        run: |
+          node packages/node_modules/node-red/red.js --userDir "$GITHUB_WORKSPACE/flow-runtime" --settings "$GITHUB_WORKSPACE/flow-runtime/settings.js" > "$GITHUB_WORKSPACE/flow-runtime/node-red.log" 2>&1 &
+          curl -sS --retry 20 --retry-connrefused --retry-delay 2 -o /dev/null http://127.0.0.1:1880/r13/projects
+      - name: Create synthetic test identity project and scoped read token
+        working-directory: gitea
+        run: |
+          ./gitea --config "$PWD/r13-app.ini" admin user create --username r13fixture --email fixture@example.invalid --password 'R13-only-synthetic-test-password!' --must-change-password=false
+          WRITE_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-write --scopes write:issue,write:user --raw)"
+          echo "::add-mask::$WRITE_TOKEN"
+          curl -fsS -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $WRITE_TOKEN" -H 'Content-Type: application/json' -d '{"title":"R13 synthetic project","description":"disposable test","template_type":"basic_kanban","card_type":"images_and_text"}' | jq -e '.title == "R13 synthetic project"'
+          READ_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-read --scopes read:issue,read:user --raw)"
+          echo "::add-mask::$READ_TOKEN"
+          # Both /user parent and /projects child scopes are required by the pinned Gitea router.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $READ_TOKEN" -H 'Content-Type: application/json' -d '{"title":"must not be created"}')" = 403
+          curl -fsS -H "Authorization: token $READ_TOKEN" http://127.0.0.1:1880/r13/projects > r13-project-result.json
+          jq -e 'any(.[]; .title == "R13 synthetic project")' r13-project-result.json
+          curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+          # Native DeleteAccessToken route from the same pinned Gitea source (R15).
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -u 'r13fixture:R13-only-synthetic-test-password!' http://127.0.0.1:3002/api/v1/users/r13fixture/tokens/r13-read)" = 204
+          curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: token $READ_TOKEN" http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+          echo "R17_REVOKED_TOKEN=$READ_TOKEN" >> "$GITHUB_ENV"
+      - name: Stop native Gitea and confirm it is no longer serving
+        working-directory: gitea
+        run: |
+          pid="$(cat "$RUNNER_TEMP/r17-gitea.pid")"
+          kill -TERM "$pid"
+          for i in $(seq 1 60); do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          ! kill -0 "$pid" 2>/dev/null
+          if curl -sS --max-time 2 http://127.0.0.1:3002/api/healthz >/dev/null 2>&1; then exit 1; fi
+          test -s data/gitea.db
+      - name: Encrypted snapshot and separate restore of stopped project storage
+        working-directory: gitea
+        run: |
+          mkdir -p "$RUNNER_TEMP/r17-recovery"
+          repo="$RUNNER_TEMP/r17-recovery/repo"
+          ../restic/restic -r "$repo" init
+          ../restic/restic -r "$repo" backup data
+          ../restic/restic -r "$repo" check --read-data
+          ../restic/restic -r "$repo" restore latest --target "$RUNNER_TEMP/r17-recovery/restored"
+          diff -r data "$RUNNER_TEMP/r17-recovery/restored/data"
+          python3 -c 'import sqlite3,sys; from pathlib import Path; c=sqlite3.connect(Path(sys.argv[1]).resolve().as_uri()+"?mode=ro",uri=True); r=c.execute("PRAGMA integrity_check").fetchall(); print(r); sys.exit(0 if r==[("ok",)] else 1)' data/gitea.db
+          python3 -c 'import sqlite3,sys; from pathlib import Path; c=sqlite3.connect(Path(sys.argv[1]).resolve().as_uri()+"?mode=ro",uri=True); r=c.execute("PRAGMA integrity_check").fetchall(); print(r); sys.exit(0 if r==[("ok",)] else 1)' "$RUNNER_TEMP/r17-recovery/restored/data/gitea.db"
+      - name: Start Gitea using recovered project storage
+        working-directory: gitea
+        run: |
+          mv data "$RUNNER_TEMP/r17-recovery/original"
+          cp -a "$RUNNER_TEMP/r17-recovery/restored/data" data
+          ./gitea web --config "$PWD/r13-app.ini" > r17-gitea-restored.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/r17-gitea.pid"
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+      - name: Prove recovered project reads and revoked token remains denied
+        working-directory: gitea
+        run: |
+          curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: token $R17_REVOKED_TOKEN" http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+          NEW_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r17-recovery-read --scopes read:issue,read:user --raw)"
+          echo "::add-mask::$NEW_TOKEN"
+          curl -fsS -H "Authorization: token $NEW_TOKEN" http://127.0.0.1:1880/r13/projects > r17-project-restored.json
+          jq -e 'any(.[]; .title == "R13 synthetic project")' r17-project-restored.json
+          jq -S '[.[] | {id,title,description}] | sort_by(.id)' r13-project-result.json > r17-before.json
+          jq -S '[.[] | {id,title,description}] | sort_by(.id)' r17-project-restored.json > r17-after.json
+          cmp r17-before.json r17-after.json
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $NEW_TOKEN" -H 'Content-Type: application/json' -d '{"title":"must not be created"}')" = 403
+          curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+      - name: Archive synthetic project response
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r17-project-recovery-evidence
+          path: |
+            gitea/r17-before.json
+            gitea/r17-after.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Display startup diagnostics on failure
+        if: failure()
+        run: |
+          tail -n 80 gitea/r13-gitea.log || true
+          tail -n 80 gitea/r17-gitea-restored.log || true
+          tail -n 80 flow-runtime/node-red.log || true
