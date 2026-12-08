@@ -1,0 +1,65 @@
+# Model download from pinned Hugging Face file; native commands adapted from
+# https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/tools/server/README.md
+# https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/commit/a41486f827d17edd055fe6b3b0ba3f8d427c0519
+name: R7 portable CPU build and inference verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r7-portable-inference.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout pinned native server source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: candidate
+          persist-credentials: false
+      # GGML_NATIVE is the upstream CPU optimization option in ggml/CMakeLists.txt.
+      - name: Configure portable CPU candidate
+        working-directory: candidate
+        run: cmake -B build -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
+      - name: Build native server in same runner
+        working-directory: candidate
+        run: cmake --build build --config Release -t llama-server -j 2
+      - name: Verify native server version
+        working-directory: candidate
+        run: ./build/bin/llama-server --version
+      - name: Download pinned public test model
+        working-directory: candidate
+        run: curl --fail --location --retry 3 -o model.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf
+      - name: Verify published model SHA256
+        working-directory: candidate
+        run: echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  model.gguf' | sha256sum --check
+      - name: Restore executable permission
+        working-directory: candidate
+        run: chmod +x build/bin/llama-server
+      - name: Start local model and call native chat endpoint
+        working-directory: candidate
+        run: |
+          ./build/bin/llama-server -m model.gguf -c 1024 --host 127.0.0.1 --port 9931 --alias qwen-test > server.log 2>&1 &
+          curl --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:9931/health
+          curl --fail --max-time 120 http://127.0.0.1:9931/v1/chat/completions -H "Content-Type: application/json" -d '{"model":"qwen-test","messages":[{"role":"user","content":"Say hello. /no_think"}],"max_tokens":32}' -o response.json
+          jq -e '.choices[0].message.content | strings | length > 0' response.json
+      - name: Display startup log on failed inference
+        if: failure()
+        working-directory: candidate
+        run: cat server.log
+      - name: Save diagnostic evidence without model weights
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r7-portable-inference-evidence
+          path: |
+            candidate/server.log
+            candidate/response.json
+          retention-days: 7
+          if-no-files-found: warn
