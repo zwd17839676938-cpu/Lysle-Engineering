@@ -89,11 +89,13 @@ jobs:
         working-directory: gitea
         run: |
           ./gitea --config "$PWD/r13-app.ini" admin user create --username r13fixture --email fixture@example.invalid --password 'R13-only-synthetic-test-password!' --must-change-password=false
-          WRITE_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-write --scopes write:issue --raw)"
+          WRITE_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-write --scopes write:issue,write:user --raw)"
           echo "::add-mask::$WRITE_TOKEN"
           curl -fsS -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $WRITE_TOKEN" -H 'Content-Type: application/json' -d '{"title":"R13 synthetic project","description":"disposable test","template_type":"basic_kanban","card_type":"images_and_text"}' | jq -e '.title == "R13 synthetic project"'
-          READ_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-read --scopes read:issue --raw)"
+          READ_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-read --scopes read:issue,read:user --raw)"
           echo "::add-mask::$READ_TOKEN"
+          # Both /user parent and /projects child scopes are required by the pinned Gitea router.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $READ_TOKEN" -H 'Content-Type: application/json' -d '{"title":"must not be created"}')" = 403
           curl -fsS -H "Authorization: token $READ_TOKEN" http://127.0.0.1:1880/r13/projects > r13-project-result.json
           jq -e 'any(.[]; .title == "R13 synthetic project")' r13-project-result.json
           curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
