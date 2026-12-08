@@ -1,0 +1,32 @@
+# Reuse actual temporary-file user database tests, not mock-only identity claims.
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/authentication/file_user_provider_test.go
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/authentication/file_user_provider_database_test.go
+name: R14 file-backed identity persistence and rejection
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r14-owner-identity-tests.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout pinned native identity implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: authelia/authelia
+          ref: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          path: authelia
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: authelia/go.mod
+          cache: false
+      - name: Reuse native password checks and persisted credential change tests
+        working-directory: authelia
+        run: go test -v ./internal/authentication -run '^(TestShouldCheckUserArgon2idPasswordIsCorrect|TestShouldCheckUserPasswordIsWrong|TestShouldCheckUserPasswordOfUserThatDoesNotExist|TestShouldUpdatePassword|TestShouldReloadDatabase|TestShouldErrorPermissionsOnLocalFS|TestFileUserDatabaseReloadShouldKeepContentWhenInvalid|TestFileUserDatabaseReplaceShouldNotExposeContentBeforeWritten)$' -count=1
