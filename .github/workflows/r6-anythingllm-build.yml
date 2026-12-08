@@ -34,6 +34,15 @@ jobs:
       - name: Prepare upstream example environment
         working-directory: anything-llm/docker
         run: cp .env.example .env
+      # Pinned upstream HOW_TO_USE_DOCKER.md and official SQLite permission fix:
+      # https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/docker/HOW_TO_USE_DOCKER.md
+      # https://docs.anythingllm.com/installation-docker/local-docker
+      - name: Prepare disposable SQLite file
+        working-directory: anything-llm
+        run: touch server/storage/anythingllm.db
+      - name: Match test storage owner to unprivileged container UID and GID
+        working-directory: anything-llm
+        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
       - name: Build upstream image
         working-directory: anything-llm/docker
         run: docker compose build
