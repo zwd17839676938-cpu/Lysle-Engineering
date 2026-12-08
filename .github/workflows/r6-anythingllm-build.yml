@@ -1,0 +1,50 @@
+# R5 configuration validation reused; upstream Dockerfile and entrypoint are unchanged.
+# https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/docker/Dockerfile
+# https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/docker/docker-healthcheck.sh
+# https://docs.docker.com/reference/cli/docker/compose/up/
+name: R6 AnythingLLM isolated service build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r6-anythingllm-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout engineering patch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Apply validated local restriction patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      - name: Build upstream image
+        working-directory: anything-llm/docker
+        run: docker compose build
+      - name: Start isolated service and wait for upstream health check
+        working-directory: anything-llm/docker
+        run: docker compose up --no-build --wait --wait-timeout 180
+      - name: Collect native Compose service status
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose ps --all
+      - name: Stop isolated service
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose down
