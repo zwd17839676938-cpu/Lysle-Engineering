@@ -1,0 +1,137 @@
+diff --git a/examples/llama.android/app/src/main/AndroidManifest.xml b/examples/llama.android/app/src/main/AndroidManifest.xml
+--- a/examples/llama.android/app/src/main/AndroidManifest.xml
++++ b/examples/llama.android/app/src/main/AndroidManifest.xml
+@@ -1,27 +1,27 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+-
+-    <application
+-        android:allowBackup="true"
+-        android:dataExtractionRules="@xml/data_extraction_rules"
+-        android:extractNativeLibs="true"
+-        android:fullBackupContent="@xml/backup_rules"
+-        android:icon="@mipmap/ic_launcher_round"
+-        android:label="@string/app_name"
+-        android:roundIcon="@mipmap/ic_launcher_round"
+-        android:supportsRtl="true"
+-        android:theme="@style/Theme.AiChatSample"
+-        >
+-
+-        <activity
+-            android:name=".MainActivity"
+-            android:exported="true">
+-            <intent-filter>
+-                <action android:name="android.intent.action.MAIN" />
+-
+-                <category android:name="android.intent.category.LAUNCHER" />
+-            </intent-filter>
+-        </activity>
+-    </application>
+-
+-</manifest>
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++
++    <application
++        android:allowBackup="false"
++        android:dataExtractionRules="@xml/data_extraction_rules"
++        android:extractNativeLibs="true"
++        android:fullBackupContent="@xml/backup_rules"
++        android:icon="@mipmap/ic_launcher_round"
++        android:label="@string/app_name"
++        android:roundIcon="@mipmap/ic_launcher_round"
++        android:supportsRtl="true"
++        android:theme="@style/Theme.AiChatSample"
++        >
++
++        <activity
++            android:name=".MainActivity"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++
++                <category android:name="android.intent.category.LAUNCHER" />
++            </intent-filter>
++        </activity>
++    </application>
++
++</manifest>
+diff --git a/examples/llama.android/app/src/main/res/xml/backup_rules.xml b/examples/llama.android/app/src/main/res/xml/backup_rules.xml
+--- a/examples/llama.android/app/src/main/res/xml/backup_rules.xml
++++ b/examples/llama.android/app/src/main/res/xml/backup_rules.xml
+@@ -1,13 +1,13 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample backup rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/guide/topics/data/autobackup
+-   for details.
+-   Note: This file is ignored for devices older that API 31
+-   See https://developer.android.com/about/versions/12/backup-restore
+--->
+-<full-backup-content>
+-    <!--
+-   <include domain="sharedpref" path="."/>
+-   <exclude domain="sharedpref" path="device.xml"/>
+--->
+-</full-backup-content>
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Native Android backup configuration: private data is excluded. -->
++<full-backup-content>
++    <exclude domain="root" path="."/>
++    <exclude domain="file" path="."/>
++    <exclude domain="database" path="."/>
++    <exclude domain="sharedpref" path="."/>
++    <exclude domain="external" path="."/>
++    <exclude domain="device_root" path="."/>
++    <exclude domain="device_file" path="."/>
++    <exclude domain="device_database" path="."/>
++    <exclude domain="device_sharedpref" path="."/>
++</full-backup-content>
+diff --git a/examples/llama.android/app/src/main/res/xml/data_extraction_rules.xml b/examples/llama.android/app/src/main/res/xml/data_extraction_rules.xml
+--- a/examples/llama.android/app/src/main/res/xml/data_extraction_rules.xml
++++ b/examples/llama.android/app/src/main/res/xml/data_extraction_rules.xml
+@@ -1,19 +1,26 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample data extraction rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
+-   for details.
+--->
+-<data-extraction-rules>
+-    <cloud-backup>
+-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
+-        <include .../>
+-        <exclude .../>
+-        -->
+-    </cloud-backup>
+-    <!--
+-    <device-transfer>
+-        <include .../>
+-        <exclude .../>
+-    </device-transfer>
+-    -->
+-</data-extraction-rules>
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Native Android 12+ rules: explicit exclusion for cloud and device transfer. -->
++<data-extraction-rules>
++    <cloud-backup>
++        <exclude domain="root" path="."/>
++        <exclude domain="file" path="."/>
++        <exclude domain="database" path="."/>
++        <exclude domain="sharedpref" path="."/>
++        <exclude domain="external" path="."/>
++        <exclude domain="device_root" path="."/>
++        <exclude domain="device_file" path="."/>
++        <exclude domain="device_database" path="."/>
++        <exclude domain="device_sharedpref" path="."/>
++    </cloud-backup>
++    <device-transfer>
++        <exclude domain="root" path="."/>
++        <exclude domain="file" path="."/>
++        <exclude domain="database" path="."/>
++        <exclude domain="sharedpref" path="."/>
++        <exclude domain="external" path="."/>
++        <exclude domain="device_root" path="."/>
++        <exclude domain="device_file" path="."/>
++        <exclude domain="device_database" path="."/>
++        <exclude domain="device_sharedpref" path="."/>
++    </device-transfer>
++</data-extraction-rules>
