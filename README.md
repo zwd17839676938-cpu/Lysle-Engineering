@@ -1,2 +1,11 @@
-# Lysle-Engineering
-Lysle V1.8.0 Open Source Engineering
+# Lysle Engineering — V1.8.0 / R3
+
+个人私有 AI 系统。能力可以无上限成长，权力始终归于主人。
+
+独立新工程，不继承旧仓库功能代码。仅搜索、复用、裁剪和重组合法开源实现；不原创功能代码。
+
+- `upstream/`：上游固定提交原始文件，Git blob SHA 已比对；不直接运行。
+- `manifests/`：来源、提交、根许可证候选与文件证据。
+- `docs/`：工程进度及运行限制。
+
+Android 手机用于 Owner 控制和最终设备验证；GitHub Actions 用于隔离的源码获取及后续构建。当前没有可发布完整系统；根许可证不代表全部依赖合规，安全组件未验证，不启用生产数据或凭证。
