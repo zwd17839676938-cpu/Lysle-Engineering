@@ -1,0 +1,74 @@
+# Configuration reuse: https://github.com/actions/checkout/blob/11d5960a326750d5838078e36cf38b85af677262/README.md
+# https://github.com/actions/upload-artifact/blob/ea165f8d65b6e75b540449e92b4886f43607fa02/README.md
+# Source acquisition only. No upstream build scripts or services are executed.
+name: R3 upstream source acquisition
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r3-source-acquisition.yml'
+permissions:
+  contents: read
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout llama.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: sources/llama.cpp
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Checkout anything-llm
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: sources/anything-llm
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Checkout gitea
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: go-gitea/gitea
+          ref: 2e315998d3ea05cdb674568ec7eb96871a1c709e
+          path: sources/gitea
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Checkout restic
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: restic/restic
+          ref: f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          path: sources/restic
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Upload source worktrees
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r3-upstream-source-worktrees
+          path: |
+            sources/
+            !sources/llama.cpp/.git
+            !sources/llama.cpp/.git/**
+            !sources/anything-llm/.git
+            !sources/anything-llm/.git/**
+            !sources/gitea/.git
+            !sources/gitea/.git/**
+            !sources/restic/.git
+            !sources/restic/.git/**
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
