@@ -1,0 +1,46 @@
+{
+  "revision": "R7",
+  "baseline": "V1.8.0",
+  "anythingllm": {
+    "failed_run": 48125932466,
+    "job": 147688790098,
+    "result": "image build succeeded; service exit 1 during startup; original logs incomplete",
+    "diagnostic_repair_commit": "0011dde271cc5d9260e8022584d04da3d9c1eeb3",
+    "rerun": 48128978506,
+    "rerun_status": "in_progress"
+  },
+  "local_inference": {
+    "run": 48129150839,
+    "job": 147700275542,
+    "model_download": "success",
+    "sha256": "success",
+    "result": "failure: connection refused on loopback; captured log only says initializing",
+    "diagnostic_run": 48129558352,
+    "diagnostic_status": "success (log read only)",
+    "portability_risk": "previous -march=native build, not proven root cause",
+    "repair_commit": "400b283b4d6e5ba3a56dd63d1a4bd4f49277e6c0",
+    "repair_run": 48129800292,
+    "repair_status": "queued"
+  },
+  "security": {
+    "run": 48129263876,
+    "job": 147700697152,
+    "result": "success",
+    "upstream_tests": [
+      "TestCheckAllow",
+      "TestCheckAllowParsedPath",
+      "TestCheckDeny",
+      "TestCheckDenyParsedBody"
+    ],
+    "scope": "upstream authorization plugin component tests; not production gateway or Owner identity"
+  },
+  "android": {
+    "failed_run": 48125778690,
+    "status": "license consent-gated repair previously committed; no rerun observed"
+  },
+  "acceptance": {
+    "system_end_to_end": "0/8",
+    "full_requirements": "0/78 verified",
+    "no_production_data": true
+  }
+}
