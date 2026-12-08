@@ -1,0 +1,48 @@
+# Reuse Gitea upstream SQLite CI job and targeted native Makefile test selector.
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/.github/workflows/pull-db-tests.yml
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/.github/actions/go-setup/action.yml
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/Makefile
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/tests/integration/api_project_test.go
+# https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/tests/integration/api_project_workflow_test.go
+name: R11 Gitea project management native verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r11-gitea-project-tests.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TAGS: bindata
+      GITEA_TEST_DATABASE: sqlite
+      GOTEST_FLAGS: '-timeout=25m -v'
+    steps:
+      - name: Checkout pinned project management source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: go-gitea/gitea
+          ref: 2e315998d3ea05cdb674568ec7eb96871a1c709e
+          path: gitea
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: gitea/go.mod
+          cache: false
+      - name: Prepare native backend dependencies
+        working-directory: gitea
+        run: make deps-backend
+      - name: Build native Gitea backend
+        working-directory: gitea
+        run: make backend
+      - name: Verify native backend binary
+        working-directory: gitea
+        run: ./gitea --version
+      - name: Run existing project lifecycle permissions and workflow integration tests
+        working-directory: gitea
+        run: make 'test-integration#^(TestAPIProjects|TestAPIProjectWorkflows)$'
