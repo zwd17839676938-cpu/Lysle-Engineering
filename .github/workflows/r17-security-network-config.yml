@@ -1,0 +1,79 @@
+# R17 network candidate static verification; no service or model is started.
+name: R17 separated core network configuration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r17-security-network-config.yml'
+      - 'integrations/security/r17-network-test/compose.overlay.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-config-only-not-a-real-credential
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      # Recombine same-commit MCP package and source using the upstream Dockerfile COPY pattern.
+      # https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/ui/lib/mcp/package.json
+      - name: Check missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply --check ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply validated local restriction patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      # Reuse R8 successful database initialization and scoped test mount ownership.
+      - name: Create upstream Compose bind mount directories
+        working-directory: anything-llm
+        run: mkdir -p server/storage collector/hotdir collector/outputs
+      - name: Prepare disposable SQLite file
+        working-directory: anything-llm
+        run: touch server/storage/anythingllm.db
+      - name: Match test storage owner to unprivileged container UID and GID
+        working-directory: anything-llm
+        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
+      - name: Prepare configuration-only mount directory
+        run: mkdir -p models
+      - name: Validate merged native Compose configuration
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml config --quiet
+      - name: Assert exact separated memberships and unpublished private service ports
+        working-directory: anything-llm/docker
+        run: |
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml config --format json > "$RUNNER_TEMP/r17-merged.json"
+          jq -e '(.services["llama-server"].networks | keys) == ["anything-llm"] and (.services["anything-llm"].networks | keys) == ["anything-llm","gateway-app-test"] and (.services.envoy.networks | keys) == ["authorization-test","gateway-app-test","gateway-test-ingress"] and (.services["opa-envoy"].networks | keys) == ["authorization-test"] and (.networks["anything-llm"].internal == true) and (.networks["gateway-app-test"].internal == true) and (.networks["authorization-test"].internal == true) and ([.services["llama-server"],.services["anything-llm"],.services["opa-envoy"]] | all(.[]; ((.ports // []) | length) == 0)) and (.services.envoy.ports | length == 1 and all(.[]; .host_ip == "127.0.0.1"))' "$RUNNER_TEMP/r17-merged.json"
+          jq '{networks: (.networks | map_values({internal: (.internal // false)})), services: (.services | map_values({networks: (.networks | keys), ports: (.ports // [])}))}' "$RUNNER_TEMP/r17-merged.json" > "$GITHUB_WORKSPACE/r17-network-evidence.json"
+      - name: Archive network memberships only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r17-network-config-evidence
+          path: r17-network-evidence.json
+          if-no-files-found: error
+          retention-days: 7
