@@ -1,0 +1,101 @@
+# Existing R5 patch + native Docker Compose merge/config validation.
+# R9 builds both upstream services and tests native application API on an internal network.
+name: R9 intelligence joint runtime verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r9-intelligence-runtime.yml'
+      - 'integrations/intelligence/compose.r9-test-only.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      - name: Apply validated local restriction patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      # Reuse R8 successful database initialization and scoped test mount ownership.
+      - name: Create upstream Compose bind mount directories
+        working-directory: anything-llm
+        run: mkdir -p server/storage collector/hotdir collector/outputs
+      - name: Prepare disposable SQLite file
+        working-directory: anything-llm
+        run: touch server/storage/anythingllm.db
+      - name: Match test storage owner to unprivileged container UID and GID
+        working-directory: anything-llm
+        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
+      - name: Prepare model directory
+        run: mkdir -p models
+      - name: Download exact public test model
+        working-directory: models
+        run: curl --fail --location --retry 3 -o Qwen3-0.6B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf
+      - name: Verify published model SHA256
+        working-directory: models
+        run: echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
+      - name: Validate merged native Compose configuration
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml config --quiet
+      - name: Build both pinned upstream service sources
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml build
+      - name: Start both services in isolated test network
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml up --no-build --wait --wait-timeout 240
+      # Native upstream API routes: server/endpoints/system.js and api/workspace/index.js.
+      # Single-user no-password bootstrap is only used inside this non-published disposable network.
+      - name: Verify real application to model chat using native endpoints
+        working-directory: anything-llm/docker
+        run: |
+          API_KEY="$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/system/generate-api-key -H 'Content-Type: application/json' -d '{"name":"R9 disposable test"}' | jq -er '.apiKey.secret')"
+          echo "::add-mask::$API_KEY"
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/v1/workspace/new -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"name":"R9 Test","chatMode":"chat","openAiHistory":0}' | jq -e '.workspace.slug == "r9-test"'
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml exec -T anything-llm curl -fsS --max-time 180 -X POST http://127.0.0.1:3001/api/v1/workspace/r9-test/chat -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"message":"Say hello. /no_think","mode":"chat","sessionId":"r9-disposable"}' > r9-response.json
+          jq -e '.type == "textResponse" and (.error == null) and (.textResponse | strings | length > 0)' r9-response.json
+      - name: Archive synthetic chat evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r9-intelligence-chat-evidence
+          path: anything-llm/docker/r9-response.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Collect native Compose service status
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml ps --all
+      - name: Collect service logs before cleanup
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml logs --no-color --tail 200
+      - name: Stop disposable services
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml down
