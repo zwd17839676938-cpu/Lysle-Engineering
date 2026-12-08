@@ -32,6 +32,13 @@ jobs:
           podman version
           podman --version | grep -Fx 'podman version 4.9.3'
           podman info --format '{{.Host.Security.Rootless}}' | grep -Fx true
+      # Upstream helpers.bash reuses an existing image rather than invoking skopeo import.
+      # https://github.com/podman-container-tools/podman/blob/8d2b55ddde1bc81f43d018dfc1ac027c06b26a7f/test/system/helpers.bash
+      - name: Pull native upstream fixture using Podman instead of Skopeo import
+        run: |
+          podman pull quay.io/libpod/testimage:20221018
+          podman image exists quay.io/libpod/testimage:20221018
+          podman image inspect --format '{{.Digest}}' quay.io/libpod/testimage:20221018
       - name: Run existing version-matched security option tests
         working-directory: podman
         run: bats --tap --filter 'podman create --security-opt' test/system/030-run.bats
