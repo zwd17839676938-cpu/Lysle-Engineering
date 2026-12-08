@@ -1,0 +1,52 @@
+# Reuse successful R4 restic backup/restore commands and R10 synthetic chat artifacts.
+# https://github.com/restic/restic/blob/f6b8187e1065245e3fb86c652e5aae0cb7880dde/doc/040_backup.rst
+# https://github.com/restic/restic/blob/f6b8187e1065245e3fb86c652e5aae0cb7880dde/doc/050_restore.rst
+# This does not back up a running database or any Owner information.
+name: R12 cross-component synthetic chat backup restore
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r12-chat-backup-restore.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RESTIC_PASSWORD: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Download previously verified native restic candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r3-restic-linux-candidate
+          run-id: 48123718483
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Download successful synthetic application history evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r9-intelligence-chat-evidence
+          run-id: 48134579015
+          github-token: ${{ github.token }}
+          path: evidence
+      - name: Restore native executable permission
+        run: chmod +x candidate/restic
+      - name: Verify source history fixtures are present
+        run: |
+          test -s evidence/r9-response.json
+          test -s evidence/r10-history-before.json
+          test -s evidence/r10-history-after.json
+      - name: Initialize disposable backup repository
+        run: ./candidate/restic init --repo test-repo
+      - name: Back up synthetic application evidence
+        run: ./candidate/restic -r test-repo backup evidence
+      - name: Check stored backup data
+        run: ./candidate/restic -r test-repo check --read-data
+      - name: Restore backup to isolated target
+        run: ./candidate/restic -r test-repo restore latest --target restored
+      - name: Compare original and restored files
+        run: diff -r evidence restored/evidence
