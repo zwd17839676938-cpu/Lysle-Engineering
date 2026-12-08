@@ -1,0 +1,131 @@
+# Native upstream Authelia tests and Android platform configuration only.
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/handlers/handler_firstfactor_password_test.go
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/handlers/handler_logout_test.go
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/totp/totp_test.go
+# https://developer.android.com/identity/data/autobackup
+name: R17 identity regression and Android restricted candidate
+on:
+  workflow_dispatch:
+    inputs:
+      accept_sdk_licenses:
+        description: 'I have reviewed and accept required Android SDK package license terms'
+        type: boolean
+        required: true
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r17-identity-android.yml'
+      - 'patches/r17-android-backup-restrictions.patch'
+permissions:
+  contents: read
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout pinned native identity source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: authelia/authelia
+          ref: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          path: authelia
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: authelia/go.mod
+          cache: false
+      - name: Verify native password authentication and logout regressions
+        working-directory: authelia
+        run: go test -v ./internal/handlers -run '^(TestFirstFactorSuite|TestFirstFactorPasswordPOSTPasswordLength|TestFirstFactorReauthenticatePOSTPasswordLength|TestLogoutPOST|TestLogoutPOSTShouldHandleSessionDestroyError|TestOpenIDConnectStateDoesNotSurviveLogout|TestLogoutPOSTShouldBeRefusedCrossSiteByTheCSRFMiddleware|TestRunLogoutSuite|TestLogoutPOSTClearConsentSubject)$' -count=1
+      - name: Verify upstream TOTP generation and validation
+        working-directory: authelia
+        run: go test -v ./internal/totp -run '^(TestTOTPGenerateCustom|TestTOTPGenerate|TestTimeBased_Validate)$' -count=1
+  android-static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout engineering patch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned upstream Android sample
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      - name: Check and apply native backup configuration patch
+        working-directory: llama.cpp
+        run: |
+          git apply --check ../engineering/patches/r17-android-backup-restrictions.patch
+          git apply ../engineering/patches/r17-android-backup-restrictions.patch
+          git diff --check
+      - name: Parse Android XML and verify explicit exclusions without SDK setup
+        working-directory: llama.cpp/examples/llama.android/app/src/main
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ns = '{http://schemas.android.com/apk/res/android}'
+          app = ET.parse('AndroidManifest.xml').getroot().find('application')
+          assert app.attrib[ns+'allowBackup'] == 'false'
+          assert app.attrib[ns+'dataExtractionRules'] == '@xml/data_extraction_rules'
+          assert app.attrib[ns+'fullBackupContent'] == '@xml/backup_rules'
+          domains = {'root','file','database','sharedpref','external','device_root','device_file','device_database','device_sharedpref'}
+          old = ET.parse('res/xml/backup_rules.xml').getroot()
+          new = ET.parse('res/xml/data_extraction_rules.xml').getroot()
+          for section in (old,new.find('cloud-backup'),new.find('device-transfer')):
+              assert section is not None
+              assert not section.findall('include')
+              assert {e.attrib['domain'] for e in section.findall('exclude') if e.attrib['path']=='.'} == domains
+          print('Android native backup XML static assertions passed; runtime and merged manifest not verified')
+          PY
+  android-build:
+    if: github.event_name == 'workflow_dispatch' && inputs.accept_sdk_licenses == true
+    needs: android-static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout engineering patch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned Android example and native source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      - name: Apply statically checked Android configuration patch
+        working-directory: llama.cpp
+        run: git apply ../engineering/patches/r17-android-backup-restrictions.patch
+      - name: Set up upstream Java version
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      # https://github.com/android-actions/setup-android/blob/9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407/README.md
+      - name: Set up Android SDK after explicit Owner consent
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'true'
+          packages: 'platforms;android-36 ndk;29.0.13113456 cmake;3.31.6'
+      - name: Build adapted upstream debug APK
+        working-directory: llama.cpp/examples/llama.android
+        run: bash gradlew assembleDebug --no-daemon
+      - name: Archive upstream sample only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r17-upstream-llama-android-restricted-debug-sample
+          path: |
+            llama.cpp/examples/llama.android/app/build/outputs/apk/debug/*.apk
+            llama.cpp/LICENSE
+          if-no-files-found: error
+          retention-days: 7
+
