@@ -1,0 +1,42 @@
+# Upstream build instructions:
+# https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/docs/build.md
+# https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/tools/server/README.md
+name: R4 llama.cpp CPU server build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r4-llama-server-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      - name: Configure upstream static CPU build
+        working-directory: llama.cpp
+        run: cmake -B build -DBUILD_SHARED_LIBS=OFF
+      - name: Build upstream server target
+        working-directory: llama.cpp
+        run: cmake --build build --config Release -t llama-server -j 2
+      - name: Verify native server version
+        working-directory: llama.cpp
+        run: ./build/bin/llama-server --version
+      - name: Archive Linux candidate server and root license
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r4-llama-server-linux-candidate
+          path: |
+            llama.cpp/build/bin/llama-server
+            llama.cpp/LICENSE
+          if-no-files-found: error
+          retention-days: 7
