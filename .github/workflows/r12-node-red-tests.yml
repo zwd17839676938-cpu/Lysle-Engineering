@@ -1,0 +1,37 @@
+# Reuse upstream release CI and existing Mocha test files.
+# https://github.com/node-red/node-red/blob/f613ba109eff360a1c8f8cb9add7b39531c75f12/.github/workflows/tests.yml
+# https://github.com/node-red/node-red/blob/f613ba109eff360a1c8f8cb9add7b39531c75f12/package.json
+name: R12 Node-RED workflow and permission regressions
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r12-node-red-tests.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout pinned release source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: node-red/node-red
+          ref: f613ba109eff360a1c8f8cb9add7b39531c75f12
+          path: node-red
+          persist-credentials: false
+      - name: Set up upstream Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install upstream lockfile dependencies
+        working-directory: node-red
+        run: npm ci
+      - name: Build upstream components
+        working-directory: node-red
+        run: npm run build
+      - name: Run existing flow revision and permission tests
+        working-directory: node-red
+        run: npx --no-install mocha "test/unit/@node-red/runtime/lib/api/flows_spec.js" "test/unit/@node-red/editor-api/lib/auth/permissions_spec.js"
