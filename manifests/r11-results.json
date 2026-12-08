@@ -1,0 +1,81 @@
+{
+  "revision": "R11",
+  "baseline": "V1.8.0",
+  "gateway": {
+    "run": 48134578630,
+    "job": 147719496054,
+    "conclusion": "success",
+    "repair_commit": "b828f917491b204c594a50e0a3865282c328c240",
+    "checks": [
+      "loopback port publication on gateway-only ingress",
+      "native upstream allowed Ping and Exchange",
+      "policy rejected modified Exchange: PermissionDenied",
+      "authorizer stopped: formerly allowed Ping returned PermissionDenied",
+      "authorizer restarted: Ping succeeded",
+      "cleanup"
+    ],
+    "scope": "isolated Envoy/OPA-Envoy demo policy and synthetic backend; no real Owner identity, protected production API, OS bypass or complete Security Core acceptance"
+  },
+  "intelligence": {
+    "run": 48134579015,
+    "job": 147719496218,
+    "status": "in_progress",
+    "observed": "MCP COPY patch applied, model SHA256 and configuration passed; images still building",
+    "history": "restart and compare history pending; no new failure reported"
+  },
+  "project": {
+    "repository": "go-gitea/gitea",
+    "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+    "run": 48135870301,
+    "job": 147724065233,
+    "workflow_commit": "f60b6a2c860359359b9a4e51387753b58970be7b",
+    "test_sources": [
+      {
+        "path": "tests/integration/api_project_test.go",
+        "blob": "37ccb9ae96e6c9bf7fb7da2b32424938c1e2f165"
+      },
+      {
+        "path": "tests/integration/api_project_workflow_test.go",
+        "blob": "665cdac9a766c780a3a4767390d2761841bda31d"
+      }
+    ],
+    "status": "in_progress",
+    "observed": "Go setup and native backend dependencies passed; backend build running",
+    "scope": "SQLite upstream API project lifecycle, permissions and workflows; not integrated Lysle service"
+  },
+  "identity": {
+    "repository": "authelia/authelia",
+    "commit": "2c2e5980c5acfbf9dd68583c5194876f8f3fcca3",
+    "run": 48135970832,
+    "workflow_commit": "b93a11af4d6ee061384c5eb331fde1b529ba72c1",
+    "status": "in_progress",
+    "scope": "upstream ext_authz, admin session elevation, cache invalidation; no Owner identities or credentials"
+  },
+  "memory": {
+    "repository": "Mintplex-Labs/anything-llm",
+    "commit": "6addb45d6659a573e35d7b33794d2e9e81c7e0ba",
+    "source": "server/__tests__/models/memory.test.js",
+    "blob": "b3014d576570587f4bb972fc47661e8c8276f6d4",
+    "run": 48136123594,
+    "workflow_commit": "ea7f90f07ceab84eb777c3a02ac474211f78335d",
+    "status": "queued",
+    "scope": "upstream Jest tests with mocked Prisma, root dependency resolution not fully locked; no real storage or semantic recall evidence"
+  },
+  "acceptance": {
+    "full_requirements": "0/78 verified",
+    "system_end_to_end": "0/8",
+    "no_production_data": true
+  },
+  "runs": {
+    "total": 24,
+    "success": 13,
+    "failure": 7,
+    "in_progress": 3,
+    "queued": 1
+  },
+  "limitations": [
+    "Android SDK consent remains pending",
+    "No production deployment or new paid resource configuration",
+    "Full dependency licensing and permanent upstream archive incomplete"
+  ]
+}
