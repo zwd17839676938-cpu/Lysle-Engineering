@@ -1,0 +1,39 @@
+# Reuse upstream system tests, running the hosted runner's actual installed Podman.
+# https://github.com/podman-container-tools/podman/blob/46cad1b1180734bd1f97d9d249336db7e0d9c2b8/test/system/README.md
+# https://github.com/podman-container-tools/podman/blob/46cad1b1180734bd1f97d9d249336db7e0d9c2b8/test/system/030-run.bats
+# No host mounts or real credentials; upstream fixture image tag is not a digest pin.
+name: R14 rootless container isolation regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r14-isolation-tests.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout pinned upstream system tests
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: podman-container-tools/podman
+          ref: 46cad1b1180734bd1f97d9d249336db7e0d9c2b8
+          path: podman
+          persist-credentials: false
+      - name: Install system test prerequisites in disposable runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman bats skopeo apache2-utils socat buildah gnupg xfsprogs
+      - name: Record actual runtime version and rootless state
+        run: |
+          podman version
+          podman info --format '{{.Host.Security.Rootless}}' | grep -Fx true
+      - name: Run existing network none and security option tests
+        working-directory: podman
+        run: bats --tap --filter 'podman run with --net=none and --port prints warning|podman create --security-opt' test/system/030-run.bats
+      - name: Run existing read-only filesystem tests
+        working-directory: podman
+        run: bats --tap --filter 'podman run read-only from containers.conf' test/system/030-run.bats
