@@ -44,6 +44,11 @@ jobs:
         if: always()
         working-directory: anything-llm/docker
         run: docker compose ps --all
+      # Native diagnostics: https://docs.docker.com/reference/cli/docker/compose/logs/
+      - name: Collect application logs before cleanup
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose logs --no-color --tail 200
       - name: Stop isolated service
         if: always()
         working-directory: anything-llm/docker
