@@ -1,0 +1,47 @@
+# Native upstream checkout action and Git verification, no automatic upgrade.
+# https://github.com/actions/checkout/blob/08c6903cd8c0fde910a37f88322edcfb5dd907a8/README.md
+# https://github.com/actions/checkout/blob/08c6903cd8c0fde910a37f88322edcfb5dd907a8/action.yml
+name: R15 evolution checkout candidate and baseline restoration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r15-evolution-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout known baseline using existing action version
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 625c38394258022c75012a35b5b7dc65f1f6fd57
+          path: baseline
+          persist-credentials: false
+      - name: Checkout same revision using fixed upgrade candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 625c38394258022c75012a35b5b7dc65f1f6fd57
+          path: candidate
+          persist-credentials: false
+      - name: Compare exact revision and tree without credential persistence
+        run: |
+          test "$(git -C baseline rev-parse HEAD)" = "$(git -C candidate rev-parse HEAD)"
+          test "$(git -C baseline rev-parse 'HEAD^{tree}')" = "$(git -C candidate rev-parse 'HEAD^{tree}')"
+          test -z "$(git -C candidate status --porcelain)"
+          ! git -C candidate config --local --get-regexp '^http\..*\.extraheader$'
+      - name: Restore existing action version in candidate test directory
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 625c38394258022c75012a35b5b7dc65f1f6fd57
+          path: candidate
+          persist-credentials: false
+      - name: Verify recovered baseline revision and tree
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = '625c38394258022c75012a35b5b7dc65f1f6fd57'
+          test "$(git -C baseline rev-parse 'HEAD^{tree}')" = "$(git -C candidate rev-parse 'HEAD^{tree}')"
+          test -z "$(git -C candidate status --porcelain)"
+          ! git -C candidate config --local --get-regexp '^http\..*\.extraheader$'

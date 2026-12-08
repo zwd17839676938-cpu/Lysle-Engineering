@@ -1,0 +1,18 @@
+{
+  "repository": "actions/checkout",
+  "baseline": {
+    "commit": "11d5960a326750d5838078e36cf38b85af677262",
+    "runtime": "node20"
+  },
+  "candidate": {
+    "release": "v5.0.0",
+    "commit": "08c6903cd8c0fde910a37f88322edcfb5dd907a8",
+    "runtime": "node24",
+    "root_license": "MIT",
+    "license_blob": "a67dca8b4f65d6bd351f6b1e333ce2cd84d843a5",
+    "action_blob": "767c416494ebd353bb13c8e2a97af6c539648576",
+    "readme_blob": "f9175e99507f5ce0ce5a3db0ec4902af0f5bd065"
+  },
+  "reason": "Existing run logs warn Node20 actions are being forced to Node24; candidate explicitly declares Node24",
+  "scope": "isolated CI tool candidate and same snapshot restoration, not application upgrade or production rollback. Existing workflows unchanged. No automatic merge/deploy. Dependency and bundled distribution provenance not fully audited."
+}
