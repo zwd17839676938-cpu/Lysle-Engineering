@@ -1,8 +1,8 @@
 # Reuse upstream system tests, running the hosted runner's actual installed Podman.
-# https://github.com/podman-container-tools/podman/blob/46cad1b1180734bd1f97d9d249336db7e0d9c2b8/test/system/README.md
-# https://github.com/podman-container-tools/podman/blob/46cad1b1180734bd1f97d9d249336db7e0d9c2b8/test/system/030-run.bats
+# https://github.com/podman-container-tools/podman/blob/8d2b55ddde1bc81f43d018dfc1ac027c06b26a7f/test/system/README.md
+# https://github.com/podman-container-tools/podman/blob/8d2b55ddde1bc81f43d018dfc1ac027c06b26a7f/test/system/030-run.bats
 # No host mounts or real credentials; upstream fixture image tag is not a digest pin.
-name: R14 rootless container isolation regression
+name: R14 version-matched rootless isolation regression
 on:
   workflow_dispatch:
   push:
@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: podman-container-tools/podman
-          ref: 46cad1b1180734bd1f97d9d249336db7e0d9c2b8
+          ref: 8d2b55ddde1bc81f43d018dfc1ac027c06b26a7f
           path: podman
           persist-credentials: false
       - name: Install system test prerequisites in disposable runner
@@ -30,10 +30,14 @@ jobs:
       - name: Record actual runtime version and rootless state
         run: |
           podman version
+          podman --version | grep -Fx 'podman version 4.9.3'
           podman info --format '{{.Host.Security.Rootless}}' | grep -Fx true
-      - name: Run existing network none and security option tests
+      - name: Run existing version-matched security option tests
         working-directory: podman
-        run: bats --tap --filter 'podman run with --net=none and --port prints warning|podman create --security-opt' test/system/030-run.bats
+        run: bats --tap --filter 'podman create --security-opt' test/system/030-run.bats
+      - name: Run existing version-matched network namespace inspection tests
+        working-directory: podman
+        run: bats --tap --filter 'podman inspect list networks' test/system/500-networking.bats
       - name: Run existing read-only filesystem tests
         working-directory: podman
         run: bats --tap --filter 'podman run read-only from containers.conf' test/system/030-run.bats
