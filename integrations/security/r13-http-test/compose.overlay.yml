@@ -1,0 +1,25 @@
+# R13 compose extension for isolated HTTP demo. Never deploy with real data.
+services:
+  envoy:
+    image: envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml"]
+    volumes:
+      - ../../engineering/integrations/security/r13-http-test/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [anything-llm, gateway-test-ingress, authorization-test]
+    security_opt: [no-new-privileges:true]
+  opa-envoy:
+    image: openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+    command: ["run", "--server", "--config-file=/opa.yaml", "/policy.rego"]
+    volumes:
+      - ../../engineering/integrations/security/r13-http-test/opa.yaml:/opa.yaml:ro
+      - ../../engineering/integrations/security/r13-http-test/policy.rego:/policy.rego:ro
+    networks: [authorization-test]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+networks:
+  gateway-test-ingress:
+    driver: bridge
+  authorization-test:
+    internal: true
