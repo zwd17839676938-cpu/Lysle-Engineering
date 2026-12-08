@@ -1,6 +1,6 @@
 # Existing R5 patch + native Docker Compose merge/config validation.
 # R9 builds both upstream services and tests native application API on an internal network.
-name: R9 intelligence joint runtime verification
+name: R10 intelligence joint runtime and history persistence
 on:
   workflow_dispatch:
   push:
@@ -36,6 +36,14 @@ jobs:
           ref: 0a59041a37667478c8dd35f5b37ed264455372ef
           path: llama.cpp
           persist-credentials: false
+      # Recombine same-commit MCP package and source using the upstream Dockerfile COPY pattern.
+      # https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/ui/lib/mcp/package.json
+      - name: Check missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply --check ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply ../engineering/patches/r10-llama-docker-mcp-copy.patch
       - name: Apply validated local restriction patch
         working-directory: anything-llm
         run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
@@ -79,12 +87,24 @@ jobs:
           docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/v1/workspace/new -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"name":"R9 Test","chatMode":"chat","openAiHistory":0}' | jq -e '.workspace.slug == "r9-test"'
           docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml exec -T anything-llm curl -fsS --max-time 180 -X POST http://127.0.0.1:3001/api/v1/workspace/r9-test/chat -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"message":"Say hello. /no_think","mode":"chat","sessionId":"r9-disposable"}' > r9-response.json
           jq -e '.type == "textResponse" and (.error == null) and (.textResponse | strings | length > 0)' r9-response.json
+          # Native workspace history endpoint and Compose restart; verify persistence, not semantic recall.
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-before.json
+          jq -e '(.history | any(.role == "user" and .content == "Say hello. /no_think")) and (.history | any(.role == "assistant" and (.content | strings | length > 0)))' r10-history-before.json
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml restart anything-llm
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml up --no-build --wait --wait-timeout 240
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-after.json
+          jq -S '.history' r10-history-before.json > r10-before.sorted.json
+          jq -S '.history' r10-history-after.json > r10-after.sorted.json
+          cmp r10-before.sorted.json r10-after.sorted.json
       - name: Archive synthetic chat evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r9-intelligence-chat-evidence
-          path: anything-llm/docker/r9-response.json
+          path: |
+            anything-llm/docker/r9-response.json
+            anything-llm/docker/r10-history-before.json
+            anything-llm/docker/r10-history-after.json
           if-no-files-found: warn
           retention-days: 7
       - name: Collect native Compose service status

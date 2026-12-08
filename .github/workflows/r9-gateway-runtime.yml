@@ -2,7 +2,7 @@
 # https://github.com/open-policy-agent/opa-envoy-plugin/blob/8bda54761dbbdca06488ebefc49be98f95e5e4e7/examples/grpc/README.md
 # https://github.com/open-policy-agent/opa-envoy-plugin/blob/8bda54761dbbdca06488ebefc49be98f95e5e4e7/examples/grpc/Makefile
 # https://github.com/fullstorydev/grpcurl/blob/25c896aa59ffc36f7d12cf5d6c18e9c8f4421bfa/README.md
-name: R9 isolated Envoy gateway execution verification
+name: R10 isolated Envoy gateway execution verification
 on:
   workflow_dispatch:
   push:
@@ -53,6 +53,11 @@ jobs:
       - name: Start isolated example services
         working-directory: opa-envoy/examples/grpc
         run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml up -d --wait --wait-timeout 60
+      - name: Check gateway port and native service status
+        working-directory: opa-envoy/examples/grpc
+        run: |
+          docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml ps --all
+          docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml port envoy 51051
       - name: Run existing upstream allow and deny test
         working-directory: opa-envoy/examples/grpc
         shell: bash
@@ -71,6 +76,7 @@ jobs:
           fi
           cat authorizer-down.log
           grep -E 'Code: (PermissionDenied|Unavailable|Unknown|Internal)' authorizer-down.log
+          ! grep -Ei 'failed to dial|connection refused|deadline exceeded' authorizer-down.log
       - name: Restart authorization service
         working-directory: opa-envoy/examples/grpc
         run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml start opa-envoy

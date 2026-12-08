@@ -8,6 +8,9 @@ services:
     image: envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
     ports: !override
       - "127.0.0.1:51051:51051"
+    networks:
+      - default
+      - gateway-test-ingress
     security_opt:
       - no-new-privileges:true
   opa-envoy:
@@ -25,3 +28,5 @@ services:
 networks:
   default:
     internal: true
+  gateway-test-ingress:
+    driver: bridge
