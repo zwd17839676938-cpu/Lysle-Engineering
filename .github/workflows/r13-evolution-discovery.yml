@@ -1,0 +1,62 @@
+# Isolated local-platform read-only extraction of existing core workflows.
+# https://github.com/renovatebot/renovate/blob/11abf92cfc6fcf94a8c4f4142348a6c37cf18cbf/lib/modules/platform/local/readme.md
+# https://github.com/renovatebot/renovate/blob/11abf92cfc6fcf94a8c4f4142348a6c37cf18cbf/lib/modules/manager/github-actions/readme.md
+# The operational disabled configuration remains unchanged; no GitHub token is passed to Renovate.
+name: R13 evolution dependency discovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r13-evolution-discovery.yml'
+      - 'integrations/evolution/renovate.discovery-test.json'
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout pinned engineering snapshot
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Set up compatible Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Prepare disposable scan directory
+        run: mkdir -p discovery/.github/workflows
+      - name: Reuse actual core workflow files as scan inputs
+        run: |
+          cp engineering/.github/workflows/r9-intelligence-runtime.yml discovery/.github/workflows/
+          cp engineering/.github/workflows/r9-gateway-runtime.yml discovery/.github/workflows/
+          cp engineering/.github/workflows/r11-gitea-project-tests.yml discovery/.github/workflows/
+          cp engineering/.github/workflows/r12-node-red-tests.yml discovery/.github/workflows/
+          cp engineering/integrations/evolution/renovate.discovery-test.json discovery/renovate.json
+      - name: Validate scan configuration
+        working-directory: discovery
+        run: npx --yes --package renovate@45.23.1 -- renovate-config-validator --strict
+      - name: Extract dependencies in upstream local dry-run mode
+        working-directory: discovery
+        env:
+          LOG_LEVEL: debug
+          LOG_FILE: renovate-extract.log
+        run: npx --yes --package renovate@45.23.1 -- renovate --platform=local --dry-run=extract
+      - name: Look up public dependency upgrade candidates without repository mutation
+        working-directory: discovery
+        env:
+          LOG_LEVEL: debug
+          LOG_FILE: renovate-lookup.log
+        run: npx --yes --package renovate@45.23.1 -- renovate --platform=local --dry-run=lookup
+      - name: Archive discovery logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r13-evolution-discovery-evidence
+          path: |
+            discovery/renovate-extract.log
+            discovery/renovate-lookup.log
+          if-no-files-found: warn
+          retention-days: 7
