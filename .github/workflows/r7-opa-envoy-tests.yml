@@ -1,0 +1,32 @@
+# Native upstream test selection from:
+# https://github.com/open-policy-agent/opa-envoy-plugin/blob/8bda54761dbbdca06488ebefc49be98f95e5e4e7/Makefile
+# https://github.com/open-policy-agent/opa-envoy-plugin/blob/8bda54761dbbdca06488ebefc49be98f95e5e4e7/internal/internal_test.go
+name: R7 OPA Envoy authorization component tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r7-opa-envoy-tests.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout pinned upstream authorization plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: open-policy-agent/opa-envoy-plugin
+          ref: 8bda54761dbbdca06488ebefc49be98f95e5e4e7
+          path: opa-envoy
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: opa-envoy/go.mod
+          cache: false
+      - name: Run existing upstream allow and deny tests
+        working-directory: opa-envoy
+        run: go test -v ./internal -run '^(TestCheckAllow|TestCheckDeny|TestCheckAllowParsedPath|TestCheckDenyParsedBody)$' -count=1
