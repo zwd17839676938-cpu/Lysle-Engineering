@@ -1,0 +1,333 @@
+# R16: R15 stopped during Gitea build; detailed failure log unavailable. Candidate resource staging, not a confirmed root cause.
+# Build the pinned native project backend before the resource-intensive intelligence stack.
+# R9 builds both upstream services and tests native application API on an internal network.
+name: R16 unified three-core resource-staged synthetic runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r16-unified-runtime.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      TAGS: bindata
+      RESTIC_PASSWORD: synthetic-test-only-not-a-real-credential
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Record available build storage before Gitea compilation
+        run: |
+          df -h
+          free -h
+          docker system df
+      - name: Checkout pinned project component
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: go-gitea/gitea
+          ref: 2e315998d3ea05cdb674568ec7eb96871a1c709e
+          path: gitea
+          persist-credentials: false
+      - name: Checkout pinned workflow component
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: node-red/node-red
+          ref: f613ba109eff360a1c8f8cb9add7b39531c75f12
+          path: node-red
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: gitea/go.mod
+          cache: false
+      - name: Prepare native Gitea backend dependencies
+        working-directory: gitea
+        run: make deps-backend
+      - name: Build native Gitea backend
+        working-directory: gitea
+        run: |
+          set -o pipefail
+          df -h
+          free -h
+          go env GOCACHE GOMODCACHE
+          make backend 2>&1 | tee "$RUNNER_TEMP/r16-gitea-build.log"
+          test -x ./gitea
+      - name: Release disposable Go compilation caches after successful native build
+        working-directory: gitea
+        run: |
+          go clean -cache -modcache
+          df -h
+          free -h
+          test -x ./gitea
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      # Recombine same-commit MCP package and source using the upstream Dockerfile COPY pattern.
+      # https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/ui/lib/mcp/package.json
+      - name: Check missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply --check ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply validated local restriction patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      # Reuse R8 successful database initialization and scoped test mount ownership.
+      - name: Create upstream Compose bind mount directories
+        working-directory: anything-llm
+        run: mkdir -p server/storage collector/hotdir collector/outputs
+      - name: Prepare disposable SQLite file
+        working-directory: anything-llm
+        run: touch server/storage/anythingllm.db
+      - name: Match test storage owner to unprivileged container UID and GID
+        working-directory: anything-llm
+        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
+      - name: Prepare model directory
+        run: mkdir -p models
+      - name: Download exact public test model
+        working-directory: models
+        run: curl --fail --location --retry 3 -o Qwen3-0.6B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf
+      - name: Verify published model SHA256
+        working-directory: models
+        run: echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
+      - name: Validate merged native Compose configuration
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml config --quiet
+      - name: Build both pinned upstream service sources
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml build
+      - name: Start both services in isolated test network
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml up --no-build --wait --wait-timeout 240
+      # Native upstream API routes: server/endpoints/system.js and api/workspace/index.js.
+      # Single-user no-password bootstrap is only used inside this non-published disposable network.
+      - name: Verify real application to model chat using native endpoints
+        working-directory: anything-llm/docker
+        run: |
+          API_KEY="$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/system/generate-api-key -H 'Content-Type: application/json' -d '{"name":"R9 disposable test"}' | jq -er '.apiKey.secret')"
+          echo "::add-mask::$API_KEY"
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/v1/workspace/new -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"name":"R9 Test","chatMode":"chat","openAiHistory":0}' | jq -e '.workspace.slug == "r9-test"'
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml exec -T anything-llm curl -fsS --max-time 180 -X POST http://127.0.0.1:3001/api/v1/workspace/r9-test/chat -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"message":"Say hello. /no_think","mode":"chat","sessionId":"r9-disposable"}' > r9-response.json
+          jq -e '.type == "textResponse" and (.error == null) and (.textResponse | strings | length > 0)' r9-response.json
+          # Native workspace history endpoint and Compose restart; verify persistence, not semantic recall.
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-before.json
+          jq -e '(.history | any(.role == "user" and .content == "Say hello. /no_think")) and (.history | any(.role == "assistant" and (.content | strings | length > 0)))' r10-history-before.json
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml restart anything-llm
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml up --no-build --wait --wait-timeout 240
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-after.json
+          jq -S '.history' r10-history-before.json > r10-before.sorted.json
+          jq -S '.history' r10-history-after.json > r10-after.sorted.json
+          cmp r10-before.sorted.json r10-after.sorted.json
+      # Public synthetic fixture from upstream README; never a real credential.
+      - name: Verify authorized health route, denied requests and authorizer outage
+        working-directory: anything-llm/docker
+        env:
+          ALICE_TOKEN: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiZ3Vlc3QiLCJzdWIiOiJZV3hwWTJVPSIsIm5iZiI6MTUxNDg1MTEzOSwiZXhwIjoxOTQxMDgxNTM5fQ.rN_hxMsoQzCjg6lav6mfzDlovKM9azaAjuwhjq3n9r8'
+        run: |
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people | jq -e '.online == true'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/people)" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer invalid' http://127.0.0.1:8000/people)" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people)" = 403
+          curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/api/ping | grep -Ex '403|404'
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml stop opa-envoy
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people)" = 403
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml start opa-envoy
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people | jq -e '.online == true'
+      - name: Set up upstream Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install Node-RED locked dependencies
+        working-directory: node-red
+        run: npm ci
+      - name: Build upstream workflow components
+        working-directory: node-red
+        run: npm run build
+      - name: Prepare disposable loopback-only configurations
+        run: |
+          cp engineering/integrations/project/r13-test/app.ini gitea/r13-app.ini
+          mkdir -p flow-runtime
+          cp engineering/integrations/project/r13-test/flows.json flow-runtime/flows.json
+          cp node-red/packages/node_modules/node-red/settings.js flow-runtime/settings.js
+          sed -i 's|//uiHost: "127.0.0.1",|uiHost: "127.0.0.1",|; s|//httpAdminRoot:.*|httpAdminRoot: false,|' flow-runtime/settings.js
+          grep -F 'uiHost: "127.0.0.1",' flow-runtime/settings.js
+          grep -F 'httpAdminRoot: false,' flow-runtime/settings.js
+      - name: Start native project API on loopback
+        working-directory: gitea
+        run: |
+          ./gitea web --config "$PWD/r13-app.ini" > r13-gitea.log 2>&1 &
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+      - name: Confirm protected version endpoint denies anonymous access
+        run: |
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/api/v1/version)" = 403
+      - name: Start fixed native workflow with admin editor disabled
+        working-directory: node-red
+        run: |
+          node packages/node_modules/node-red/red.js --userDir "$GITHUB_WORKSPACE/flow-runtime" --settings "$GITHUB_WORKSPACE/flow-runtime/settings.js" > "$GITHUB_WORKSPACE/flow-runtime/node-red.log" 2>&1 &
+          curl -sS --retry 20 --retry-connrefused --retry-delay 2 -o /dev/null http://127.0.0.1:1880/r13/projects
+      - name: Create synthetic test identity project and scoped read token
+        working-directory: gitea
+        run: |
+          ./gitea --config "$PWD/r13-app.ini" admin user create --username r13fixture --email fixture@example.invalid --password 'R13-only-synthetic-test-password!' --must-change-password=false
+          WRITE_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-write --scopes write:issue,write:user --raw)"
+          echo "::add-mask::$WRITE_TOKEN"
+          curl -fsS -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $WRITE_TOKEN" -H 'Content-Type: application/json' -d '{"title":"R13 synthetic project","description":"disposable test","template_type":"basic_kanban","card_type":"images_and_text"}' | jq -e '.title == "R13 synthetic project"'
+          READ_TOKEN="$(./gitea --config "$PWD/r13-app.ini" admin user generate-access-token --username r13fixture --token-name r13-read --scopes read:issue,read:user --raw)"
+          echo "::add-mask::$READ_TOKEN"
+          # Both /user parent and /projects child scopes are required by the pinned Gitea router.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $READ_TOKEN" -H 'Content-Type: application/json' -d '{"title":"must not be created"}')" = 403
+          curl -fsS -H "Authorization: token $READ_TOKEN" http://127.0.0.1:1880/r13/projects > r13-project-result.json
+          jq -e 'any(.[]; .title == "R13 synthetic project")' r13-project-result.json
+          curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+          # Native Gitea API: routers/api/v1/user/app.go DeleteAccessToken.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -u 'r13fixture:R13-only-synthetic-test-password!' http://127.0.0.1:3002/api/v1/users/r13fixture/tokens/r13-read)" = 204
+          curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: token $READ_TOKEN" http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+      - name: Record storage before evolution scan
+        run: df -h
+      - name: Prepare disposable scan directory
+        run: mkdir -p discovery/.github/workflows
+      - name: Reuse actual core workflow files as scan inputs
+        run: |
+          cp engineering/.github/workflows/r9-intelligence-runtime.yml discovery/.github/workflows/
+          cp engineering/.github/workflows/r9-gateway-runtime.yml discovery/.github/workflows/
+          cp engineering/.github/workflows/r11-gitea-project-tests.yml discovery/.github/workflows/
+          cp engineering/.github/workflows/r12-node-red-tests.yml discovery/.github/workflows/
+          cp engineering/integrations/evolution/renovate.discovery-test.json discovery/renovate.json
+      - name: Validate scan configuration
+        working-directory: discovery
+        run: npx --yes --package renovate@45.23.1 -- renovate-config-validator --strict
+      - name: Extract dependencies in upstream local dry-run mode
+        working-directory: discovery
+        env:
+          LOG_LEVEL: debug
+          LOG_FILE: renovate-extract.log
+        run: npx --yes --package renovate@45.23.1 -- renovate --platform=local --dry-run=extract
+      - name: Look up public dependency upgrade candidates without repository mutation
+        working-directory: discovery
+        env:
+          LOG_LEVEL: debug
+          LOG_FILE: renovate-lookup.log
+        run: npx --yes --package renovate@45.23.1 -- renovate --platform=local --dry-run=lookup
+      # Prior successful restic candidate; temporary artifact expires 2026-12-15.
+      - name: Download verified restic binary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r3-restic-linux-candidate
+          run-id: 48123718483
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify native runtime network and model isolation
+        working-directory: anything-llm/docker
+        run: |
+          docker inspect "$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml ps -q llama-server)" | jq -e '.[0].HostConfig.PortBindings | length == 0'
+          docker inspect "$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml ps -q llama-server)" | jq -er '.[0].NetworkSettings.Networks | keys | .[]' | xargs docker network inspect | jq -e 'length > 0 and all(.[]; .Internal == true)'
+          docker inspect "$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml ps -q anything-llm)" | jq -e '.[0].HostConfig.PortBindings | length == 0'
+          curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+      # Native Compose stop/recreate and upstream restic commands from R12.
+      - name: Stop app and prepare consistent disposable storage snapshot
+        working-directory: anything-llm/docker
+        run: |
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml stop anything-llm
+          mkdir -p "$GITHUB_WORKSPACE/r15-backup"
+          sudo cp -a ../server/storage "$GITHUB_WORKSPACE/r15-backup/storage"
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/r15-backup/storage"
+          test -s "$GITHUB_WORKSPACE/r15-backup/storage/anythingllm.db"
+      - name: Encrypt check and independently restore application storage
+        working-directory: r15-backup
+        run: |
+          chmod +x ../candidate/restic
+          ../candidate/restic init --repo test-repo
+          ../candidate/restic -r test-repo backup storage
+          ../candidate/restic -r test-repo check --read-data
+          ../candidate/restic -r test-repo restore latest --target restored
+          diff -r storage restored/storage
+          python3 -c 'import sqlite3,sys; from pathlib import Path; p=Path(sys.argv[1]).resolve(); c=sqlite3.connect(p.as_uri()+"?mode=ro",uri=True); r=c.execute("PRAGMA integrity_check").fetchall(); print(r); sys.exit(0 if r==[("ok",)] else 1)' storage/anythingllm.db
+          python3 -c 'import sqlite3,sys; from pathlib import Path; p=Path(sys.argv[1]).resolve(); c=sqlite3.connect(p.as_uri()+"?mode=ro",uri=True); r=c.execute("PRAGMA integrity_check").fetchall(); print(r); sys.exit(0 if r==[("ok",)] else 1)' restored/storage/anythingllm.db
+      - name: Recreate application from independently recovered storage
+        working-directory: anything-llm/docker
+        run: |
+          sudo mv ../server/storage ../server/storage-r15-original
+          sudo cp -a "$GITHUB_WORKSPACE/r15-backup/restored/storage" ../server/storage
+          sudo chown -R 1000:1000 ../server/storage
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml up --no-build --force-recreate --no-deps --wait --wait-timeout 240 anything-llm
+          API_KEY="$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/system/generate-api-key -H 'Content-Type: application/json' -d '{"name":"R15 recovery test"}' | jq -er '.apiKey.secret')"
+          echo "::add-mask::$API_KEY"
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r15-history-restored.json
+          jq -S '.history' r15-history-restored.json > r15-restored.sorted.json
+          cmp r10-before.sorted.json r15-restored.sorted.json
+      - name: Verify all running application groups after recovery
+        working-directory: anything-llm/docker
+        run: |
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml ps --all
+          curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+          curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+      - name: Archive synthetic chat evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r16-unified-runtime-evidence
+          path: |
+            anything-llm/docker/r9-response.json
+            anything-llm/docker/r10-history-before.json
+            anything-llm/docker/r10-history-after.json
+            anything-llm/docker/r15-history-restored.json
+            gitea/r13-project-result.json
+            discovery/renovate-extract.log
+            discovery/renovate-lookup.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Archive Gitea compilation diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r16-gitea-compilation-diagnostics
+          path: ${{ runner.temp }}/r16-gitea-build.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Record final runner resource state
+        if: always()
+        run: |
+          df -h
+          free -h
+          docker system df
+      - name: Collect native Compose service status
+        if: ${{ always() && hashFiles('anything-llm/docker/docker-compose.yml') != '' }}
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml ps --all
+      - name: Collect service logs before cleanup
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml logs --no-color --tail 200
+      - name: Stop disposable services
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml down
+      - name: Collect project and workflow diagnostics on failure
+        if: failure()
+        run: |
+          tail -n 80 gitea/r13-gitea.log || true
+          tail -n 80 flow-runtime/node-red.log || true
