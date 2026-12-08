@@ -1,0 +1,52 @@
+# Reuse existing R2 patch, pinned AnythingLLM configuration, and native tools.
+# https://git-scm.com/docs/git-apply
+# https://docs.docker.com/reference/cli/docker/compose/config/
+# https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/docker/.env.example
+name: R5 AnythingLLM configuration verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r5-anythingllm-config.yml'
+      - 'patches/anythingllm-local-restrictions.patch'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout engineering patch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Check existing patch
+        working-directory: anything-llm
+        run: git apply --check ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Apply existing patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      - name: Validate compose model without starting services
+        working-directory: anything-llm/docker
+        run: docker compose config --quiet
+      - name: Archive patched candidate configuration only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r5-anythingllm-config-candidate
+          path: |
+            anything-llm/docker/docker-compose.yml
+            anything-llm/LICENSE
+          if-no-files-found: error
+          retention-days: 7
