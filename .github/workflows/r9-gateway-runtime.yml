@@ -1,0 +1,89 @@
+# Reuse upstream Envoy gRPC demo and its native Makefile test.
+# https://github.com/open-policy-agent/opa-envoy-plugin/blob/8bda54761dbbdca06488ebefc49be98f95e5e4e7/examples/grpc/README.md
+# https://github.com/open-policy-agent/opa-envoy-plugin/blob/8bda54761dbbdca06488ebefc49be98f95e5e4e7/examples/grpc/Makefile
+# https://github.com/fullstorydev/grpcurl/blob/25c896aa59ffc36f7d12cf5d6c18e9c8f4421bfa/README.md
+name: R9 isolated Envoy gateway execution verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r9-gateway-runtime.yml'
+      - 'integrations/security/compose.grpc-test-overlay.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned upstream gRPC demo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: open-policy-agent/opa-envoy-plugin
+          ref: 8bda54761dbbdca06488ebefc49be98f95e5e4e7
+          path: opa-envoy
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: opa-envoy/go.mod
+          cache: false
+      - name: Install pinned upstream grpcurl test tool
+        run: go install github.com/fullstorydev/grpcurl/cmd/grpcurl@25c896aa59ffc36f7d12cf5d6c18e9c8f4421bfa
+      # Reuse the upstream Dockerfile; replace only its base image tag with verified manifest digest.
+      # https://hub.docker.com/layers/amd64/golang/1.26/images/sha256-3eca740eb349175cc59f462d409fc324a8239ab3ffdf73d8e63175a041c08b6b
+      - name: Pin upstream test server build image
+        working-directory: opa-envoy/examples/grpc
+        run: sed -i 's|^FROM golang:1.26$|FROM amd64/golang@sha256:3eca740eb349175cc59f462d409fc324a8239ab3ffdf73d8e63175a041c08b6b|' testsrv/Dockerfile
+      - name: Build native upstream example server
+        working-directory: opa-envoy/examples/grpc
+        run: make testsrv-image
+      - name: Verify merged gateway configuration
+        working-directory: opa-envoy/examples/grpc
+        run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml config --quiet
+      - name: Pull fixed gateway and authorizer images
+        working-directory: opa-envoy/examples/grpc
+        run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml pull envoy opa-envoy
+      - name: Start isolated example services
+        working-directory: opa-envoy/examples/grpc
+        run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml up -d --wait --wait-timeout 60
+      - name: Run existing upstream allow and deny test
+        working-directory: opa-envoy/examples/grpc
+        shell: bash
+        run: |
+          sleep 5
+          make test GRPCURL="$(go env GOPATH)/bin/grpcurl -max-time 15 -d @ -plaintext -protoset testsrv.pb 127.0.0.1:51051" 2>&1 | tee gateway-test.log
+          grep -F 'Code: PermissionDenied' gateway-test.log
+      - name: Stop authorizer to verify gateway error path
+        working-directory: opa-envoy/examples/grpc
+        run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml stop opa-envoy
+      - name: Confirm formerly allowed request is denied when authorizer unavailable
+        working-directory: opa-envoy/examples/grpc
+        run: |
+          if "$(go env GOPATH)/bin/grpcurl" -max-time 15 -plaintext -protoset testsrv.pb 127.0.0.1:51051 test.KitchenSink/Ping > authorizer-down.log 2>&1; then
+            echo "expected request to fail when authorization service is unavailable"; exit 1
+          fi
+          cat authorizer-down.log
+          grep -E 'Code: (PermissionDenied|Unavailable|Unknown|Internal)' authorizer-down.log
+      - name: Restart authorization service
+        working-directory: opa-envoy/examples/grpc
+        run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml start opa-envoy
+      - name: Verify successful gateway request after recovery
+        working-directory: opa-envoy/examples/grpc
+        run: |
+          sleep 5
+          "$(go env GOPATH)/bin/grpcurl" -max-time 15 -plaintext -protoset testsrv.pb 127.0.0.1:51051 test.KitchenSink/Ping
+      - name: Collect native gateway logs
+        if: always()
+        working-directory: opa-envoy/examples/grpc
+        run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml logs --no-color --tail 200
+      - name: Stop test services
+        if: always()
+        working-directory: opa-envoy/examples/grpc
+        run: docker compose -f docker-compose.yaml -f ../../../engineering/integrations/security/compose.grpc-test-overlay.yml down
