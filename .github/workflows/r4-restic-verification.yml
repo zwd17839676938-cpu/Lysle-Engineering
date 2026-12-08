@@ -1,0 +1,48 @@
+# Reused commands from the pinned restic documentation:
+# https://github.com/restic/restic/blob/f6b8187e1065245e3fb86c652e5aae0cb7880dde/doc/030_preparing_a_new_repo.rst
+# https://github.com/restic/restic/blob/f6b8187e1065245e3fb86c652e5aae0cb7880dde/doc/040_backup.rst
+# https://github.com/restic/restic/blob/f6b8187e1065245e3fb86c652e5aae0cb7880dde/doc/045_working_with_repos.rst
+# https://github.com/restic/restic/blob/f6b8187e1065245e3fb86c652e5aae0cb7880dde/doc/050_restore.rst
+# Download configuration: https://github.com/actions/download-artifact/blob/d3f86a106a0bac45b974a628896c90dbdf5c8093/README.md
+name: R4 restic backup restore verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r4-restic-verification.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RESTIC_PASSWORD: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Download previously built candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r3-restic-linux-candidate
+          run-id: 48123718483
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Restore executable permission
+        working-directory: candidate
+        run: chmod +x restic
+      - name: Initialize isolated test repository
+        working-directory: candidate
+        run: ./restic init --repo test-repo
+      - name: Back up public license fixture
+        working-directory: candidate
+        run: ./restic -r test-repo backup LICENSE
+      - name: Check stored data
+        working-directory: candidate
+        run: ./restic -r test-repo check --read-data
+      - name: Restore fixture
+        working-directory: candidate
+        run: ./restic -r test-repo restore latest --target restored
+      - name: Compare original and restored bytes
+        working-directory: candidate
+        run: cmp LICENSE restored/LICENSE
