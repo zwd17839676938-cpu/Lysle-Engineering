@@ -1,0 +1,86 @@
+# R3 acquisition workflow reused with the security-component candidate list.
+# https://github.com/actions/checkout/blob/11d5960a326750d5838078e36cf38b85af677262/README.md
+# https://github.com/actions/upload-artifact/blob/ea165f8d65b6e75b540449e92b4886f43607fa02/README.md
+name: R5 security upstream acquisition
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r5-security-acquisition.yml'
+permissions:
+  contents: read
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout authelia
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: authelia/authelia
+          ref: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          path: sources/authelia
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Checkout opa
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: open-policy-agent/opa
+          ref: c8bb7436f4764cda5218d8ef502e567809de984d
+          path: sources/opa
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Checkout opa-envoy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: open-policy-agent/opa-envoy-plugin
+          ref: 8bda54761dbbdca06488ebefc49be98f95e5e4e7
+          path: sources/opa-envoy
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Checkout envoy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: envoyproxy/envoy
+          ref: fd6e88216085390a852072ebc946596250e04175
+          path: sources/envoy
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Checkout podman
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: podman-container-tools/podman
+          ref: 46cad1b1180734bd1f97d9d249336db7e0d9c2b8
+          path: sources/podman
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Archive security candidate worktrees
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r5-security-source-worktrees
+          path: |
+            sources/
+            !sources/authelia/.git
+            !sources/authelia/.git/**
+            !sources/opa/.git
+            !sources/opa/.git/**
+            !sources/opa-envoy/.git
+            !sources/opa-envoy/.git/**
+            !sources/envoy/.git
+            !sources/envoy/.git/**
+            !sources/podman/.git
+            !sources/podman/.git/**
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
