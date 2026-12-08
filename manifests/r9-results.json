@@ -1,0 +1,79 @@
+{
+  "revision": "R9",
+  "baseline": "V1.8.0",
+  "source_scope": "pinned upstream implementations and configuration composition; no original application functionality or authorization policy",
+  "inference": {
+    "run": 48129800292,
+    "job": 147702589335,
+    "conclusion": "success",
+    "checks": [
+      "same-runner CPU portable build",
+      "native version",
+      "published GGUF SHA256",
+      "loopback health",
+      "native chat completion nonempty content"
+    ],
+    "evidence": {
+      "artifact_id": 16198064407,
+      "size_bytes": 1454,
+      "digest": "sha256:e8192a6f1cb6401d9b88c5c2ade445268d02df44f59d2aa8816f1b6c47822116",
+      "expires_at": "2026-12-15T18:34:02Z"
+    },
+    "scope": "single synthetic prompt on Linux runner; exact prior startup root cause not independently isolated; not device or disconnected-network validation"
+  },
+  "anythingllm": {
+    "run": 48130934680,
+    "job": 147706610001,
+    "conclusion": "success",
+    "checks": [
+      "scoped mount initialization and ownership",
+      "native image build",
+      "all Prisma migrations successfully applied",
+      "HTTP server listening port 3001",
+      "Compose health check",
+      "cleanup"
+    ],
+    "scope": "standalone disposable application startup; no model chat, identity protection, or persistent memory acceptance proven"
+  },
+  "security": {
+    "upstream_selected_cases": 31,
+    "previous_run": 48130857369,
+    "conclusion": "success",
+    "new_demo": {
+      "run": 48133506445,
+      "job": 147715708234,
+      "commit": "b7df99c4dce72e23f1ac6b8861f3ab26950884af",
+      "status": "in_progress",
+      "scope": "upstream demo policy and pinned published images; not same source commit binaries; no production Owner auth; allowed/denied requests and authorizer outage/recovery pending"
+    }
+  },
+  "joint": {
+    "run": 48133195838,
+    "job": 147714601821,
+    "commit": "07eaea943aa3798e38aa09cb6b3c56412efee7b1",
+    "status": "in_progress",
+    "observed": [
+      "checkout both sources",
+      "apply patch",
+      "initialize mounts and ownership",
+      "fixed model download/hash",
+      "merged compose validation passed",
+      "image build running"
+    ],
+    "scope": "non-published disposable internal network, test-only key/bootstrap, no actual Owner data; chat API verification pending"
+  },
+  "android": {
+    "status": "SDK terms consent pending; no new run observed"
+  },
+  "acceptance": {
+    "full_requirements": "0/78 verified",
+    "system_end_to_end": "0/8",
+    "no_production_data": true
+  },
+  "limitations": [
+    "candidate source and base dependency audits incomplete; model training provenance not audited",
+    "temporary artifact retention; no final unified source package",
+    "no production security or Android runtime acceptance",
+    "GitHub Actions resource use subject to account quota; no paid resources newly configured"
+  ]
+}
