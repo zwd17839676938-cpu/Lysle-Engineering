@@ -1,0 +1,81 @@
+{
+  "revision": "R10",
+  "baseline": "V1.8.0",
+  "previous": {
+    "intelligence": {
+      "run": 48133195838,
+      "job": 147714601821,
+      "conclusion": "failure",
+      "error": "Upstream llama.cpp CPU Dockerfile web build cannot load ui/lib/mcp/src/index.ts and logo.svg; same-commit resource exists",
+      "source": "https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/.devops/cpu.Dockerfile",
+      "source_blob": "be2602e0f407f589fbbef14fcdacbbd86b416bdc"
+    },
+    "gateway": {
+      "run": 48133506445,
+      "job": 147715708234,
+      "conclusion": "failure",
+      "error": "grpcurl connection refused on 127.0.0.1:51051; logs show Envoy workers, OPA gRPC server, backend started",
+      "scope": "no authorization assertion passed; host publication on internal-only network suspected, not independently isolated"
+    }
+  },
+  "repair": {
+    "commit": "b828f917491b204c594a50e0a3865282c328c240",
+    "intelligence": {
+      "run": 48134579015,
+      "job": 147719496218,
+      "patch": "patches/r10-llama-docker-mcp-copy.patch",
+      "patch_blob": "0ef8f0848ac1b7b01f67bbab126b79b84f6e939d",
+      "observed": [
+        "git apply --check passed",
+        "patch applied",
+        "model SHA256 passed",
+        "merged Compose config passed",
+        "image build running"
+      ],
+      "status": "in_progress",
+      "scope": "same-commit resource copy only; joint startup/chat not yet verified"
+    },
+    "gateway": {
+      "run": 48134578630,
+      "job": 147719496054,
+      "status": "in_progress",
+      "observed": [
+        "source checkout passed",
+        "Go setup passed",
+        "grpcurl installation running"
+      ],
+      "scope": "gateway-only additional bridge, loopback ingress, authorizer/backend remain on internal network with no published ports; policy unchanged; fault test excludes TCP connection-refused/dial errors; actual authorization and bypass protection not yet verified"
+    },
+    "memory": {
+      "source": "https://github.com/Mintplex-Labs/anything-llm/blob/6addb45d6659a573e35d7b33794d2e9e81c7e0ba/server/endpoints/api/workspace/index.js",
+      "chat_handler_blob": "d7dfc9951d4917024ccf318323ebd06b81424875",
+      "test": "read synthetic session history through native API; restart AnythingLLM; read again and compare normalized JSON history",
+      "run": 48134579015,
+      "status": "pending behind joint runtime; conversation persistence only, not long-term semantic recall, governance, cross-device backup or complete memory system"
+    }
+  },
+  "previous_validated": {
+    "native_inference": 48129800292,
+    "standalone_app": 48130934680,
+    "restic": 48124388712,
+    "security_selected_cases": 31
+  },
+  "android": "SDK license consent pending; no new run observed",
+  "acceptance": {
+    "full_requirements": "0/78 verified",
+    "system_end_to_end": "0/8",
+    "no_production_data": true
+  },
+  "runs": {
+    "total": 21,
+    "success": 12,
+    "failure": 7,
+    "in_progress": 2
+  },
+  "limitations": [
+    "no production gateway/Owner identity",
+    "no Android device tests",
+    "source/dependency/license audit and permanent archival incomplete",
+    "existing GitHub Actions use account resources; no new paid service configured"
+  ]
+}
