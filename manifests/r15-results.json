@@ -1,0 +1,94 @@
+{
+  "revision": "R15",
+  "baseline": "V1.8.0",
+  "review": {
+    "r14_pending_tasks_resolved": 2,
+    "new_failures_at_review": 0,
+    "intelligence_security": {
+      "run": 48146020924,
+      "job": 147760087685,
+      "conclusion": "success",
+      "checks": [
+        "four-service Compose runtime",
+        "native model chat",
+        "history restart comparison",
+        "authorized real health endpoint",
+        "anonymous and invalid token denied",
+        "method and route restrictions",
+        "authorizer outage and recovery"
+      ],
+      "scope": "public upstream demo policy; health endpoint only; chat internal, no real Owner login",
+      "artifact": {
+        "id": 16209939773,
+        "digest": "sha256:453434c75e3840f5641cd0cac3b3dcaff89ec06615bf1348761019bad2aee779",
+        "expires": "2026-12-15T20:13:11Z"
+      }
+    },
+    "project_workflow": {
+      "run": 48149695115,
+      "job": 147773149831,
+      "conclusion": "success",
+      "checks": [
+        "native service builds and startup",
+        "Gitea health and anonymous denial",
+        "synthetic project creation",
+        "read-only token rejects write",
+        "native Node-RED flow reads project",
+        "unauthenticated workflow denied"
+      ],
+      "artifact": {
+        "id": 16209829225,
+        "digest": "sha256:6c9ba5da7b0c437e3940f2ca4ab0eb3c6843d2924571c70dff53f59fa96e2bd4",
+        "expires": "2026-12-15T20:09:57Z"
+      }
+    }
+  },
+  "unified": {
+    "commit": "1abddb77264f38da6f0694df8dd329cf40cbd439",
+    "run": 48176286979,
+    "job": 147867055143,
+    "status": "in_progress",
+    "observed": "fixed source checkout, patches, SQLite preparation, model SHA256 and merged Compose validation passed; native images building",
+    "pending": [
+      "same runner six service groups and finite evolution scan",
+      "token revocation",
+      "actual runtime port/network inspection",
+      "stopped application storage backup and restore, recreation and history comparison"
+    ],
+    "scope": "synthetic test; Gitea/Node-RED host loopback processes, not mutually isolated; demo gateway protects health endpoint only; no actual Owner account; temporary restic artifact expires 2026-12-15; no full deployment"
+  },
+  "evolution_candidate": {
+    "commit": "6eab04373ffa084d53a531bf66740906161a1bf7",
+    "run": 48176468442,
+    "job": 147867697626,
+    "conclusion": "success",
+    "candidate": "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8",
+    "release": "v5.0.0",
+    "checks": [
+      "fixed snapshot checkout by existing and candidate versions",
+      "commit and Git tree comparison",
+      "clean worktree and local git extraheader absent",
+      "existing action version reused and tree compared"
+    ],
+    "scope": "CI tool candidate only; current workflows unchanged, no automatic merge, dependency audit not complete, no business application rollback"
+  },
+  "acceptance": {
+    "requirements": "0/78",
+    "end_to_end": "0/8",
+    "partial_evidence": "8/8",
+    "matrix": "docs/R15-system-acceptance.md"
+  },
+  "runs": {
+    "total": 38,
+    "success": 26,
+    "failure": 11,
+    "in_progress": 1
+  },
+  "limitations": [
+    "No complete production system or Owner login/MFA",
+    "No Android SDK consent or target device verification",
+    "Full dependency license and provenance audit and durable archive pending",
+    "No new paid resource configuration; Actions quota applies",
+    "No original application logic or original authorization policy"
+  ]
+}
