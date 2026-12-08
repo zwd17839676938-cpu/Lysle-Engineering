@@ -1,0 +1,82 @@
+{
+  "revision": "R14",
+  "baseline": "V1.8.0",
+  "r13_review": {
+    "intelligence_security": {
+      "run": 48146020924,
+      "job": 147760087685,
+      "status": "in_progress",
+      "observed": "source, patches, SQLite preparation, model SHA256 and merged four-service Compose validation succeeded; native image build in progress; no protected API result"
+    },
+    "evolution": {
+      "run": 48146258420,
+      "conclusion": "success",
+      "scope": "4 workflow files, 18 references, runner candidate discovered; selected public lookup only; no upgrade or deployment"
+    },
+    "project_workflow": {
+      "run": 48146707719,
+      "job": 147762533385,
+      "conclusion": "failure",
+      "observed": "both native builds and Gitea SQLite startup succeeded; anonymous /api/v1/version returned 403; readiness assertion failed, later tests skipped"
+    }
+  },
+  "repairs": {
+    "project": {
+      "commit": "f029c53312841fee006d325ccff25b18b36988eb",
+      "run": 48148377778,
+      "job": 147768486896,
+      "status": "in_progress",
+      "source": "https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/routers/web/healthcheck/check.go",
+      "source_blob": "747d588cb09c0d4fe276e5902676ef41d23e7aa6",
+      "changes": [
+        "native /api/healthz status pass readiness",
+        "explicit anonymous /api/v1/version 403 assertion",
+        "disable SSH authorized keys/principals file writes in disposable configuration"
+      ],
+      "observed": "both builds and configuration preparation passed; health check running"
+    },
+    "isolation": {
+      "initial_run": 48148638964,
+      "initial_job": 147769432616,
+      "initial_failure": "newer upstream BATS suite OpenSSL req -quiet unsupported; no isolation assertions executed",
+      "runtime_version": "4.9.3",
+      "rootless_info": "true",
+      "version_matched_test_commit": "8d2b55ddde1bc81f43d018dfc1ac027c06b26a7f",
+      "version_matched_run": 48149022762,
+      "version_matched_job": 147770758327,
+      "version_matched_failure": "Skopeo containers-storage import unshare operation not permitted in setup; actual isolation assertions not reached",
+      "native_pull_repair": "6f3bca4d32e2e6370dcf53596dfec97e2d303405",
+      "native_pull_run": 48149373935,
+      "status": "in_progress",
+      "scope": "runner installed Podman, matching upstream tests; no host security policy relaxation, no rootful fallback; fixture tag not independently digest-pinned; not production application or Android isolation"
+    },
+    "identity": {
+      "commit": "7a05ebd576f85cf0a36256b6adf61961c0843229",
+      "run": 48149243876,
+      "job": 147771550798,
+      "status": "in_progress",
+      "source": "authelia/authelia@2c2e5980c5acfbf9dd68583c5194876f8f3fcca3",
+      "scope": "8 selected upstream top-level file-backed tests incl password acceptance/rejection, nonexistent user, password update persistence, file access and database reload failure/atomic replacement. Synthetic accounts; not actual Owner identity, MFA or full session revocation."
+    }
+  },
+  "acceptance": {
+    "full_requirements": "0/78 verified",
+    "system_end_to_end": "0/8",
+    "matrix": "docs/R14-system-acceptance.md",
+    "no_production_data": true
+  },
+  "android": "SDK license consent pending",
+  "runs": {
+    "total": 35,
+    "success": 21,
+    "failure": 10,
+    "in_progress": 4
+  },
+  "limitations": [
+    "No three-core simultaneous deployment, no full eight-center runtime",
+    "No real Owner account, key or protected chat test",
+    "No complete source/dependency compliance, immutable archive or Android test",
+    "Historical failures retained, no security settings lowered to pass tests",
+    "No new paid services configured; hosted Actions resource quota applies"
+  ]
+}
