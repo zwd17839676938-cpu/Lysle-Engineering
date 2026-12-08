@@ -1,0 +1,43 @@
+# Upstream build procedure: https://github.com/restic/restic/blob/f6b8187e1065245e3fb86c652e5aae0cb7880dde/doc/020_installation.rst
+# Action configuration: https://github.com/actions/setup-go/blob/40f1582b2485089dde7abd97c1529aa768e1baff/README.md
+name: R3 restic native build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r3-restic-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout pinned restic
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: restic/restic
+          ref: f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          path: restic
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: restic/go.mod
+          cache: false
+      - name: Build using upstream procedure
+        working-directory: restic
+        run: go run build.go
+      - name: Verify native binary version
+        working-directory: restic
+        run: ./restic version
+      - name: Archive Linux candidate binary and root license
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r3-restic-linux-candidate
+          path: |
+            restic/restic
+            restic/LICENSE
+          if-no-files-found: error
+          retention-days: 7
