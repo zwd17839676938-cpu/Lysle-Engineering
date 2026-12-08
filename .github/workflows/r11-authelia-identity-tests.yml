@@ -1,0 +1,36 @@
+# Reuse native upstream Go tests, no original authentication logic.
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/handlers/handler_authz_impl_extauthz_test.go
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/handlers/handler_admin_session_elevation_test.go
+# https://github.com/authelia/authelia/blob/2c2e5980c5acfbf9dd68583c5194876f8f3fcca3/internal/authentication/cached_user_provider_invalidate_test.go
+name: R11 Authelia identity authorization regressions
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r11-authelia-identity-tests.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout pinned identity source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: authelia/authelia
+          ref: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          path: authelia
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: authelia/go.mod
+          cache: false
+      - name: Run existing external authorization and session elevation tests
+        working-directory: authelia
+        run: go test -v ./internal/handlers -run '^(TestRunExtAuthzAuthzSuite|TestHandleAuthzGetObjectExtAuthz|TestAdminSessionElevation(GET|POST|PUT|DELETE))$' -count=1
+      - name: Run existing user invalidation tests
+        working-directory: authelia
+        run: go test -v ./internal/authentication -run '^(TestCachedUserProviderShouldInvalidateWhenTheUserIsNotFound|TestCachedUserProviderShouldNotCacheReadWhichOverlapsAnInvalidation|TestCachedUserProviderShouldNotJoinFetchStartedBeforeGroupMutation)$' -count=1
