@@ -6,7 +6,7 @@
 # https://github.com/node-red/node-red/blob/f613ba109eff360a1c8f8cb9add7b39531c75f12/test/nodes/core/network/21-httprequest_spec.js
 # https://cookbook.nodered.org/http/create-an-http-endpoint
 # https://cookbook.nodered.org/http/include-data-from-another-flow
-name: R13 project and workflow read-only integration
+name: R14 project and workflow read-only integration
 on:
   workflow_dispatch:
   push:
@@ -76,7 +76,10 @@ jobs:
         working-directory: gitea
         run: |
           ./gitea web --config "$PWD/r13-app.ini" > r13-gitea.log 2>&1 &
-          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:3002/api/v1/version | jq -e '.version | strings | length > 0'
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+      - name: Confirm protected version endpoint denies anonymous access
+        run: |
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/api/v1/version)" = 403
       - name: Start fixed native workflow with admin editor disabled
         working-directory: node-red
         run: |
