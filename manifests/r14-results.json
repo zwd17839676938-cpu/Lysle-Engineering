@@ -25,7 +25,7 @@
       "commit": "f029c53312841fee006d325ccff25b18b36988eb",
       "run": 48148377778,
       "job": 147768486896,
-      "status": "in_progress",
+      "status": "second_repair_in_progress",
       "source": "https://github.com/go-gitea/gitea/blob/2e315998d3ea05cdb674568ec7eb96871a1c709e/routers/web/healthcheck/check.go",
       "source_blob": "747d588cb09c0d4fe276e5902676ef41d23e7aa6",
       "changes": [
@@ -33,7 +33,23 @@
         "explicit anonymous /api/v1/version 403 assertion",
         "disable SSH authorized keys/principals file writes in disposable configuration"
       ],
-      "observed": "both builds and configuration preparation passed; health check running"
+      "observed": "both builds and configuration preparation passed; health check running",
+      "first_repair_result": {
+        "run": 48148377778,
+        "conclusion": "failure",
+        "passed": [
+          "/api/healthz returned pass",
+          "anonymous version request returned 403",
+          "Node-RED fixed runtime started"
+        ],
+        "failure": "POST /api/v1/user/projects 403 at tokenRequiresScopes; parent /user scope missing"
+      },
+      "second_repair": {
+        "commit": "384c8b32b169e77892952ecfe69647151eb15e22",
+        "run": 48149695115,
+        "status": "in_progress",
+        "scope": "synthetic write token write:issue,write:user; read token read:issue,read:user; assert read token POST returns 403; native fixed workflow still pending"
+      }
     },
     "isolation": {
       "initial_run": 48148638964,
@@ -47,16 +63,30 @@
       "version_matched_failure": "Skopeo containers-storage import unshare operation not permitted in setup; actual isolation assertions not reached",
       "native_pull_repair": "6f3bca4d32e2e6370dcf53596dfec97e2d303405",
       "native_pull_run": 48149373935,
-      "status": "in_progress",
-      "scope": "runner installed Podman, matching upstream tests; no host security policy relaxation, no rootful fallback; fixture tag not independently digest-pinned; not production application or Android isolation"
+      "status": "success",
+      "scope": "runner installed Podman, matching upstream tests; no host security policy relaxation, no rootful fallback; fixture tag not independently digest-pinned; not production application or Android isolation",
+      "native_pull_result": {
+        "run": 48149373935,
+        "job": 147772013447,
+        "conclusion": "success",
+        "fixture_observed_digest": "sha256:c782d03c968791b10300fb15478f7555be560329c5182ea27cba5fc299c98911",
+        "passed": [
+          "podman create --security-opt",
+          "podman inspect list networks",
+          "podman run read-only from containers.conf"
+        ],
+        "scope": "runner installed Podman 4.9.3 rootless, version-matched upstream tests; no production app isolation or Android acceptance"
+      }
     },
     "identity": {
       "commit": "7a05ebd576f85cf0a36256b6adf61961c0843229",
       "run": 48149243876,
       "job": 147771550798,
-      "status": "in_progress",
+      "status": "success",
       "source": "authelia/authelia@2c2e5980c5acfbf9dd68583c5194876f8f3fcca3",
-      "scope": "8 selected upstream top-level file-backed tests incl password acceptance/rejection, nonexistent user, password update persistence, file access and database reload failure/atomic replacement. Synthetic accounts; not actual Owner identity, MFA or full session revocation."
+      "scope": "8 selected upstream top-level file-backed tests incl password acceptance/rejection, nonexistent user, password update persistence, file access and database reload failure/atomic replacement. Synthetic accounts; not actual Owner identity, MFA or full session revocation.",
+      "top_level_tests_passed": 8,
+      "nested_subtests_passed": 6
     }
   },
   "acceptance": {
@@ -67,10 +97,10 @@
   },
   "android": "SDK license consent pending",
   "runs": {
-    "total": 35,
-    "success": 21,
-    "failure": 10,
-    "in_progress": 4
+    "total": 36,
+    "success": 23,
+    "failure": 11,
+    "in_progress": 2
   },
   "limitations": [
     "No three-core simultaneous deployment, no full eight-center runtime",
