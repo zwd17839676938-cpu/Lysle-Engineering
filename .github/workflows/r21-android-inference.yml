@@ -1,0 +1,229 @@
+# R20 runtime smoke test of already-built R18 debug candidate.
+# Android SDK tools: https://developer.android.com/tools/sdkmanager
+# Emulator CLI: https://developer.android.com/studio/run/emulator-commandline
+# Prior Owner consent 2026-12-08 applies to Android SDK; never auto-accept additional terms.
+name: R21 Android native offline inference
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['R21 Android constrained emulator installation and offline launch']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch previously verified APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r18-upstream-llama-android-restricted-debug-sample
+          run-id: 48187966113
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify unchanged APK before installation
+        run: |
+          apk="$(find candidate -type f -name '*.apk' -print -quit)"
+          expected="$(awk 'NR==1 {print $1}' "$(find candidate -type f -name r18-apk-sha256.txt -print -quit)")"
+          test "$(sha256sum "$apk" | awk '{print $1}')" = "$expected"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$signer" verify --verbose "$apk"
+          mkdir -p evidence
+          printf '%s\n' "$expected" > evidence/apk-sha256.txt
+      - name: Inspect emulator prerequisites and install only already-licensed SDK packages
+        run: |
+          test -c /dev/kvm
+          # Grant only the current Runner user access to this disposable VM device, no broad chmod.
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdk="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$sdk"
+          # No sdkmanager --licenses, no yes pipe, no new license acceptance.
+          "$sdk" --install "platform-tools" "emulator" "system-images;android-33;default;x86_64" </dev/null
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -f "$ANDROID_HOME/system-images/android-33/default/x86_64/system.img"
+          "$sdk" --list_installed > evidence/sdk-installed.txt
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Reclaim unused SDK package storage on disposable runner
+        run: |
+          sdk="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$sdk"
+          "$sdk" --list_installed > evidence/sdk-before-cleanup.txt
+          df -h "$RUNNER_TEMP"
+          # Only unused NDK, CMake and unrelated emulator system images are removed.
+          # The verified APK is not rebuilt; retain platform-tools, build-tools, emulator and API33 image.
+          mapfile -t unused < <(awk -F'|' '{gsub(/^[[:space:]]+|[[:space:]]+$/,"",$1); if ($1 ~ /^(ndk|cmake);/ || ($1 ~ /^system-images;/ && $1 != "system-images;android-33;default;x86_64")) print $1}' evidence/sdk-before-cleanup.txt)
+          for package in "${unused[@]}"; do
+            printf 'Removing unused hosted SDK package: %s\n' "$package"
+            "$sdk" --uninstall "$package"
+          done
+          "$sdk" --list_installed > evidence/sdk-after-cleanup.txt
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -f "$ANDROID_HOME/system-images/android-33/default/x86_64/system.img"
+          df -h "$RUNNER_TEMP" | tee evidence/reclaimed-disk.txt
+          # Actual emulator logs require at least 7372.80 MB, independent of partition option.
+          free_mb="$(df -Pm "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          test "$free_mb" -ge 9000
+      - name: Boot disposable AOSP API 33 emulator
+        run: |
+          avd="$(command -v avdmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -print -quit)"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/r20-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | "$avd" create avd --force --name lysle-r20-test --package "system-images;android-33;default;x86_64" --path "$ANDROID_AVD_HOME/lysle-r20-test.avd"
+          test -s "$ANDROID_AVD_HOME/lysle-r20-test.ini"
+          test -s "$ANDROID_AVD_HOME/lysle-r20-test.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx lysle-r20-test
+          # R20 failed before boot: default userdata needed 7372.80 MB, only 7154.94 MB free.
+          # Native emulator -partition-size option; disposable test data only.
+          df -h "$ANDROID_AVD_HOME" | tee evidence/avd-disk-before.txt
+          free_mb="$(df -Pm "$ANDROID_AVD_HOME" | awk 'NR==2 {print $4}')"
+          test "$free_mb" -ge 9000
+          config="$ANDROID_AVD_HOME/lysle-r20-test.avd/config.ini"
+          sed -i '/^disk.dataPartition.size[[:space:]]*=/d' "$config"
+          printf '\ndisk.dataPartition.size=2048M\n' >> "$config"
+          grep -Fx 'disk.dataPartition.size=2048M' "$config"
+          "$ANDROID_HOME/emulator/emulator" -avd lysle-r20-test -port 5554 -partition-size 2048 -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/r20-emulator.log" 2>&1 &
+          pid=$!
+          echo "$pid" > "$RUNNER_TEMP/r21-emulator.pid"
+          "$ANDROID_HOME/platform-tools/adb" start-server
+          for i in $(seq 1 120); do
+            if ! kill -0 "$pid" 2>/dev/null; then tail -n 100 "$RUNNER_TEMP/r20-emulator.log"; exit 1; fi
+            if "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 get-state 2>/dev/null | grep -Fx device; then break; fi
+            sleep 3
+          done
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 get-state | grep -Fx device
+          for i in $(seq 1 90); do
+            if test "$("$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
+            sleep 3
+          done
+          test "$("$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$("$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 33
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop ro.product.cpu.abi | tee evidence/emulator-abi.txt
+          grep -Fx x86_64 evidence/emulator-abi.txt
+      - name: Install unchanged APK and launch with emulator network disabled
+        run: |
+          apk="$(find candidate -type f -name '*.apk' -print -quit)"
+          device=("$ANDROID_HOME/platform-tools/adb" -s emulator-5554)
+          "${device[@]}" shell cmd connectivity airplane-mode enable
+          "${device[@]}" shell svc wifi disable
+          "${device[@]}" shell svc data disable
+          test "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          "${device[@]}" install "$apk" | tee evidence/install.txt
+          grep -F Success evidence/install.txt
+          pkg=com.example.llama.aichat
+          activity="$("${device[@]}" shell cmd package resolve-activity --brief "$pkg" | tr -d '\r' | tail -n1)"
+          printf '%s\n' "$activity" | grep -F "$pkg/"
+          "${device[@]}" logcat -c
+          "${device[@]}" shell am start -W -n "$activity" | tee evidence/launch.txt
+          grep -F 'Status: ok' evidence/launch.txt
+          sleep 10
+          "${device[@]}" shell pidof "$pkg" | grep -E '[0-9]+'
+          "${device[@]}" logcat -d -b crash > evidence/crash-buffer.txt
+          if grep -F "$pkg" evidence/crash-buffer.txt; then exit 1; fi
+          "${device[@]}" shell dumpsys activity activities | grep -F "$pkg" > evidence/activity.txt
+          echo "AOSP emulator install and activity launch passed. No model inference or physical-device validation."
+      # Test orchestration only. The existing pinned MainActivity.kt opens a GGUF via Android's OpenDocument contract,
+      # enables user_input after loading, and writes model tokens to the native msg_content views.
+      # https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/examples/llama.android/app/src/main/java/com/example/llama/MainActivity.kt
+      - name: Transfer the same verified public test GGUF over ADB without guest networking
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Qwen3-0.6B-Q4_0.gguf" https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf
+          echo "da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  $RUNNER_TEMP/Qwen3-0.6B-Q4_0.gguf" | sha256sum --check
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" -s emulator-5554 shell mkdir -p /sdcard/Download
+          "$adb" -s emulator-5554 push "$RUNNER_TEMP/Qwen3-0.6B-Q4_0.gguf" /sdcard/Download/Qwen3-0.6B-Q4_0.gguf
+          "$adb" -s emulator-5554 shell sha256sum /sdcard/Download/Qwen3-0.6B-Q4_0.gguf | tee evidence/model-device-sha256.txt
+          grep -F da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4 evidence/model-device-sha256.txt
+          "$adb" -s emulator-5554 shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Qwen3-0.6B-Q4_0.gguf || true
+      - name: Exercise original file picker and native chat UI without changing the APK
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, time, xml.etree.ElementTree as ET
+          from pathlib import Path
+          adb=[os.environ["ANDROID_HOME"]+"/platform-tools/adb","-s","emulator-5554"]
+          def call(*args, timeout=30):
+              return subprocess.check_output(adb+list(args),timeout=timeout,text=True)
+          def nodes():
+              call("shell","uiautomator","dump","/sdcard/r21-ui.xml",timeout=30)
+              xml=call("shell","cat","/sdcard/r21-ui.xml")
+              Path("evidence/last-ui.xml").write_text(xml)
+              return list(ET.fromstring(xml).iter("node"))
+          def wait(predicate, seconds=90):
+              end=time.monotonic()+seconds
+              while time.monotonic()<end:
+                  try:
+                      found=predicate(nodes())
+                      if found is not None and found is not False:
+                          return found
+                  except (subprocess.SubprocessError,ET.ParseError):
+                      pass
+                  time.sleep(2)
+              raise AssertionError("Expected native UI state not reached; see last-ui.xml")
+          def find_id(items,name):
+              return next((n for n in items if n.get("resource-id","").endswith(":id/"+name)),None)
+          def tap(n):
+              x1,y1,x2,y2=map(int,re.findall(r"\d+",n.attrib["bounds"]))
+              assert x2>x1 and y2>y1
+              call("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+          def label(items,value):
+              return next((n for n in items if n.get("text")==value or n.get("content-desc")==value),None)
+          call("shell","wm","dismiss-keyguard")
+          call("shell","input","keyevent","KEYCODE_WAKEUP")
+          tap(wait(lambda ns:find_id(ns,"fab")))
+          # AOSP documents UI, English test fixture. Native OpenDocument, no file-provider bypass.
+          tap(wait(lambda ns:next((n for n in ns if n.get("content-desc") in ("Show roots","Open navigation drawer")),None),60))
+          tap(wait(lambda ns:label(ns,"Downloads")))
+          tap(wait(lambda ns:label(ns,"Qwen3-0.6B-Q4_0.gguf"),120))
+          def ready(ns):
+              n=find_id(ns,"user_input")
+              return n if n is not None and n.get("enabled")=="true" else None
+          tap(wait(ready,300))
+          prompt="Say hello in one short word. /no_think"
+          call("shell","input","text",prompt.replace(" ","%s"))
+          call("shell","input","keyevent","4")
+          tap(wait(lambda ns:find_id(ns,"fab")))
+          def response(ns):
+              messages=[n.get("text","").strip() for n in ns if n.get("resource-id","").endswith(":id/msg_content")]
+              if not any(prompt==m for m in messages): return None
+              answer=[m for m in messages if m and m!=prompt]
+              return answer[0] if answer else None
+          answer=wait(response,300)
+          Path("evidence/assistant-response.txt").write_text(answer+"\n")
+          print("Original native UI rendered a nonempty distinct model response:",answer)
+          assert call("shell","settings","get","global","airplane_mode_on").strip()=="1"
+          assert call("shell","pidof","com.example.llama.aichat").strip()
+          with open("evidence/inference-screen.png","wb") as out:
+              subprocess.run(adb+["exec-out","screencap","-p"],stdout=out,check=True,timeout=30)
+          PY
+      - name: Verify native inference did not crash the sample
+        run: |
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 logcat -d -b crash > evidence/inference-crash-buffer.txt
+          if grep -F com.example.llama.aichat evidence/inference-crash-buffer.txt; then exit 1; fi
+          test -s evidence/assistant-response.txt
+      - name: Preserve emulator startup diagnostics
+        if: always()
+        run: |
+          mkdir -p evidence
+          if test -f "$RUNNER_TEMP/r20-emulator.log"; then cp "$RUNNER_TEMP/r20-emulator.log" evidence/emulator.log; fi
+          df -h > evidence/disk-final.txt
+      - name: Archive runtime evidence if available
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r21-android-inference-evidence
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable emulator
+        if: always()
+        run: |
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true
+          tail -n 80 "$RUNNER_TEMP/r20-emulator.log" || true
