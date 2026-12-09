@@ -1,0 +1,188 @@
+# R24 local enrollment candidate and exact missing submodule recovery.
+name: R24 native single-Owner profile and fixed submodule archive
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r24-owner-and-submodules.yml'
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned native identity source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: authelia/authelia
+          ref: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          path: authelia
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: authelia/go.mod
+          cache: false
+      - name: Build native upstream API development binary without debugger
+        working-directory: authelia
+        run: |
+          grep -F 'go build -tags=dev' internal/suites/example/compose/authelia/resources/air.toml
+          go build -tags=dev -o "$RUNNER_TEMP/r18-authelia" ./cmd/authelia
+          "$RUNNER_TEMP/r18-authelia" --version
+      - name: Prepare local profile with disposable secrets and synthetic identities only
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r24-owner"
+          mkdir -m 700 "$dir"
+          bin="$RUNNER_TEMP/r18-authelia"
+          sed "s|/srv/lysle-owner|$dir|g" engineering/integrations/security/r24-owner-local/configuration.yml > "$dir/configuration.yml"
+          openssl rand -hex 32 > "$dir/storage-key"
+          openssl rand -hex 32 > "$dir/session-key"
+          openssl rand -hex 32 > "$dir/jwt-key"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=login.example.com' -addext 'subjectAltName=DNS:login.example.com' -keyout "$dir/tls.key" -out "$dir/tls.crt"
+          printf '%s\n' 'users:' > "$dir/users.yml"
+          for name in owner probe; do
+            pw="$(openssl rand -hex 24)"
+            echo "::add-mask::$pw"
+            printf '%s' "$pw" > "$dir/$name.password"
+            digest="$("$bin" crypto hash generate argon2 --password "$pw" | sed -n 's/^Digest: //p')"
+            test -n "$digest"
+            printf '%s\n' "$digest" | grep -q '^\$argon2id\$'
+            echo "::add-mask::$digest"
+            # probe deliberately shares group to test exact username AND group, never present in real user database.
+            printf '  %s:\n    displayname: "%s synthetic test"\n    email: "%s@example.invalid"\n    password: "%s"\n    groups: ["lysle-owner"]\n' "$name" "$name" "$name" "$digest" >> "$dir/users.yml"
+          done
+          chmod 600 "$dir"/*.password "$dir/users.yml" "$dir/"*-key "$dir/tls.key"
+      - name: Validate native configuration and start loopback identity service
+        run: |
+          dir="$RUNNER_TEMP/r24-owner"
+          bin="$RUNNER_TEMP/r18-authelia"
+          export AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE="$dir/storage-key" AUTHELIA_SESSION_SECRET_FILE="$dir/session-key" AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE="$dir/jwt-key"
+          "$bin" config validate --config "$dir/configuration.yml"
+          "$bin" --config "$dir/configuration.yml" > "$dir/service.log" 2>&1 &
+          echo $! > "$dir/pid"
+          curl -fsS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --retry 30 --retry-all-errors --retry-delay 2 https://login.example.com:9091/api/health | jq -e '.status=="OK"'
+          ss -ltn | grep -F '127.0.0.1:9091'
+      - name: Exercise native MFA and exact Owner identity boundary
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r24-owner"
+          bin="$RUNNER_TEMP/r18-authelia"
+          export AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE="$dir/storage-key" AUTHELIA_SESSION_SECRET_FILE="$dir/session-key" AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE="$dir/jwt-key"
+          root=https://login.example.com:9091
+          base=(curl -fsS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15)
+          auth=(curl -sS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15 -H 'X-Forwarded-Method: GET' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Host: admin.example.com' -H 'X-Forwarded-URI: /' -H 'Accept: text/html; charset=utf8')
+          for name in owner probe; do
+            seed="$(openssl rand 20 | base32 -w0)"
+            echo "::add-mask::$seed"
+            "$bin" storage user totp generate "$name" --config "$dir/configuration.yml" --secret "$seed" --algorithm SHA1 --period 30 --digits 6 > "$dir/$name.provision.private" 2>&1
+            jar="$dir/$name.cookies"
+            pw="$(cat "$dir/$name.password")"
+            payload="$(jq -nc --arg u "$name" --arg p "$pw" '{username:$u,password:$p,keepMeLoggedIn:false}')"
+            "${base[@]}" -c "$jar" -H 'Content-Type: application/json' -X POST "$root/api/firstfactor" -d "$payload" | jq -e '.status=="OK"'
+            "${base[@]}" -b "$jar" -c "$jar" "$root/api/state" | jq -e --arg u "$name" '.status=="OK" and .data.username==$u and .data.authentication_level==1'
+            status="$("${auth[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+            printf '%s\n' "$status" | grep -Ex '302|401|403'
+            csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+            test -n "$csrf"
+            echo "::add-mask::$csrf"
+            # Independent synthetic TOTP fixture only; native server performs authentication.
+            token="$(SEED="$seed" python3 - <<'PY'
+          import base64, hashlib, hmac, os, struct, time
+          key=base64.b32decode(os.environ["SEED"])
+          d=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+          print(f"{(int.from_bytes(d[d[-1]&15:(d[-1]&15)+4],'big')&0x7fffffff)%1000000:06d}")
+          PY
+            )"
+            echo "::add-mask::$token"
+            payload="$(jq -nc --arg token "$token" '{token:$token}')"
+            "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$root/api/secondfactor/totp" -d "$payload" | jq -e '.status=="OK"'
+            unset token seed payload pw
+            "${base[@]}" -b "$jar" -c "$jar" "$root/api/state" | jq -e --arg u "$name" '.status=="OK" and .data.username==$u and .data.authentication_level==2'
+            status="$("${auth[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+            if test "$name" = owner; then
+              test "$status" = 200
+            else
+              printf '%s\n' "$status" | grep -Ex '302|401|403'
+            fi
+            printf '%s: native MFA complete, protected route status %s\n' "$name" "$status"
+            "$bin" storage user totp delete "$name" --config "$dir/configuration.yml" > "$dir/$name.delete.private" 2>&1
+          done
+          mkdir -p evidence
+          printf '%s\n' 'Synthetic owner and same-group probe both completed native MFA; only exact Owner permitted; real Owner not enrolled.' > evidence/owner-boundary.txt
+      - name: Archive only sanitized synthetic boundary evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r24-single-owner-boundary-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop native identity service and remove private temporary fixtures
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/r24-owner"
+          if test -f "$dir/pid"; then kill -TERM "$(cat "$dir/pid")" || true; fi
+          rm -rf -- "$dir"
+  submodules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch fixed parent source without persistent credentials or implicit submodule checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: upstream
+          persist-credentials: false
+      - name: Verify native parent gitlinks and exact declared public source URLs
+        working-directory: upstream
+        run: |
+          test "$(git rev-parse HEAD)" = 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          test "$(git config -f .gitmodules --get submodule.browser-extension.url)" = https://github.com/Mintplex-Labs/anythingllm-extension.git
+          test "$(git config -f .gitmodules --get submodule.embed.url)" = https://github.com/Mintplex-Labs/anythingllm-embed.git
+          test "$(git config -f .gitmodules --get submodule.browser-extension.path)" = browser-extension
+          test "$(git config -f .gitmodules --get submodule.embed.path)" = embed
+          mkdir -p ../archive
+          git ls-tree HEAD -- browser-extension embed | tee ../archive/parent-gitlinks.txt
+          test "$(grep -c '^160000 commit ' ../archive/parent-gitlinks.txt)" = 2
+          git -c credential.helper= -c protocol.file.allow=never submodule update --init --depth 1 -- browser-extension embed
+      - name: Verify exact submodule commits and root license before archiving
+        working-directory: upstream
+        run: |
+          set -o pipefail
+          for name in browser-extension embed; do
+            expected="$(git ls-tree HEAD -- "$name" | awk '{print $3}')"
+            test "$(git -C "$name" rev-parse HEAD)" = "$expected"
+            test -z "$(git -C "$name" status --porcelain)"
+            test -s "$name/LICENSE"
+            grep -i 'MIT License' "$name/LICENSE"
+            grep -F 'Permission is hereby granted' "$name/LICENSE"
+            mkdir -p "../archive/$name"
+            printf '%s\n' "$expected" > "../archive/$name/commit.txt"
+            git -C "$name" rev-parse HEAD^{tree} > "../archive/$name/tree.txt"
+            git -C "$name" ls-tree -r HEAD | awk '$1=="160000"' > "../archive/$name/nested-gitlinks.txt"
+            git -C "$name" grep -Il '^version https://git-lfs.github.com/spec/v1$' HEAD -- > "../archive/$name/lfs-pointer-paths.txt" || test "$?" -eq 1
+            cp "$name/LICENSE" "../archive/$name/LICENSE"
+            git -C "$name" archive --format=tar --prefix="$name/" HEAD | gzip -n > "../archive/$name.tar.gz"
+            gzip -t "../archive/$name.tar.gz"
+          done
+          cd ../archive
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/r24-submodule-sha256
+          mv /tmp/r24-submodule-sha256 SHA256SUMS
+          sha256sum --check SHA256SUMS
+          echo 'Both exact parent gitlink source snapshots archived; full dependencies and nested inventories remain separate.'
+      - name: Archive supplemental fixed source snapshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r24-anythingllm-submodule-source-candidate
+          path: archive
+          if-no-files-found: error
+          retention-days: 7
