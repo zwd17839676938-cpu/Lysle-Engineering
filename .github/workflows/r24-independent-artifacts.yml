@@ -1,0 +1,123 @@
+# R24 independent artifact validation; no new SDK license acceptance, no production deployment.
+# Native Android alignment checks: https://developer.android.com/guide/practices/page-sizes
+name: R24 independent source archive and Android device compatibility checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r24-independent-artifacts.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact successful R23 source archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r23-source-resource-candidate
+          run-id: 48373824964
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify all archived file hashes and nine source identities
+        working-directory: candidate
+        run: |
+          set -o pipefail
+          sha256sum --strict --check SHA256SUMS
+          test "$(wc -l < provenance/source-pins.tsv)" = 9
+          test "$(find sources -name '*.tar.gz' -type f | wc -l)" = 9
+          cat > /tmp/r24-expected-pins <<'PINS'
+          anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          llamacpp ggml-org/llama.cpp 0a59041a37667478c8dd35f5b37ed264455372ef
+          authelia authelia/authelia 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          gitea go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e
+          nodered node-red/node-red f613ba109eff360a1c8f8cb9add7b39531c75f12
+          restic restic/restic f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          opa open-policy-agent/opa c8bb7436f4764cda5218d8ef502e567809de984d
+          opa-envoy open-policy-agent/opa-envoy-plugin 8bda54761dbbdca06488ebefc49be98f95e5e4e7
+          envoy envoyproxy/envoy fd6e88216085390a852072ebc946596250e04175
+          PINS
+          cmp /tmp/r24-expected-pins provenance/source-pins.tsv
+          mkdir -p ../evidence
+          printf 'component\tgitlinks\tlfs_pointers\tlock_files\n' > ../evidence/source-coverage.tsv
+          while read -r name upstream commit; do
+            meta="provenance/$name"
+            printf '%s %s\n' "$upstream" "$commit" | cmp - "$meta/source.txt"
+            git_tree="$(cat "$meta/tree.txt")"
+            printf '%s\n' "$git_tree" | grep -Ex '[0-9a-f]{40}'
+            gzip -t "sources/$name.tar.gz"
+            tar -tzf "sources/$name.tar.gz" | cmp - "$meta/archive-paths.txt"
+            test -s "$meta/license-paths.txt"
+            test "$(find "$meta/licenses" -type f | wc -l)" -gt 0
+            printf '%s\t%s\t%s\t%s\n' "$name" "$(wc -l < "$meta/unmaterialized-gitlinks.txt")" "$(wc -l < "$meta/lfs-pointer-paths.txt")" "$(wc -l < "$meta/lock-paths.txt")" >> ../evidence/source-coverage.tsv
+          done < provenance/source-pins.tsv
+          test "$(cat provenance/engineering-commit.txt)" = 635e0a7c60924097383b1d71cbfa987b1a252c86
+          gzip -t engineering.tar.gz
+          tar -tzf engineering.tar.gz > ../evidence/engineering-paths.txt
+          grep -Fx 'engineering/.github/workflows/r23-source-archive.yml' ../evidence/engineering-paths.txt
+          cp SHA256SUMS provenance/source-pins.tsv provenance/engineering-commit.txt ../evidence/
+          cat ../evidence/source-coverage.tsv
+          echo 'Independent transfer, integrity and inventory verification passed; not complete dependencies or license approval.'
+      - name: Archive independent source integrity evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r24-independent-source-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch original verified R18 debug APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r18-upstream-llama-android-restricted-debug-sample
+          run-id: 48187966113
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify original APK checksum and native Android signature
+        run: |
+          mkdir -p evidence
+          apk="$(find candidate -type f -name '*.apk' -print -quit)"
+          test -s "$apk"
+          echo "0373ac6b940fd5f2829352fb9576f2feefb3c1a35a6a0be1732c7fc8bd63a791  $apk" | sha256sum --check
+          sha256sum "$apk" > evidence/apk-sha256.txt
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$signer" verify --verbose --print-certs "$apk" > evidence/apk-signature.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' evidence/apk-signature.txt
+      - name: Check native library 16 KiB ELF and packaged ZIP alignment without modifying APK
+        run: |
+          apk="$(find candidate -type f -name '*.apk' -print -quit)"
+          zipalign="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          test -x "$zipalign"
+          "$zipalign" -c -P 16 -v 4 "$apk" > evidence/zipalign-16k.txt
+          grep -F 'Verification successful' evidence/zipalign-16k.txt
+          mkdir -p native
+          unzip -q "$apk" 'lib/arm64-v8a/*.so' 'lib/x86_64/*.so' -d native
+          printf 'library\tload_segment_alignment\n' > evidence/elf-alignment.tsv
+          for abi in arm64-v8a x86_64; do
+            test -d "native/lib/$abi"
+            while IFS= read -r -d '' lib; do
+              mapfile -t aligns < <(readelf -lW "$lib" | awk '$1=="LOAD"{print $NF}')
+              test "${#aligns[@]}" -gt 0
+              for align in "${aligns[@]}"; do
+                printf '%s\t%s\n' "$lib" "$align" >> evidence/elf-alignment.tsv
+                test "$((align))" -ge 16384
+              done
+            done < <(find "native/lib/$abi" -type f -name '*.so' -print0)
+          done
+          cat evidence/elf-alignment.tsv
+          sha256sum --check evidence/apk-sha256.txt
+          echo 'Original APK 16 KiB static ZIP and ELF alignment verified; physical device and runtime page-size behavior not tested.'
+      - name: Archive Android compatibility evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r24-android-device-compatibility-evidence
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
