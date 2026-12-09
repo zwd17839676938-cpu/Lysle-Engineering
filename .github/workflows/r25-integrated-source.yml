@@ -1,0 +1,83 @@
+# R25 intermediate source assembly, not final complete product or license decision.
+name: R25 integrated fixed source archive and model manifest
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r25-integrated-source.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Retrieve verified nine parent archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r23-source-resource-candidate
+          run-id: 48373824964
+          github-token: ${{ github.token }}
+          path: parents
+      - name: Retrieve verified fixed submodule archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r24-anythingllm-submodule-source-candidate
+          run-id: 48388353078
+          github-token: ${{ github.token }}
+          path: submodules
+      - name: Reverify both source sets and reconstruct native AnythingLLM source tree
+        run: |
+          set -o pipefail
+          (cd parents; sha256sum --strict --check SHA256SUMS)
+          (cd submodules; sha256sum --strict --check SHA256SUMS)
+          mkdir -p assembled/sources assembled/provenance
+          cp parents/sources/*.tar.gz assembled/sources/
+          cp -a parents/provenance assembled/provenance/parents
+          cp -a submodules assembled/provenance/submodules
+          mkdir reconstructed
+          tar -xzf parents/sources/anythingllm.tar.gz -C reconstructed --no-same-owner --no-same-permissions
+          for name in browser-extension embed; do
+            expected="$(awk -v path="$name" '$4==path {print $3}' submodules/parent-gitlinks.txt)"
+            test -n "$expected"
+            test "$(cat "submodules/$name/commit.txt")" = "$expected"
+            test -z "$(find "reconstructed/anythingllm/$name" -mindepth 1 -print -quit)"
+            tar -xzf "submodules/$name.tar.gz" -C reconstructed/anythingllm --no-same-owner --no-same-permissions
+            test -s "reconstructed/anythingllm/$name/LICENSE"
+            test -s "reconstructed/anythingllm/$name/package.json"
+            test ! -s "submodules/$name/nested-gitlinks.txt"
+            test ! -s "submodules/$name/lfs-pointer-paths.txt"
+          done
+          tar -czf assembled/sources/anythingllm-with-pinned-submodules.tar.gz -C reconstructed anythingllm
+          gzip -t assembled/sources/anythingllm-with-pinned-submodules.tar.gz
+          tar -tzf assembled/sources/anythingllm-with-pinned-submodules.tar.gz > assembled/provenance/reconstructed-paths.txt
+          grep -Fx anythingllm/browser-extension/LICENSE assembled/provenance/reconstructed-paths.txt
+          grep -Fx anythingllm/embed/LICENSE assembled/provenance/reconstructed-paths.txt
+          git -C engineering rev-parse HEAD > assembled/provenance/engineering-commit.txt
+          git -C engineering archive --format=tar --prefix=engineering/ HEAD | gzip -n > assembled/engineering.tar.gz
+      - name: Record pinned model acquisition manifest without including model weights
+        run: |
+          cat > assembled/provenance/models.tsv <<'MODELS'
+          Qwen3-0.6B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4
+          model_quantized.onnx https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/cb3d680149bf9a3209564e1b27ab3bb355b65707/onnx/model_quantized.onnx afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1
+          MODELS
+          printf '%s\n' 'Intermediate engineering asset only. Parent snapshots, reconstructed AnythingLLM, source inventories, current configuration and model acquisition references. No complete dependency closure, model weights, binary provenance equivalence, production credentials or installed product. Not final V1.8.0 delivery.' > assembled/README.txt
+          (cd assembled; find . -type f -print0 | sort -z | xargs -0 sha256sum) > /tmp/r25-sha256
+          mv /tmp/r25-sha256 assembled/SHA256SUMS
+          (cd assembled; sha256sum --strict --check SHA256SUMS)
+          du -sh assembled
+      - name: Upload integrated intermediate source asset
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r25-integrated-source-candidate
+          path: assembled
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
