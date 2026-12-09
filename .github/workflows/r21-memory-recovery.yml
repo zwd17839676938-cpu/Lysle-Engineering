@@ -104,9 +104,19 @@ jobs:
       - name: Validate merged native Compose configuration
         working-directory: anything-llm/docker
         run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml config --quiet
-      - name: Build both pinned upstream service sources
+      - name: Build both pinned upstream service sources with bounded mirror refresh retries
         working-directory: anything-llm/docker
-        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml build
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml build --pull 2>&1 | tee "$RUNNER_TEMP/r21-build-attempt-$attempt.log"; then exit 0; fi
+            # R21 observed archive/security mirror package 404. Reexecute the failed apt update/install layer.
+            # Retry only on recorded package retrieval 404; retain native package signature checks.
+            if ! grep -Eq 'Failed to fetch .*404|404  Not Found' "$RUNNER_TEMP/r21-build-attempt-$attempt.log"; then exit 1; fi
+            if test "$attempt" = 3; then exit 1; fi
+            sleep "$((attempt * 20))"
+          done
+          exit 1
       - name: Start both services in isolated test network
         working-directory: anything-llm/docker
         run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml up --no-build --wait --wait-timeout 240
@@ -278,6 +288,14 @@ jobs:
             r20-embedding-sha256.txt
             anything-llm/docker/r21-ranking-before.json
             anything-llm/docker/r21-ranking-restored.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Archive bounded source-build attempt logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r21-memory-build-diagnostics
+          path: ${{ runner.temp }}/r21-build-attempt-*.log
           if-no-files-found: warn
           retention-days: 7
       - name: Collect logs before cleanup
