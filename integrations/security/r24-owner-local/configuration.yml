@@ -1,0 +1,63 @@
+# R24 local-only candidate, adapted from the pinned Authelia native configuration and documentation.
+# NOT a production identity or credential. Replace example.com with an Owner-controlled TLS/DNS domain
+# in a private local copy before any real enrollment. No default password, seed or storage key.
+# Fixed upstream: authelia/authelia@2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+server:
+  address: 'tcp://127.0.0.1:9091'
+  tls:
+    certificate: '/srv/lysle-owner/tls.crt'
+    key: '/srv/lysle-owner/tls.key'
+  endpoints:
+    authz:
+      auth-request:
+        implementation: 'AuthRequest'
+      forward-auth-attributes:
+        implementation: 'ForwardAuth'
+        headers:
+          Remote-User:
+            user_attribute: 'username'
+          Remote-Groups:
+            user_attribute: 'groups'
+log:
+  level: 'info'
+administration:
+  enabled: false
+  enable_user_management: false
+storage:
+  local:
+    path: '/srv/lysle-owner/db.sqlite3'
+notifier:
+  filesystem:
+    filename: '/srv/lysle-owner/notification.txt'
+regulation:
+  max_retries: 3
+  find_time: '5 minutes'
+  ban_time: '15 minutes'
+session:
+  cookies:
+    - domain: 'example.com'
+      authelia_url: 'https://login.example.com:9091'
+      expiration: '30 minutes'
+      inactivity: '5 minutes'
+      remember_me: -1
+authentication_backend:
+  refresh_interval: 'always'
+  password_reset:
+    disable: true
+  password_change:
+    disable: true
+  file:
+    path: '/srv/lysle-owner/users.yml'
+    watch: true
+totp:
+  issuer: 'Lysle'
+  disable_reuse_security_policy: false
+webauthn:
+  disable: true
+access_control:
+  default_policy: 'deny'
+  rules:
+    - domain: 'admin.example.com'
+      subject:
+        - ['user:owner', 'group:lysle-owner']
+      policy: 'two_factor'
