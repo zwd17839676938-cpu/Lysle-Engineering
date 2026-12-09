@@ -1,0 +1,499 @@
+# R18 actual upstream authentication backend, not a production Owner or UI.
+# Pinned sources: internal/suites/Standalone/configuration.yml, users.yml,
+# internal/suites/suite_standalone_test.go (doAuthzBasicRequest and configured header tests),
+# internal/suites/example/compose/authelia/resources/air.toml (native dev build).
+# Do not use upstream debugger, relaxed container security, or public test accounts in production.
+name: R26 exact Owner mTLS gateway and native OPA project enforcement
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r26-owner-opa-chain.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned project component
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: go-gitea/gitea
+          ref: 2e315998d3ea05cdb674568ec7eb96871a1c709e
+          path: gitea
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: gitea/go.mod
+          cache: false
+      - name: Prepare native Gitea backend dependencies
+        working-directory: gitea
+        run: make deps-backend
+      - name: Build native Gitea backend
+        working-directory: gitea
+        run: |
+          set -o pipefail
+          df -h
+          free -h
+          go env GOCACHE GOMODCACHE
+          TAGS=bindata make backend 2>&1 | tee "$RUNNER_TEMP/r20-gitea-build.log"
+          test -x ./gitea
+      - name: Release disposable Go compilation caches after successful native build
+        working-directory: gitea
+        run: |
+          go clean -cache -modcache
+          df -h
+          free -h
+          test -x ./gitea
+      - name: Checkout pinned native identity source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: authelia/authelia
+          ref: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          path: authelia
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: authelia/go.mod
+          cache: false
+      - name: Build native upstream API development binary without debugger
+        working-directory: authelia
+        run: |
+          grep -F 'go build -tags=dev' internal/suites/example/compose/authelia/resources/air.toml
+          go build -tags=dev -o "$RUNNER_TEMP/r18-authelia" ./cmd/authelia
+          "$RUNNER_TEMP/r18-authelia" --version
+      - name: Prepare local profile with disposable secrets and synthetic identities only
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r18-identity"
+          mkdir -p -m 700 "$dir"
+          bin="$RUNNER_TEMP/r18-authelia"
+          sed "s|/srv/lysle-owner|$dir|g" engineering/integrations/security/r24-owner-local/configuration.yml > "$dir/configuration.yml"
+          openssl rand -hex 32 > "$dir/storage-key"
+          openssl rand -hex 32 > "$dir/session-key"
+          openssl rand -hex 32 > "$dir/jwt-key"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=login.example.com' -addext 'subjectAltName=DNS:login.example.com' -keyout "$dir/tls.key" -out "$dir/tls.crt"
+          printf '%s\n' 'users:' > "$dir/users.yml"
+          for name in owner probe; do
+            pw="$(openssl rand -hex 24)"
+            echo "::add-mask::$pw"
+            printf '%s' "$pw" > "$dir/$name.password"
+            digest="$("$bin" crypto hash generate argon2 --password "$pw" | sed -n 's/^Digest: //p')"
+            test -n "$digest"
+            printf '%s\n' "$digest" | grep -q '^\$argon2id\$'
+            echo "::add-mask::$digest"
+            # probe deliberately shares group to test exact username AND group, never present in real user database.
+            printf '  %s:\n    displayname: "%s synthetic test"\n    email: "%s@example.invalid"\n    password: "%s"\n    groups: ["lysle-owner"]\n' "$name" "$name" "$name" "$digest" >> "$dir/users.yml"
+          done
+          chmod 600 "$dir"/*.password "$dir/users.yml" "$dir/"*-key "$dir/tls.key"
+      - name: Validate native configuration and start loopback identity service
+        run: |
+          dir="$RUNNER_TEMP/r18-identity"
+          bin="$RUNNER_TEMP/r18-authelia"
+          export AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE="$dir/storage-key" AUTHELIA_SESSION_SECRET_FILE="$dir/session-key" AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE="$dir/jwt-key"
+          "$bin" config validate --config "$dir/configuration.yml"
+          "$bin" --config "$dir/configuration.yml" > "$dir/service.log" 2>&1 &
+          echo $! > "$dir/pid"
+          curl -fsS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --retry 30 --retry-all-errors --retry-delay 2 https://login.example.com:9091/api/health | jq -e '.status=="OK"'
+          ss -ltn | grep -F '127.0.0.1:9091'
+      - name: Start actual project backend with distinct nonprivileged process identity and native systemd restrictions
+        working-directory: gitea
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r18-identity"
+          project=/srv/lysle-r23-project
+          test ! -e "$project"
+          sudo useradd --system --no-create-home --home-dir "$project" --shell /usr/sbin/nologin lysleproject
+          sudo install -d -o lysleproject -g lysleproject -m 0700 "$project"
+          sudo install -m 0755 ./gitea "$project/gitea"
+          sed 's/^RUN_USER = runner$/RUN_USER = lysleproject/' ../engineering/integrations/project/r13-test/app.ini > "$dir/project-config.private"
+          grep -Fx 'RUN_USER = lysleproject' "$dir/project-config.private"
+          sudo install -o lysleproject -g lysleproject -m 0600 "$dir/project-config.private" "$project/app.ini"
+          # R22 exited 226/NAMESPACE before Gitea ran. PrivateTmp can hide /var/tmp.
+          # Move persistent state outside /tmp and /var/tmp; retain every original protection.
+          sandbox=(--property=User=lysleproject --property=Group=lysleproject --property=WorkingDirectory="$project" --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivateDevices=yes --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$project" --setenv=HOME="$project")
+          # Same namespace options, same UID, harmless native executable before application launch.
+          sudo systemd-run --unit=lysle-r23-project-preflight --wait --pipe "${sandbox[@]}" /bin/sh -eu -c 'test "$(id -un)" = lysleproject; test -x ./gitea; test -r ./app.ini; touch ./namespace-preflight; rm ./namespace-preflight; test ! -w /etc; grep -E "^NoNewPrivs:[[:space:]]+1$" /proc/self/status'
+          sudo systemd-run --unit=lysle-r23-project "${sandbox[@]}" "$project/gitea" web --config "$project/app.ini"
+          for i in $(seq 1 60); do
+            if ! sudo systemctl is-active --quiet lysle-r23-project; then sudo systemctl status lysle-r23-project --no-pager -n 0; exit 1; fi
+            if curl -fsS --max-time 3 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+          pid="$(sudo systemctl show -p MainPID --value lysle-r23-project)"
+          test "$pid" -gt 1
+          uid="$(id -u lysleproject)"
+          test "$(sudo awk '/^Uid:/ {print $2}' "/proc/$pid/status")" = "$uid"
+          test "$uid" != "$(id -u)"
+          test "$(sudo awk '/^NoNewPrivs:/ {print $2}' "/proc/$pid/status")" = 1
+          sudo systemctl show lysle-r23-project -p MainPID -p User -p Group -p NoNewPrivileges -p ProtectSystem -p ProtectHome -p PrivateTmp -p PrivateDevices -p RestrictSUIDSGID -p ReadWritePaths > "$dir/r22-process-isolation.txt"
+          # Positive/negative controls as actual nonprivileged service UID, no sudo inside the child.
+          sudo -u lysleproject test -r "$project/data/gitea.db"
+          test -r "$dir/jwt-key" && test -r "$dir/session-key"
+          sudo -u lysleproject test ! -r "$dir/jwt-key"
+          sudo -u lysleproject test ! -r "$dir/session-key"
+          sudo -u lysleproject test ! -r "$dir/tls.key"
+          test ! -r "$project/data/gitea.db"
+          echo "Actual project service UID and no-new-privileges verified; cross-account file denial passed." | tee -a "$dir/r22-process-isolation.txt"
+          cli=(sudo -u lysleproject -- bash -c 'cd "$1"; shift; exec ./gitea --config "$PWD/app.ini" "$@"' -- "$project")
+          "${cli[@]}" admin user create --username r13fixture --email fixture@example.invalid --password 'R13-only-synthetic-test-password!' --must-change-password=false
+          write="$("${cli[@]}" admin user generate-access-token --username r13fixture --token-name r20-create --scopes write:issue,write:user --raw)"
+          echo "::add-mask::$write"
+          curl -fsS -X POST http://127.0.0.1:3002/api/v1/user/projects -H "Authorization: token $write" -H 'Content-Type: application/json' -d '{"title":"R20 MFA protected project","description":"Synthetic project read only","template_type":"basic_kanban","card_type":"images_and_text"}' | jq -e '.title=="R20 MFA protected project"'
+          read="$("${cli[@]}" admin user generate-access-token --username r13fixture --token-name r20-gateway-read --scopes read:issue,read:user --raw)"
+          echo "::add-mask::$read"
+          printf '%s' "$read" > "$dir/project-read.private"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/api/v1/user/projects)" = 403
+          curl -fsS -H "Authorization: token $read" http://127.0.0.1:3002/api/v1/user/projects | jq -e 'any(.[];.title=="R20 MFA protected project")'
+          test -s "$dir/project-read.private"
+          sudo -u lysleproject test ! -r "$dir/project-read.private"
+      # Native Envoy TLS and ext_authz configuration adapted from the existing R13 route and upstream
+      # envoy TLS context schema; only a disposable loopback chain, not a production policy.
+      - name: Establish native mutually authenticated Envoy and OPA enforcement for actual project API
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r18-identity"
+          mkdir -m 700 "$dir/chain-envoy" "$dir/chain-opa"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=R26 synthetic CA' -keyout "$dir/chain-ca.key" -out "$dir/chain-ca.crt"
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=localhost' -keyout "$dir/chain-envoy/server.key" -out "$dir/server.csr"
+          printf '%s\n' 'subjectAltName=DNS:localhost' 'extendedKeyUsage=serverAuth' > "$dir/server.ext"
+          openssl x509 -req -in "$dir/server.csr" -CA "$dir/chain-ca.crt" -CAkey "$dir/chain-ca.key" -CAcreateserial -days 1 -extfile "$dir/server.ext" -out "$dir/chain-envoy/server.crt"
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=r26-authenticated-gateway' -keyout "$dir/chain-client.key" -out "$dir/client.csr"
+          printf '%s\n' 'extendedKeyUsage=clientAuth' > "$dir/client.ext"
+          openssl x509 -req -in "$dir/client.csr" -CA "$dir/chain-ca.crt" -CAkey "$dir/chain-ca.key" -CAcreateserial -days 1 -extfile "$dir/client.ext" -out "$dir/chain-client.crt"
+          cp "$dir/chain-ca.crt" "$dir/chain-envoy/ca.crt"
+          rm -f "$dir/chain-ca.key"
+          cat > "$dir/chain-opa/opa.yaml" <<'OPA'
+          plugins:
+            envoy_ext_authz_grpc:
+              addr: 127.0.0.1:19191
+              path: envoy/authz/allow
+          OPA
+          cat > "$dir/chain-opa/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["remote-user"] == "owner"
+          }
+          REGO
+          cat > "$dir/chain-envoy/envoy.template" <<'ENVOY'
+          static_resources:
+            listeners:
+            - address:
+                socket_address: { address: 127.0.0.1, port_value: 18000 }
+              filter_chains:
+              - transport_socket:
+                  name: envoy.transport_sockets.tls
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+                    require_client_certificate: true
+                    common_tls_context:
+                      tls_certificates:
+                      - certificate_chain: { filename: /chain/server.crt }
+                        private_key: { filename: /chain/server.key }
+                      validation_context:
+                        trusted_ca: { filename: /chain/ca.crt }
+                filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: ingress_http
+                    route_config:
+                      name: project_route
+                      virtual_hosts:
+                      - name: project
+                        domains: ["*"]
+                        routes:
+                        - match: { path: "/projects" }
+                          route: { cluster: project, prefix_rewrite: "/api/v1/user/projects" }
+                          request_headers_to_add:
+                          - header: { key: authorization, value: "token __READ_TOKEN__" }
+                            append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                    http_filters:
+                    - name: envoy.filters.http.ext_authz
+                      typed_config:
+                        "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+                        transport_api_version: V3
+                        failure_mode_allow: false
+                        grpc_service:
+                          envoy_grpc: { cluster_name: opa-envoy }
+                          timeout: 1s
+                    - name: envoy.filters.http.router
+                      typed_config:
+                        "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+            clusters:
+            - name: project
+              connect_timeout: 1s
+              type: STATIC
+              load_assignment:
+                cluster_name: project
+                endpoints:
+                - lb_endpoints:
+                  - endpoint:
+                      address:
+                        socket_address: { address: 127.0.0.1, port_value: 3002 }
+            - name: opa-envoy
+              connect_timeout: 1s
+              type: STATIC
+              http2_protocol_options: {}
+              load_assignment:
+                cluster_name: opa-envoy
+                endpoints:
+                - lb_endpoints:
+                  - endpoint:
+                      address:
+                        socket_address: { address: 127.0.0.1, port_value: 19191 }
+          ENVOY
+          python3 - "$dir" <<'PY'
+          import sys
+          from pathlib import Path
+          d=Path(sys.argv[1])
+          token=(d/"project-read.private").read_text()
+          assert token.isalnum()
+          (d/"chain-envoy/envoy.yaml").write_text((d/"chain-envoy/envoy.template").read_text().replace("__READ_TOKEN__",token))
+          PY
+          # Host networking only for this local disposable integration. Both services bind loopback.
+          # Mount only component-specific files; no identity or client private key in Envoy or OPA.
+          docker run -d --name r26-opa --network host --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$dir/chain-opa,target=/chain,readonly" openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc run --server --addr=127.0.0.1:18181 --config-file=/chain/opa.yaml /chain/policy.rego
+          docker run -d --name r26-envoy --network host --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$dir/chain-envoy,target=/chain,readonly" --entrypoint envoy envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0 -c /chain/envoy.yaml
+          for i in $(seq 1 30); do
+            if ss -ltn | grep -q '127.0.0.1:18000' && ss -ltn | grep -q '127.0.0.1:19191'; then break; fi
+            sleep 2
+          done
+          ss -ltn | grep -F '127.0.0.1:18000'
+          ss -ltn | grep -F '127.0.0.1:19191'
+          # Direct unauthenticated transport must fail even with a forged Owner header.
+          direct=(curl -sS --noproxy '*' --cacert "$dir/chain-ca.crt" --resolve localhost:18000:127.0.0.1 --max-time 10)
+          if "${direct[@]}" -H 'Remote-User: owner' https://localhost:18000/projects -o /dev/null; then exit 1; fi
+          # A trusted test transport is still subject to the independent native OPA decision.
+          test "$("${direct[@]}" --cert "$dir/chain-client.crt" --key "$dir/chain-client.key" -H 'Remote-User: probe' -o /dev/null -w '%{http_code}' https://localhost:18000/projects)" = 403
+          test "$("${direct[@]}" --cert "$dir/chain-client.crt" --key "$dir/chain-client.key" -H 'Remote-User: owner' -X POST -o /dev/null -w '%{http_code}' https://localhost:18000/projects)" = 403
+          "${direct[@]}" --cert "$dir/chain-client.crt" --key "$dir/chain-client.key" -H 'Remote-User: owner' --fail https://localhost:18000/projects | jq -e 'any(.[];.title=="R20 MFA protected project")'
+          sudo -u lysleproject test ! -r "$dir/chain-client.key"
+          echo 'Native mTLS transport and independent OPA deny/allow controls passed.' > "$dir/r26-chain-evidence.txt"
+      # Native NGINX auth_request configuration adapted from pinned Authelia docs/content/integration/proxies/nginx.md.
+      # Use runner's native NGINX (record version); fixed literal host/port instead of newer dynamic port variables.
+      # Test only; not a new production gateway, not full process isolation.
+      - name: Start loopback TLS business proxy with native auth_request and scoped backend credential
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r18-identity"
+          nginx -V 2>&1 | tee "$dir/nginx-version.txt"
+          grep -F -- '--with-http_auth_request_module' "$dir/nginx-version.txt"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=admin.example.com' -addext 'subjectAltName=DNS:admin.example.com' -keyout "$dir/gateway.key" -out "$dir/gateway.crt"
+          mkdir -p "$dir/nginx-temp"
+          cat > "$dir/gateway.template" <<'NGINX'
+          # Source: Authelia NGINX integration guide, native auth_request and forwarded headers.
+          worker_processes 1;
+          pid __DIR__/nginx.pid;
+          error_log __DIR__/nginx-error.log warn;
+          events { worker_connections 128; }
+          http {
+            access_log off;
+            client_body_temp_path __DIR__/nginx-temp/client;
+            proxy_temp_path __DIR__/nginx-temp/proxy;
+            fastcgi_temp_path __DIR__/nginx-temp/fastcgi;
+            uwsgi_temp_path __DIR__/nginx-temp/uwsgi;
+            scgi_temp_path __DIR__/nginx-temp/scgi;
+            server {
+              listen 127.0.0.1:9443 ssl;
+              server_name admin.example.com;
+              ssl_certificate __DIR__/gateway.crt;
+              ssl_certificate_key __DIR__/gateway.key;
+              location = /internal/authelia/authz {
+                internal;
+                proxy_pass https://127.0.0.1:9091/api/authz/auth-request;
+                proxy_ssl_server_name on;
+                proxy_ssl_name login.example.com;
+                proxy_ssl_verify on;
+                proxy_connect_timeout 3s;
+                proxy_read_timeout 3s;
+                proxy_ssl_trusted_certificate __DIR__/tls.crt;
+                proxy_pass_request_body off;
+                proxy_set_header Content-Length "";
+                proxy_set_header Host login.example.com:9091;
+                proxy_set_header X-Original-URL https://admin.example.com:9443$request_uri;
+                proxy_set_header X-Original-Method $request_method;
+                proxy_set_header X-Forwarded-Proto https;
+                proxy_set_header X-Forwarded-Host admin.example.com:9443;
+                proxy_set_header X-Forwarded-URI $request_uri;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header Cookie $http_cookie;
+                proxy_set_header Authorization "";
+                proxy_set_header Remote-User "";
+                proxy_set_header Remote-Groups "";
+              }
+              location = /projects {
+                limit_except GET { deny all; }
+                auth_request /internal/authelia/authz;
+                auth_request_set $user $upstream_http_remote_user;
+                auth_request_set $groups $upstream_http_remote_groups;
+                proxy_set_header Remote-User $user;
+                proxy_set_header Remote-Groups $groups;
+                proxy_set_header Remote-Is-Admin "";
+                proxy_set_header Cookie "";
+                proxy_set_header Authorization "";
+                proxy_ssl_certificate __DIR__/chain-client.crt;
+                proxy_ssl_certificate_key __DIR__/chain-client.key;
+                proxy_ssl_trusted_certificate __DIR__/chain-ca.crt;
+                proxy_ssl_verify on;
+                proxy_ssl_name localhost;
+                proxy_ssl_server_name on;
+                proxy_pass https://127.0.0.1:18000/projects;
+                add_header Cache-Control no-store always;
+              }
+              location / { return 404; }
+            }
+          }
+          NGINX
+          python3 - "$dir" <<'PY'
+          import sys
+          from pathlib import Path
+          d=Path(sys.argv[1])
+          token=(d/"project-read.private").read_text()
+          assert token.isalnum()
+          (d/"gateway.conf").write_text((d/"gateway.template").read_text().replace("__DIR__",str(d)))
+          PY
+          nginx -t -p "$dir/" -c "$dir/gateway.conf"
+          nginx -p "$dir/" -c "$dir/gateway.conf"
+          ss -ltn | grep -F '127.0.0.1:9443'
+          code="$(curl -sS --noproxy '*' --cacert "$dir/gateway.crt" --resolve admin.example.com:9443:127.0.0.1 -o /dev/null -w '%{http_code}' https://admin.example.com:9443/projects)"
+          printf '%s\n' "$code" | grep -Ex '401|403'
+      # Sources: upstream api/openapi.yml firstfactor, state, TOTP and logout; native CLI storage user totp generate/delete.
+      # Native subject AND syntax from docs/content/configuration/security/access-control.md.
+      - name: Native test-only TOTP provisioning and authenticated session lifecycle
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r18-identity"
+          bin="$RUNNER_TEMP/r18-authelia"
+          export AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE="$dir/storage-key" AUTHELIA_SESSION_SECRET_FILE="$dir/session-key" AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE="$dir/jwt-key"
+          # Generate an ephemeral test fixture, never log or archive the seed.
+          seed="$(openssl rand 20 | base32 -w0)"
+          echo "::add-mask::$seed"
+          "$bin" storage user totp generate owner --config "$dir/configuration.yml" --secret "$seed" --algorithm SHA1 --period 30 --digits 6 > "$dir/provision.private" 2>&1
+          export R19_TOTP_SEED="$seed"
+          root=https://login.example.com:9091
+          jar="$dir/owner.session.cookies"
+          base=(curl -fsS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15)
+          # Firstfactor supports anonymous requests; native server issues session and CSRF cookies.
+          "${base[@]}" -c "$jar" -H 'Content-Type: application/json' -X POST "$root/api/firstfactor" -d "$(jq -nc --arg p "$(cat "$dir/owner.password")" '{username:"owner",password:$p,keepMeLoggedIn:false,targetURL:"https://admin.example.com/"}')" | jq -e '.status=="OK"'
+          "${base[@]}" -b "$jar" -c "$jar" "$root/api/state" | jq -e '.status=="OK" and .data.username=="owner" and .data.authentication_level==1'
+          csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+          test -n "$csrf"
+          echo "::add-mask::$csrf"
+          authz=(curl -sS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15 -H 'X-Forwarded-Method: GET' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-URI: /' -H 'X-Forwarded-Host: admin.example.com' -H 'Accept: text/html; charset=utf8')
+          status="$("${authz[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          business=(curl -sS --noproxy '*' --cacert "$dir/gateway.crt" --resolve admin.example.com:9443:127.0.0.1 --max-time 15)
+          url=https://admin.example.com:9443/projects
+          status="$("${business[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '401|403'
+          status="$("${business[@]}" -H 'Remote-User: owner' -H 'Remote-Groups: lysle-owner' -H 'Remote-Is-Admin: true' -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '401|403'
+          # Test fixture generator only: RFC 6238 SHA1/30s/6 digits, independent of server implementation.
+          # No new application authentication implementation.
+          token="$(python3 - <<'PY'
+          import base64, hashlib, hmac, os, struct, time
+          key=base64.b32decode(os.environ["R19_TOTP_SEED"])
+          digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+          offset=digest[-1]&15
+          print(f"{(int.from_bytes(digest[offset:offset+4],'big')&0x7fffffff)%1000000:06d}")
+          PY
+          )"
+          echo "::add-mask::$token"
+          payload="$(jq -nc --arg token "$token" '{token:$token,targetURL:"https://admin.example.com/"}')"
+          "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$root/api/secondfactor/totp" -d "$payload" | jq -e '.status=="OK"'
+          unset token payload seed R19_TOTP_SEED
+          "${base[@]}" -b "$jar" -c "$jar" "$root/api/state" | jq -e '.status=="OK" and .data.username=="owner" and .data.authentication_level==2'
+          status="$("${authz[@]}" -b "$jar" -D "$dir/mfa.headers" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+          test "$status" = 200
+          grep -iE '^Remote-User: owner[[:space:]]*$' "$dir/mfa.headers"
+          "${business[@]}" --fail -b "$jar" "$url" > "$dir/r20-protected-project.json"
+          jq -e 'any(.[];.title=="R20 MFA protected project")' "$dir/r20-protected-project.json"
+          test "$("${business[@]}" -b "$jar" -X POST -o /dev/null -w '%{http_code}' "$url")" = 403
+          test "$("${business[@]}" -b "$jar" -o /dev/null -w '%{http_code}' https://admin.example.com:9443/internal/authelia/authz)" = 404
+          # While the real MFA session remains valid, stop only OPA; gateway must fail closed.
+          docker stop r26-opa
+          status="$("${business[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '403|500|502|503|504'
+          docker start r26-opa
+          for i in $(seq 1 20); do
+            if "${business[@]}" --fail -b "$jar" "$url" | jq -e 'any(.[];.title=="R20 MFA protected project")'; then break; fi
+            sleep 2
+          done
+          "${business[@]}" --fail -b "$jar" "$url" | jq -e 'any(.[];.title=="R20 MFA protected project")'
+          echo 'Actual MFA project through mTLS Envoy/OPA: independent policy outage denied and recovery passed.' >> "$dir/r26-chain-evidence.txt"
+          # Exercise fail-closed while the session is still valid, not only after logout.
+          auth_pid="$(cat "$dir/pid")"
+          kill -STOP "$auth_pid"
+          trap 'kill -CONT "$auth_pid" 2>/dev/null || true' EXIT
+          status="$("${business[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '401|403|500|502|503|504'
+          kill -CONT "$auth_pid"
+          trap - EXIT
+          "${business[@]}" --fail -b "$jar" "$url" | jq -e 'any(.[];.title=="R20 MFA protected project")'
+          echo 'Live MFA session denied during suspended authorizer and recovered after resume.' | tee -a "$dir/r22-process-isolation.txt"
+          # Retain old session cookie only in ephemeral runner for negative replay test after native logout.
+          cp "$jar" "$dir/pre-logout.cookies"
+          csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+          test -n "$csrf"
+          echo "::add-mask::$csrf"
+          "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$root/api/logout" -d '{}' | jq -e '.status=="OK"'
+          "${base[@]}" -b "$jar" "$root/api/state" | jq -e '.status=="OK" and (.data.username=="") and .data.authentication_level==0'
+          status="$("${authz[@]}" -b "$dir/pre-logout.cookies" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          "$bin" storage user totp delete owner --config "$dir/configuration.yml" > "$dir/delete.private" 2>&1
+          status="$("${business[@]}" -b "$dir/pre-logout.cookies" -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '401|403'
+          kill -TERM "$(cat "$dir/pid")"
+          for i in $(seq 1 30); do if ! kill -0 "$(cat "$dir/pid")" 2>/dev/null; then break; fi; sleep 1; done
+          status="$("${business[@]}" -b "$dir/pre-logout.cookies" -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '401|403|500|502|503|504'
+          echo 'Native project business read only with MFA, unauthorized denial, logout replay and authorizer outage passed.'
+          rm -f "$dir/provision.private" "$dir/delete.private" "$dir/pre-logout.cookies" "$jar" "$dir/mfa.headers"
+          echo 'Native synthetic password + TOTP session, subject-bound two-factor route, logout replay denial and credential deletion completed.'
+      - name: Archive only synthetic protected project and gateway version evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r26-owner-opa-chain-evidence
+          path: |
+            ${{ runner.temp }}/r18-identity/r20-protected-project.json
+            ${{ runner.temp }}/r18-identity/nginx-version.txt
+            ${{ runner.temp }}/r18-identity/r22-process-isolation.txt
+            ${{ runner.temp }}/r18-identity/r26-chain-evidence.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect native namespace and startup diagnostics on failure
+        if: failure()
+        run: |
+          sudo systemctl status lysle-r23-project-preflight lysle-r23-project --no-pager -n 0 || true
+          # Before business requests, namespace errors contain no credentials.
+          sudo journalctl -u lysle-r23-project-preflight -u lysle-r23-project --no-pager -n 80 | grep -Ei 'NAMESPACE|namespace|mount|permission denied|read-only file system|failed at step|failed to start|chdir' || true
+          tail -n 60 "$RUNNER_TEMP/r18-identity/service.log" || true
+      - name: Stop disposable native service
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/r18-identity/pid"; then
+            kill -TERM "$(cat "$RUNNER_TEMP/r18-identity/pid")" || true
+          fi
+          dir="$RUNNER_TEMP/r18-identity"
+          if test -f "$dir/nginx.pid"; then kill -TERM "$(cat "$dir/nginx.pid")" || true; fi
+          docker rm -f r26-envoy r26-opa || true
+          sudo systemctl stop lysle-r23-project || true
+          rm -rf "$dir/chain-envoy" "$dir/chain-opa"
+          rm -f "$dir/gateway.conf" "$dir/project-read.private" "$dir/project-config.private" "$dir/chain-client.key" "$dir/"*.password "$dir/"*-key "$dir/users.yml"
+          rm -f "$RUNNER_TEMP/r18-identity/"*.cookies "$RUNNER_TEMP/r18-identity/"*.private "$RUNNER_TEMP/r18-identity/"*.headers
