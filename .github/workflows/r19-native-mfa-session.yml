@@ -145,27 +145,8 @@ jobs:
           "${base[@]}" -b "$jar" -c "$jar" "$root/api/state" | jq -e '.status=="OK" and .data.username=="john" and .data.authentication_level==2'
           status="$("${authz[@]}" -b "$jar" -D "$dir/mfa.headers" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
           test "$status" = 200
-          grep -iE '^Remote-User: john[[:space:]]*
-        if: failure()
-        run: tail -n 100 "$RUNNER_TEMP/r18-identity/service.log" || true
-      - name: Stop disposable native service
-        if: always()
-        run: |
-          if test -f "$RUNNER_TEMP/r18-identity/pid"; then
-            kill -TERM "$(cat "$RUNNER_TEMP/r18-identity/pid")" || true
-          fi
-          rm -f "$RUNNER_TEMP/r18-identity/"*.cookies "$RUNNER_TEMP/r18-identity/"*.private "$RUNNER_TEMP/r18-identity/"*.headers
- "$dir/mfa.headers"
-          grep -iE '^Remote-Is-Admin: true[[:space:]]*
-        if: failure()
-        run: tail -n 100 "$RUNNER_TEMP/r18-identity/service.log" || true
-      - name: Stop disposable native service
-        if: always()
-        run: |
-          if test -f "$RUNNER_TEMP/r18-identity/pid"; then
-            kill -TERM "$(cat "$RUNNER_TEMP/r18-identity/pid")" || true
-          fi
- "$dir/mfa.headers"
+          grep -iE '^Remote-User: john[[:space:]]*$' "$dir/mfa.headers"
+          grep -iE '^Remote-Is-Admin: true[[:space:]]*$' "$dir/mfa.headers"
           # Retain old session cookie only in ephemeral runner for negative replay test after native logout.
           cp "$jar" "$dir/pre-logout.cookies"
           csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
@@ -187,3 +168,4 @@ jobs:
           if test -f "$RUNNER_TEMP/r18-identity/pid"; then
             kill -TERM "$(cat "$RUNNER_TEMP/r18-identity/pid")" || true
           fi
+          rm -f "$RUNNER_TEMP/r18-identity/"*.cookies "$RUNNER_TEMP/r18-identity/"*.private "$RUNNER_TEMP/r18-identity/"*.headers
