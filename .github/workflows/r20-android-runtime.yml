@@ -1,0 +1,97 @@
+# R20 runtime smoke test of already-built R18 debug candidate.
+# Android SDK tools: https://developer.android.com/tools/sdkmanager
+# Emulator CLI: https://developer.android.com/studio/run/emulator-commandline
+# Prior Owner consent 2026-12-08 applies to Android SDK; never auto-accept additional terms.
+name: R20 Android emulator installation and offline launch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r20-android-runtime.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch previously verified APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r18-upstream-llama-android-restricted-debug-sample
+          run-id: 48187966113
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify unchanged APK before installation
+        run: |
+          apk="$(find candidate -type f -name '*.apk' -print -quit)"
+          expected="$(awk 'NR==1 {print $1}' "$(find candidate -type f -name r18-apk-sha256.txt -print -quit)")"
+          test "$(sha256sum "$apk" | awk '{print $1}')" = "$expected"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$signer" verify --verbose "$apk"
+          mkdir -p evidence
+          printf '%s\n' "$expected" > evidence/apk-sha256.txt
+      - name: Inspect emulator prerequisites and install only already-licensed SDK packages
+        run: |
+          test -c /dev/kvm
+          # Grant only the current Runner user access to this disposable VM device, no broad chmod.
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdk="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$sdk"
+          # No sdkmanager --licenses, no yes pipe, no new license acceptance.
+          "$sdk" --install "emulator" "system-images;android-33;default;x86_64" </dev/null
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -f "$ANDROID_HOME/system-images/android-33/default/x86_64/system.img"
+          "$sdk" --list_installed > evidence/sdk-installed.txt
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Boot disposable AOSP API 33 emulator
+        run: |
+          avd="$(command -v avdmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -print -quit)"
+          printf 'no\n' | "$avd" create avd --name lysle-r20-test --package "system-images;android-33;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd lysle-r20-test -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/r20-emulator.log" 2>&1 &
+          adb -s emulator-5554 wait-for-device
+          for i in $(seq 1 90); do
+            if test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
+            sleep 3
+          done
+          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 33
+          adb -s emulator-5554 shell getprop ro.product.cpu.abi | tee evidence/emulator-abi.txt
+          grep -Fx x86_64 evidence/emulator-abi.txt
+      - name: Install unchanged APK and launch with emulator network disabled
+        run: |
+          apk="$(find candidate -type f -name '*.apk' -print -quit)"
+          device=(adb -s emulator-5554)
+          "${device[@]}" shell cmd connectivity airplane-mode enable
+          "${device[@]}" shell svc wifi disable
+          "${device[@]}" shell svc data disable
+          test "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          "${device[@]}" install "$apk" | tee evidence/install.txt
+          grep -F Success evidence/install.txt
+          pkg=com.example.llama.aichat
+          activity="$("${device[@]}" shell cmd package resolve-activity --brief "$pkg" | tr -d '\r' | tail -n1)"
+          printf '%s\n' "$activity" | grep -F "$pkg/"
+          "${device[@]}" logcat -c
+          "${device[@]}" shell am start -W -n "$activity" | tee evidence/launch.txt
+          grep -F 'Status: ok' evidence/launch.txt
+          sleep 10
+          "${device[@]}" shell pidof "$pkg" | grep -E '[0-9]+'
+          "${device[@]}" logcat -d -b crash > evidence/crash-buffer.txt
+          if grep -F "$pkg" evidence/crash-buffer.txt; then exit 1; fi
+          "${device[@]}" shell dumpsys activity activities | grep -F "$pkg" > evidence/activity.txt
+          echo "AOSP emulator install and activity launch passed. No model inference or physical-device validation."
+      - name: Archive runtime evidence if available
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r20-android-runtime-evidence
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable emulator
+        if: always()
+        run: |
+          adb -s emulator-5554 emu kill || true
+          tail -n 80 "$RUNNER_TEMP/r20-emulator.log" || true
