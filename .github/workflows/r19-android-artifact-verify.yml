@@ -1,0 +1,83 @@
+# Independent verification of the already authorized R18 APK; no SDK install or new license acceptance.
+name: R19 independent Android APK integrity and compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r19-android-artifact-verify.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch fixed successful R18 APK artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r18-upstream-llama-android-restricted-debug-sample
+          run-id: 48187966113
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify raw APK checksum from R18 and independent native APK signature
+        run: |
+          mapfile -t apks < <(find candidate -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          sha="$(find candidate -type f -name r18-apk-sha256.txt -print -quit)"
+          test -s "$sha"
+          expected="$(awk 'NR==1 {print $1}' "$sha")"
+          printf '%s\n' "$expected" | grep -Ex '[0-9a-f]{64}'
+          actual="$(sha256sum "$apk" | awk '{print $1}')"
+          test "$expected" = "$actual"
+          mkdir -p evidence
+          printf '%s  %s\n' "$actual" "$(basename "$apk")" > evidence/apk-sha256.txt
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$signer"
+          "$signer" verify --verbose --print-certs "$apk" | tee evidence/apk-signature.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' evidence/apk-signature.txt
+      - name: Check packaged application manifest and native library ABI contents
+        run: |
+          apk="$(find candidate -type f -name '*.apk' -print -quit)"
+          analyzer="$(command -v apkanalyzer || find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          test -x "$analyzer"
+          "$analyzer" manifest print "$apk" > evidence/manifest.xml
+          python3 - "$apk" <<'PY'
+          import json, sys, zipfile, struct, xml.etree.ElementTree as ET
+          from pathlib import Path
+          n="{http://schemas.android.com/apk/res/android}"
+          root=ET.parse("evidence/manifest.xml").getroot()
+          app=root.find("application")
+          sdk=root.find("uses-sdk")
+          assert app is not None and sdk is not None
+          assert root.get("package")=="com.example.llama.aichat"
+          assert app.get(n+"allowBackup")=="false"
+          assert app.get(n+"dataExtractionRules") is not None and app.get(n+"fullBackupContent") is not None
+          assert sdk.get(n+"minSdkVersion")=="33" and sdk.get(n+"targetSdkVersion")=="36"
+          permissions=[e.get(n+"name") for e in root.findall("uses-permission")]
+          assert "android.permission.INTERNET" not in permissions
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              libs=[p for p in z.namelist() if p.startswith("lib/") and p.endswith(".so")]
+              abis=sorted({p.split("/")[1] for p in libs})
+              assert {"arm64-v8a","x86_64"}.issubset(abis), abis
+              for p in libs:
+                  abi=p.split("/")[1]
+                  if abi in {"arm64-v8a","x86_64"}:
+                      with z.open(p) as lib:
+                          header=lib.read(20)
+                      assert header[:4]==b"\x7fELF" and header[4]==2 and header[5]==1,p
+                      assert struct.unpack_from("<H",header,18)[0]=={"arm64-v8a":183,"x86_64":62}[abi],p
+          result={"package":root.get("package"),"min_sdk":sdk.get(n+"minSdkVersion"),"target_sdk":sdk.get(n+"targetSdkVersion"),"native_abis":abis,"native_libraries":libs,"permissions":permissions,"allow_backup":app.get(n+"allowBackup"),"runtime_installation_verified":False}
+          Path("evidence/apk-inspection.json").write_text(json.dumps(result,indent=2)+"\n")
+          print(json.dumps(result,indent=2))
+          PY
+      - name: Archive independent inspection evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r19-android-inspection-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
