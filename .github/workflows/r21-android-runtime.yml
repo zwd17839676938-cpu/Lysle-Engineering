@@ -49,6 +49,27 @@ jobs:
           test -f "$ANDROID_HOME/system-images/android-33/default/x86_64/system.img"
           "$sdk" --list_installed > evidence/sdk-installed.txt
           "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Reclaim unused SDK package storage on disposable runner
+        run: |
+          sdk="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$sdk"
+          "$sdk" --list_installed > evidence/sdk-before-cleanup.txt
+          df -h "$RUNNER_TEMP"
+          # Only unused NDK, CMake and unrelated emulator system images are removed.
+          # The verified APK is not rebuilt; retain platform-tools, build-tools, emulator and API33 image.
+          mapfile -t unused < <(awk -F'|' '{gsub(/^[[:space:]]+|[[:space:]]+$/,"",$1); if ($1 ~ /^(ndk|cmake);/ || ($1 ~ /^system-images;/ && $1 != "system-images;android-33;default;x86_64")) print $1}' evidence/sdk-before-cleanup.txt)
+          for package in "${unused[@]}"; do
+            printf 'Removing unused hosted SDK package: %s\n' "$package"
+            "$sdk" --uninstall "$package"
+          done
+          "$sdk" --list_installed > evidence/sdk-after-cleanup.txt
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -f "$ANDROID_HOME/system-images/android-33/default/x86_64/system.img"
+          df -h "$RUNNER_TEMP" | tee evidence/reclaimed-disk.txt
+          # Actual emulator logs require at least 7372.80 MB, independent of partition option.
+          free_mb="$(df -Pm "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          test "$free_mb" -ge 9000
       - name: Boot disposable AOSP API 33 emulator
         run: |
           avd="$(command -v avdmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -print -quit)"
@@ -63,7 +84,7 @@ jobs:
           # Native emulator -partition-size option; disposable test data only.
           df -h "$ANDROID_AVD_HOME" | tee evidence/avd-disk-before.txt
           free_mb="$(df -Pm "$ANDROID_AVD_HOME" | awk 'NR==2 {print $4}')"
-          test "$free_mb" -ge 4000
+          test "$free_mb" -ge 9000
           config="$ANDROID_AVD_HOME/lysle-r20-test.avd/config.ini"
           sed -i '/^disk.dataPartition.size[[:space:]]*=/d' "$config"
           printf '\ndisk.dataPartition.size=2048M\n' >> "$config"
