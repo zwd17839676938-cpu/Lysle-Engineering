@@ -41,7 +41,10 @@ jobs:
           sdk="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -x "$sdk"
           # No sdkmanager --licenses, no yes pipe, no new license acceptance.
-          "$sdk" --install "emulator" "system-images;android-33;default;x86_64" </dev/null
+          "$sdk" --install "platform-tools" "emulator" "system-images;android-33;default;x86_64" </dev/null
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           test -x "$ANDROID_HOME/emulator/emulator"
           test -f "$ANDROID_HOME/system-images/android-33/default/x86_64/system.img"
           "$sdk" --list_installed > evidence/sdk-installed.txt
@@ -49,21 +52,27 @@ jobs:
       - name: Boot disposable AOSP API 33 emulator
         run: |
           avd="$(command -v avdmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -print -quit)"
-          printf 'no\n' | "$avd" create avd --name lysle-r20-test --package "system-images;android-33;default;x86_64"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/r20-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | "$avd" create avd --force --name lysle-r20-test --package "system-images;android-33;default;x86_64" --path "$ANDROID_AVD_HOME/lysle-r20-test.avd"
+          test -s "$ANDROID_AVD_HOME/lysle-r20-test.ini"
+          test -s "$ANDROID_AVD_HOME/lysle-r20-test.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx lysle-r20-test
           "$ANDROID_HOME/emulator/emulator" -avd lysle-r20-test -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/r20-emulator.log" 2>&1 &
-          adb -s emulator-5554 wait-for-device
+          timeout 180 "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 wait-for-device
           for i in $(seq 1 90); do
-            if test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
+            if test "$("$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1; then break; fi
             sleep 3
           done
-          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
-          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 33
-          adb -s emulator-5554 shell getprop ro.product.cpu.abi | tee evidence/emulator-abi.txt
+          test "$("$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$("$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 33
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop ro.product.cpu.abi | tee evidence/emulator-abi.txt
           grep -Fx x86_64 evidence/emulator-abi.txt
       - name: Install unchanged APK and launch with emulator network disabled
         run: |
           apk="$(find candidate -type f -name '*.apk' -print -quit)"
-          device=(adb -s emulator-5554)
+          device=("$ANDROID_HOME/platform-tools/adb" -s emulator-5554)
           "${device[@]}" shell cmd connectivity airplane-mode enable
           "${device[@]}" shell svc wifi disable
           "${device[@]}" shell svc data disable
@@ -93,5 +102,5 @@ jobs:
       - name: Stop disposable emulator
         if: always()
         run: |
-          adb -s emulator-5554 emu kill || true
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true
           tail -n 80 "$RUNNER_TEMP/r20-emulator.log" || true
