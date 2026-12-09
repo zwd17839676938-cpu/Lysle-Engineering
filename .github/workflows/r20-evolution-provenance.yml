@@ -1,0 +1,125 @@
+# R20 full engineering-workflow dependency discovery: reuse R19/R16 native Renovate local mode.
+# No repo token, no write permissions, no auto-merge, no mutation of checked-out engineering tree.
+name: R20 evolution full workflow discovery and source provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r20-evolution-provenance.yml'
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact engineering snapshot read-only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Prepare disposable copy of all current engineering workflows
+        run: |
+          mkdir -p discovery/.github/workflows evidence
+          git -C engineering rev-parse HEAD > evidence/engineering-commit.txt
+          git -C engineering ls-files '.github/workflows/*.yml' '.github/workflows/*.yaml' > evidence/workflow-paths.txt
+          test -s evidence/workflow-paths.txt
+          while IFS= read -r path; do cp "engineering/$path" "discovery/$path"; done < evidence/workflow-paths.txt
+          cp engineering/integrations/evolution/renovate.discovery-test.json discovery/renovate.json
+          (cd discovery; find .github/workflows -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/workflows-before.sha256
+          wc -l evidence/workflow-paths.txt
+      - name: Validate existing native Renovate read-only configuration
+        working-directory: discovery
+        run: |
+          jq -e '.automerge==false and .enabledManagers==["github-actions"]' renovate.json
+          npx --yes --package renovate@45.23.1 -- renovate-config-validator --strict
+      - name: Extract dependencies for all copied workflows
+        working-directory: discovery
+        env:
+          LOG_LEVEL: debug
+          LOG_FORMAT: json
+          LOG_FILE: renovate-extract.log
+        run: npx --yes --package renovate@45.23.1 -- renovate --platform=local --dry-run=extract
+      - name: Look up public candidates without applying changes
+        working-directory: discovery
+        env:
+          LOG_LEVEL: debug
+          LOG_FORMAT: json
+          LOG_FILE: renovate-lookup.log
+        run: npx --yes --package renovate@45.23.1 -- renovate --platform=local --dry-run=lookup
+      - name: Verify discovery did not modify any engineering workflow
+        run: |
+          (cd discovery; find .github/workflows -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/workflows-after.sha256
+          cmp evidence/workflows-before.sha256 evidence/workflows-after.sha256
+          test -z "$(git -C engineering status --porcelain --untracked-files=all)"
+          test -s discovery/renovate-extract.log
+          test -s discovery/renovate-lookup.log
+          cp discovery/renovate-extract.log discovery/renovate-lookup.log evidence/
+      - name: Archive read-only scan evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r20-full-evolution-discovery
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
+  provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: Mintplex-Labs/anything-llm
+            commit: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+            name: anythingllm
+          - repo: ggml-org/llama.cpp
+            commit: 0a59041a37667478c8dd35f5b37ed264455372ef
+            name: llamacpp
+          - repo: authelia/authelia
+            commit: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+            name: authelia
+          - repo: go-gitea/gitea
+            commit: 2e315998d3ea05cdb674568ec7eb96871a1c709e
+            name: gitea
+          - repo: node-red/node-red
+            commit: f613ba109eff360a1c8f8cb9add7b39531c75f12
+            name: nodered
+          - repo: restic/restic
+            commit: f6b8187e1065245e3fb86c652e5aae0cb7880dde
+            name: restic
+    steps:
+      - name: Fetch fixed upstream native source without repository credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.commit }}
+          path: upstream
+          persist-credentials: false
+      - name: Verify source commit and retain root license and dependency lock evidence
+        env:
+          EXPECTED: ${{ matrix.commit }}
+          SOURCE: ${{ matrix.repo }}
+        run: |
+          test "$(git -C upstream rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git -C upstream status --porcelain)"
+          mkdir -p evidence/licenses
+          printf '%s %s\n' "$SOURCE" "$EXPECTED" > evidence/source.txt
+          git -C upstream rev-parse HEAD^{tree} > evidence/tree.txt
+          git -C upstream ls-files | grep -Ei '(^|/)(license[^/]*|copying[^/]*|notice[^/]*)$' > evidence/license-paths.txt
+          test -s evidence/license-paths.txt
+          while IFS= read -r p; do
+            case "$p" in */*) ;; *) cp "upstream/$p" "evidence/licenses/";; esac
+          done < evidence/license-paths.txt
+          test "$(find evidence/licenses -type f | wc -l)" -gt 0
+          git -C upstream ls-files | grep -Ei '(^|/)(go\.mod|go\.sum|yarn\.lock|package-lock\.json|pnpm-lock\.yaml|gradle-wrapper\.properties|libs\.versions\.toml|Cargo\.lock)$' > evidence/lock-paths.txt || true
+          while IFS= read -r p; do (cd upstream; sha256sum "$p"); done < evidence/lock-paths.txt > evidence/locks.sha256
+          (cd evidence/licenses; sha256sum *) > evidence/licenses.sha256
+          echo 'Fixed source and root license inventory only; no transitive dependency license verdict.'
+      - name: Archive source identity and legal inventory evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r20-provenance-${{ matrix.name }}
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
