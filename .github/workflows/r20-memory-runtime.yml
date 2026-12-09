@@ -56,17 +56,6 @@ jobs:
       - name: Prepare disposable SQLite file
         working-directory: anything-llm
         run: touch server/storage/anythingllm.db
-      - name: Match test storage owner to unprivileged container UID and GID
-        working-directory: anything-llm
-        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
-      - name: Prepare model directory
-        run: mkdir -p models
-      - name: Download exact public test model
-        working-directory: models
-        run: curl --fail --location --retry 3 -o Qwen3-0.6B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf
-      - name: Verify published model SHA256
-        working-directory: models
-        run: echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
       # Upstream native embedder default: Xenova/all-MiniLM-L6-v2, Apache-2.0 model card.
       # https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/cb3d680149bf9a3209564e1b27ab3bb355b65707
       - name: Stage fixed native embedding model in application storage before isolation
@@ -80,8 +69,18 @@ jobs:
           done
           (cd "$dir"; echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  onnx/model_quantized.onnx' | sha256sum --check)
           (cd "$dir"; sha256sum config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md onnx/model_quantized.onnx) > "$GITHUB_WORKSPACE/r20-embedding-sha256.txt"
-          sudo chown -R 1000:1000 server/storage/models
           printf '\nEMBEDDING_ENGINE=native\nEMBEDDING_MODEL_PREF=Xenova/all-MiniLM-L6-v2\nVECTOR_DB=lancedb\n' >> docker/.env
+      - name: Match test storage owner to unprivileged container UID and GID
+        working-directory: anything-llm
+        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
+      - name: Prepare model directory
+        run: mkdir -p models
+      - name: Download exact public test model
+        working-directory: models
+        run: curl --fail --location --retry 3 -o Qwen3-0.6B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf
+      - name: Verify published model SHA256
+        working-directory: models
+        run: echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
       - name: Validate merged native Compose configuration
         working-directory: anything-llm/docker
         run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml config --quiet
