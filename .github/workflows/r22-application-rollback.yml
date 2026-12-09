@@ -1,0 +1,199 @@
+# R21 isolated native application release rollback test. Historical versions are test-only, not production recommendations.
+# Gitea upstream v1.24.6/v1.24.7 tags and exact commits verified; native tests/integration/api_issue_test.go,
+# custom/conf/app.example.ini, Makefile; R17 native restic recovery procedure.
+name: R22 native SQLite release upgrade and snapshot rollback
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r22-application-rollback.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RESTIC_PASSWORD: synthetic-r21-rollback-test-only
+      TAGS: 'bindata sqlite sqlite_unlock_notify'
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned native restic
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: restic/restic
+          ref: f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          path: restic
+          persist-credentials: false
+      - name: Set up native restic toolchain
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: restic/go.mod
+          cache: false
+      - name: Build native backup component
+        working-directory: restic
+        run: |
+          go run build.go
+          ./restic version
+          go clean -cache -modcache
+      - name: Checkout fixed historical release A
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: go-gitea/gitea
+          ref: refs/tags/v1.24.6
+          path: release-a
+          persist-credentials: false
+      - name: Checkout fixed historical release B
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: go-gitea/gitea
+          ref: refs/tags/v1.24.7
+          path: release-b
+          persist-credentials: false
+      - name: Set up upstream shared Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: release-a/go.mod
+          cache: false
+      - name: Build and verify both pinned actual application releases
+        run: |
+          mkdir -p evidence
+          for release in a b; do
+            if test "$release" = a; then commit=08c6ea6728ee35a16f9a39588e725044b7f389cd; version=1.24.6; else commit=99053ce4fa2b45f1bca5837418c0c57f793ca824; version=1.24.7; fi
+            (
+              cd "release-$release"
+              test "$(git rev-parse HEAD)" = "$commit"
+              test "$(git describe --tags --exact-match)" = "v$version"
+              make deps-backend
+              make backend
+              ./gitea --version | tee "../evidence/release-$release-version.txt"
+              grep -F "Gitea version $version" "../evidence/release-$release-version.txt"
+              grep -F sqlite "../evidence/release-$release-version.txt"
+              sha256sum gitea > "../evidence/release-$release-binary.sha256"
+              cp LICENSE "../evidence/release-$release-LICENSE"
+              go clean -cache -modcache
+            )
+            df -h
+          done
+          test "$(sha256sum release-a/gitea | awk '{print $1}')" != "$(sha256sum release-b/gitea | awk '{print $1}')"
+      - name: Start release A in a disposable loopback-only runtime and create native issue
+        run: |
+          mkdir -p runtime backup
+          cp engineering/integrations/project/r13-test/app.ini runtime/app.ini
+          cp release-a/gitea runtime/gitea
+          cd runtime
+          ./gitea web --config "$PWD/app.ini" > ../evidence/release-a-service.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/r21-app.pid"
+          pid="$(cat "$RUNNER_TEMP/r21-app.pid")"
+          for i in $(seq 1 60); do
+            if ! kill -0 "$pid" 2>/dev/null; then echo "Native service exited before health check"; exit 1; fi
+            if curl -fsS --max-time 3 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+          ./gitea --config "$PWD/app.ini" admin user create --username r13fixture --email fixture@example.invalid --password 'R13-only-synthetic-test-password!' --must-change-password=false
+          token="$(./gitea --config "$PWD/app.ini" admin user generate-access-token --username r13fixture --token-name r21-test --scopes write:repository,write:issue,write:user --raw)"
+          echo "::add-mask::$token"
+          umask 077
+          printf '%s' "$token" > "$RUNNER_TEMP/r21-token"
+          base=http://127.0.0.1:3002/api/v1
+          curl -fsS -H "Authorization: token $token" "$base/version" | jq -e '.version=="1.24.6"'
+          curl -fsS -X POST "$base/user/repos" -H "Authorization: token $token" -H 'Content-Type: application/json' -d '{"name":"r21-rollback","private":true,"auto_init":true}' | jq -e '.private==true'
+          curl -fsS -X POST "$base/repos/r13fixture/r21-rollback/issues" -H "Authorization: token $token" -H 'Content-Type: application/json' -d '{"title":"Synthetic baseline issue","body":"Original saved result"}' | jq -e '.number==1'
+          curl -fsS -H "Authorization: token $token" "$base/repos/r13fixture/r21-rollback/issues/1" | jq -S '{number,title,body,state}' > ../evidence/before.json
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/repos/r13fixture/r21-rollback/issues/1")" = 403
+      - name: Stop A and preserve consistent rollback checkpoint
+        run: |
+          pid="$(cat "$RUNNER_TEMP/r21-app.pid")"
+          kill -TERM "$pid"
+          for i in $(seq 1 60); do if ! kill -0 "$pid" 2>/dev/null; then break; fi; sleep 1; done
+          ! kill -0 "$pid" 2>/dev/null
+          test -s runtime/data/gitea.db
+          cd runtime
+          ../restic/restic -r ../backup/repo init
+          ../restic/restic -r ../backup/repo backup data app.ini
+          ../restic/restic -r ../backup/repo check --read-data
+          ../restic/restic -r ../backup/repo snapshots --json | jq -e 'length==1'
+      - name: Replace actual application executable with release B and verify forward compatibility
+        run: |
+          cp release-b/gitea runtime/gitea
+          cd runtime
+          ./gitea web --config "$PWD/app.ini" > ../evidence/release-b-service.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/r21-app.pid"
+          pid="$(cat "$RUNNER_TEMP/r21-app.pid")"
+          for i in $(seq 1 60); do
+            if ! kill -0 "$pid" 2>/dev/null; then echo "Native service exited before health check"; exit 1; fi
+            if curl -fsS --max-time 3 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+          token="$(cat "$RUNNER_TEMP/r21-token")"
+          base=http://127.0.0.1:3002/api/v1
+          curl -fsS -H "Authorization: token $token" "$base/version" | jq -e '.version=="1.24.7"'
+          curl -fsS -H "Authorization: token $token" "$base/repos/r13fixture/r21-rollback/issues/1" | jq -S '{number,title,body,state}' > ../evidence/after-upgrade.json
+          cmp ../evidence/before.json ../evidence/after-upgrade.json
+          curl -fsS -X PATCH "$base/repos/r13fixture/r21-rollback/issues/1" -H "Authorization: token $token" -H 'Content-Type: application/json' -d '{"state":"closed","body":"Synthetic B-only change"}' | jq -e '.state=="closed" and .body=="Synthetic B-only change"'
+          curl -fsS -H "Authorization: token $token" "$base/repos/r13fixture/r21-rollback/issues/1" | jq -S '{number,title,body,state}' > ../evidence/b-only-change.json
+      - name: Stop B, restore checkpoint separately and roll back native application
+        run: |
+          pid="$(cat "$RUNNER_TEMP/r21-app.pid")"
+          kill -TERM "$pid"
+          for i in $(seq 1 60); do if ! kill -0 "$pid" 2>/dev/null; then break; fi; sleep 1; done
+          ! kill -0 "$pid" 2>/dev/null
+          restic/restic -r backup/repo restore latest --target backup/restored
+          python3 -c 'import sqlite3,sys; from pathlib import Path; c=sqlite3.connect(Path(sys.argv[1]).resolve().as_uri()+"?mode=ro",uri=True); r=c.execute("PRAGMA integrity_check").fetchall(); print(r); sys.exit(0 if r==[("ok",)] else 1)' backup/restored/data/gitea.db
+          mv runtime/data backup/post-upgrade-data
+          cp -a backup/restored/data runtime/data
+          cp backup/restored/app.ini runtime/app.ini
+          cp release-a/gitea runtime/gitea
+          test "$(sha256sum runtime/gitea | awk '{print $1}')" = "$(sha256sum release-a/gitea | awk '{print $1}')"
+          cd runtime
+          ./gitea web --config "$PWD/app.ini" > ../evidence/rollback-service.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/r21-app.pid"
+          pid="$(cat "$RUNNER_TEMP/r21-app.pid")"
+          for i in $(seq 1 60); do
+            if ! kill -0 "$pid" 2>/dev/null; then echo "Native service exited before health check"; exit 1; fi
+            if curl -fsS --max-time 3 http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status == "pass"'
+          token="$(cat "$RUNNER_TEMP/r21-token")"
+          base=http://127.0.0.1:3002/api/v1
+          curl -fsS -H "Authorization: token $token" "$base/version" | jq -e '.version=="1.24.6"'
+          curl -fsS -H "Authorization: token $token" "$base/repos/r13fixture/r21-rollback/issues/1" | jq -S '{number,title,body,state}' > ../evidence/after-rollback.json
+          cmp ../evidence/before.json ../evidence/after-rollback.json
+          ! cmp -s ../evidence/b-only-change.json ../evidence/after-rollback.json
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/repos/r13fixture/r21-rollback/issues/1")" = 403
+          echo "Actual release A -> B -> A and pre-upgrade snapshot rollback passed; B-only writes intentionally absent from restored A, preserved separately for test."
+      - name: Report sanitized native startup diagnostics on failure
+        if: failure()
+        run: |
+          # Only show errors before serving requests; never archive the whole service log.
+          for f in evidence/*-service.log; do
+            if test -f "$f"; then
+              echo "$f"
+              grep -Ei 'sqlite3 support|database type|failed to initialize|address already in use|permission denied|unknown flag' "$f" | head -n 20 || true
+            fi
+          done
+      - name: Stop disposable application and remove private test token
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/r21-app.pid"; then kill -TERM "$(cat "$RUNNER_TEMP/r21-app.pid")" || true; fi
+          rm -f "$RUNNER_TEMP/r21-token"
+      - name: Archive only release identities and synthetic result comparisons
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r22-native-application-rollback-evidence
+          path: |
+            evidence/*-version.txt
+            evidence/*-binary.sha256
+            evidence/*-LICENSE
+            evidence/*.json
+          if-no-files-found: warn
+          retention-days: 7
