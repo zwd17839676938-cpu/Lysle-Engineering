@@ -29,6 +29,14 @@ jobs:
           cp engineering/integrations/evolution/renovate.discovery-test.json discovery/renovate.json
           (cd discovery; find .github/workflows -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/workflows-before.sha256
           wc -l evidence/workflow-paths.txt
+      - name: Reuse R19 compatible pinned setup action and Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify native runtime support required by Renovate
+        run: |
+          node --version
+          node -e 'if(typeof RegExp.escape !== "function") process.exit(1)'
       - name: Validate existing native Renovate read-only configuration
         working-directory: discovery
         run: |
