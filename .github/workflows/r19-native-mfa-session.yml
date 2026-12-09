@@ -1,0 +1,189 @@
+# R18 actual upstream authentication backend, not a production Owner or UI.
+# Pinned sources: internal/suites/Standalone/configuration.yml, users.yml,
+# internal/suites/suite_standalone_test.go (doAuthzBasicRequest and configured header tests),
+# internal/suites/example/compose/authelia/resources/air.toml (native dev build).
+# Do not use upstream debugger, relaxed container security, or public test accounts in production.
+name: R19 native synthetic MFA credential and session lifecycle
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r19-native-mfa-session.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout pinned native identity source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: authelia/authelia
+          ref: 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+          path: authelia
+          persist-credentials: false
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: authelia/go.mod
+          cache: false
+      - name: Build native upstream API development binary without debugger
+        working-directory: authelia
+        run: |
+          grep -F 'go build -tags=dev' internal/suites/example/compose/authelia/resources/air.toml
+          go build -tags=dev -o "$RUNNER_TEMP/r18-authelia" ./cmd/authelia
+          "$RUNNER_TEMP/r18-authelia" --version
+      - name: Adapt native Standalone fixture only for ephemeral loopback TLS and storage
+        working-directory: authelia
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r18-identity"
+          mkdir -p "$dir/certs"
+          cp internal/suites/Standalone/users.yml "$dir/users.yml"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=login.example.com' -addext 'subjectAltName=DNS:login.example.com' -keyout "$dir/tls.key" -out "$dir/tls.crt"
+          openssl rand -hex 32 > "$dir/jwt"
+          openssl rand -hex 32 > "$dir/session"
+          python3 - "$dir" <<'PY'
+          import sys
+          from pathlib import Path
+          d=Path(sys.argv[1])
+          s=Path("internal/suites/Standalone/configuration.yml").read_text()
+          changes={
+            "certificates_directory: '/certs/'":f"certificates_directory: '{d}/certs/'",
+            "address: 'tcp://:9091'":"address: 'tcp://127.0.0.1:9091'",
+            "certificate: '/pki/public.backend.crt'":f"certificate: '{d}/tls.crt'",
+            "key: '/pki/private.backend.pem'":f"key: '{d}/tls.key'",
+            "    enabled: true\n    address: 'tcp://0.0.0.0:9959'":"    enabled: false\n    address: 'tcp://127.0.0.1:9959'",
+            "level: debug":"level: info",
+            "path: '/tmp/db.sqlite3'":f"path: '{d}/db.sqlite3'",
+            "  smtp:\n    address: 'smtp://mail.example.com:1025'\n    sender: 'admin@example.com'":f"  filesystem:\n    filename: '{d}/notification.txt'",
+            "authelia_url: 'https://login.example.com:8080'":"authelia_url: 'https://login.example.com:9091'",
+            "path: '/config/users.yml'":f"path: '{d}/users.yml'",
+            "disable_reuse_security_policy: true":"disable_reuse_security_policy: false",
+            "    - domain: 'admin.example.com'\n      policy: 'two_factor'":"    - domain: 'admin.example.com'\n      subject:\n        - ['user:john', 'group:admins']\n      policy: 'two_factor'",
+          }
+          for a,b in changes.items():
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          (d/"configuration.yml").write_text(s)
+          PY
+      - name: Native configuration validation and actual service startup
+        run: |
+          dir="$RUNNER_TEMP/r18-identity"
+          export AUTHELIA_JWT_SECRET_FILE="$dir/jwt" AUTHELIA_SESSION_SECRET_FILE="$dir/session"
+          "$RUNNER_TEMP/r18-authelia" config validate --config "$dir/configuration.yml"
+          "$RUNNER_TEMP/r18-authelia" --config "$dir/configuration.yml" > "$dir/service.log" 2>&1 &
+          echo $! > "$dir/pid"
+          curl -fsS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --retry 30 --retry-all-errors --retry-delay 2 https://login.example.com:9091/api/health
+          ss -ltn | grep -F '127.0.0.1:9091'
+      - name: Verify native upstream basic credential and role response using actual file identity database
+        run: |
+          dir="$RUNNER_TEMP/r18-identity"
+          base=(curl -sS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15 -H 'X-Forwarded-Method: GET' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-URI: /' -H 'Accept: text/html; charset=utf8')
+          url=https://login.example.com:9091/api/authz/forward-auth-attributes
+          status="$("${base[@]}" -H 'X-Forwarded-Host: singlefactor.example.com' -u john:password -D "$dir/john.headers" -o /dev/null -w '%{http_code}' "$url")"
+          test "$status" = 200
+          grep -iE '^Remote-User: john[[:space:]]*$' "$dir/john.headers"
+          grep -iE '^Remote-Is-Admin: true[[:space:]]*$' "$dir/john.headers"
+          status="$("${base[@]}" -H 'X-Forwarded-Host: singlefactor.example.com' -u harry:password -D "$dir/harry.headers" -o /dev/null -w '%{http_code}' "$url")"
+          test "$status" = 200
+          grep -iE '^Remote-User: harry[[:space:]]*$' "$dir/harry.headers"
+          grep -iE '^Remote-Is-Admin: false[[:space:]]*$' "$dir/harry.headers"
+          status="$("${base[@]}" -H 'X-Forwarded-Host: singlefactor.example.com' -D "$dir/anonymous.headers" -o /dev/null -w '%{http_code}' "$url")"
+          test "$status" = 302
+          ! grep -qiE '^Remote-(User|Groups|Is-Admin):' "$dir/anonymous.headers"
+          status="$("${base[@]}" -H 'X-Forwarded-Host: singlefactor.example.com' -u john:wrong-test-password -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          # Same valid single-factor credentials must not satisfy the existing upstream two-factor rule.
+          status="$("${base[@]}" -H 'X-Forwarded-Host: admin.example.com' -u john:password -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          # The upstream deny policy is also retained.
+          status="$("${base[@]}" -H 'X-Forwarded-Host: deny.example.com' -u john:password -o /dev/null -w '%{http_code}' "$url")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          echo 'Native test fixture credential/role responses and single-factor denial passed; not actual Owner MFA enrollment.'
+      # Sources: upstream api/openapi.yml firstfactor, state, TOTP and logout; native CLI storage user totp generate/delete.
+      # Native subject AND syntax from docs/content/configuration/security/access-control.md.
+      - name: Native test-only TOTP provisioning and authenticated session lifecycle
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/r18-identity"
+          bin="$RUNNER_TEMP/r18-authelia"
+          export AUTHELIA_JWT_SECRET_FILE="$dir/jwt" AUTHELIA_SESSION_SECRET_FILE="$dir/session"
+          # Generate an ephemeral test fixture, never log or archive the seed.
+          seed="$(openssl rand 20 | base32 -w0)"
+          echo "::add-mask::$seed"
+          "$bin" storage user totp generate john --config "$dir/configuration.yml" --secret "$seed" --algorithm SHA1 --period 30 --digits 6 > "$dir/provision.private" 2>&1
+          export R19_TOTP_SEED="$seed"
+          root=https://login.example.com:9091
+          jar="$dir/john.session.cookies"
+          base=(curl -fsS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15)
+          # Firstfactor supports anonymous requests; native server issues session and CSRF cookies.
+          "${base[@]}" -c "$jar" -H 'Content-Type: application/json' -X POST "$root/api/firstfactor" -d '{"username":"john","password":"password","keepMeLoggedIn":false,"targetURL":"https://admin.example.com/"}' | jq -e '.status=="OK"'
+          "${base[@]}" -b "$jar" -c "$jar" "$root/api/state" | jq -e '.status=="OK" and .data.username=="john" and .data.authentication_level==1'
+          csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+          test -n "$csrf"
+          echo "::add-mask::$csrf"
+          authz=(curl -sS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15 -H 'X-Forwarded-Method: GET' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-URI: /' -H 'X-Forwarded-Host: admin.example.com' -H 'Accept: text/html; charset=utf8')
+          status="$("${authz[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          # Test fixture generator only: RFC 6238 SHA1/30s/6 digits, independent of server implementation.
+          # No new application authentication implementation.
+          token="$(python3 - <<'PY'
+          import base64, hashlib, hmac, os, struct, time
+          key=base64.b32decode(os.environ["R19_TOTP_SEED"])
+          digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+          offset=digest[-1]&15
+          print(f"{(int.from_bytes(digest[offset:offset+4],'big')&0x7fffffff)%1000000:06d}")
+          PY
+          )"
+          echo "::add-mask::$token"
+          payload="$(jq -nc --arg token "$token" '{token:$token,targetURL:"https://admin.example.com/"}')"
+          "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$root/api/secondfactor/totp" -d "$payload" | jq -e '.status=="OK"'
+          unset token payload seed R19_TOTP_SEED
+          "${base[@]}" -b "$jar" -c "$jar" "$root/api/state" | jq -e '.status=="OK" and .data.username=="john" and .data.authentication_level==2'
+          status="$("${authz[@]}" -b "$jar" -D "$dir/mfa.headers" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+          test "$status" = 200
+          grep -iE '^Remote-User: john[[:space:]]*
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/r18-identity/service.log" || true
+      - name: Stop disposable native service
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/r18-identity/pid"; then
+            kill -TERM "$(cat "$RUNNER_TEMP/r18-identity/pid")" || true
+          fi
+          rm -f "$RUNNER_TEMP/r18-identity/"*.cookies "$RUNNER_TEMP/r18-identity/"*.private "$RUNNER_TEMP/r18-identity/"*.headers
+ "$dir/mfa.headers"
+          grep -iE '^Remote-Is-Admin: true[[:space:]]*
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/r18-identity/service.log" || true
+      - name: Stop disposable native service
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/r18-identity/pid"; then
+            kill -TERM "$(cat "$RUNNER_TEMP/r18-identity/pid")" || true
+          fi
+ "$dir/mfa.headers"
+          # Retain old session cookie only in ephemeral runner for negative replay test after native logout.
+          cp "$jar" "$dir/pre-logout.cookies"
+          csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+          test -n "$csrf"
+          echo "::add-mask::$csrf"
+          "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$root/api/logout" -d '{}' | jq -e '.status=="OK"'
+          "${base[@]}" -b "$jar" "$root/api/state" | jq -e '.status=="OK" and (.data.username=="") and .data.authentication_level==0'
+          status="$("${authz[@]}" -b "$dir/pre-logout.cookies" -o /dev/null -w '%{http_code}' "$root/api/authz/forward-auth-attributes")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          "$bin" storage user totp delete john --config "$dir/configuration.yml" > "$dir/delete.private" 2>&1
+          rm -f "$dir/provision.private" "$dir/delete.private" "$dir/pre-logout.cookies" "$jar" "$dir/mfa.headers"
+          echo 'Native synthetic password + TOTP session, subject-bound two-factor route, logout replay denial and credential deletion completed.'
+      - name: Collect disposable startup diagnostics
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/r18-identity/service.log" || true
+      - name: Stop disposable native service
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/r18-identity/pid"; then
+            kill -TERM "$(cat "$RUNNER_TEMP/r18-identity/pid")" || true
+          fi
