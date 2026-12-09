@@ -1,0 +1,214 @@
+# R18 actual four-service runtime after successful R17 network config test.
+# Reuses R16 known-good native test paths and original demo authorization. Synthetic only.
+name: R20 offline native knowledge memory and workspace retrieval
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r20-memory-runtime.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0a59041a37667478c8dd35f5b37ed264455372ef
+          path: llama.cpp
+          persist-credentials: false
+      # Recombine same-commit MCP package and source using the upstream Dockerfile COPY pattern.
+      # https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/ui/lib/mcp/package.json
+      - name: Check missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply --check ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply validated local restriction patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      # Reuse R8 successful database initialization and scoped test mount ownership.
+      - name: Create upstream Compose bind mount directories
+        working-directory: anything-llm
+        run: mkdir -p server/storage collector/hotdir collector/outputs
+      - name: Prepare disposable SQLite file
+        working-directory: anything-llm
+        run: touch server/storage/anythingllm.db
+      - name: Match test storage owner to unprivileged container UID and GID
+        working-directory: anything-llm
+        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
+      - name: Prepare model directory
+        run: mkdir -p models
+      - name: Download exact public test model
+        working-directory: models
+        run: curl --fail --location --retry 3 -o Qwen3-0.6B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf
+      - name: Verify published model SHA256
+        working-directory: models
+        run: echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
+      # Upstream native embedder default: Xenova/all-MiniLM-L6-v2, Apache-2.0 model card.
+      # https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/cb3d680149bf9a3209564e1b27ab3bb355b65707
+      - name: Stage fixed native embedding model in application storage before isolation
+        working-directory: anything-llm
+        run: |
+          dir=server/storage/models/Xenova/all-MiniLM-L6-v2
+          mkdir -p "$dir/onnx"
+          base=https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/cb3d680149bf9a3209564e1b27ab3bb355b65707
+          for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md onnx/model_quantized.onnx; do
+            curl -fsSL --retry 3 "$base/$file" -o "$dir/$file"
+          done
+          (cd "$dir"; echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  onnx/model_quantized.onnx' | sha256sum --check)
+          (cd "$dir"; sha256sum config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md onnx/model_quantized.onnx) > "$GITHUB_WORKSPACE/r20-embedding-sha256.txt"
+          sudo chown -R 1000:1000 server/storage/models
+          printf '\nEMBEDDING_ENGINE=native\nEMBEDDING_MODEL_PREF=Xenova/all-MiniLM-L6-v2\nVECTOR_DB=lancedb\n' >> docker/.env
+      - name: Validate merged native Compose configuration
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml config --quiet
+      - name: Build both pinned upstream service sources
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml build
+      - name: Start both services in isolated test network
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml up --no-build --wait --wait-timeout 240
+      # Native upstream API routes: server/endpoints/system.js and api/workspace/index.js.
+      # Single-user no-password bootstrap is only used inside this non-published disposable network.
+      - name: Verify real application to model chat using native endpoints
+        working-directory: anything-llm/docker
+        run: |
+          API_KEY="$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/system/generate-api-key -H 'Content-Type: application/json' -d '{"name":"R9 disposable test"}' | jq -er '.apiKey.secret')"
+          echo "::add-mask::$API_KEY"
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/v1/workspace/new -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"name":"R9 Test","chatMode":"chat","openAiHistory":0}' | jq -e '.workspace.slug == "r9-test"'
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml exec -T anything-llm curl -fsS --max-time 180 -X POST http://127.0.0.1:3001/api/v1/workspace/r9-test/chat -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"message":"Say hello. /no_think","mode":"chat","sessionId":"r9-disposable"}' > r9-response.json
+          jq -e '.type == "textResponse" and (.error == null) and (.textResponse | strings | length > 0)' r9-response.json
+          # Native workspace history endpoint and Compose restart; verify persistence, not semantic recall.
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-before.json
+          jq -e '(.history | any(.role == "user" and .content == "Say hello. /no_think")) and (.history | any(.role == "assistant" and (.content | strings | length > 0)))' r10-history-before.json
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml restart anything-llm
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml up --no-build --wait --wait-timeout 240
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-after.json
+          jq -S '.history' r10-history-before.json > r10-before.sorted.json
+          jq -S '.history' r10-history-after.json > r10-after.sorted.json
+          cmp r10-before.sorted.json r10-after.sorted.json
+      # Public synthetic fixture from upstream README; never a real credential.
+      - name: Verify authorized health route, denied requests and authorizer outage
+        working-directory: anything-llm/docker
+        env:
+          ALICE_TOKEN: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiZ3Vlc3QiLCJzdWIiOiJZV3hwWTJVPSIsIm5iZiI6MTUxNDg1MTEzOSwiZXhwIjoxOTQxMDgxNTM5fQ.rN_hxMsoQzCjg6lav6mfzDlovKM9azaAjuwhjq3n9r8'
+        run: |
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people | jq -e '.online == true'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/people)" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer invalid' http://127.0.0.1:8000/people)" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people)" = 403
+          curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/api/ping | grep -Ex '403|404'
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml stop opa-envoy
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people)" = 403
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml start opa-envoy
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $ALICE_TOKEN" http://127.0.0.1:8000/people | jq -e '.online == true'
+      - name: Verify native runtime network separation and direct model denial
+        working-directory: anything-llm/docker
+        run: |
+          compose=(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml)
+          model="$("${compose[@]}" ps -q llama-server)"
+          app="$("${compose[@]}" ps -q anything-llm)"
+          gateway="$("${compose[@]}" ps -q envoy)"
+          auth="$("${compose[@]}" ps -q opa-envoy)"
+          test -n "$model" && test -n "$app" && test -n "$gateway" && test -n "$auth"
+          docker inspect "$model" "$app" "$gateway" "$auth" | jq -e '.[0] as $m | .[1] as $a | .[2] as $g | .[3] as $p | ($m.NetworkSettings.Networks | keys) as $mn | ($g.NetworkSettings.Networks | keys) as $gn | ($p.NetworkSettings.Networks | keys) as $pn | ($a.NetworkSettings.Networks | keys) as $an | ($mn|length)==1 and ($an|length)==2 and ($gn|length)==3 and ($pn|length)==1 and ($mn-$an|length)==0 and ($mn-$gn|length)==1 and ($pn-$an|length)==1 and ($pn-$gn|length)==0 and ([ $m,$a,$p ]|all(.[];(.HostConfig.PortBindings // {} | length)==0)) and ($m.HostConfig.CapDrop | index("ALL") != null) and ($m.Config.User=="1000:1000") and ($m.Mounts|any(.[];.Destination=="/models/model.gguf" and .RW==false))'
+          model_net="$(docker inspect "$model" | jq -er '.[0].NetworkSettings.Networks | keys[0]')"
+          model_ip="$(docker inspect "$model" | jq -er --arg n "$model_net" '.[0].NetworkSettings.Networks[$n].IPAddress | select(length>0)')"
+          app_image="$(docker inspect "$app" | jq -er '.[0].Image')"
+          # Reuse the already built application image's native curl, with no mounts, extra caps or credentials.
+          # Positive control in same gateway network namespace: the real upstream health endpoint.
+          docker run --rm --network "container:$gateway" --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --entrypoint curl "$app_image" -fsS --max-time 10 http://anything-llm:3001/api/ping | jq -e '.online == true'
+          # Positive control: model reachable from actual app via its private model network.
+          "${compose[@]}" exec -T anything-llm curl -fsS --max-time 10 "http://$model_ip:8080/health" | jq -e '.status == "ok"'
+          # Negative control: direct IP, not merely DNS failure. Require network connection failure or timeout, not an HTTP rejection.
+          set +e
+          docker run --rm --network "container:$gateway" --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --entrypoint curl "$app_image" -sS --connect-timeout 4 --max-time 6 "http://$model_ip:8080/health" > "$RUNNER_TEMP/r18-direct-model-probe.txt"
+          rc=$?
+          set -e
+          test "$rc" = 7 || test "$rc" = 28
+          echo "Gateway namespace cannot directly connect to model IP; positive controls passed; curl exit $rc"
+          docker inspect "$model" "$app" "$gateway" "$auth" | jq '[.[] | {name:.Name,networks:(.NetworkSettings.Networks | keys),ports:.HostConfig.PortBindings,user:.Config.User}]' > r18-network-runtime-evidence.json
+      # Native upstream API: server/endpoints/api/document/index.js raw-text;
+      # server/endpoints/api/workspace/index.js vector-search and update-embeddings.
+      - name: Verify native document embedding, semantic search, workspace separation and restart persistence
+        working-directory: anything-llm/docker
+        run: |
+          compose=(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml)
+          app="$("${compose[@]}" ps -q anything-llm)"
+          docker inspect "$app" | jq -er '.[0].NetworkSettings.Networks | keys[]' | xargs docker network inspect | jq -e 'length > 0 and all(.[]; .Internal == true)'
+          # The pinned upstream native embedder must use the staged local model; no external model service is connected.
+          key="$("${compose[@]}" exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/system/generate-api-key -H 'Content-Type: application/json' -d '{"name":"R20 synthetic memory"}' | jq -er '.apiKey.secret')"
+          echo "::add-mask::$key"
+          api=("${compose[@]}" exec -T anything-llm curl -fsS --max-time 180 -H "Authorization: Bearer $key" -H 'Content-Type: application/json')
+          root=http://127.0.0.1:3001/api/v1
+          for ws in "R20 Memory A" "R20 Memory B"; do
+            "${api[@]}" -X POST "$root/workspace/new" -d "$(jq -nc --arg n "$ws" '{name:$n,chatMode:"chat",openAiHistory:0}')" | jq -e '.workspace.slug'
+          done
+          test "$("${compose[@]}" exec -T anything-llm curl -sS -o /dev/null -w '%{http_code}' -X POST "$root/document/raw-text" -H 'Content-Type: application/json' -d '{"textContent":"unauthorized","metadata":{"title":"must not be written"}}')" = 403
+          "${api[@]}" -X POST "$root/document/raw-text" -d '{"textContent":"The fictional observatory stores its astronomical telescope in the northern cedar dome. The telescope inventory identifier is CEDAR-ORBIT-2047.","metadata":{"title":"Synthetic observatory memory"},"addToWorkspaces":"r20-memory-a"}' > r20-doc.json
+          jq -e '.success==true and (.documents|length)>0' r20-doc.json
+          doc="$(jq -er '.documents[0].location' r20-doc.json)"
+          "${api[@]}" -X POST "$root/document/raw-text" -d '{"textContent":"The fictional bakery prepares rye bread and pastries. The bakery inventory identifier is BAKERY-LOAF-5810.","metadata":{"title":"Synthetic bakery memory"},"addToWorkspaces":"r20-memory-b"}' | jq -e '.success==true'
+          query='{"query":"Where is the instrument for observing stars kept?","topN":4,"scoreThreshold":0}'
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/vector-search" -d "$query" > r20-memory-before.json
+          jq -e 'any(.results[];.text|contains("CEDAR-ORBIT-2047")) and all(.results[];.text|contains("BAKERY-LOAF-5810")|not)' r20-memory-before.json
+          "${api[@]}" -X POST "$root/workspace/r20-memory-b/vector-search" -d "$query" > r20-other-workspace.json
+          jq -e 'any(.results[];.text|contains("BAKERY-LOAF-5810")) and all(.results[];.text|contains("CEDAR-ORBIT-2047")|not)' r20-other-workspace.json
+          test "$("${compose[@]}" exec -T anything-llm curl -sS -o /dev/null -w '%{http_code}' -X POST "$root/workspace/r20-memory-a/vector-search" -H 'Content-Type: application/json' -d "$query")" = 403
+          "${compose[@]}" restart anything-llm
+          "${compose[@]}" up --no-build --wait --wait-timeout 240
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/vector-search" -d "$query" > r20-memory-after.json
+          jq -e 'any(.results[];.text|contains("CEDAR-ORBIT-2047"))' r20-memory-after.json
+          jq -S '[.results[]|{id,text}]|sort_by(.id)' r20-memory-before.json > r20-before.sorted.json
+          jq -S '[.results[]|{id,text}]|sort_by(.id)' r20-memory-after.json > r20-after.sorted.json
+          cmp r20-before.sorted.json r20-after.sorted.json
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/update-embeddings" -d "$(jq -nc --arg d "$doc" '{adds:[],deletes:[$d]}')" | jq -e '.workspace.slug=="r20-memory-a"'
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/vector-search" -d "$query" > r20-memory-deleted.json
+          jq -e '.results==[]' r20-memory-deleted.json
+          echo "Native local knowledge embedding, paraphrased query, workspace namespace separation, restart persistence and index removal passed."
+      - name: Archive synthetic runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r20-memory-runtime-evidence
+          path: |
+            anything-llm/docker/r18-network-runtime-evidence.json
+            anything-llm/docker/r9-response.json
+            anything-llm/docker/r20-memory-before.json
+            anything-llm/docker/r20-memory-after.json
+            anything-llm/docker/r20-other-workspace.json
+            anything-llm/docker/r20-memory-deleted.json
+            r20-embedding-sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Collect logs before cleanup
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml logs --no-color --tail 200
+      - name: Stop disposable services
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f ../../engineering/integrations/security/r13-http-test/compose.overlay.yml -f ../../engineering/integrations/security/r17-network-test/compose.overlay.yml down
