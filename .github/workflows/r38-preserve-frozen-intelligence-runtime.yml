@@ -1,0 +1,104 @@
+name: R38 preserve only independently installed frozen intelligence runtime
+on:
+  workflow_run:
+    workflows: ['R38 frozen intelligence image packaging and independent offline installation']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    if: github.event.workflow_run.id == 48606452121 && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Require existing private repository, exact successful run and no replacement archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48606452121" --jq '.status=="completed" and .conclusion=="success" and .head_branch=="main" and .head_sha=="03f5b380fdfe74688610415bae002935ed83cf2a"' | grep -Fx true
+          if gh release view r38-frozen-intelligence-runtime-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Archive already exists; refuse replacement'; exit 1
+          fi
+      - name: Download exact successful runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-frozen-intelligence-image-package
+          run-id: 48606452121
+          github-token: ${{ github.token }}
+          path: package
+      - name: Download exact successful independent installation evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-frozen-intelligence-offline-install-evidence
+          run-id: 48606452121
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Verify native npm graph, image and frozen byte identities, and both actual memory answers
+        run: |
+          set -euo pipefail
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          mapfile -t roots < <(find proof -type f -name r38-loaded-image-identities.txt -print)
+          test "${#roots[@]}" = 1
+          root="$(dirname "${roots[0]}")"
+          cmp package/image-identities.txt "$root/r38-loaded-image-identities.txt"
+          cmp package/frozen-inputs.sha256 "$root/loaded-frozen-inputs.sha256"
+          cmp package/SHA256SUMS "$root/SHA256SUMS"
+          jq -e 'has("dependencies") and ([..|objects|.problems[]?]|length)==0' package/native-npm.json "$root/loaded-native-npm.json"
+          jq -e '.==true' "$root/r37-namespace-pass.json"
+          jq -e '.==true' "$root/r37-disk-pass.json"
+          jq -e '((.sources // [])|length)==0 and ((.textResponse // "")|test("48373208920|48362670819")|not)' "$root/r37-empty-experience.json"
+          cat package/intelligence-images.tar.gz.part-* | gzip -t
+          mkdir bundles metadata
+          for p in package/intelligence-images.tar.gz.part-*; do
+            test "$(stat -c %s "$p")" -lt 2147483648
+            mv "$p" bundles/
+          done
+          cp -a package/. metadata/
+          cp -a proof metadata/independent-install-proof
+          printf '%s\n' 'Private intermediate two-image runtime archive; actual independent no-pull installation passed. Not full system offline, not complete license approval, no formal Owner or physical-device data.' > metadata/ARCHIVE-SCOPE.txt
+          (cd metadata; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/r38-runtime-metadata.zip" .)
+          unzip -tq bundles/r38-runtime-metadata.zip
+          cp package/SHA256SUMS bundles/original-package-SHA256SUMS
+          printf '%s\n' '48606452121 03f5b380fdfe74688610415bae002935ed83cf2a' 'R36 base image archive asset 860630726' 'R37 combined frozen proof asset 861296385' > bundles/source-identities.txt
+          (cd bundles; sha256sum * > "$RUNNER_TEMP/r38-archive-sha256"; mv "$RUNNER_TEMP/r38-archive-sha256" SHA256SUMS)
+      - name: Save actual verified runtime archive as private unpublished draft with remote byte identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r38-frozen-intelligence-runtime-archive bundles/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R38 independently installed frozen intelligence runtime (intermediate only)" --notes "Private intermediate runtime preservation. Not final product delivery or complete system offline acceptance."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r38-frozen-intelligence-runtime-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          data=json.loads(pathlib.Path("result.json").read_text())
+          assert data["draft"] and data["prerelease"]
+          files={p.name:p for p in pathlib.Path("bundles").iterdir()}
+          assert len(data["assets"])==len(files)
+          for a in data["assets"]:
+              p=files[a["name"]]
+              assert a["state"]=="uploaded" and a["size"]==p.stat().st_size
+              with p.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert a["digest"]==digest,p.name
+          print("Every independently installed runtime archive asset remote digest matches.")
+          PY
+      - name: Preserve archive identity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r38-durable-frozen-intelligence-runtime-proof
+          path: |
+            result.json
+            bundles/SHA256SUMS
+            bundles/source-identities.txt
+            bundles/original-package-SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 30
