@@ -1,0 +1,141 @@
+name: R39 exact historical publisher license provenance review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r39-historical-license-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact previous four unresolved notice records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-license-alias-notice-followup-evidence
+          run-id: 48607796593
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Reverify exact published bytes and preserve all publisher license statements
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,tarfile,io,re,base64,collections
+          out=pathlib.Path("evidence")
+          rows=[r for r in json.loads(pathlib.Path("prior/followup.json").read_text()) if r["result"]=="exact-package-manual-license-review"]
+          assert {(r["installed_name"],r["version"]) for r in rows}=={("buffers","0.1.1"),("combine-errors","3.0.3"),("pause","0.0.1"),("voyageai","0.0.3")}
+          allowed={"buffers":"substack/node-buffers","combine-errors":"MatthewMueller/combine-errors","pause":"jaredhanson/node-pause","voyageai":"voyage-ai/typescript-sdk"}
+          def fetch(url,host,limit=8_000_000):
+              assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname==host
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-license-review","Accept":"application/json" if host=="api.github.com" else "*/*"}),timeout=15) as r:
+                  assert urllib.parse.urlsplit(r.geturl()).hostname==host
+                  data=r.read(limit+1)
+              assert len(data)<=limit
+              return data
+          def digest(data):return hashlib.sha256(data).hexdigest()
+          def notice(name):return bool(re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",name,re.I))
+          def readme(name):return bool(re.match(r"^readme([._-].*)?$",name,re.I))
+          results=[]
+          for old in rows:
+              n,v=old["installed_name"],old["version"]
+              p=out/n;p.mkdir()
+              row={"name":n,"version":v,"previous_sha256":old["tarball_sha256"],"status":"unresolved"}
+              try:
+                  url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v
+                  meta=json.loads(fetch(url,"registry.npmjs.org"))
+                  assert meta["name"]==n and meta["version"]==v
+                  dist=meta["dist"]
+                  raw=fetch(dist["tarball"],"registry.npmjs.org",32*1024*1024)
+                  assert digest(raw)==old["tarball_sha256"]
+                  row["tarball_sha256"]=digest(raw)
+                  row["publisher_license"]=meta.get("license")
+                  row["publisher_legacy_licenses"]=meta.get("licenses")
+                  row["gitHead"]=meta.get("gitHead")
+                  row["repository"]=meta.get("repository")
+                  (p/"publisher-selected-metadata.json").write_text(json.dumps({k:meta.get(k) for k in ["name","version","license","licenses","repository","gitHead","dist","homepage"]},indent=2))
+                  files={}
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for m in t:
+                          parts=pathlib.PurePosixPath(m.name).parts
+                          if not m.isfile() or len(parts)<2 or ".." in parts or parts[0]=="/" or m.size>2_000_000:continue
+                          files["/".join(parts[1:])]=t.extractfile(m).read()
+                  mf=json.loads(files["package.json"])
+                  assert mf["name"]==n and mf["version"]==v
+                  (p/"published-package.json").write_bytes(files["package.json"])
+                  row["manifest_license"]=mf.get("license")
+                  row["manifest_legacy_licenses"]=mf.get("licenses")
+                  statements=[]
+                  for path,data in sorted(files.items()):
+                      leaf=path.rsplit("/",1)[-1]
+                      if notice(leaf) or readme(leaf):
+                          safe=path.replace("/","__")
+                          (p/("published-"+safe)).write_bytes(data)
+                          lines=data.decode("utf-8","replace").splitlines()
+                          for i,line in enumerate(lines):
+                              if re.search(r"licen[cs]e|copyright|permission is hereby granted",line,re.I):
+                                  statements.append({"path":path,"sha256":digest(data),"line":i+1,"text":line[:1000]})
+                      elif leaf.endswith((".js",".ts")):
+                          for i,line in enumerate(data[:8192].decode("utf-8","replace").splitlines()):
+                              if re.search(r"@license|SPDX-License-Identifier|permission is hereby granted|licensed under|copyright",line,re.I):
+                                  statements.append({"path":path,"sha256":digest(data),"line":i+1,"text":line[:1000]})
+                  row["published_license_statements"]=statements
+                  repo=allowed[n]
+                  rep=meta.get("repository") or mf.get("repository") or ""
+                  rep=rep.get("url","") if isinstance(rep,dict) else rep
+                  # Only publisher-identified upstream; no current default branch license substitution.
+                  head=meta.get("gitHead")
+                  if re.fullmatch(r"[a-f0-9]{40}",head or "") and repo.lower() in rep.lower():
+                      try:
+                          base="https://api.github.com/repos/"+repo
+                          commit=json.loads(fetch(base+"/commits/"+head,"api.github.com"))
+                          assert commit["sha"]==head
+                          tree=json.loads(fetch(base+"/git/trees/"+head+"?recursive=1","api.github.com"))
+                          assert not tree.get("truncated")
+                          rootfiles=[x for x in tree["tree"] if x["type"]=="blob" and "/" not in x["path"]]
+                          match=[]
+                          for f in rootfiles:
+                              if f["path"] in files:
+                                  if hashlib.sha1(b"blob "+str(len(files[f["path"]])).encode()+b"\x00"+files[f["path"]]).hexdigest()==f["sha"]:
+                                      match.append(f["path"])
+                          for f in tree["tree"]:
+                              if f["type"]=="blob" and f["path"] in files and f["path"].endswith((".js",".ts")) and hashlib.sha1(b"blob "+str(len(files[f["path"]])).encode()+b"\x00"+files[f["path"]]).hexdigest()==f["sha"]:
+                                  if f["path"] not in match:match.append(f["path"])
+                          row["publisher_commit"]={"repository":repo,"sha":head,"matching_published_paths":match,"notices":[]}
+                          for f in rootfiles:
+                              if not notice(f["path"]) and not readme(f["path"]):continue
+                              blob=json.loads(fetch(base+"/git/blobs/"+f["sha"],"api.github.com"))
+                              data=base64.b64decode(blob["content"])
+                              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()==f["sha"]
+                              (p/("upstream-"+f["path"])).write_bytes(data)
+                              row["publisher_commit"]["notices"].append({"path":f["path"],"sha256":digest(data),"git_blob":f["sha"],"is_notice":notice(f["path"])})
+                      except Exception as e:row["commit_review_error"]=str(e)[:250]
+                  if row.get("publisher_commit",{}).get("matching_published_paths") and any(x["is_notice"] for x in row["publisher_commit"]["notices"]):
+                      row["status"]="publisher-pinned-upstream-notice-candidate"
+                  elif any(re.search(r"\bMIT\b|\bBSD\b|Apache License|permission is hereby granted",s["text"],re.I) for s in statements) or row["manifest_license"] or row["manifest_legacy_licenses"]:
+                      row["status"]="exact-published-license-statement-needs-review"
+                  else:
+                      row["status"]="still-unresolved"
+              except Exception as e:row["error"]=str(e)[:250]
+              results.append(row)
+              print(json.dumps({k:row.get(k) for k in ["name","version","status","publisher_license","publisher_legacy_licenses","manifest_license","manifest_legacy_licenses","gitHead","repository","commit_review_error","error"]},ensure_ascii=False))
+              for s in row.get("published_license_statements",[])[:25]:print(n,s["path"],s["line"],s["text"])
+              print(n,"pinned source matches and notices",row.get("publisher_commit"))
+          summary={"reviewed":len(results),"statuses":dict(collections.Counter(r["status"] for r in results)),"complete_license_compliance":False,"scope":"Exact previously verified publisher tarballs, license declarations and source comments, immutable publisher gitHead if available; candidates require human legal assessment, missing files not fabricated."}
+          (out/"historical-review.json").write_text(json.dumps(results,indent=2))
+          (out/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,indent=2))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve historical exact-version license review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r39-historical-license-provenance-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
