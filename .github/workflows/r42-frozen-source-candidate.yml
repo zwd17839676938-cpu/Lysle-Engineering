@@ -1,0 +1,190 @@
+name: R42 reconstruct successful license candidate source and review notice provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r42-frozen-source-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact original source and previous adapter bytes without execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          mkdir hydrated
+          while read -r release tag id file digest; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release" > release.json
+            jq -e --arg tag "$tag" --argjson id "$id" --arg file "$file" --arg sha "sha256:$digest" '.draft and .prerelease and .tag_name==$tag and any(.assets[];.id==$id and .name==$file and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$file"
+            echo "$digest  hydrated/$file" | sha256sum --strict --check
+          done <<'ASSETS'
+          476751174 r36-intermediate-archive 860630732 source.zip 3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931
+          476983754 r37-android-evidence-archive 861296385 r37-combined.zip fe7879a33467d539d0fa7b81c640c2b3fd8b9eef68a0eddeae270de2bc7f32ce
+          ASSETS
+      - name: Transfer exact verified original assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-source-candidate-inputs
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  assemble:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact tested engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 874b38e0a938dd7920f81c1a035a69e4b2172917
+          path: engineering
+          persist-credentials: false
+      - name: Receive exact durable source inputs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-source-candidate-inputs
+          path: hydrated
+      - name: Retrieve exact successful complete dependency proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-combine-errors-full-graph-evidence
+          run-id: 48632004352
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Retrieve exact historical buffers notice proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-buffers-notice-staging-evidence
+          run-id: 48633263919
+          github-token: ${{ github.token }}
+          path: buffers-proof
+      - name: Retrieve exact pause original license review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-historical-license-provenance-evidence
+          run-id: 48618073828
+          github-token: ${{ github.token }}
+          path: historical
+      - name: Restore original publisher source and independently verify original files
+        run: |
+          set -euo pipefail
+          echo "3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931  hydrated/source.zip" | sha256sum --strict --check
+          echo "fe7879a33467d539d0fa7b81c640c2b3fd8b9eef68a0eddeae270de2bc7f32ce  hydrated/r37-combined.zip" | sha256sum --strict --check
+          mkdir original r37-dependency-candidate r26-source-evidence bundle
+          unzip -q hydrated/source.zip -d original
+          (cd original; sha256sum --strict --check SHA256SUMS)
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' original/provenance/parents/source-pins.tsv
+          tar -xzf original/sources/anythingllm-with-pinned-submodules.tar.gz --no-same-owner --no-same-permissions
+          mv anythingllm anything-llm
+          test -s anything-llm/browser-extension/LICENSE
+          test -s anything-llm/embed/LICENSE
+          test ! -e anything-llm/.git
+          (cd anything-llm; git apply --check ../engineering/patches/anythingllm-local-restrictions.patch; git apply ../engineering/patches/anythingllm-local-restrictions.patch)
+          unzip -q hydrated/r37-combined.zip -d r37-dependency-candidate
+      - name: Apply exact seven-edge successful manifest lock and three native import adaptations
+        run: |
+          set -euo pipefail
+          src=r37-dependency-candidate/r33-evidence
+          jq -e '(.targeted|sort)==["@datastax/astra-db-ts","apache-arrow","form-data","request","typescript","ws","zod"] and .residual==[] and .full_npm_clean==true' "$src/targeted-closure.json"
+          test "$(cat "$src/candidate-npm-exit.txt")" = 0
+          python3 - <<'PY'
+          import json,pathlib
+          root=pathlib.Path("r37-dependency-candidate/r33-evidence")
+          server=pathlib.Path("anything-llm/server")
+          before=json.loads((root/"before-package.json").read_text())
+          current=json.loads((server/"package.json").read_text())
+          assert current==before
+          after=json.loads((root/"after-package.json").read_text())
+          expected=json.loads(json.dumps(before))
+          expected["dependencies"].update({"apache-arrow":"18.1.0","ws":"8.20.0","zod":"3.23.8","typescript":"5.9.3","@datastax/astra-db-ts":"1.0.0","lysle-astra-legacy":"npm:@datastax/astra-db-ts@0.1.4","elevenlabs":"0.10.0","cohere-ai":"7.11.1","@aws-crypto/sha256-js":"5.2.0","@smithy/eventstream-codec":"2.0.5","@smithy/protocol-http":"3.0.6","@smithy/signature-v4":"2.0.10","node-telegram-bot-api":"1.0.0"})
+          expected["resolutions"]["cohere-ai"]="7.11.1"
+          assert expected==after, "unexpected manifest changes"
+          assert after["resolutions"]=={"**/graphql-request/form-data":"3.0.4","form-data":"4.0.4","cohere-ai":"7.11.1"}
+          adapter=server/"utils/vectorDbProviders/astra/index.js"
+          old=(root/"astra-adapter-before.js").read_bytes()
+          new=(root/"astra-adapter-after.js").read_bytes()
+          assert adapter.read_bytes()==old and old.count(b'require("@datastax/astra-db-ts")')==1
+          assert new==old.replace(b'require("@datastax/astra-db-ts")',b'require("lysle-astra-legacy")')
+          adapter.write_bytes(new)
+          for rel,before_name,after_name in (
+              ("utils/telegramBot/index.js","telegramBot-index.js.before","service-import-reconstructed.js"),
+              ("jobs/handle-telegram-chat.js","jobs-handle-telegram-chat.js.before","job-import-reconstructed.js")):
+              path=server/rel
+              old=(root/"telegram"/before_name).read_bytes()
+              new=(root/"telegram"/after_name).read_bytes()
+              assert path.read_bytes()==old and old!=new
+              path.write_bytes(new)
+          PY
+          cp anything-llm/server/yarn.lock r26-source-evidence/r34-original-source-yarn.lock
+          cp "$src/after-package.json" anything-llm/server/package.json
+          cp "$src/after-yarn.lock" anything-llm/server/yarn.lock
+          cp "$src/targeted-closure.json" r26-source-evidence/r37-inherited-seven-edge-result.json
+          cp "$src/after-package.json" "$src/after-yarn.lock" "$src/astra-import-adaptation.patch" "$src/astra-adapter-before.js" "$src/astra-adapter-after.js" r26-source-evidence/
+          cp -a "$src/telegram" r26-source-evidence/telegram
+          (cd anything-llm/server; sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js) > r26-source-evidence/r34-candidate-source-lock.sha256
+          diff -u r26-source-evidence/r34-original-source-yarn.lock anything-llm/server/yarn.lock > r26-source-evidence/r34-source-lock.diff || test "$?" -eq 1
+          rm -rf r37-dependency-candidate
+          echo 'R37 actual successful seven-edge manifest, lock and exact native import source bytes applied.'
+      - name: Replay only exact successful combine-errors lock and verify installed runtime source identity
+        run: |
+          set -euo pipefail
+          e=proof/r41-evidence
+          test -s "$e/after-yarn.lock"
+          cmp anything-llm/server/package.json "$e/before-package.json"
+          cmp anything-llm/server/yarn.lock "$e/before-yarn.lock"
+          jq -e 'length==1 and .[0].path==["@mintplex-labs/bree","combine-errors"] and .[0].before=="3.0.3" and .[0].after=="3.0.4"' "$e/actual-graph-diff.json"
+          jq -e 'has("dependencies") and ([..|objects|.problems[]?]|length)==0' "$e/after-npm.json"
+          cmp "$e/installed-frozen.sha256" "$e/expected-frozen.sha256"
+          cp "$e/after-yarn.lock" anything-llm/server/yarn.lock
+          (cd anything-llm/server; sha256sum --strict --check "../../$e/installed-frozen.sha256")
+          jq -e '.==true' proof/r26-source-evidence/r37-namespace-pass.json proof/r26-source-evidence/r37-disk-pass.json
+          mkdir -p bundle/provenance bundle/notices
+          cp "$e/actual-graph-diff.json" "$e/after-npm.json" "$e/installed-frozen.sha256" "$e/yarn-lock.patch" "$e/publisher.json" "$e/native-parent-result.txt" bundle/provenance/
+          cp original/provenance/parents/source-pins.tsv bundle/provenance/
+          cp -a original/provenance/parents/anythingllm bundle/provenance/original-anythingllm
+          cp -a original/provenance/submodules bundle/provenance/original-submodules
+          cp engineering/patches/anythingllm-local-restrictions.patch bundle/provenance/
+          cp -a r26-source-evidence/. bundle/provenance/seven-edge/
+          cp "$e/License.md" bundle/notices/combine-errors-3.0.4-LICENSE.md
+          echo "6ff58ad508cf3a7fe1b469cfbf47e21d4757a33f8578833cd3b36c34c08b2ede  bundle/notices/combine-errors-3.0.4-LICENSE.md" | sha256sum --strict --check
+          (cd buffers-proof; sha256sum --strict --check SHA256SUMS)
+          jq -e '.runtime_source_identity_verified and .historical_notice_preserved and (.direct_publisher_grant_independently_verified|not) and (.complete_distribution_compliance|not)' buffers-proof/summary.json
+          cp buffers-proof/buffers-0.1.1-historical-debian-copyright.txt bundle/notices/
+          cp buffers-proof/publisher-full-file-comparison.json buffers-proof/summary.json bundle/provenance/
+          (cd historical; sha256sum --strict --check SHA256SUMS)
+          mapfile -t p < <(find historical/pause -type f -iname '*readme*')
+          test "${#p[@]}" -ge 1
+          found=0
+          for f in "${p[@]}"; do
+            if grep -Fq 'Permission is hereby granted' "$f" && grep -Fq 'Copyright' "$f"; then
+              cp "$f" bundle/notices/pause-0.0.1-original-readme.txt
+              found=1
+              break
+            fi
+          done
+          test "$found" = 1
+          printf '%s\n' 'Original R25 pinned AnythingLLM source with submodules, exact R37 successful adaptations, exact R41 successful combine-errors lock. Five runtime source/manifest identities verified against actual installed files. Source-only intermediate candidate; not the full project source delivery. buffers historical attribution staged, direct publisher grant not independently proven; original package not modified. No full license or distribution clearance. Chroma migration candidate not merged.' > bundle/SCOPE.txt
+          tar -czf bundle/anythingllm-source-candidate.tar.gz anything-llm
+          gzip -t bundle/anythingllm-source-candidate.tar.gz
+          (cd bundle; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd bundle; sha256sum --strict --check SHA256SUMS)
+      - name: Preserve exact reconstructed source candidate and notice provenance
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-frozen-source-candidate-evidence
+          path: bundle/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 30
