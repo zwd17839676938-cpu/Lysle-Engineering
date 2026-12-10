@@ -1,0 +1,170 @@
+name: R44 measured host libraries isolated loader and native version preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r44-host-library-loader.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact original component inventory archives without execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          mkdir hydrated
+          while read -r release tag id file digest; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release" > release.json
+            jq -e --arg tag "$tag" --argjson id "$id" --arg file "$file" --arg sha "sha256:$digest" '.draft and .prerelease and .tag_name==$tag and any(.assets[];.id==$id and .name==$file and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$file"
+            echo "$digest  hydrated/$file" | sha256sum --strict --check
+          done <<'ASSETS'
+          477163408 r40-native-runtime-archive 861870199 native-runtime.tar.gz d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535
+          477233514 r41-security-runtime-archive 862045094 security-runtime.zip e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4
+          477234853 r41-evolution-runtime-archive 862050076 evolution-runtime.tar.gz 2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc
+          ASSETS
+      - name: Transfer exact verified original assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-host-loader-inputs
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  audit:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Receive exact archived native security and evolution assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-host-loader-inputs
+          path: hydrated
+      - name: Independently reverify locked archives and restore native files
+        run: |
+          set -euo pipefail
+          echo "d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  hydrated/native-runtime.tar.gz" | sha256sum --strict --check
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  hydrated/security-runtime.zip" | sha256sum --strict --check
+          echo "2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc  hydrated/evolution-runtime.tar.gz" | sha256sum --strict --check
+          mkdir -p native-package evolution-package security evidence/copyright evidence/elf
+          tar -xzf hydrated/native-runtime.tar.gz -C native-package --no-same-owner --no-same-permissions
+          (cd native-package/native; sha256sum --strict --check evidence/native-files.sha256)
+          tar -xzf hydrated/evolution-runtime.tar.gz -C evolution-package --no-same-owner --no-same-permissions
+          (cd evolution-package/runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          unzip -q hydrated/security-runtime.zip -d security
+          (cd security; sha256sum --strict --check SHA256SUMS)
+      - name: Receive exact seven measured system packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-library-offline-package
+          run-id: 48642823381
+          github-token: ${{ github.token }}
+          path: host
+      - name: Receive original measured ELF and library identity evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-runtime-closure-evidence
+          run-id: 48641915236
+          github-token: ${{ github.token }}
+          path: measured
+      - name: Receive independent byte identity proof for all measured library paths
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-library-offline-proof
+          run-id: 48642823381
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Stage exact measured library bytes without installing system packages
+        run: |
+          set -euo pipefail
+          (cd host; sha256sum --strict --check SHA256SUMS)
+          (cd measured; sha256sum --strict --check SHA256SUMS)
+          (cd proof; sha256sum --strict --check SHA256SUMS)
+          cmp host/SHA256SUMS proof/original-package-SHA256SUMS
+          jq -e '.exact_debian_packages==7 and .byte_identical_paths==13 and .packages_installed==0' proof/summary.json
+          mkdir extracted libraries
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess,shutil
+          p=pathlib.Path("host");root=pathlib.Path("extracted").resolve();lib=pathlib.Path("libraries").resolve()
+          ids=json.loads((p/"exact-deb-identities.json").read_text())
+          assert len(ids)==7
+          roots={}
+          for i,x in enumerate(ids):
+              f=p/x["file"];assert hashlib.sha256(f.read_bytes()).hexdigest()==x["sha256"]
+              dest=root/str(i);dest.mkdir()
+              subprocess.run(["dpkg-deb","--extract",str(f),str(dest)],check=True)
+              roots[x["name"]]=dest
+          rows=json.loads(pathlib.Path("proof/measured-library-byte-comparison.json").read_text())
+          assert len(rows)==13
+          out=[]
+          for r in rows:
+              matches=r["matches"];assert matches
+              x=matches[0];dest=roots[x["package"]];src=(dest/x["relative_path"]).resolve()
+              assert dest in src.parents and hashlib.sha256(src.read_bytes()).hexdigest()==r["measured_sha256"]
+              name=pathlib.Path(r["loader_path"]).name;target=lib/name
+              if not target.exists():shutil.copyfile(src,target);target.chmod(0o555)
+              assert hashlib.sha256(target.read_bytes()).hexdigest()==r["measured_sha256"]
+              out.append({"name":name,"sha256":r["measured_sha256"],"source_package":x["package"]})
+          pathlib.Path("evidence/staged-library-identities.json").write_text(json.dumps(out,indent=2))
+          print("Staged 13 measured paths from original exact package content without installing")
+          PY
+      - name: Independently resolve actual native ELF runtime with explicit extracted loader and no default library fallback
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re,subprocess,os
+          p=pathlib.Path("evidence")
+          lib=pathlib.Path("libraries").resolve()
+          loader=lib/"ld-linux-x86-64.so.2"
+          assert loader.is_file(),list(lib.iterdir())
+          rows=json.loads(pathlib.Path("measured/actual-elf-dependencies.json").read_text())
+          measured=json.loads(pathlib.Path("measured/actual-host-library-ownership.json").read_text())
+          hashes={pathlib.Path(x["loader_path"]).name:x["sha256"] for x in measured}
+          results=[]
+          for r in rows:
+              f=pathlib.Path(r["path"]).resolve()
+              assert hashlib.sha256(f.read_bytes()).hexdigest()==r["sha256"]
+              if r["static_or_nondynamic"]:
+                  results.append({"path":r["path"],"static_or_nondynamic":True,"scope":"prior actual ldd evidence"});continue
+              cmd=[str(loader),"--inhibit-cache","--library-path",str(lib),"--list",str(f)]
+              proc=subprocess.run(cmd,capture_output=True,text=True,timeout=15,env={"PATH":"/usr/bin:/bin","LANG":"C"})
+              text=proc.stdout+proc.stderr
+              (p/"elf"/(r["sha256"]+".extracted-loader.txt")).write_text(text)
+              assert proc.returncode==0 and "not found" not in text,(r["path"],text)
+              resolved=[]
+              for line in text.splitlines():
+                  m=re.search(r"(?:=>\s*)?(/[^\s]+)\s+\(0x[0-9a-f]+\)",line)
+                  if not m:continue
+                  q=pathlib.Path(m[1]).resolve()
+                  assert lib in q.parents,(r["path"],line,"host path fallback")
+                  assert q.name in hashes and hashlib.sha256(q.read_bytes()).hexdigest()==hashes[q.name],q
+                  resolved.append(q.name)
+              expected={pathlib.Path(x).name for x in r["libraries"]}
+              assert expected<=set(resolved)|{loader.name},(r["path"],expected,resolved)
+              results.append({"path":r["path"],"static_or_nondynamic":False,"resolved_exclusively_from_extracted":True,"libraries":sorted(set(resolved))})
+          (p/"loader-verdict.json").write_text(json.dumps(results,indent=2))
+          print(json.dumps({"actual_elf_files":len(rows),"isolated_dynamic_resolutions":sum(x.get("resolved_exclusively_from_extracted",False) for x in results),"static_or_nondynamic":sum(x["static_or_nondynamic"] for x in results),"full_os_dependency_closure":False}))
+          PY
+      - name: Preserve exact loader evidence and scope
+        if: always()
+        run: |
+          printf '%s\n' 'Exact prior native executables and addons, exact seven system package bytes; original measured 13 shared library paths staged separately. Explicit extracted loader and --list with host path rejection; no package installation or system modification. Not full OS, NSS, DNS, dynamically loaded optional plugin or complete runtime service isolation.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual isolated extracted loader proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-host-library-loader-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
