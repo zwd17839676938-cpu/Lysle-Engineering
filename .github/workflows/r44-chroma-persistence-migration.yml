@@ -1,0 +1,128 @@
+name: R44 native Chroma persisted database migration and rollback preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r44-chroma-persistence-migration.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Acquire official versioned legacy Chroma and exact previously verified target server image
+        run: |
+          set -euo pipefail
+          mkdir -p evidence original upgraded rollback
+          old_tag=chromadb/chroma:0.6.3
+          new_ref=chromadb/chroma@sha256:a51351d23cebe4b79a9f7aec4d7fb4ddff967c37a28fb25dc9de3939b31f48e5
+          docker buildx imagetools inspect "$old_tag" > evidence/legacy-publisher-manifest.txt
+          digest="$(awk '/^Digest:/ {print $2;exit}' evidence/legacy-publisher-manifest.txt)"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          old_ref="chromadb/chroma@$digest"
+          docker pull "$old_ref"
+          docker pull "$new_ref"
+          printf '%s\n' "$old_ref" "$new_ref" > evidence/image-refs.txt
+          for image in "$old_ref" "$new_ref"; do
+            docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}} {{.Os}}/{{.Architecture}}'
+          done > evidence/image-identities.txt
+          printf 'OLD_REF=%s\nNEW_REF=%s\n' "$old_ref" "$new_ref" >> "$GITHUB_ENV"
+      - name: Create actual legacy persistent vector data via original native Python API in network-isolated container
+        run: |
+          set -euo pipefail
+          cat > legacy.py <<'PY'
+          import json,os,chromadb
+          assert chromadb.__version__=="0.6.3"
+          c=chromadb.PersistentClient(path="/fixture")
+          if os.environ.get("MODE")=="seed":
+              a=c.create_collection("r44-alpha",metadata={"hnsw:space":"cosine"})
+              b=c.create_collection("r44-beta",metadata={"hnsw:space":"cosine"})
+              a.add(ids=["a1","a2"],embeddings=[[1.,0.,0.],[0.,1.,0.]],metadatas=[{"source":"alpha","rev":1},{"source":"alpha","rev":2}],documents=["alpha first","alpha second"])
+              b.add(ids=["b1"],embeddings=[[1.,0.,0.]],metadatas=[{"source":"beta","rev":1}],documents=["beta independent"])
+          def read(name):
+              x=c.get_collection(name)
+              r=x.get(include=["documents","metadatas","embeddings"])
+              rows=sorted([{"id":i,"document":d,"metadata":m,"embedding":list(map(float,v))} for i,d,m,v in zip(r["ids"],r["documents"],r["metadatas"],r["embeddings"])],key=lambda t:t["id"])
+              q=x.query(query_embeddings=[[1.,0.,0.]],n_results=x.count(),include=["documents","metadatas","distances"])
+              return {"rows":rows,"ranking":q["ids"][0],"count":x.count()}
+          result={n:read(n) for n in ("r44-alpha","r44-beta")}
+          assert result["r44-alpha"]["count"]==2 and result["r44-alpha"]["ranking"]==["a1","a2"]
+          assert result["r44-beta"]["count"]==1 and result["r44-beta"]["ranking"]==["b1"]
+          print(json.dumps(result,sort_keys=True))
+          PY
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e ANONYMIZED_TELEMETRY=FALSE -e MODE=seed --mount "type=bind,source=$PWD/original,target=/fixture" --mount "type=bind,source=$PWD/legacy.py,target=/tmp/legacy.py,readonly" --entrypoint python "$OLD_REF" /tmp/legacy.py > evidence/legacy-result.json
+          jq -e '."r44-alpha".count==2 and ."r44-beta".count==1' evidence/legacy-result.json
+          test -s original/chroma.sqlite3
+          (cd original; find . -type f -print0 | sort -z | xargs -0 sha256sum > ../evidence/original-storage.sha256)
+          cp -a original/. upgraded/
+          cp -a original/. rollback/
+          (cd upgraded; sha256sum --strict --check ../evidence/original-storage.sha256)
+          (cd rollback; sha256sum --strict --check ../evidence/original-storage.sha256)
+      - name: Start exact target server on independent copy using native storage migration
+        run: |
+          set -euo pipefail
+          docker network create --internal r44-migration
+          docker run -d --pull=never --name r44-chroma-upgrade --network r44-migration --cap-drop ALL --security-opt no-new-privileges -e CHROMA_PERSIST_PATH=/data --mount "type=bind,source=$PWD/upgraded,target=/data" "$NEW_REF"
+          docker network inspect r44-migration | jq -e '.[0].Internal==true'
+          docker inspect r44-chroma-upgrade | jq -e '(.[0].HostConfig.PortBindings // {} | length)==0'
+          cat > read-new.py <<'PY'
+          import urllib.request,urllib.error,json,time
+          base="http://r44-chroma-upgrade:8000/api/v2"
+          def req(path,data=None):
+              body=json.dumps(data).encode() if data is not None else None
+              with urllib.request.urlopen(urllib.request.Request(base+path,data=body,headers={"Content-Type":"application/json"}),timeout=10) as r:
+                  return json.load(r)
+          for i in range(40):
+              try:
+                  req("/heartbeat");break
+              except Exception:
+                  if i==39:raise
+                  time.sleep(1)
+          root="/tenants/default_tenant/databases/default_database/collections"
+          result={}
+          for name in ("r44-alpha","r44-beta"):
+              c=req(root+"/"+name)
+              cid=c["id"];path=root+"/"+cid
+              n=req(path+"/count")
+              r=req(path+"/get",{"include":["documents","metadatas","embeddings"]})
+              rows=sorted([{"id":i,"document":d,"metadata":m,"embedding":list(map(float,v))} for i,d,m,v in zip(r["ids"],r["documents"],r["metadatas"],r["embeddings"])],key=lambda t:t["id"])
+              q=req(path+"/query",{"query_embeddings":[[1.,0.,0.]],"n_results":n,"include":["documents","metadatas","distances"]})
+              result[name]={"rows":rows,"ranking":q["ids"][0],"count":n}
+          assert result["r44-alpha"]["ranking"]==["a1","a2"] and result["r44-beta"]["ranking"]==["b1"]
+          try:req(root+"/r44-nonexistent")
+          except urllib.error.HTTPError as e:assert e.code in (404,400)
+          else:raise AssertionError("Unexpected missing collection success")
+          print(json.dumps(result,sort_keys=True))
+          PY
+          docker run --rm --pull=never --network r44-migration --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp --mount "type=bind,source=$PWD/read-new.py,target=/tmp/read-new.py,readonly" --entrypoint python "$OLD_REF" /tmp/read-new.py > evidence/upgraded-result.json
+          cmp evidence/legacy-result.json evidence/upgraded-result.json
+          docker stop r44-chroma-upgrade
+          docker start r44-chroma-upgrade
+          docker run --rm --pull=never --network r44-migration --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp --mount "type=bind,source=$PWD/read-new.py,target=/tmp/read-new.py,readonly" --entrypoint python "$OLD_REF" /tmp/read-new.py > evidence/upgraded-restarted-result.json
+          cmp evidence/legacy-result.json evidence/upgraded-restarted-result.json
+      - name: Prove untouched original and independent legacy rollback data remain usable
+        run: |
+          set -euo pipefail
+          (cd original; sha256sum --strict --check ../evidence/original-storage.sha256)
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e ANONYMIZED_TELEMETRY=FALSE -e MODE=read --mount "type=bind,source=$PWD/rollback,target=/fixture" --mount "type=bind,source=$PWD/legacy.py,target=/tmp/legacy.py,readonly" --entrypoint python "$OLD_REF" /tmp/legacy.py > evidence/legacy-rollback-result.json
+          cmp evidence/legacy-result.json evidence/legacy-rollback-result.json
+          printf '%s\n' '{"legacyVersion":"0.6.3","targetVersion":"1.0.6","actualRows":3,"namespaces":2,"allRecordsAndRankingIdentical":true,"restartPersistence":true,"untouchedOriginal":true,"independentLegacyRollback":true,"productionMigration":false}' > evidence/migration-result.json
+      - name: Preserve actual migration evidence and cleanup disposable containers
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 80 r44-chroma-upgrade > evidence/server-test.log 2>&1 || true
+          docker rm -f r44-chroma-upgrade >/dev/null 2>&1 || true
+          docker network rm r44-migration >/dev/null 2>&1 || true
+          printf '%s\n' 'Selected legacy version 0.6.3, official image tag resolved to exact digest, target R41 verified Chroma 1.0.6 pinned digest. Disposable synthetic persisted source; native legacy client and target native HTTP API compare records and ranking, target restart, untouched source and independent old-version rollback. Not actual user data migration, not full AnythingLLM API or authorization test. No production service or data touched.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual legacy upgrade and rollback evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-chroma-persistence-migration-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
