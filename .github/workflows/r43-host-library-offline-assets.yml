@@ -50,7 +50,7 @@ jobs:
                   assert len(paths)==1,paths
                   rel=next(iter(paths))
                   pp=pathlib.PurePosixPath(rel)
-                  assert not pp.is_absolute() and ".." not in pp.parts and rel.startswith("pool/") and re.fullmatch(r"[A-Za-z0-9+_.~/:%-]+\\.deb",rel)
+                  assert not pp.is_absolute() and ".." not in pp.parts and rel.startswith("pool/") and rel.endswith(".deb") and re.fullmatch(r"[A-Za-z0-9+_.~/:%-]+",rel)
                   # Canonical historical snapshots: preserve the prior APT cache SHA256,
                   # never accept a newer or merely similar version. Acquisition only.
                   stamps=["20261210T203700Z","20261209T000000Z","20261203T000000Z","20261126T000000Z","20261119T000000Z"]
