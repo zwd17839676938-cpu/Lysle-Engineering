@@ -1,0 +1,141 @@
+name: R41 exact Renovate locked offline runtime and isolated extraction
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r41-evolution-offline-assets.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Retrieve exact original successful Evolution lock evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-seven-edge-unified-evidence
+          run-id: 48605572756
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Set up fixed previously tested Node release
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Reconstruct manifest only from actual successful lock and install exact dependencies
+        run: |
+          set -euo pipefail
+          mkdir runtime runtime/bin runtime/tool runtime/evidence package
+          mapfile -t locks < <(find prior -type f -name renovate-package-lock.json)
+          test "${#locks[@]}" = 1
+          cp "${locks[0]}" runtime/tool/package-lock.json
+          jq -e '.packages["node_modules/renovate"].version=="45.23.1" and .packages[""].dependencies.renovate=="45.23.1"' runtime/tool/package-lock.json
+          jq '.packages[""]|with_entries(select(.key=="name" or .key=="version" or .key=="dependencies" or .key=="devDependencies" or .key=="optionalDependencies" or .key=="engines" or .key=="license"))' runtime/tool/package-lock.json > runtime/tool/package.json
+          sha256sum runtime/tool/package-lock.json > runtime/evidence/lock-before.sha256
+          (cd runtime/tool; npm ci --no-audit --no-fund)
+          sha256sum --strict --check runtime/evidence/lock-before.sha256
+          (cd runtime/tool; npm ls --all --omit=dev --json) > runtime/evidence/native-npm.json
+          jq -e 'has("dependencies") and ([..|objects|.problems[]?]|length)==0' runtime/evidence/native-npm.json
+          cp "$(command -v node)" runtime/bin/node
+          test "$(runtime/bin/node --version)" = v24.22.3
+          ldd runtime/bin/node > runtime/evidence/node-host-libraries.txt
+          ! grep -F 'not found' runtime/evidence/node-host-libraries.txt
+          (cd runtime; sha256sum bin/node tool/package.json tool/package-lock.json > evidence/frozen-inputs.sha256)
+          printf '%s\n' 'Original R38 successfully exercised lock from run48605572756 artifact16436399045. Reconstructed root manifest from lock root only; no new application code. Locked npm install at acquisition, independent offline execution later. No GitHub token, identity secret, project data, or registry credential in the package. Host libraries required.' > runtime/SCOPE.txt
+          tar -czf package/evolution-runtime.tar.gz runtime
+          gzip -t package/evolution-runtime.tar.gz
+          (cd package; sha256sum evolution-runtime.tar.gz > SHA256SUMS)
+      - name: Transfer exact isolated evolution runtime package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r41-evolution-offline-package
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  verify:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact successful engineering input files
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: eedf55b4e09c3effd0073a4f5c90c050b3ea3895
+          path: engineering
+          persist-credentials: false
+      - name: Retrieve actual locked runtime on independent runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-evolution-offline-package
+          path: package
+      - name: Reverify package and establish distinct nonlogin account, read-only tools and inputs
+        run: |
+          set -euo pipefail
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          tar -xzf package/evolution-runtime.tar.gz --no-same-owner --no-same-permissions
+          (cd runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          mkdir evidence
+          cp runtime/evidence/frozen-inputs.sha256 evidence/
+          cp package/SHA256SUMS evidence/original-package-SHA256SUMS
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysleevolution
+          base=/srv/lysle-r41-evolution
+          sudo install -d -m 0755 "$base" "$base/input" "$base/input/.github" "$base/input/.github/workflows" "$base/tools"
+          sudo install -d -o lysleevolution -g lysleevolution -m 0700 "$base/scratch"
+          sudo install -d -o root -g root -m 0700 "$base/protected"
+          printf '%s\n' 'synthetic identity isolation fixture, not a real key' | sudo tee "$base/protected/identity-test" >/dev/null
+          sudo chmod 0600 "$base/protected/identity-test"
+          for file in r9-intelligence-runtime.yml r9-gateway-runtime.yml r11-gitea-project-tests.yml r12-node-red-tests.yml r31-archive-install-runtime.yml r34-unified-isolated-evolution.yml r35-five-edge-unified.yml; do
+            sudo install -o root -g root -m 0444 "engineering/.github/workflows/$file" "$base/input/.github/workflows/$file"
+          done
+          sudo install -o root -g root -m 0444 engineering/integrations/evolution/renovate.discovery-test.json "$base/input/renovate.json"
+          sudo cp -a runtime/. "$base/tools/"
+          sudo chown -R root:root "$base/tools"
+          sudo chmod -R a+rX,go-w "$base/tools"
+          (cd "$base/tools"; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          (cd "$base/input"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/input-before.sha256
+          jq -e '.automerge==false and .enabledManagers==["github-actions"]' "$base/input/renovate.json"
+      - name: Execute actual packaged native dependency extraction without npm install or network
+        run: |
+          set -euo pipefail
+          base=/srv/lysle-r41-evolution
+          sudo systemd-run --unit=lysle-r41-evolution --wait --pipe \
+            --property=User=lysleevolution --property=Group=lysleevolution \
+            --property=WorkingDirectory="$base/input" --property=NoNewPrivileges=yes \
+            --property=ProtectSystem=strict --property=ProtectHome=yes \
+            --property=PrivateTmp=yes --property=PrivateDevices=yes --property=PrivateNetwork=yes \
+            --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$base/scratch" \
+            --setenv=HOME="$base/scratch" --setenv=PATH="$base/tools/bin:/usr/bin:/bin" \
+            --setenv=RENOVATE_BASE_DIR="$base/scratch/base" --setenv=RENOVATE_CACHE_DIR="$base/scratch/cache" \
+            --setenv=LOG_LEVEL=debug --setenv=LOG_FORMAT=json \
+            /bin/bash -euc '
+              test "$(id -un)" = lysleevolution
+              test ! -w .
+              test ! -w /etc
+              test ! -r ../protected/identity-test
+              test ! -w ../tools
+              test -w ../scratch
+              grep -E "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+              test "$(ls /sys/class/net | sort | tr "\n" " ")" = "lo "
+              test -z "${GITHUB_TOKEN:-}${GH_TOKEN:-}${RENOVATE_TOKEN:-}"
+              test "$(node --version)" = v24.22.3
+              test "$(../tools/tool/node_modules/.bin/renovate --version)" = 45.23.1
+              ../tools/tool/node_modules/.bin/renovate-config-validator --strict
+              exec ../tools/tool/node_modules/.bin/renovate --platform=local --dry-run=extract
+            ' 2>&1 | tee evidence/native-extract.log
+          grep -E 'depCount|packageFileCount|Dependency extraction complete' evidence/native-extract.log
+          grep -Ei 'NoNewPrivs:[[:space:]]+1' evidence/native-extract.log
+          (cd "$base/input"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/input-after.sha256
+          cmp evidence/input-before.sha256 evidence/input-after.sha256
+          (cd "$base/tools"; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          test -z "$(git -C engineering status --porcelain --untracked-files=all)"
+          printf '%s\n' 'Actual independent native extraction from locked runtime, no network/credential/write access to inputs, no installation at verification. Does not authorize autonomous upgrades or production repository access.' > evidence/result.txt
+      - name: Preserve independent actual runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r41-evolution-offline-install-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
