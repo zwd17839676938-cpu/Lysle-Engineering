@@ -1,0 +1,90 @@
+name: R41 buffers exact installed identity and historical notice staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r41-buffers-notice-staging.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve exact original installed package scan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-frozen-intelligence-package-diagnostics
+          run-id: 48606452121
+          github-token: ${{ github.token }}
+          path: installed
+      - name: Retrieve successful exact historical source comparison
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r40-license-source-candidate-evidence
+          run-id: 48623978763
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify measured identity and retain exact historical copyright text with complete publisher package inventory
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json, pathlib, hashlib, tarfile, io, urllib.request, urllib.parse
+          e=pathlib.Path("evidence")
+          p=pathlib.Path("prior")
+          roots=list(pathlib.Path("installed").rglob("installed-license-evidence.json"))
+          assert len(roots)==1
+          scan=json.loads(roots[0].read_text())
+          assert scan["packageCount"]==987
+          rows=[r for r in scan["rows"] if r["name"]=="buffers"]
+          assert rows and all(r["version"]=="0.1.1" for r in rows)
+          (e/"actual-installed-identity.json").write_text(json.dumps(rows,indent=2))
+          historical=json.loads((p/"buffers-source-comparison.json").read_text())
+          assert historical["all_runtime_files_identical"] is True
+          notice=(p/"buffers-debian-copyright.txt").read_bytes()
+          assert hashlib.sha256(notice).hexdigest()=="97423a03bc4476a98de2bf3fa7efff55b3f338da76a7b3cbf747b4dc6f52a056"
+          assert b"James Halliday" in notice and b"License: MIT" in notice
+          (e/"buffers-0.1.1-historical-debian-copyright.txt").write_bytes(notice)
+          def fetch(url,host,limit=4_000_000):
+              assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname==host
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=15) as r:
+                  assert urllib.parse.urlsplit(r.geturl()).hostname==host
+                  data=r.read(limit+1)
+              assert len(data)<=limit
+              return data
+          raw=fetch("https://registry.npmjs.org/buffers/-/buffers-0.1.1.tgz","registry.npmjs.org")
+          assert hashlib.sha256(raw).hexdigest()==historical["original_package_sha256"]=="f8de49c60e467005182d9687b5d87775bbcec6385ac63220b7741327441deb6d"
+          files=[]
+          with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+              for m in t:
+                  path=pathlib.PurePosixPath(m.name)
+                  if not m.isfile() or len(path.parts)<2:continue
+                  assert not path.is_absolute() and ".." not in path.parts and m.size<4_000_000
+                  name="/".join(path.parts[1:])
+                  data=t.extractfile(m).read()
+                  row={"path":name,"publisher_sha256":hashlib.sha256(data).hexdigest(),"size":len(data)}
+                  try:
+                      deb=fetch("https://sources.debian.org/data/main/n/node-buffers/0.1.1-2/"+urllib.parse.quote(name,safe="/"),"sources.debian.org")
+                      row.update({"debian_sha256":hashlib.sha256(deb).hexdigest(),"byte_identical":deb==data})
+                  except Exception as x:row["comparison_error"]=str(x)[:180]
+                  files.append(row)
+          assert any(x["path"]=="index.js" and x.get("byte_identical") is True and x["publisher_sha256"]=="97801e296ba5f3c32242f647e1daac5917e300367fed7935ab1e62f40adb1b8a" for x in files)
+          (e/"publisher-full-file-comparison.json").write_text(json.dumps(files,indent=2))
+          summary={"measured_installed_instances":len(rows),"published_files":len(files),"byte_identical_files":sum(x.get("byte_identical") is True for x in files),"runtime_source_identity_verified":True,"historical_notice_preserved":True,"direct_publisher_grant_independently_verified":False,"complete_distribution_compliance":False}
+          (e/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,indent=2))
+          for row in files:print(row["path"],row.get("byte_identical"),row.get("comparison_error"))
+          PY
+          printf '%s\n' 'Unmodified historical Debian attribution is linked to the measured buffers@0.1.1 installation and exact original publisher runtime bytes; this is a staged notice candidate, not an independently proven direct publisher grant or full distribution clearance. No replacement or code change applied.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual installed and historical notice identity proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r41-buffers-notice-staging-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
