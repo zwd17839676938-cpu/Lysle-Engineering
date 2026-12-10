@@ -1,0 +1,202 @@
+name: R43 reconstruct merged source and preserve verified host library assets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r43-preserve-merged-source-host.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact prior verified private source archive without executing source or writing repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh api "repos/$GITHUB_REPOSITORY/releases/477262167" > release.json
+          jq -e '.draft and .prerelease and .tag_name=="r42-frozen-source-candidate-archive"' release.json
+          mkdir hydrated
+          while read -r id name digest; do
+            jq -e --argjson id "$id" --arg name "$name" --arg sha "sha256:$digest" 'any(.assets[];.id==$id and .name==$name and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$name"
+            echo "$digest  hydrated/$name" | sha256sum --strict --check
+          done <<'ASSETS'
+          862136740 anythingllm-source-candidate.tar.gz bdd237c2d54ace1913a0fbf0f376c10a4eb26731af2e3c2343774a6c5fdd0ed0
+          862136745 source-provenance-and-notices.zip 1bc8dd2f9a754d985409c6b9de45c974be9ca533141f1c0bcb2a87a5f4cfc7fb
+          ASSETS
+      - name: Transfer exact verified prior source candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-merged-source-prior
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  assemble:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact prior source candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-source-prior
+          path: hydrated
+      - name: Receive exact actual successful merged runtime evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: merged
+      - name: Receive exact independently verified host packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-library-offline-package
+          run-id: 48642823381
+          github-token: ${{ github.token }}
+          path: host
+      - name: Receive exact independent host package proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-library-offline-proof
+          run-id: 48642823381
+          github-token: ${{ github.token }}
+          path: host-proof
+      - name: Receive exact original publisher notice review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-frozen-publisher-notice-review-evidence
+          run-id: 48641675231
+          github-token: ${{ github.token }}
+          path: publisher-review
+      - name: Reconstruct merged upstream source from verified previous source and exact installed source bytes
+        run: |
+          set -euo pipefail
+          echo "bdd237c2d54ace1913a0fbf0f376c10a4eb26731af2e3c2343774a6c5fdd0ed0  hydrated/anythingllm-source-candidate.tar.gz" | sha256sum --strict --check
+          echo "1bc8dd2f9a754d985409c6b9de45c974be9ca533141f1c0bcb2a87a5f4cfc7fb  hydrated/source-provenance-and-notices.zip" | sha256sum --strict --check
+          mkdir prior source bundle bundle/provenance
+          unzip -q hydrated/source-provenance-and-notices.zip -d prior
+          cp hydrated/anythingllm-source-candidate.tar.gz prior/
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          tar -xzf hydrated/anythingllm-source-candidate.tar.gz -C source --no-same-owner --no-same-permissions
+          (cd source/anything-llm/server; sha256sum --strict --check ../../../prior/provenance/installed-frozen.sha256)
+          e=merged/r41-chroma-evidence
+          (cd "$e"; sha256sum --strict --check SHA256SUMS)
+          jq -e '.==[{"path":["@mintplex-labs/bree","combine-errors"],"before":"3.0.3","after":"3.0.4"}]' "$e/merged-graph-diff.json"
+          jq -e '.actualAdapter and .heartbeat and .add and .ranking and .namespaceIsolation and .delete and .invalidEndpointRejected' "$e/native-adapter-result.json"
+          jq -e 'has("dependencies") and ([..|objects|.problems[]?]|length)==0 and ([..|objects|.dependencies?.voyageai? | select(.!=null)]|length)==0' "$e/after-npm.json"
+          cmp source/anything-llm/server/utils/vectorDbProviders/chroma/index.js "$e/before-chroma.js"
+          cmp "$e/after-chroma.js" "$e/installed-chroma.js"
+          cmp "$e/after-yarn.lock" "$e/merged-yarn.lock"
+          cp "$e/after-package.json" source/anything-llm/server/package.json
+          cp "$e/after-yarn.lock" source/anything-llm/server/yarn.lock
+          cp "$e/after-chroma.js" source/anything-llm/server/utils/vectorDbProviders/chroma/index.js
+          head -n 6 "$e/installed-frozen.sha256" > bundle/provenance/installed-source.sha256
+          test "$(wc -l < bundle/provenance/installed-source.sha256)" = 6
+          (cd source/anything-llm/server; sha256sum --strict --check ../../../bundle/provenance/installed-source.sha256)
+          grep -Fx '6ff58ad508cf3a7fe1b469cfbf47e21d4757a33f8578833cd3b36c34c08b2ede  node_modules/combine-errors/License.md' "$e/installed-frozen.sha256"
+          echo "6ff58ad508cf3a7fe1b469cfbf47e21d4757a33f8578833cd3b36c34c08b2ede  $e/combine-errors-LICENSE.md" | sha256sum --strict --check
+          jq -e '.==true' merged/r26-source-evidence/r37-namespace-pass.json merged/r26-source-evidence/r37-disk-pass.json
+          cp -a prior/provenance bundle/provenance/prior
+          cp -a prior/notices bundle/notices
+          cp "$e/after-package.json" "$e/after-yarn.lock" "$e/after-chroma.js" "$e/chroma-adapter.patch" "$e/merged-graph-diff.json" "$e/actual-graph-diff.json" "$e/native-adapter-result.json" "$e/installed-frozen.sha256" "$e/after-npm.json" bundle/provenance/
+          cp merged/r26-source-evidence/r37-namespace-pass.json merged/r26-source-evidence/r37-disk-pass.json bundle/provenance/
+          cp "$e/combine-errors-LICENSE.md" bundle/notices/
+          tar -czf bundle/anythingllm-merged-source.tar.gz -C source anything-llm
+          gzip -t bundle/anythingllm-merged-source.tar.gz
+          (cd host; sha256sum --strict --check SHA256SUMS)
+          (cd host-proof; sha256sum --strict --check SHA256SUMS)
+          cmp host/SHA256SUMS host-proof/original-package-SHA256SUMS
+          jq -e '.exact_debian_packages==7 and .measured_loader_paths==13 and .byte_identical_paths==13 and .packages_installed==0 and (.full_os_dependency_closure|not)' host-proof/summary.json
+          mkdir -p host/independent-proof
+          cp -a host-proof/. host/independent-proof/
+          (cd host; zip -q -0 -r "$GITHUB_WORKSPACE/bundle/host-library-assets.zip" .)
+          (cd publisher-review; sha256sum --strict --check SHA256SUMS)
+          jq -e '.review_groups==113 and .verified_original_notice_bytes==46 and (.full_compliance|not)' publisher-review/summary.json
+          (cd publisher-review; zip -q -0 -r "$GITHUB_WORKSPACE/bundle/publisher-notice-review.zip" .)
+          printf '%s\n' 'Exact prior source candidate R42, actual merged runtime run48640695637 artifact16454281085, source six-file installed identity, host packages run48642823381 artifacts16453549102/16454716655, publisher review run48641675231 artifact16452908361.' 'Private intermediate merged source and measured host library assets, not final product source delivery, complete OS offline closure or complete distribution compliance. No production deployment or real data.' > bundle/README.txt
+          (cd bundle; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload actual reconstructed source and exact verified host assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-merged-source-and-host-verified
+          path: bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+  archive:
+    needs: assemble
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require existing private repository and exact successful source/host prerequisite runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48640695637" --jq '.status=="completed" and .conclusion=="success" and .head_sha=="2feef7b60afd2f77c68abaa7f79ef60c22a28edf"' | grep -Fx true
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48642823381" --jq '.status=="completed" and .conclusion=="success" and .head_sha=="5eb9eb755a62311c55456b9b62b922bd046058aa"' | grep -Fx true
+          if gh release view r43-merged-source-host-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Archive exists; refuse replacement'; exit 1; fi
+      - name: Retrieve exact independently assembled candidate without executing code
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-source-and-host-verified
+          path: bundle
+      - name: Reverify original source and host proof before private preservation
+        run: |
+          set -euo pipefail
+          (cd bundle; sha256sum --strict --check SHA256SUMS)
+          mkdir restored host
+          tar -xzf bundle/anythingllm-merged-source.tar.gz -C restored --no-same-owner --no-same-permissions
+          (cd restored/anything-llm/server; sha256sum --strict --check ../../../bundle/provenance/installed-source.sha256)
+          unzip -q bundle/host-library-assets.zip -d host
+          (cd host; sha256sum --strict --check SHA256SUMS)
+          (cd host/independent-proof; sha256sum --strict --check SHA256SUMS)
+          jq -e '.byte_identical_paths==13 and .exact_debian_packages==7' host/independent-proof/summary.json
+          mkdir assets
+          cp bundle/anythingllm-merged-source.tar.gz bundle/host-library-assets.zip bundle/publisher-notice-review.zip bundle/README.txt assets/
+          (cd bundle; zip -q -0 -r "$GITHUB_WORKSPACE/assets/merged-source-provenance.zip" provenance notices SHA256SUMS)
+          (cd assets; sha256sum *.tar.gz *.zip README.txt > SHA256SUMS)
+      - name: Preserve exact verified intermediate assets as private unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r43-merged-source-host-archive assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R43 merged source and measured host packages (intermediate only)" --notes "Private intermediate engineering preservation, not final source or OS distribution clearance."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r43-merged-source-host-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          r=json.loads(pathlib.Path("result.json").read_text())
+          assert r["draft"] and r["prerelease"] and len(r["assets"])==6
+          for a in r["assets"]:
+              p=pathlib.Path("assets")/a["name"]
+              with p.open("rb") as f:digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert a["size"]==p.stat().st_size and a["state"]=="uploaded" and a["digest"]==digest,p.name
+          print("All six private merged source and host assets match remote digest.")
+          PY
+      - name: Preserve actual private archive identity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-merged-source-host-durable-proof
+          path: |
+            result.json
+            assets/SHA256SUMS
+            assets/README.txt
+          if-no-files-found: warn
+          retention-days: 30
