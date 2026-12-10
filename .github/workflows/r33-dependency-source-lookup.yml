@@ -1,0 +1,73 @@
+# R33 obtain exact parent paths from the existing small evidence; no image rebuild.
+name: R33 dependency edge source lookup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r33-dependency-source-lookup.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lookup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Retrieve R31 dependency tree
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r31-archive-install-runtime-evidence
+          run-id: 48468626910
+          github-token: ${{ github.token }}
+          path: restored
+      - name: Extract exact offending npm graph paths and query pinned publisher manifests
+        run: |
+          mkdir -p evidence
+          python3 - <<'PY'
+          import json, pathlib, urllib.request, urllib.parse
+          p=list(pathlib.Path("restored").rglob("r31-anythingllm-installed-npm.json"))
+          assert len(p)==1
+          obj=json.loads(p[0].read_text())
+          targets={'@datastax/astra-db-ts','apache-arrow','form-data','ws','zod','request','typescript'}
+          found=[]
+          todo=[([],obj)]
+          while todo:
+              path,item=todo.pop()
+              for name,d in (item.get("dependencies") or {}).items():
+                  if not isinstance(d,dict): continue
+                  chain=path+[(name,d.get("version"))]
+                  if name in targets and (d.get("invalid") or d.get("missing")):
+                      found.append({"chain":chain,"invalid":d.get("invalid"),"missing":d.get("missing")})
+                  todo.append((chain,d))
+          assert found
+          out=pathlib.Path("evidence")
+          (out/"offending-paths.json").write_text(json.dumps(found,indent=2))
+          cache={}
+          for row in found:
+              chain=row["chain"]
+              name,version=chain[-1]
+              print("EDGE",json.dumps(row,ensure_ascii=False))
+              if len(chain)<2 or not chain[-2][1]: continue
+              parent,pv=chain[-2]
+              key=(parent,pv)
+              if key not in cache:
+                  url="https://registry.npmjs.org/"+urllib.parse.quote(parent,safe="")+"/"+urllib.parse.quote(pv,safe="")
+                  try:
+                      with urllib.request.urlopen(url,timeout=12) as res: meta=json.load(res)
+                      assert meta.get("name")==parent and meta.get("version")==pv
+                      cache[key]={k:meta.get(k) for k in ("name","version","dependencies","peerDependencies","peerDependenciesMeta","optionalDependencies","license","dist")}
+                  except Exception as exc:
+                      cache[key]={"name":parent,"version":pv,"lookup_error":str(exc)}
+              m=cache[key]
+              print("PUBLISHER",json.dumps({"parent":parent,"version":pv,"target":name,"dep":(m.get("dependencies") or {}).get(name),"peer":(m.get("peerDependencies") or {}).get(name),"peerMeta":(m.get("peerDependenciesMeta") or {}).get(name),"optional":(m.get("optionalDependencies") or {}).get(name),"license":m.get("license"),"lookup_error":m.get("lookup_error")}))
+          (out/"publisher-manifests.json").write_text(json.dumps(list(cache.values()),indent=2))
+          PY
+      - name: Preserve source lookup evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r33-dependency-source-lookup
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
