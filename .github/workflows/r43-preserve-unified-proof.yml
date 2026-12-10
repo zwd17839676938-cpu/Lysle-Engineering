@@ -1,0 +1,126 @@
+name: R43 preserve successful joint runtime and native SPDX evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r43-preserve-unified-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require existing private repository and exact successful engineering runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          while read -r run revision; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq ".status==\"completed\" and .conclusion==\"success\" and .head_branch==\"main\" and .head_sha==\"$revision\"" | grep -Fx true
+          done <<'RUNS'
+          48636353082 04f60879374a7de4e923f62414f72f60a6b11509
+          48637698125 2e826b1a87d09cd482509340dab7fe88e8f0fabf
+          48637962362 ce0f5da5f9295a572a3b8a1124162208f857116a
+          48637007207 f565d40392124110f5d6b83006092fd4e3703718
+          RUNS
+          if gh release view r43-unified-verification-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Archive exists; refuse replacement'; exit 1; fi
+      - name: Retrieve exact original successful joint runtime evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-unified-durable-runtime-evidence
+          run-id: 48636353082
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Retrieve exact original native SPDX evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-native-spdx-production-evidence
+          run-id: 48637698125
+          github-token: ${{ github.token }}
+          path: spdx
+      - name: Retrieve exact original Chroma compatibility evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-chroma-structured-adapter-evidence
+          run-id: 48637962362
+          github-token: ${{ github.token }}
+          path: chroma
+      - name: Retrieve exact original supply chain inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-durable-supply-chain-inventory-evidence
+          run-id: 48637007207
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Verify actual successful gate results and preserve only explicitly selected non-sensitive evidence
+        run: |
+          set -euo pipefail
+          p=joint/r26-source-evidence
+          jq -e '.==true' "$p/r37-experience-before-pass.json" "$p/r37-experience-restored-pass.json"
+          cmp "$p/r31-runtime-images-before.txt" "$p/r31-runtime-images-after.txt"
+          cmp "$p/r34-evolution/input-before.sha256" "$p/r34-evolution/input-after.sha256"
+          cmp "$p/r34-candidate-source-lock.sha256" "$p/r34-candidate-installed-lock.sha256"
+          test "$(cat spdx/production-native-spdx-exit.txt)" = 0
+          cmp spdx/frozen-before.sha256 spdx/frozen-after.sha256
+          jq -e '.pathCount==2081 and .identical and .problems==0' spdx/production-graph-verdict.json
+          jq -e '.spdxVersion=="SPDX-2.3" and .nativePackages==877 and .relationships==1950 and .actualInstalledNameVersions==877 and .missingInstalledNameVersions==[] and (.completeLicenseCompliance|not)' spdx/spdx-coverage.json
+          (cd chroma; sha256sum --strict --check SHA256SUMS)
+          jq -e '.actualAdapter and .heartbeat and .add and .ranking and .namespaceIsolation and .delete and .invalidEndpointRejected' chroma/native-adapter-result.json
+          (cd inventory; sha256sum --strict --check SHA256SUMS)
+          jq -e '.distinctNoticeBytes==856 and (.completeCompliance|not)' inventory/summary.json
+          mkdir -p selected/joint selected/spdx selected/chroma selected/inventory bundles
+          for name in r42-durable-assets.sha256 r42-intelligence-image-identities.txt r42-security-image-identities.txt r42-native-files.sha256 r42-evolution-frozen.sha256 r42-unified-result.txt r42-scope.txt r31-runtime-images-before.txt r31-runtime-images-after.txt r34-candidate-source-lock.sha256 r34-candidate-installed-lock.sha256 r37-experience-before-pass.json r37-experience-restored-pass.json r28-chain-protocol.txt r28-chain-result.txt; do
+            cp "$p/$name" selected/joint/
+          done
+          cp "$p/r34-evolution/input-before.sha256" "$p/r34-evolution/input-after.sha256" "$p/r34-evolution/cross-uid-result.txt" "$p/r34-evolution/result.txt" selected/joint/
+          for phase in before restored; do
+            jq -e '.type=="textResponse" and .error==null and (.textResponse|gsub("^\\s+|\\s+$";"")=="48373208920") and ((.sources//[])|length)==1' "joint/anything-llm/docker/r26-experience-answer-$phase.json"
+            jq '{type,error,textResponse,source_count:((.sources//[])|length)}' "joint/anything-llm/docker/r26-experience-answer-$phase.json" > "selected/joint/experience-$phase.json"
+          done
+          for name in production-native-spdx.json spdx-coverage.json production-graph-verdict.json frozen-before.sha256 frozen-after.sha256 production-native-spdx-exit.txt archive-inputs.sha256 missing-dev-only.json SCOPE.txt; do cp "spdx/$name" selected/spdx/; done
+          for name in native-adapter-result.json actual-graph-diff.json after-package.json after-yarn.lock after-chroma.js chroma-adapter.patch unchanged-adapters.sha256 SCOPE.txt; do cp "chroma/$name" selected/chroma/; done
+          for name in actual-package-entities.json missing-notice-and-declaration.json traversal-gaps.json separate-successful-candidate.json summary.json inputs.sha256 SCOPE.txt; do cp "inventory/$name" selected/inventory/; done
+          cp -a inventory/notices selected/inventory/
+          printf '%s\n' 'Original R42 successful joint run48636353082 artifact16453545780' 'Native SPDX run48637698125 artifact16452696833' 'Chroma adapter run48637962362 artifact16451859624' 'Supply chain inventory run48637007207 artifact16450129429' 'Only explicitly selected digest, status, public source/lock, SBOM, and license evidence; reduced synthetic model verdicts, not raw credentials, cookies, keys, private service configuration, or full joint artifact. No production acceptance.' > selected/README.txt
+          (cd selected; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd selected; sha256sum --strict --check SHA256SUMS)
+          (cd selected; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/r42-selected-verification.zip" .)
+          unzip -tq bundles/r42-selected-verification.zip
+          cp selected/README.txt bundles/
+          (cd bundles; sha256sum *.zip README.txt > SHA256SUMS)
+      - name: Preserve selected actual evidence privately without replacing prior proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r43-unified-verification-archive bundles/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R43 verified selected R42 joint runtime and SPDX proof (intermediate only)" --notes "Private selected intermediate engineering evidence. No production identity data."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r43-unified-verification-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          r=json.loads(pathlib.Path("result.json").read_text())
+          assert r["draft"] and r["prerelease"] and len(r["assets"])==3
+          for a in r["assets"]:
+              p=pathlib.Path("bundles")/a["name"]
+              with p.open("rb") as f:digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert a["size"]==p.stat().st_size and a["state"]=="uploaded" and a["digest"]==digest,p.name
+          print("All three private selected evidence assets match remote digest.")
+          PY
+      - name: Preserve archive identity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-unified-verification-durable-proof
+          path: |
+            result.json
+            bundles/SHA256SUMS
+            bundles/README.txt
+          if-no-files-found: warn
+          retention-days: 30
