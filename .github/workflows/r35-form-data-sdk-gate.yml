@@ -1,0 +1,115 @@
+# R35 bounded publisher metadata and actual isolated SDK API compatibility probe.
+name: R35 form-data safe publisher SDK compatibility gate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r35-form-data-sdk-gate.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Acquire exact R34 native parent evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r34-residual-dependency-evidence
+          run-id: 48481812130
+          github-token: ${{ github.token }}
+          path: r34
+      - name: Select bounded nearest published SDK versions with safe form-data declaration
+        run: |
+          set -o pipefail
+          mkdir -p evidence probe
+          jq -e '(.formData|length)==2 and all(.formData[];.resolved.version=="4.0.4" and .parent.dependencies["form-data"]=="4.0.0")' r34/native-behavior.json
+          cp r34/native-behavior.json evidence/original-native-behavior.json
+          for name in elevenlabs cohere-ai; do
+            curl -fsSL --retry 1 --max-time 60 "https://registry.npmjs.org/$name" -o "$RUNNER_TEMP/$name-packument.json"
+          done
+          curl -fsSL --retry 1 --max-time 30 'https://registry.npmjs.org/%40langchain%2Fcommunity/0.0.53' -o evidence/langchain-community-publisher.json
+          node - <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict');
+          const semver=require(path.join(cp.execSync('npm root -g',{encoding:'utf8'}).trim(),'npm/node_modules/semver'));
+          const lang=JSON.parse(fs.readFileSync('evidence/langchain-community-publisher.json'));
+          assert.equal(lang.name,'@langchain/community');assert.equal(lang.version,'0.0.53');
+          const requirements=[lang.dependencies?.['cohere-ai'],lang.peerDependencies?.['cohere-ai']].filter(Boolean);
+          assert.ok(requirements.length,'No exact LangChain Cohere declaration found');
+          const choices={},reports={};
+          for(const [name,old,maxMajor] of [['elevenlabs','0.5.0',1],['cohere-ai','7.9.5',7]]){
+            const data=JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,name+'-packument.json')));
+            assert.equal(data.name,name);
+            const available=Object.keys(data.versions).filter(v=>semver.valid(v)&&!semver.prerelease(v)&&semver.gt(v,old)&&semver.major(v)<=maxMajor).sort(semver.compare);
+            const matching=[];
+            for(const version of available){
+              const p=data.versions[version];
+              if(p.name!==name||semver.clean(p.version)!==semver.clean(version))continue;
+              const constraints=[p.dependencies?.['form-data'],p.optionalDependencies?.['form-data'],p.peerDependencies?.['form-data']].filter(Boolean);
+              const safe=constraints.every(r=>semver.validRange(r)&&semver.satisfies('4.0.4',r));
+              const langCompatible=name!=='cohere-ai'||requirements.every(r=>semver.validRange(r)&&semver.satisfies(version,r));
+              if(safe&&langCompatible&&typeof p.dist?.integrity==='string'&&p.dist.integrity.startsWith('sha512-')){
+                matching.push({version,declaredVersion:p.version,formDataConstraints:constraints,license:p.license??null,deprecated:p.deprecated??null,integrity:p.dist.integrity,tarball:p.dist.tarball,repository:p.repository??null});
+              }
+            }
+            reports[name]={old,requirements:name==='cohere-ai'?requirements:[],scanned:available.length,matching:matching.slice(0,12)};
+            if(matching.length)choices[name]=matching[0];
+          }
+          fs.writeFileSync('evidence/selection.json',JSON.stringify({choices,reports},null,2));
+          console.log(JSON.stringify({choices,reports:Object.fromEntries(Object.entries(reports).map(([k,v])=>[k,{old:v.old,requirements:v.requirements,scanned:v.scanned,matching:v.matching.slice(0,3)}]))},null,2));
+          assert.ok(choices.elevenlabs&&choices['cohere-ai'],'No compatible declared publisher pair inside bounded version range; do not install a speculative pair');
+          const dependencies=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.version]));
+          fs.writeFileSync('probe/package.json',JSON.stringify({name:'lysle-r35-sdk-fixture',version:'0.0.0',private:true,dependencies,overrides:{'form-data':'4.0.4'}},null,2));
+          JS
+      - name: Install only selected exact SDK candidates and verify registry package integrity in lock
+        working-directory: probe
+        run: |
+          set -o pipefail
+          npm install --ignore-scripts --no-audit --no-fund --save-exact
+          npm ls --all --omit=dev --json > ../evidence/npm-graph.json
+          cp package.json package-lock.json ../evidence/
+          node - <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const sel=JSON.parse(fs.readFileSync('../evidence/selection.json')).choices;
+          const lock=JSON.parse(fs.readFileSync('package-lock.json'));
+          for(const [name,choice] of Object.entries(sel)){
+            const p=lock.packages['node_modules/'+name];
+            assert.equal(p.version,choice.version);assert.equal(p.integrity,choice.integrity);
+          }
+          for(const [name,p] of Object.entries(lock.packages))if(name.endsWith('/form-data'))assert.equal(p.version,'4.0.4');
+          JS
+          for name in elevenlabs cohere-ai; do
+            cp "node_modules/$name/package.json" "../evidence/$name-installed-package.json"
+            find "node_modules/$name" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' \) -print0 | while IFS= read -r -d '' file; do cp "$file" "../evidence/$name-$(basename "$file")"; done
+          done
+      - name: Probe actual legacy application API shape in private network namespace without credentials
+        working-directory: probe
+        run: |
+          set -o pipefail
+          cat > probe.cjs <<'JS'
+          const assert=require('node:assert/strict'),fs=require('node:fs');
+          const e=require('elevenlabs'),c=require('cohere-ai');
+          const eleven=new e.ElevenLabsClient({apiKey:'synthetic-fixture-not-a-key'});
+          const cohere=typeof c.CohereClient==='function'?new c.CohereClient({token:'synthetic-fixture-not-a-key'}):null;
+          const report={elevenlabs:{exports:Object.keys(e).sort(),generate:typeof eleven.generate==='function',voicesGetAll:typeof eleven.voices?.getAll==='function'},cohere:{exports:Object.keys(c).sort(),constructor:typeof c.CohereClient==='function',embed:typeof cohere?.embed==='function',rerank:typeof cohere?.rerank==='function',chat:typeof cohere?.chat==='function'},externalServiceTested:false};
+          console.log(JSON.stringify(report,null,2));
+          assert.ok(report.elevenlabs.generate&&report.elevenlabs.voicesGetAll,'ElevenLabs fixed application legacy method shape not retained');
+          assert.ok(report.cohere.constructor&&report.cohere.embed&&report.cohere.rerank&&report.cohere.chat,'Cohere native method shape not retained');
+          JS
+          # Actual SDK constructor/interface probe only; no external API token or service.
+          nodebin="$(command -v node)"
+          sudo unshare --net -- runuser -u "$(id -un)" -- "$nodebin" "$PWD/probe.cjs" | tee ../evidence/legacy-method-shape.json
+          echo 'Bounded isolated SDK candidate passes metadata and native interface shape; full cloud integration and application dependency graph still require testing.'
+      - name: Preserve selection, exact package metadata, licenses and diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r35-form-data-sdk-evidence
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
