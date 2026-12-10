@@ -1,0 +1,46 @@
+name: R42 inspect exact native SPDX failure evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r42-native-spdx-diagnostics.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve exact archived inventory inputs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-inventory-inputs
+          run-id: 48637007207
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Verify original metadata asset and inspect recorded native diagnostic
+        run: |
+          set -euo pipefail
+          echo "654307f4c63f4eac29b27ff3cbf73b855438ab053a5ca3dc521d43733fc85849  inputs/r38-runtime-metadata.zip" | sha256sum --strict --check
+          mkdir metadata evidence
+          unzip -q inputs/r38-runtime-metadata.zip -d metadata
+          test "$(cat metadata/native-npm-spdx-exit.txt)" = 1
+          cp metadata/native-npm-spdx-exit.txt metadata/native-npm-spdx-stderr.txt evidence/
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path("evidence/native-npm-spdx-stderr.txt").read_text(errors="replace")
+          assert s.strip()
+          # Emit diagnostic lines only; never output environment variables or tokens.
+          for l in s.splitlines():
+              if re.search(r"(?i)(error|code|sbom|lockfile|usage|missing|invalid|unsupported|permission)",l) and not re.search(r"(?i)(token|authorization|password|credential|secret)",l):
+                  print(l[:1000])
+          PY
+      - name: Preserve original native SPDX diagnostic
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-native-spdx-diagnostic-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
