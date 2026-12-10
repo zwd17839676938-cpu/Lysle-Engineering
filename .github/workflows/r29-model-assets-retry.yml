@@ -1,0 +1,115 @@
+# R29 intermediate model assets; no production data, no new model license acceptance.
+name: R29 model asset format and license metadata repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r29-model-assets-retry.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Acquire the exact previously tested local inference and embedding assets
+        run: |
+          set -o pipefail
+          mkdir -p assets/models assets/embedding/Xenova/all-MiniLM-L6-v2/onnx assets/provenance
+          base=https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519
+          curl -fsSL --retry 3 --max-time 300 "$base/Qwen3-0.6B-Q4_0.gguf" -o assets/models/Qwen3-0.6B-Q4_0.gguf
+          curl -fsSL --retry 3 "$base/README.md" -o assets/provenance/qwen-gguf-model-card.md
+          base=https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/cb3d680149bf9a3209564e1b27ab3bb355b65707
+          dir=assets/embedding/Xenova/all-MiniLM-L6-v2
+          for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md onnx/model_quantized.onnx; do
+            curl -fsSL --retry 3 --max-time 180 "$base/$file" -o "$dir/$file"
+            test -s "$dir/$file"
+          done
+          cd assets
+          echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  models/Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
+          echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  embedding/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx' | sha256sum --check
+          magic="$(od -An -tx1 -N4 models/Qwen3-0.6B-Q4_0.gguf | tr -d '[:space:]')"
+          printf 'GGUF header bytes: %s\n' "$magic"
+          test "$magic" = 47475546
+          echo 'GGUF header verified.'
+          # Preserve the exact pinned model card; accept only Apache-2.0 from its YAML metadata,
+          # or corroborate with the registry metadata for the exact revision.
+          card=embedding/Xenova/all-MiniLM-L6-v2/README.md
+          if python3 - "$card" <<'PY'
+          import re, sys
+          from pathlib import Path
+          lines=Path(sys.argv[1]).read_text(encoding="utf-8-sig").splitlines()
+          front=[]
+          if lines and lines[0].strip()=="---":
+              for line in lines[1:]:
+                  if line.strip()=="---": break
+                  front.append(line)
+          for line in front:
+              m=re.fullmatch(r'\s*license\s*:\s*["\']?apache-2\.0["\']?\s*(?:#.*)?',line,re.I)
+              if m:
+                  print("Pinned model card license: Apache-2.0")
+                  sys.exit(0)
+          sys.exit(1)
+          PY
+          then
+            printf '%s\n' 'Apache-2.0; exact pinned model card YAML' > provenance/embedding-license-evidence.txt
+          else
+            echo 'Scalar license field not recognized; checking registry metadata for the exact fixed revision.'
+            curl -fsSL --retry 3 --max-time 60 https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/revision/cb3d680149bf9a3209564e1b27ab3bb355b65707 -o /tmp/r29-model-metadata.json
+            jq -e '.sha=="cb3d680149bf9a3209564e1b27ab3bb355b65707" and ((.cardData.license=="apache-2.0") or ((.tags // [])|index("license:apache-2.0")!=null))' /tmp/r29-model-metadata.json
+            jq '{id,sha,license:.cardData.license,tags:[.tags[]?|select(startswith("license:"))]}' /tmp/r29-model-metadata.json > provenance/embedding-registry-license.json
+            printf '%s\n' 'Apache-2.0; exact registry revision metadata' > provenance/embedding-license-evidence.txt
+          fi
+          echo 'Pinned embedding license metadata verified; not a full redistribution review.'
+          cat > provenance/model-pins.tsv <<'PINS'
+          ggml-org/Qwen3-0.6B-GGUF a41486f827d17edd055fe6b3b0ba3f8d427c0519 Qwen3-0.6B-Q4_0.gguf
+          Xenova/all-MiniLM-L6-v2 cb3d680149bf9a3209564e1b27ab3bb355b65707 onnx/model_quantized.onnx
+          PINS
+          printf '%s\n' 'Previously tested fixed public model assets only. Preserve model cards and exact sources. Original model provenance: https://huggingface.co/Qwen/Qwen3-0.6B and https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2 . Not a full redistribution or dependency license determination.' > provenance/README.txt
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/r29-model-sha256
+          mv /tmp/r29-model-sha256 SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
+          du -sh .
+      - name: Archive actual fixed model bytes and source evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r29-model-asset-candidate
+          path: assets
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  verify:
+    needs: archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Restore archived assets on an independent runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r29-model-asset-candidate
+          path: restored
+      - name: Verify fixed model identities and every restored file without remote model retrieval
+        working-directory: restored
+        run: |
+          sha256sum --strict --check SHA256SUMS
+          echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  models/Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
+          echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  embedding/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx' | sha256sum --check
+          for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.json; do
+            jq -e 'type=="object"' "embedding/Xenova/all-MiniLM-L6-v2/$f" >/dev/null
+          done
+          magic="$(od -An -tx1 -N4 models/Qwen3-0.6B-Q4_0.gguf | tr -d '[:space:]')"
+          printf 'Restored GGUF header bytes: %s\n' "$magic"
+          test "$magic" = 47475546
+          test -s provenance/embedding-license-evidence.txt
+          mkdir -p ../evidence
+          cp SHA256SUMS provenance/model-pins.tsv ../evidence/
+          printf '%s\n' 'Independent transfer and byte verification passed; model runtime and full offline install are separate acceptance tests.' > ../evidence/result.txt
+      - name: Archive independent model restore evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r29-model-restore-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
