@@ -47,6 +47,8 @@ jobs:
           retention-days: 1
   install:
     needs: hydrate
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
     permissions:
       contents: read
       actions: read
