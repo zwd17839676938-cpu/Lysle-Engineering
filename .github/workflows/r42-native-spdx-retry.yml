@@ -1,0 +1,175 @@
+name: R42 native production SPDX exact archive projection retry
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r42-native-spdx-retry.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Retrieve exact private draft archive assets without executing source or writing repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          mkdir hydrated
+          while read -r release tag id file digest; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release" > release.json
+            jq -e --arg tag "$tag" --argjson id "$id" --arg file "$file" --arg sha "sha256:$digest" '.draft and .prerelease and .tag_name==$tag and any(.assets[];.id==$id and .name==$file and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 600 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$file"
+            echo "$digest  hydrated/$file" | sha256sum --strict --check
+            printf '%s  %s\n' "$digest" "$file" >> hydrated/SHA256SUMS
+          done <<'ASSETS'
+          477174753 r40-frozen-intelligence-runtime-archive 861913204 intelligence-images.tar.gz.part-000 3205162bb7aeb0766825ececfdbb637d461935db1e6592debc0de38e454590aa
+          477174753 r40-frozen-intelligence-runtime-archive 861913206 intelligence-images.tar.gz.part-001 c06b2d0992eae6ca996c3a815983053d1082daa0476f446ba8dc8eb593fda971
+          477174753 r40-frozen-intelligence-runtime-archive 861913205 intelligence-images.tar.gz.part-002 ab1e61e23e5f409e34f45cfa62a45af7339d118a5f4930be851ac06ce60a0066
+          477174753 r40-frozen-intelligence-runtime-archive 861913272 r38-runtime-metadata.zip 654307f4c63f4eac29b27ff3cbf73b855438ab053a5ca3dc521d43733fc85849
+          ASSETS
+      - name: Transfer exact private source model and runtime assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-spdx-runtime-inputs
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  verify:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact archived native runtime assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-spdx-runtime-inputs
+          path: hydrated
+      - name: Retrieve exact original SPDX diagnostic
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-native-spdx-diagnostic-evidence
+          run-id: 48637381851
+          github-token: ${{ github.token }}
+          path: diagnostic
+      - name: Restore exact verified stable images without registry or build
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          df -h
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          docker builder prune -af
+          docker image prune -af
+          mkdir metadata evidence
+          cat > evidence/archive-inputs.sha256 <<'SHA'
+          3205162bb7aeb0766825ececfdbb637d461935db1e6592debc0de38e454590aa  intelligence-images.tar.gz.part-000
+          c06b2d0992eae6ca996c3a815983053d1082daa0476f446ba8dc8eb593fda971  intelligence-images.tar.gz.part-001
+          ab1e61e23e5f409e34f45cfa62a45af7339d118a5f4930be851ac06ce60a0066  intelligence-images.tar.gz.part-002
+          654307f4c63f4eac29b27ff3cbf73b855438ab053a5ca3dc521d43733fc85849  r38-runtime-metadata.zip
+          SHA
+          cmp evidence/archive-inputs.sha256 hydrated/SHA256SUMS
+          (cd hydrated; sha256sum --strict --check SHA256SUMS)
+          unzip -q hydrated/r38-runtime-metadata.zip -d metadata
+          mv hydrated/intelligence-images.tar.gz.part-* metadata/
+          (cd metadata; sha256sum --strict --check SHA256SUMS)
+          cmp diagnostic/native-npm-spdx-stderr.txt metadata/native-npm-spdx-stderr.txt
+          test "$(cat diagnostic/native-npm-spdx-exit.txt)" = 1
+          cat metadata/intelligence-images.tar.gz.part-* | gzip -t
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          required="$(awk '{s+=$2} END {printf "%.0f",s*2+4294967296}' metadata/export-image-sizes.txt)"
+          available="$(df -PB1 "$root" | awk 'NR==2 {print $4}')"
+          test "$available" -ge "$required"
+          cat metadata/intelligence-images.tar.gz.part-* | gzip -dc | docker load
+          for image in lysle-r38/anything-llm:frozen-candidate lysle-r38/llama-server:frozen-candidate; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > evidence/image-identities.txt
+          cmp metadata/image-identities.txt evidence/image-identities.txt
+          rm metadata/intelligence-images.tar.gz.part-*
+      - name: Prove each recorded missing declaration is a development-only root dependency
+        run: |
+          set -euo pipefail
+          image=lysle-r38/anything-llm:frozen-candidate
+          cid="$(docker create "$image")"
+          trap 'docker rm "$cid" >/dev/null 2>&1 || true' EXIT
+          docker cp "$cid:/app/server/package.json" evidence/original-package.json
+          python3 - <<'PY'
+          import json,pathlib,re
+          p=pathlib.Path("evidence")
+          m=json.loads((p/"original-package.json").read_text())
+          dev=m.get("devDependencies",{})
+          prod=set().union(*(set(m.get(k,{})) for k in ("dependencies","optionalDependencies","peerDependencies")))
+          rows=re.findall(r"(?m)^npm error missing: (.+?)@([^,]+), required by anything-llm-server@1\.20\.0\s*$",pathlib.Path("diagnostic/native-npm-spdx-stderr.txt").read_text())
+          assert len(rows)==18,rows
+          assert all(n in dev and n not in prod and dev[n]==v for n,v in rows),rows
+          projection={k:v for k,v in m.items() if k!="devDependencies"}
+          assert set(m)-set(projection)=={"devDependencies"}
+          (p/"production-package.json").write_text(json.dumps(projection,indent=2)+"\n")
+          (p/"missing-dev-only.json").write_text(json.dumps([{"name":n,"range":v,"developmentOnly":True} for n,v in rows],indent=2))
+          print("All 18 original missing root declarations are development-only; temporary projection removes devDependencies only.")
+          PY
+      - name: Require actual production graph unchanged and generate native SPDX with temporary read-only manifest
+        run: |
+          set -euo pipefail
+          image=lysle-r38/anything-llm:frozen-candidate
+          common=(docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server)
+          "${common[@]}" --entrypoint sh "$image" -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js' > evidence/frozen-before.sha256
+          cmp metadata/frozen-inputs.sha256 evidence/frozen-before.sha256
+          "${common[@]}" --entrypoint sh "$image" -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > evidence/original-native-npm.json
+          mount=(--mount "type=bind,source=$PWD/evidence/production-package.json,target=/app/server/package.json,readonly")
+          "${common[@]}" "${mount[@]}" --entrypoint sh "$image" -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > evidence/projected-native-npm.json
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          def graph(name):
+              root=json.loads((p/name).read_text()); rows={}
+              def walk(node,chain=()):
+                  assert not node.get("problems"),node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      path=chain+(n,);rows[path]=c.get("version");walk(c,path)
+              walk(root)
+              return rows
+          a=graph("original-native-npm.json");b=graph("projected-native-npm.json")
+          assert a==b and len(a)>100
+          (p/"production-graph-verdict.json").write_text(json.dumps({"pathCount":len(a),"identical":True,"problems":0},indent=2))
+          print("Production graph identical:",len(a),"paths")
+          PY
+          set +e
+          "${common[@]}" "${mount[@]}" --entrypoint sh "$image" -c 'npm_config_cache=/tmp/npm npm sbom --omit=dev --sbom-format=spdx' > evidence/production-native-spdx.json 2> evidence/production-native-spdx-stderr.txt
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > evidence/production-native-spdx-exit.txt
+          test "$rc" = 0
+          jq -e '(.spdxVersion|startswith("SPDX-")) and (.packages|length)>100 and (.relationships|length)>100' evidence/production-native-spdx.json
+          "${common[@]}" --entrypoint sh "$image" -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js' > evidence/frozen-after.sha256
+          cmp evidence/frozen-before.sha256 evidence/frozen-after.sha256
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          s=json.loads((p/"production-native-spdx.json").read_text())
+          original=json.loads(pathlib.Path("metadata/installed-license-evidence.json").read_text())
+          expected={(r["name"],r["version"]) for r in original["rows"] if r.get("name") and r.get("version")}
+          actual={(r.get("name"),r.get("versionInfo")) for r in s["packages"]}
+          missing=sorted(expected-actual)
+          result={"spdxVersion":s["spdxVersion"],"nativePackages":len(s["packages"]),"relationships":len(s["relationships"]),"actualInstalledNameVersions":len(expected),"missingInstalledNameVersions":[list(x) for x in missing],"completeLicenseCompliance":False}
+          (p/"spdx-coverage.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+          printf '%s\n' 'Native SPDX of an unchanged production graph with temporary development-declaration projection. Original manifest and runtime remain byte-identical. Coverage gaps retained; not full license, vulnerability or system SBOM clearance.' > evidence/SCOPE.txt
+      - name: Preserve original and projected manifest plus native SPDX and exact graph evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-native-spdx-production-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
