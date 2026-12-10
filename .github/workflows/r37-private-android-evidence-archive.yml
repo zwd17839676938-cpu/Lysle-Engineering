@@ -1,0 +1,116 @@
+name: R37 private Android candidate and validated dependency evidence preservation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r37-private-android-evidence-archive.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Require existing private repository and no existing draft archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          if gh release view r37-android-evidence-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Archive already exists; refuse replacement'; exit 1
+          fi
+      - name: Retrieve original authorized Android debug candidate without building or signing
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r18-upstream-llama-android-restricted-debug-sample
+          run-id: 48187966113
+          github-token: ${{ github.token }}
+          path: originals/android
+      - name: Retrieve exact successful independent SDK dependency and runtime evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r36-form-data-smithy-evidence
+          run-id: 48561862896
+          github-token: ${{ github.token }}
+          path: originals/sdk
+      - name: Retrieve exact successful independent Telegram adaptation evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r35-telegram-fetch-candidate-evidence
+          run-id: 48553452960
+          github-token: ${{ github.token }}
+          path: originals/telegram
+      - name: Retrieve successful independent durable installation proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r36-durable-archive-install-retry-evidence
+          run-id: 48563334934
+          github-token: ${{ github.token }}
+          path: originals/installation
+      - name: Verify unchanged Android bytes and native npm candidate boundaries
+        run: |
+          set -euo pipefail
+          mkdir bundles
+          python3 - <<'PY'
+          import hashlib,json,pathlib,xml.etree.ElementTree as ET
+          def one(root,name):
+              paths=list(pathlib.Path(root).rglob(name))
+              assert len(paths)==1,(root,name,len(paths))
+              return paths[0]
+          apk=one("originals/android","*.apk")
+          sha=one("originals/android","r18-apk-sha256.txt").read_text().split()[0]
+          with apk.open("rb") as f: actual=hashlib.file_digest(f,"sha256").hexdigest()
+          assert actual==sha
+          manifest=ET.parse(one("originals/android","r18-merged-manifest.xml")).getroot()
+          n="{http://schemas.android.com/apk/res/android}"
+          assert manifest.find("application").get(n+"allowBackup")=="false"
+          assert not any(p.get(n+"name")=="android.permission.INTERNET" for p in manifest.findall("uses-permission"))
+          assert one("originals/android","LICENSE").stat().st_size>0
+          for kind,residual in [("sdk","request"),("telegram","form-data")]:
+              result=json.loads(one("originals/"+kind,"targeted-closure.json").read_text())
+              assert len(result["targeted"])==6 and result["residual"]==[residual] and result["full_npm_clean"]==False
+          pathlib.Path("bundles/android-apk-original.sha256").write_text(actual+"  "+apk.name+"\n")
+          print("Original authorized debug APK SHA-256:",actual)
+          PY
+          for kind in android sdk telegram installation; do
+            (cd "originals/$kind"; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/$kind.zip" .)
+            unzip -tq "bundles/$kind.zip"
+            test "$(stat -c %s "bundles/$kind.zip")" -lt 2147483648
+          done
+          printf '%s\n' 'android 48187966113 16229659841' 'sdk 48561862896 16413184956' 'telegram 48553452960 16409711766' 'installation 48563334934 16414152277' > bundles/source-artifact-identities.txt
+          printf '%s\n' 'Private intermediate preservation only; Android upstream debug sample, not a production-signed product APK or physical-device acceptance. Separate six-edge dependency candidates are not a combined clean graph. No source code executed and no new SDK license accepted.' > bundles/README.txt
+          (cd bundles; sha256sum *.zip android-apk-original.sha256 source-artifact-identities.txt README.txt > SHA256SUMS)
+      - name: Store verified original assets in private unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r37-android-evidence-archive bundles/android.zip bundles/sdk.zip bundles/telegram.zip bundles/installation.zip bundles/android-apk-original.sha256 bundles/source-artifact-identities.txt bundles/README.txt bundles/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R37 Android and verified dependency evidence (not final delivery)" --notes "Private intermediate engineering archive; original authorized debug candidate and evidence, no production release."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r37-android-evidence-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > archive-result.json
+          jq -e '.draft==true and .prerelease==true and (.assets|length)==8 and all(.assets[];.state=="uploaded")' archive-result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          data=json.loads(pathlib.Path("archive-result.json").read_text())
+          for asset in data["assets"]:
+              p=pathlib.Path("bundles")/asset["name"]
+              assert p.stat().st_size==asset["size"]
+              with p.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert asset["digest"]==digest,(asset["name"],asset.get("digest"),digest)
+          print("All eight private draft archive asset digests match.")
+          PY
+      - name: Preserve archive identity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r37-private-android-evidence-archive-proof
+          path: |
+            archive-result.json
+            bundles/SHA256SUMS
+            bundles/android-apk-original.sha256
+            bundles/source-artifact-identities.txt
+          if-no-files-found: warn
+          retention-days: 30
