@@ -1,0 +1,109 @@
+name: R39 exact unresolved license dependency parents and licensed candidate discovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r39-license-parent-candidates.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve actual installed npm graphs from successful inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-dependency-license-inventory-retry-evidence
+          run-id: 48606629115
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Retrieve exact historical package review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-historical-license-provenance-evidence
+          run-id: 48618073828
+          github-token: ${{ github.token }}
+          path: historical
+      - name: Verify measured graphs and identify all exact parent paths without installing candidates
+        run: |
+          set -euo pipefail
+          (cd inventory; sha256sum --strict --check SHA256SUMS)
+          (cd historical; sha256sum --strict --check SHA256SUMS)
+          test "$(cat inventory/r31-anythingllm-npm-exit.txt)" = 0
+          test "$(cat inventory/r31-node-red-npm-exit.txt)" = 0
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,collections,hashlib,tarfile,io,base64,re
+          out=pathlib.Path("evidence")
+          targets={"buffers":"0.1.1","combine-errors":"3.0.3","pause":"0.0.1","voyageai":"0.0.3"}
+          paths=[]
+          for app in ("anythingllm","node-red"):
+              g=json.loads(pathlib.Path("inventory/r31-"+app+"-installed-npm.json").read_text())
+              def walk(node,chain):
+                  for name,item in (node.get("dependencies") or {}).items():
+                      if not isinstance(item,dict):continue
+                      new=chain+[{"name":name,"version":item.get("version")}]
+                      if targets.get(name)==item.get("version") and name in targets:
+                          paths.append({"application":app,"target":name,"version":targets[name],"chain":new})
+                      walk(item,new)
+              walk(g,[{"name":g.get("name"),"version":g.get("version")}])
+          assert {r["target"] for r in paths}==set(targets)
+          def fetch(n,v):
+              url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+urllib.parse.quote(v,safe="")
+              with urllib.request.urlopen(url,timeout=12) as res:d=json.load(res)
+              assert d["name"]==n and d["version"]==v
+              return d
+          parents={}
+          for row in paths:
+              par=row["chain"][-2];n,v=par["name"],par["version"]
+              key=n+"@"+str(v)
+              if key not in parents:
+                  try:
+                      d=fetch(n,v)
+                      parents[key]={k:d.get(k) for k in ["name","version","license","dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","repository"]}
+                  except Exception as e:parents[key]={"error":str(e)[:250]}
+              m=parents[key]
+              row["immediate_parent"]=key
+              row["parent_declared_ranges"]={k:(m.get(k) or {}).get(row["target"]) for k in ["dependencies","optionalDependencies","peerDependencies"]}
+          (out/"actual-parent-paths.json").write_text(json.dumps(paths,indent=2))
+          (out/"parent-publisher-metadata.json").write_text(json.dumps(parents,indent=2))
+          for r in paths:print(r["application"]," -> ".join(str(x["name"])+"@"+str(x["version"]) for x in r["chain"]),r["parent_declared_ranges"])
+          # Candidate discovery only: do not infer compatibility or authorize a fork from its license field.
+          candidates=[]
+          for name,version in [("voyageai","0.0.4"),("node-buffers","0.1.1")]:
+              row={"name":name,"version":version,"status":"unverified"}
+              try:
+                  d=fetch(name,version);dist=d["dist"];url=dist["tarball"]
+                  assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname=="registry.npmjs.org"
+                  with urllib.request.urlopen(url,timeout=20) as res:
+                      assert urllib.parse.urlsplit(res.geturl()).hostname=="registry.npmjs.org"
+                      raw=res.read(16*1024*1024+1)
+                  assert len(raw)<=16*1024*1024
+                  sri=dist.get("integrity","")
+                  assert any(method in {"sha256","sha384","sha512"} and base64.b64encode(hashlib.new(method,raw).digest()).decode()==digest for method,sep,digest in (s.partition("-") for s in sri.split()) if sep)
+                  notices=[]
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for m in t:
+                          p=pathlib.PurePosixPath(m.name)
+                          if m.isfile() and len(p.parts)==2 and re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",p.name,re.I) and m.size<1_000_000:
+                              b=t.extractfile(m).read()
+                              (out/(name+"-"+p.name)).write_bytes(b)
+                              notices.append({"path":m.name,"sha256":hashlib.sha256(b).hexdigest()})
+                  row.update({"publisher_license":d.get("license"),"integrity":sri,"tarball_sha256":hashlib.sha256(raw).hexdigest(),"notices":notices,"repository":d.get("repository"),"dependencies":d.get("dependencies"),"status":"candidate-bytes-verified-not-runtime-approved"})
+              except Exception as e:row["error"]=str(e)[:250]
+              candidates.append(row)
+              print("Candidate:",json.dumps(row,ensure_ascii=False))
+          (out/"replacement-candidates.json").write_text(json.dumps(candidates,indent=2))
+          (out/"summary.json").write_text(json.dumps({"actual_parent_paths":len(paths),"by_target":dict(collections.Counter(r["target"] for r in paths)),"candidate_count":len(candidates),"dependency_changes_applied":False,"complete_license_compliance":False},indent=2))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact dependency parent and candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r39-license-parent-candidate-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
