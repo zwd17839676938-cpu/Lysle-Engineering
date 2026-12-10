@@ -1,0 +1,230 @@
+name: R44 source fixture and bundled dependency identity audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r44-source-fixture-identity.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact original component inventory archives without execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          mkdir hydrated
+          while read -r release tag id file digest; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release" > release.json
+            jq -e --arg tag "$tag" --argjson id "$id" --arg file "$file" --arg sha "sha256:$digest" '.draft and .prerelease and .tag_name==$tag and any(.assets[];.id==$id and .name==$file and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$file"
+            echo "$digest  hydrated/$file" | sha256sum --strict --check
+          done <<'ASSETS'
+          476751174 r36-intermediate-archive 860630732 source.zip 3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931
+          476983754 r37-android-evidence-archive 861296385 r37-combined.zip fe7879a33467d539d0fa7b81c640c2b3fd8b9eef68a0eddeae270de2bc7f32ce
+          477163408 r40-native-runtime-archive 861870199 native-runtime.tar.gz d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535
+          477234853 r41-evolution-runtime-archive 862050076 evolution-runtime.tar.gz 2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc
+          ASSETS
+      - name: Transfer exact verified original assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-source-fixture-inputs
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  audit:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact durable source and native package trees
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-source-fixture-inputs
+          path: hydrated
+      - name: Receive actual measured archive inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-durable-supply-chain-inventory-evidence
+          run-id: 48637007207
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Receive actual 20 unresolved lock identity groups
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-publisher-gap-followup-evidence
+          run-id: 48654335615
+          github-token: ${{ github.token }}
+          path: gaps
+      - name: Receive exact successful stable manifest and lock evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-chroma-structured-adapter-evidence
+          run-id: 48637962362
+          github-token: ${{ github.token }}
+          path: chroma
+      - name: Verify fixed source archives and exact prior actual inventory
+        run: |
+          set -euo pipefail
+          echo "3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931  hydrated/source.zip" | sha256sum --strict --check
+          echo "fe7879a33467d539d0fa7b81c640c2b3fd8b9eef68a0eddeae270de2bc7f32ce  hydrated/r37-combined.zip" | sha256sum --strict --check
+          echo "d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  hydrated/native-runtime.tar.gz" | sha256sum --strict --check
+          echo "2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc  hydrated/evolution-runtime.tar.gz" | sha256sum --strict --check
+          (cd inventory; sha256sum --strict --check SHA256SUMS)
+          (cd gaps; sha256sum --strict --check SHA256SUMS)
+          (cd chroma; sha256sum --strict --check SHA256SUMS)
+          mkdir -p original native-package evolution-package source combined evidence/notices
+          unzip -q hydrated/source.zip -d original
+          (cd original; sha256sum --strict --check SHA256SUMS)
+          tar -xzf original/sources/nodered.tar.gz -C source --no-same-owner --no-same-permissions
+          tar -xzf original/sources/anythingllm-with-pinned-submodules.tar.gz -C source --no-same-owner --no-same-permissions
+          unzip -q hydrated/r37-combined.zip -d combined
+          tar -xzf hydrated/native-runtime.tar.gz -C native-package --no-same-owner --no-same-permissions
+          (cd native-package/native; sha256sum --strict --check evidence/native-files.sha256)
+          tar -xzf hydrated/evolution-runtime.tar.gz -C evolution-package --no-same-owner --no-same-permissions
+          (cd evolution-package/runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          cmp combined/r33-evidence/after-package.json chroma/before-package.json
+          cmp combined/r33-evidence/after-yarn.lock chroma/before-yarn.lock
+      - name: Compare exact source fixture and parent bundled publisher identities without executing package code
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,collections,hashlib,io,json,pathlib,re,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("evidence");notice=re.compile(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",re.I)
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          def save(b):
+              h=digest(b);q=p/"notices"/h;q.write_bytes(b);return h
+          def source_notices(root):
+              out=[]
+              for q in sorted(root.iterdir()):
+                  if q.is_file() and not q.is_symlink() and notice.match(q.name) and q.stat().st_size<=2_000_000:
+                      out.append({"path":str(q.relative_to(root)),"sha256":save(q.read_bytes())})
+              return out
+          wanted=[r for r in json.loads(pathlib.Path("gaps/publisher-review.json").read_text()) if r["status"]=="unresolved-lock-identity"]
+          assert len(wanted)==20
+          roots={"Node-RED native archive":pathlib.Path("native-package/native/node-red").resolve(),"Renovate native archive":pathlib.Path("evolution-package/runtime/tool").resolve()}
+          source_root=pathlib.Path("source/nodered").resolve()
+          assert source_root.is_dir() and (source_root/"package.json").is_file()
+          anything=pathlib.Path("source/anythingllm").resolve()
+          assert (anything/"server/package.json").is_file()
+          source_licenses={"Node-RED":source_notices(source_root),"AnythingLLM":source_notices(anything)}
+          assert all(source_licenses.values())
+          indexes={k:json.loads((root/"package-lock.json").read_text())["packages"] for k,root in roots.items()}
+          def safe(root,rel):
+              q=(root/rel).resolve()
+              assert q==root or root in q.parents
+              return q
+          cache={}
+          def parent_bundle(component,root,rel):
+              parts=pathlib.PurePosixPath(rel).parts
+              idx=indexes[component]
+              candidates=[]
+              for i in range(len(parts)-1,0,-1):
+                  parent="/".join(parts[:i])
+                  rest="/".join(parts[i:])
+                  if not rest.startswith("node_modules/"):continue
+                  entry=idx.get(parent)
+                  if not entry or not entry.get("resolved") or not entry.get("integrity") or not entry.get("version"):continue
+                  candidates.append((parent,rest,entry));break
+              if not candidates:return {"status":"no-frozen-parent"}
+              parent,rest,entry=candidates[0];url=entry["resolved"];integrity=entry["integrity"]
+              u=urllib.parse.urlsplit(url)
+              if u.scheme!="https" or u.hostname not in {"registry.npmjs.org","registry.yarnpkg.com"} or u.username or u.password or u.query or u.fragment or not u.path.endswith(".tgz"):
+                  return {"status":"unapproved-parent-url"}
+              try:
+                  key=(url,integrity)
+                  if key not in cache:
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=30) as f:
+                          assert urllib.parse.urlsplit(f.geturl()).hostname in {"registry.npmjs.org","registry.yarnpkg.com"}
+                          raw=f.read(80_000_001)
+                      assert len(raw)<=80_000_000
+                      valid=False
+                      for item in integrity.split():
+                          alg,sep,val=item.partition("-")
+                          if sep and alg in {"sha512","sha384","sha256","sha1"}:
+                              if hashlib.new(alg,raw).digest()==base64.b64decode(val,validate=True):valid=True
+                      assert valid
+                      cache[key]=raw
+                  raw=cache[key]
+                  matches=[];notices=[];manifest=None;total=0
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for m in t:
+                          if not m.isfile():continue
+                          q=pathlib.PurePosixPath(m.name)
+                          assert not q.is_absolute() and ".." not in q.parts and len(q.parts)>=2
+                          name="/".join(q.parts[1:])
+                          if not name.startswith(rest+"/"):continue
+                          sub=name[len(rest)+1:]
+                          total+=m.size
+                          assert total<=100_000_000
+                          data=t.extractfile(m).read()
+                          f=safe(root,rel+"/"+sub)
+                          same=f.is_file() and not f.is_symlink() and f.stat().st_size==len(data) and digest(f.read_bytes())==digest(data)
+                          matches.append({"path":sub,"same":same,"sha256":digest(data)})
+                          if sub=="package.json":manifest=json.loads(data)
+                          if "/" not in sub and notice.match(sub) and len(data)<=2_000_000:
+                              notices.append({"path":sub,"sha256":save(data),"installed_byte_identical":same})
+                  return {"status":"frozen-parent-bundle-candidate" if manifest and matches and all(x["same"] for x in matches) else "parent-bundle-not-proven","parent_path":parent,"parent_version":entry["version"],"parent_tarball_sha256":digest(raw),"child_manifest":{k:manifest.get(k) for k in ("name","version","license","licenses")} if manifest else None,"files":matches,"notices":notices}
+              except Exception as e:return {"status":"parent-bundle-review-unresolved","error":str(e)[:250]}
+          results=[]
+          for group in wanted:
+              c=group["component"];name=group.get("name");version=group.get("version")
+              for rel in group["actual_paths"]:
+                  row={"component":c,"name":name,"version":version,"actual_path":rel}
+                  if c=="AnythingLLM stable archive":
+                      m=json.loads(pathlib.Path("chroma/before-package.json").read_text())
+                      original=json.loads((anything/"server/package.json").read_text())
+                      assert name==m["name"]==original["name"] and version==m["version"]==original["version"] and rel in ("",".")
+                      row.update(status="verified-project-root-not-registry-dependency",source_manifest_sha256=digest((anything/"server/package.json").read_bytes()),frozen_manifest_sha256=digest(pathlib.Path("chroma/before-package.json").read_bytes()),upstream_root_notice_candidates=source_licenses["AnythingLLM"])
+                  else:
+                      root=roots[c];actual=safe(root,rel);manifest=actual/"package.json"
+                      assert manifest.is_file()
+                      m=json.loads(manifest.read_text())
+                      assert m.get("name")==name and m.get("version")==version
+                      row["actual_manifest_sha256"]=digest(manifest.read_bytes())
+                      src=safe(source_root,rel)/"package.json" if c=="Node-RED native archive" else None
+                      if src and src.is_file() and src.read_bytes()==manifest.read_bytes():
+                          source_pkg=src.parent;files=[]
+                          for f in sorted(source_pkg.rglob("*")):
+                              if f.is_symlink() or not f.is_file():continue
+                              q=f.relative_to(source_pkg)
+                              if ".git" in q.parts:continue
+                              other=safe(actual,str(q))
+                              files.append({"path":str(q),"same":other.is_file() and not other.is_symlink() and digest(other.read_bytes())==digest(f.read_bytes())})
+                          assert files
+                          row.update(status="verified-upstream-source-fixture-candidate" if all(x["same"] for x in files) else "source-manifest-only-match",source_path=str(src.relative_to(source_root)),source_files=files,upstream_root_notice_candidates=source_licenses["Node-RED"],local_notice_candidates=source_notices(source_pkg))
+                      elif name is None and version is None:
+                          row.update(status="nonpackage-metadata-candidate",manifest_keys=sorted(m),reason="manifest has neither name nor version; not a resolved registry package")
+                      else:
+                          result=parent_bundle(c,root,rel)
+                          row.update(result)
+                          child=result.get("child_manifest")
+                          if result["status"]=="frozen-parent-bundle-candidate" and (child.get("name"),child.get("version"))!=(name,version):row["status"]="parent-bundle-identity-mismatch"
+                  results.append(row)
+          counts=collections.Counter(x["status"] for x in results)
+          summary={"original_groups":len(wanted),"actual_records":len(results),"statuses":dict(counts),"root_notices_are_candidates_only":True,"completeCompliance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          (p/"identity-review.json").write_text(json.dumps(results,indent=2))
+          (p/"root-notice-candidates.json").write_text(json.dumps(source_licenses,indent=2))
+          print(json.dumps(summary,indent=2))
+          PY
+          cp original/provenance/parents/source-pins.tsv evidence/
+          printf '%s\n' 'Original fixed source archives and exact measured native package records, not automatically licensed by a parent source license. Exact source fixture bytes and frozen bundled publisher parent checks recorded separately; non-package manifest candidate not silently excluded. No package install or execution. Full distribution and vulnerability clearance remain open.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual source identity and remaining gap proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-source-fixture-identity-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
