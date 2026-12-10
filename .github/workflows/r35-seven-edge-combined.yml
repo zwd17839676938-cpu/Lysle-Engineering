@@ -1,0 +1,504 @@
+# R33 isolated candidate, not promotion of stable images.
+name: R35 conditional seven-edge combined application gate
+on:
+  workflow_run:
+    workflows: ['R35 safe form-data SDK full application dependency candidate']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+env:
+  LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+jobs:
+  verify:
+    if: github.event.workflow_run.id == 48554579187 && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          ref: 874b38e0a938dd7920f81c1a035a69e4b2172917
+          persist-credentials: false
+      - name: Record available build storage before Gitea compilation
+        run: |
+          df -h
+          free -h
+          docker system df
+      - name: Retrieve exact R25 independently assembled source asset
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: r25-archive
+      - name: Reverify source manifest and reconstruct two native intelligence source trees without upstream checkout
+        run: |
+          set -o pipefail
+          (cd r25-archive; sha256sum --strict --check SHA256SUMS)
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' r25-archive/provenance/parents/source-pins.tsv
+          grep -Fx 'llamacpp ggml-org/llama.cpp 0a59041a37667478c8dd35f5b37ed264455372ef' r25-archive/provenance/parents/source-pins.tsv
+          test "$(cat r25-archive/provenance/submodules/browser-extension/commit.txt)" = 385d36c0807221e6674d1325ef06505746c49ceb
+          test "$(cat r25-archive/provenance/submodules/embed/commit.txt)" = 35769a6d055f8c4844f359b1504cf40c24cf503a
+          mkdir -p r26-source-evidence
+          cp r25-archive/SHA256SUMS r26-source-evidence/archive-file-sha256.txt
+          cp r25-archive/provenance/models.tsv r26-source-evidence/models.tsv
+          tar -xzf r25-archive/sources/anythingllm-with-pinned-submodules.tar.gz --no-same-owner --no-same-permissions
+          tar -xzf r25-archive/sources/llamacpp.tar.gz --no-same-owner --no-same-permissions
+          mv anythingllm anything-llm
+          mv llamacpp llama.cpp
+          test -s anything-llm/browser-extension/LICENSE
+          test -s anything-llm/embed/LICENSE
+          test -s anything-llm/docker/Dockerfile
+          test -s llama.cpp/.devops/cpu.Dockerfile
+          test ! -e anything-llm/.git
+          test ! -e llama.cpp/.git
+          # Actual archive origin is recorded; do not manufacture a Git commit or pretend byte-identical build.
+          sha256sum r25-archive/sources/anythingllm-with-pinned-submodules.tar.gz r25-archive/sources/llamacpp.tar.gz > r26-source-evidence/used-source-archives.sha256
+          cp r25-archive/provenance/parents/source-pins.tsv r26-source-evidence/source-pins.tsv
+          rm -rf -- r25-archive
+          df -h
+      - name: Set explicit local image names for archive transfer
+        run: |
+          cat > r32-image-tags.yml <<'YAML'
+          services:
+            anything-llm:
+              image: lysle-r32/anything-llm:archive
+            llama-server:
+              image: lysle-r32/llama-server:archive
+          YAML
+      # Recombine same-commit MCP package and source using the upstream Dockerfile COPY pattern.
+      # https://github.com/ggml-org/llama.cpp/blob/0a59041a37667478c8dd35f5b37ed264455372ef/ui/lib/mcp/package.json
+      - name: Check missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply --check ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply missing upstream UI resource patch
+        working-directory: llama.cpp
+        run: git apply ../engineering/patches/r10-llama-docker-mcp-copy.patch
+      - name: Apply validated local restriction patch
+        working-directory: anything-llm
+        run: git apply ../engineering/patches/anythingllm-local-restrictions.patch
+      - name: Prepare upstream example environment
+        working-directory: anything-llm/docker
+        run: cp .env.example .env
+      # Reuse R8 successful database initialization and scoped test mount ownership.
+      - name: Create upstream Compose bind mount directories
+        working-directory: anything-llm
+        run: mkdir -p server/storage collector/hotdir collector/outputs
+      - name: Prepare disposable SQLite file
+        working-directory: anything-llm
+        run: touch server/storage/anythingllm.db
+      # Upstream native embedder default: Xenova/all-MiniLM-L6-v2, Apache-2.0 model card.
+      # https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/cb3d680149bf9a3209564e1b27ab3bb355b65707
+      - name: Retrieve exact R30 verified model archive without direct model downloads
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r30-model-asset-candidate
+          run-id: 48451752923
+          github-token: ${{ github.token }}
+          path: r31-model-archive
+      - name: Reverify every model archive file and stage exact tested bytes
+        run: |
+          set -o pipefail
+          (cd r31-model-archive; sha256sum --strict --check SHA256SUMS)
+          cp r31-model-archive/SHA256SUMS r26-source-evidence/r31-model-archive-sha256.txt
+          cp engineering/manifests/r30-model-provenance.json r26-source-evidence/r31-model-provenance.json
+          rev="$(cat r31-model-archive/provenance/approved-same-byte-candidate.txt)"
+          test "$rev" = 751bff37182d3f1213fa05d7196b954e230abad9
+          jq -e --arg rev "$rev" '.sha==$rev and .cardData.license=="apache-2.0"' "r31-model-archive/provenance/$rev/model-metadata.json"
+          jq -e '.archive.artifact_id==16356019530 and .archive.run==48451752923' r26-source-evidence/r31-model-provenance.json
+          dir=anything-llm/server/storage/models/Xenova/all-MiniLM-L6-v2
+          mkdir -p "$dir/onnx" models
+          for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md onnx/model_quantized.onnx; do
+            cp "r31-model-archive/embedding/Xenova/all-MiniLM-L6-v2/$file" "$dir/$file"
+            cmp "r31-model-archive/embedding/Xenova/all-MiniLM-L6-v2/$file" "$dir/$file"
+          done
+          cp r31-model-archive/models/Qwen3-0.6B-Q4_0.gguf models/
+          cmp r31-model-archive/models/Qwen3-0.6B-Q4_0.gguf models/Qwen3-0.6B-Q4_0.gguf
+          (cd "$dir"; echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  onnx/model_quantized.onnx' | sha256sum --check)
+          (cd "$dir"; sha256sum config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md onnx/model_quantized.onnx) > r20-embedding-sha256.txt
+          (cd models; echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  Qwen3-0.6B-Q4_0.gguf' | sha256sum --check)
+          sha256sum models/Qwen3-0.6B-Q4_0.gguf > r26-source-evidence/r31-installed-gguf-sha256.txt
+          printf '\nEMBEDDING_ENGINE=native\nEMBEDDING_MODEL_PREF=Xenova/all-MiniLM-L6-v2\nVECTOR_DB=lancedb\n' >> anything-llm/docker/.env
+          rm -rf r31-model-archive
+          echo 'Both inference and embedding model bytes staged from the independently verified R30 archive; no direct remote model acquisition.'
+      - name: Match test storage owner to unprivileged container UID and GID
+        working-directory: anything-llm
+        run: sudo chown -R 1000:1000 server/storage collector/hotdir collector/outputs docker/.env
+      - name: Validate merged native Compose configuration
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" config --quiet
+      - name: Restore exact image package on independent runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r32-intelligence-image-transfer
+          run-id: 48474376384
+          github-token: ${{ github.token }}
+          path: transfer
+      - name: Verify archive source and image identities and load without registry access
+        run: |
+          set -o pipefail
+          (cd transfer; sha256sum --strict --check SHA256SUMS)
+          test "$(cat transfer/engineering-commit.txt)" = "$(git -C engineering rev-parse HEAD)"
+          cmp transfer/used-source-archives.sha256 r26-source-evidence/used-source-archives.sha256
+          cmp transfer/r31-model-provenance.json r26-source-evidence/r31-model-provenance.json
+          for image in lysle-r32/anything-llm:archive lysle-r32/llama-server:archive; do
+            if docker image inspect "$image" >/dev/null 2>&1; then echo 'Unexpected pre-existing image'; exit 1; fi
+          done
+          gzip -dc transfer/intelligence-images.tar.gz | docker load
+          for image in lysle-r32/anything-llm:archive lysle-r32/llama-server:archive; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > r26-source-evidence/r32-loaded-image-identities.txt
+          cmp transfer/image-identities.txt r26-source-evidence/r32-loaded-image-identities.txt
+          cp transfer/SHA256SUMS r26-source-evidence/r32-transfer-sha256.txt
+          rm -rf transfer
+      - name: Retrieve exact successful form-data application manifest and lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r35-form-data-application-evidence
+          run-id: 48554579187
+          github-token: ${{ github.token }}
+          path: r35-five-edge
+      - name: Retrieve exact successful independent Telegram adaptation evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r35-telegram-fetch-candidate-evidence
+          run-id: 48553452960
+          github-token: ${{ github.token }}
+          path: r35-telegram-proof
+      - name: Combine independently tested SDK and Telegram candidates using exact source lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          mkdir -p r33-build/cache r33-evidence
+          jq -e '(.targeted|sort)==["@datastax/astra-db-ts","apache-arrow","form-data","typescript","ws","zod"] and (.residual|sort)==["request"] and .full_npm_clean==false' r35-five-edge/r33-evidence/targeted-closure.json
+          cp r35-five-edge/r33-evidence/after-package.json r33-build/package.json
+          cp r35-five-edge/r33-evidence/after-yarn.lock r33-build/yarn.lock
+          cp r35-five-edge/r33-evidence/targeted-closure.json r33-evidence/r34-inherited-four-edge-result.json
+          for version in 0.1.4 1.0.0; do
+            curl -fsSL --retry 1 --max-time 30 "https://registry.npmjs.org/%40datastax%2Fastra-db-ts/$version" -o "r33-evidence/astra-$version-publisher.json"
+            jq -e --arg v "$version" '.name=="@datastax/astra-db-ts" and .version==$v and (.dist.integrity|startswith("sha512-")) and (.license|type=="string")' "r33-evidence/astra-$version-publisher.json"
+          done
+          # Ensure the fixed native source has only one application import to adapt.
+          grep -R -nF 'require("@datastax/astra-db-ts")' anything-llm/server --include='*.js' > r33-evidence/astra-source-imports.txt
+          test "$(wc -l < r33-evidence/astra-source-imports.txt)" = 1
+          grep -F 'utils/vectorDbProviders/astra/index.js:' r33-evidence/astra-source-imports.txt
+          sha256sum anything-llm/server/utils/vectorDbProviders/astra/index.js | awk '{print $1}' > r33-evidence/astra-source-before.sha256
+          cid="$(docker create lysle-r32/anything-llm:archive)"
+          docker cp "$cid:/app/server/package.json" r33-evidence/r34-base-package.json
+          docker cp "$cid:/app/server/yarn.lock" r33-evidence/r34-base-yarn.lock
+          docker cp "$cid:/app/server/utils/vectorDbProviders/astra/index.js" r33-evidence/astra-adapter-before.js
+          docker rm "$cid"
+          cmp r33-evidence/r34-base-package.json r35-five-edge/r33-evidence/before-package.json
+          cmp r33-evidence/r34-base-yarn.lock r35-five-edge/r33-evidence/before-yarn.lock
+          test "$(sha256sum r33-evidence/astra-adapter-before.js | awk '{print $1}')" = "$(cat r33-evidence/astra-source-before.sha256)"
+          for spec in apache-arrow@18.1.0 ws@8.20.0 zod@3.23.8 typescript@5.9.3; do
+            name="${spec%@*}"
+            version="${spec##*@}"
+            curl -fsSL --retry 1 --max-time 30 "https://registry.npmjs.org/$name/$version" -o "r33-evidence/$name-publisher.json"
+            jq -e --arg n "$name" --arg v "$version" '.name==$n and .version==$v and (.dist.integrity|startswith("sha512-")) and (.license|type=="string")' "r33-evidence/$name-publisher.json" >/dev/null
+          done
+          curl -fsSL --retry 1 --max-time 30 https://registry.npmjs.org/node-telegram-bot-api/1.0.0 -o r33-evidence/telegram-1.0.0-publisher.json
+          jq -e '.name=="node-telegram-bot-api" and .version=="1.0.0" and .license=="MIT" and .type=="module" and ((.dependencies // {})|length)==0 and (.dist.integrity|startswith("sha512-"))' r33-evidence/telegram-1.0.0-publisher.json
+          # Only compatibility imports change. Verify the complete fixed application files against the loaded image.
+          mkdir -p r33-build/telegram r33-evidence/telegram
+          cid="$(docker create lysle-r32/anything-llm:archive)"
+          for file in jobs/handle-telegram-chat.js utils/telegramBot/index.js; do
+            label="$(basename "$(dirname "$file")")-$(basename "$file")"
+            docker cp "$cid:/app/server/$file" "r33-evidence/telegram/$label.before"
+            cmp "r33-evidence/telegram/$label.before" "anything-llm/server/$file"
+          done
+          docker rm "$cid"
+          python3 - <<'PY'
+          from pathlib import Path
+          evidence=Path("r33-evidence/telegram")
+          target=Path("r33-build/telegram")
+          old='const TelegramBot = require("node-telegram-bot-api");'
+          new='const { default: TelegramBot } = await import("node-telegram-bot-api");'
+          service=(evidence/"telegramBot-index.js.before").read_text()
+          assert service.count(old)==2 and "async start(config)" in service and "static async verifyToken(token)" in service
+          (target/"index.js").write_text(service.replace(old,new))
+          job=(evidence/"jobs-handle-telegram-chat.js.before").read_text()
+          assert job.count(old)==1 and job.count("const bot = new TelegramBot(botToken, { polling: false });")==2
+          job=job.replace(old+"\n","").replace("const bot = new TelegramBot(botToken, { polling: false });",new+"\n    const bot = new TelegramBot(botToken, { polling: false });")
+          (target/"handle-telegram-chat.js").write_text(job)
+          PY
+          diff -u r33-evidence/telegram/telegramBot-index.js.before r33-build/telegram/index.js > r33-evidence/telegram/service-import.patch || test "$?" -eq 1
+          diff -u r33-evidence/telegram/jobs-handle-telegram-chat.js.before r33-build/telegram/handle-telegram-chat.js > r33-evidence/telegram/job-import.patch || test "$?" -eq 1
+          jq -e '(.residual|sort)==["form-data"] and .full_npm_clean==false' r35-telegram-proof/r33-evidence/targeted-closure.json
+          cmp r33-evidence/telegram/service-import.patch r35-telegram-proof/r33-evidence/telegram/service-import.patch
+          cmp r33-evidence/telegram/job-import.patch r35-telegram-proof/r33-evidence/telegram/job-import.patch
+          jq -e '(.sdk|length)==2 and all(.sdk[];.formData=="4.0.4" and .nativeMultipart) and .nativeSha256 and .legacyInterfaces' r35-five-edge/r33-evidence/sdk-full-application-result.json
+          # Original publisher cache for the known ripgrep postinstall; host token never enters build.
+          asset=ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz
+          gh api --method GET repos/microsoft/ripgrep-prebuilt/releases/tags/v15.0.1 --jq '{tag_name,assets:[.assets[]|{name,id,digest,browser_download_url,size}]}' > "$RUNNER_TEMP/r33-rg-release.json"
+          jq -e --arg asset "$asset" '.tag_name=="v15.0.1" and ([.assets[]|select(.name==$asset)]|length)==1' "$RUNNER_TEMP/r33-rg-release.json"
+          jq -e --arg asset "$asset" '.assets[]|select(.name==$asset)' "$RUNNER_TEMP/r33-rg-release.json" > r33-evidence/ripgrep-publisher.json
+          digest="$(jq -er '.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' r33-evidence/ripgrep-publisher.json)"
+          url="$(jq -er '.browser_download_url' r33-evidence/ripgrep-publisher.json)"
+          test "$url" = "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v15.0.1/$asset"
+          curl -fsSL --retry 1 --max-time 120 "$url" -o "r33-build/cache/$asset"
+          echo "$digest  r33-build/cache/$asset" | sha256sum --check
+          cat > r33-build/Dockerfile <<'DOCKER'
+          FROM lysle-r32/anything-llm:archive
+          USER 1000:1000
+          WORKDIR /app/server
+          COPY --chown=1000:1000 cache/ /tmp/vscode-ripgrep-cache-1.17.1/
+          COPY --chown=1000:1000 package.json yarn.lock /app/server/
+          RUN yarn add --exact --production --non-interactive --network-timeout 100000 node-telegram-bot-api@1.0.0 && yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 && yarn cache clean && rm -rf /tmp/vscode-ripgrep-cache-1.17.1
+          RUN test "$(grep -Fc 'require("@datastax/astra-db-ts")' utils/vectorDbProviders/astra/index.js)" = 1 && sed -i 's|require("@datastax/astra-db-ts")|require("lysle-astra-legacy")|' utils/vectorDbProviders/astra/index.js
+          COPY --chown=1000:1000 telegram/index.js /app/server/utils/telegramBot/index.js
+          COPY --chown=1000:1000 telegram/handle-telegram-chat.js /app/server/jobs/handle-telegram-chat.js
+          RUN node --check utils/telegramBot/index.js && node --check jobs/handle-telegram-chat.js
+          WORKDIR /app
+          DOCKER
+          docker build --pull=false -t lysle-r33/anything-llm:dependency-candidate r33-build
+          for spec in 'lysle-r32/anything-llm:archive before' 'lysle-r33/anything-llm:dependency-candidate after'; do
+            read -r image label <<< "$spec"
+            cid="$(docker create "$image")"
+            docker cp "$cid:/app/server/package.json" "r33-evidence/$label-package.json"
+            docker cp "$cid:/app/server/yarn.lock" "r33-evidence/$label-yarn.lock"
+            docker rm "$cid"
+            docker image inspect "$image" --format '{{.Id}}' > "r33-evidence/$label-image-id.txt"
+          done
+          diff -u r33-evidence/before-yarn.lock r33-evidence/after-yarn.lock > r33-evidence/yarn-lock.diff || test "$?" -eq 1
+          jq -e '.dependencies["apache-arrow"]=="18.1.0" and .dependencies.ws=="8.20.0" and .dependencies.zod=="3.23.8" and .dependencies.typescript=="5.9.3" and .resolutions["form-data"]=="4.0.4" and .resolutions["**/graphql-request/form-data"]=="3.0.4"' r33-evidence/after-package.json
+          jq -e '.dependencies["@datastax/astra-db-ts"]=="1.0.0" and .dependencies["lysle-astra-legacy"]=="npm:@datastax/astra-db-ts@0.1.4"' r33-evidence/after-package.json
+          cid="$(docker create lysle-r33/anything-llm:dependency-candidate)"
+          docker cp "$cid:/app/server/utils/vectorDbProviders/astra/index.js" r33-evidence/astra-adapter-after.js
+          docker rm "$cid"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("r33-evidence")
+          before=(p/"astra-adapter-before.js").read_text()
+          after=(p/"astra-adapter-after.js").read_text()
+          assert before.count('require("@datastax/astra-db-ts")')==1
+          assert after==before.replace('require("@datastax/astra-db-ts")','require("lysle-astra-legacy")')
+          PY
+          diff -u r33-evidence/astra-adapter-before.js r33-evidence/astra-adapter-after.js > r33-evidence/astra-import-adaptation.patch || test "$?" -eq 1
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint node -i lysle-r33/anything-llm:dependency-candidate - <<'JS' | tee r33-evidence/astra-native-module-identity.json
+          const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+          const root='/app/server',req=createRequire(root+'/package.json');
+          const appReq=createRequire(root+'/utils/vectorDbProviders/astra/index.js');
+          const langReq=createRequire(root+'/node_modules/@langchain/community/package.json');
+          const legacy=appReq('lysle-astra-legacy'),modern=langReq('@datastax/astra-db-ts');
+          const oldPackage=JSON.parse(fs.readFileSync(root+'/node_modules/lysle-astra-legacy/package.json'));
+          const newPackage=JSON.parse(fs.readFileSync(root+'/node_modules/@datastax/astra-db-ts/package.json'));
+          assert.equal(oldPackage.name,'@datastax/astra-db-ts');assert.equal(oldPackage.version,'0.1.4');
+          assert.equal(newPackage.name,'@datastax/astra-db-ts');assert.equal(newPackage.version,'1.0.0');
+          assert.equal(typeof legacy.AstraDB,'function');assert.equal(typeof modern.DataAPIClient,'function');
+          assert.equal(typeof legacy.AstraDB.prototype.collection,'function');
+          assert.equal(typeof modern.DataAPIClient.prototype.db,'function');
+          assert.notEqual(appReq.resolve('lysle-astra-legacy'),langReq.resolve('@datastax/astra-db-ts'));
+          console.log(JSON.stringify({legacy:{version:oldPackage.version,entry:appReq.resolve('lysle-astra-legacy'),constructor:'AstraDB'},modern:{version:newPackage.version,entry:langReq.resolve('@datastax/astra-db-ts'),constructor:'DataAPIClient'},separateModuleResolution:true,cloudServiceTested:false},null,2));
+          JS
+          jq -e '.separateModuleResolution and .legacy.version=="0.1.4" and .modern.version=="1.0.0"' r33-evidence/astra-native-module-identity.json
+          jq -e '.dependencies["node-telegram-bot-api"]=="1.0.0"' r33-evidence/after-package.json
+          # Assert manifest differs from the verified five-edge baseline only at this exact dependency.
+          python3 - <<'PY'
+          import json,pathlib
+          a=json.loads(pathlib.Path("r35-five-edge/r33-evidence/after-package.json").read_text())
+          b=json.loads(pathlib.Path("r33-evidence/after-package.json").read_text())
+          a["dependencies"]["node-telegram-bot-api"]="1.0.0"
+          assert a==b
+          PY
+          # Exercise publisher native Fetch transport on disposable loopback, not a real Telegram account.
+          timeout 90s docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint node -i lysle-r33/anything-llm:dependency-candidate - <<'JS' | tee r33-evidence/telegram/native-fetch-result.json
+          const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs');
+          async function main(){
+            const {default:TelegramBot}=await import('node-telegram-bot-api');
+            const m=JSON.parse(fs.readFileSync('node_modules/node-telegram-bot-api/package.json'));
+            assert.equal(m.version,'1.0.0');assert.equal(Object.keys(m.dependencies||{}).length,0);
+            for(const name of ['getMe','getUpdates','sendMessage','sendChatAction','sendDocument','setMyCommands','startPolling','stopPolling','onText','processUpdate'])assert.equal(typeof TelegramBot.prototype[name],'function',name);
+            const calls=[];
+            const server=http.createServer((req,res)=>{
+              let parts=[];req.on('data',x=>parts.push(x));req.on('end',()=>{
+                const method=req.url.split('/').pop(),body=Buffer.concat(parts).toString('utf8');
+                calls.push({method,body,type:req.headers['content-type']});
+                const answers={getMe:{id:123,is_bot:true,username:'synthetic_bot',first_name:'Fixture'},getUpdates:[],sendMessage:{message_id:7,date:1,chat:{id:42,type:'private'},text:'local'},sendChatAction:true,sendDocument:{message_id:8,date:1,chat:{id:42,type:'private'}},setMyCommands:true};
+                const denied=method==='getMe'&&req.url.includes('denied');
+                res.writeHead(denied?403:200,{'content-type':'application/json'});res.end(JSON.stringify(denied?{ok:false,error_code:403,description:'fixture denied'}:{ok:true,result:answers[method]??true}));
+              });
+            });
+            await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+            try{
+              const root='http://127.0.0.1:'+server.address().port;
+              const bot=new TelegramBot('123:synthetic',{polling:false,baseApiUrl:root,request:{timeoutMs:5000,maxRetriesOn429:0}});
+              assert.equal((await bot.getMe()).username,'synthetic_bot');assert.deepEqual(await bot.getUpdates({limit:1,timeout:0}),[]);
+              assert.equal((await bot.sendMessage(42,'r35-local')).message_id,7);
+              assert.equal(await bot.sendChatAction(42,'typing'),true);
+              assert.equal(await bot.setMyCommands([{command:'start',description:'Fixture'}]),true);
+              assert.equal((await bot.sendDocument(42,Buffer.from('r35-file-content'),{caption:'local'},{filename:'fixture.txt',contentType:'text/plain'})).message_id,8);
+              assert.ok(calls.some(x=>x.method==='sendMessage'&&new URLSearchParams(x.body).get('text')==='r35-local'));
+              assert.ok(calls.some(x=>x.method==='sendDocument'&&/^multipart\/form-data; boundary=/.test(x.type)&&x.body.includes('r35-file-content')));
+              let message=false,matched=false;bot.on('message',()=>{message=true});bot.onText(/^\/start$/,()=>{matched=true});bot.processUpdate({update_id:1,message:{message_id:1,date:1,chat:{id:42,type:'private'},text:'/start'}});assert.ok(message&&matched);
+              const denied=new TelegramBot('denied',{polling:false,baseApiUrl:root,request:{timeoutMs:5000,maxRetriesOn429:0}});await assert.rejects(denied.getMe(),/403|fixture denied/);
+              console.log(JSON.stringify({version:m.version,nativeFetch:true,getMe:true,getUpdates:true,sendMessage:true,multipart:true,events:true,denial:true,realTelegramAccount:false,pollingLifecycleTested:false},null,2));
+            }finally{await new Promise(resolve=>server.close(resolve))}
+          }
+          main().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          jq -e '.nativeFetch and .getMe and .getUpdates and .sendMessage and .multipart and .events and .denial' r33-evidence/telegram/native-fetch-result.json
+          # Only the disposable candidate tag changes; original verified image remains intact.
+          sed -i 's|lysle-r32/anything-llm:archive|lysle-r33/anything-llm:dependency-candidate|' r32-image-tags.yml
+      - name: Measure native npm graph of candidate without suppressing residual errors
+        run: |
+          set +e
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint sh lysle-r33/anything-llm:dependency-candidate -c 'cd /app/server; npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > r33-evidence/candidate-npm.json 2>r33-evidence/candidate-npm-stderr.txt
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > r33-evidence/candidate-npm-exit.txt
+          jq -e 'type=="object" and has("dependencies")' r33-evidence/candidate-npm.json >/dev/null
+          jq -r '.problems[]?' r33-evidence/candidate-npm.json | sort -u | tee r33-evidence/candidate-native-problems.txt
+          # Do not pretend npm is clean; final gate below requires four chosen edges absent.
+      - name: Install only local loaded images and verify runtime egress isolation
+        working-directory: anything-llm/docker
+        run: |
+          compose=(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml")
+          external_ip="$(getent ahostsv4 api.github.com | awk 'NR==1 {print $1}')"
+          test -n "$external_ip"
+          curl -sS --noproxy '*' --resolve "api.github.com:443:$external_ip" --max-time 10 -o /dev/null https://api.github.com/
+          "${compose[@]}" up --no-build --pull never --wait --wait-timeout 240
+          for svc in anything-llm llama-server; do
+            cid="$("${compose[@]}" ps -q "$svc")"
+            test -n "$cid"
+            if test "$svc" = anything-llm; then image=lysle-r33/anything-llm:dependency-candidate; else image=lysle-r32/llama-server:archive; fi
+            expected="$(docker image inspect "$image" --format '{{.Id}}')"
+            test "$(docker inspect "$cid" --format '{{.Image}}')" = "$expected"
+            docker inspect "$cid" | jq -e '.[0] | (.HostConfig.PortBindings // {} | length)==0 and .Config.User=="1000:1000" and (.HostConfig.SecurityOpt|index("no-new-privileges:true")!=null)'
+            docker inspect "$cid" | jq -er '.[0].NetworkSettings.Networks | keys[]' | xargs docker network inspect | jq -e 'length>0 and all(.[];.Internal==true)'
+          done
+          set +e
+          "${compose[@]}" exec -T anything-llm curl -sS --noproxy '*' --resolve "api.github.com:443:$external_ip" --connect-timeout 4 --max-time 6 -o /dev/null https://api.github.com/
+          rc=$?
+          set -e
+          test "$rc" = 7 || test "$rc" = 28
+          echo "Candidate runtime used the derived image and original local model image without pull; app external connection denied (curl $rc)." > "$GITHUB_WORKSPACE/r26-source-evidence/r32-offline-runtime.txt"
+      - name: Verify real application to model chat using native endpoints
+        working-directory: anything-llm/docker
+        run: |
+          API_KEY="$(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/system/generate-api-key -H 'Content-Type: application/json' -d '{"name":"R9 disposable test"}' | jq -er '.apiKey.secret')"
+          echo "::add-mask::$API_KEY"
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/v1/workspace/new -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"name":"R9 Test","chatMode":"chat","openAiHistory":0}' | jq -e '.workspace.slug == "r9-test"'
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" exec -T anything-llm curl -fsS --max-time 180 -X POST http://127.0.0.1:3001/api/v1/workspace/r9-test/chat -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d '{"message":"Say hello. /no_think","mode":"chat","sessionId":"r9-disposable"}' > r9-response.json
+          jq -e '.type == "textResponse" and (.error == null) and (.textResponse | strings | length > 0)' r9-response.json
+          # Native workspace history endpoint and Compose restart; verify persistence, not semantic recall.
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-before.json
+          jq -e '(.history | any(.role == "user" and .content == "Say hello. /no_think")) and (.history | any(.role == "assistant" and (.content | strings | length > 0)))' r10-history-before.json
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" restart anything-llm
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" up --no-build --pull never --wait --wait-timeout 240
+          docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" exec -T anything-llm curl -fsS -H "Authorization: Bearer $API_KEY" 'http://127.0.0.1:3001/api/v1/workspace/r9-test/chats?apiSessionId=r9-disposable' > r10-history-after.json
+          jq -S '.history' r10-history-before.json > r10-before.sorted.json
+          jq -S '.history' r10-history-after.json > r10-after.sorted.json
+          cmp r10-before.sorted.json r10-after.sorted.json
+      - name: Verify native document embedding, semantic search, workspace separation and restart persistence
+        working-directory: anything-llm/docker
+        run: |
+          compose=(docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml")
+          app="$("${compose[@]}" ps -q anything-llm)"
+          docker inspect "$app" | jq -er '.[0].NetworkSettings.Networks | keys[]' | xargs docker network inspect | jq -e 'length > 0 and all(.[]; .Internal == true)'
+          # The pinned upstream native embedder must use the staged local model; no external model service is connected.
+          key="$("${compose[@]}" exec -T anything-llm curl -fsS -X POST http://127.0.0.1:3001/api/system/generate-api-key -H 'Content-Type: application/json' -d '{"name":"R20 synthetic memory"}' | jq -er '.apiKey.secret')"
+          echo "::add-mask::$key"
+          api=("${compose[@]}" exec -T anything-llm curl -fsS --max-time 180 -H "Authorization: Bearer $key" -H 'Content-Type: application/json')
+          root=http://127.0.0.1:3001/api/v1
+          for ws in "R20 Memory A" "R20 Memory B"; do
+            "${api[@]}" -X POST "$root/workspace/new" -d "$(jq -nc --arg n "$ws" '{name:$n,chatMode:"chat",openAiHistory:0}')" | jq -e '.workspace.slug'
+          done
+          test "$("${compose[@]}" exec -T anything-llm curl -sS -o /dev/null -w '%{http_code}' -X POST "$root/document/raw-text" -H 'Content-Type: application/json' -d '{"textContent":"unauthorized","metadata":{"title":"must not be written"}}')" = 403
+          "${api[@]}" -X POST "$root/document/raw-text" -d '{"textContent":"The fictional observatory stores its astronomical telescope in the northern cedar dome. The telescope inventory identifier is CEDAR-ORBIT-2047.","metadata":{"title":"Synthetic observatory memory"},"addToWorkspaces":"r20-memory-a"}' > r20-doc.json
+          jq -e '.success==true and (.documents|length)>0' r20-doc.json
+          doc="$(jq -er '.documents[0].location' r20-doc.json)"
+          "${api[@]}" -X POST "$root/document/raw-text" -d '{"textContent":"The fictional bakery prepares rye bread and pastries. The bakery inventory identifier is BAKERY-LOAF-5810.","metadata":{"title":"Synthetic bakery memory"},"addToWorkspaces":"r20-memory-b"}' | jq -e '.success==true'
+          query='{"query":"Where is the instrument for observing stars kept?","topN":4,"scoreThreshold":0}'
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/vector-search" -d "$query" > r20-memory-before.json
+          jq -e 'any(.results[];.text|contains("CEDAR-ORBIT-2047")) and all(.results[];.text|contains("BAKERY-LOAF-5810")|not)' r20-memory-before.json
+          "${api[@]}" -X POST "$root/workspace/r20-memory-b/vector-search" -d "$query" > r20-other-workspace.json
+          jq -e 'any(.results[];.text|contains("BAKERY-LOAF-5810")) and all(.results[];.text|contains("CEDAR-ORBIT-2047")|not)' r20-other-workspace.json
+          test "$("${compose[@]}" exec -T anything-llm curl -sS -o /dev/null -w '%{http_code}' -X POST "$root/workspace/r20-memory-a/vector-search" -H 'Content-Type: application/json' -d "$query")" = 403
+          "${compose[@]}" restart anything-llm
+          "${compose[@]}" up --no-build --pull never --wait --wait-timeout 240
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/vector-search" -d "$query" > r20-memory-after.json
+          jq -e 'any(.results[];.text|contains("CEDAR-ORBIT-2047"))' r20-memory-after.json
+          jq -S '[.results[]|{id,text}]|sort_by(.id)' r20-memory-before.json > r20-before.sorted.json
+          jq -S '[.results[]|{id,text}]|sort_by(.id)' r20-memory-after.json > r20-after.sorted.json
+          cmp r20-before.sorted.json r20-after.sorted.json
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/update-embeddings" -d "$(jq -nc --arg d "$doc" '{adds:[],deletes:[$d]}')" | jq -e '.workspace.slug=="r20-memory-a"'
+          "${api[@]}" -X POST "$root/workspace/r20-memory-a/vector-search" -d "$query" > r20-memory-deleted.json
+          jq -e '.results==[]' r20-memory-deleted.json
+          echo "Native local knowledge embedding, paraphrased query, workspace namespace separation, restart persistence and index removal passed."
+      - name: Verify combined native SDK module behavior without remote service access
+        run: |
+          set -o pipefail
+          timeout 90s docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint node -i lysle-r33/anything-llm:dependency-candidate - <<'JS' | tee r33-evidence/combined-sdk-native.json
+          const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{createRequire}=require('node:module');
+          function pkg(r,name){for(const dir of r.resolve.paths(name)||[]){try{const file=path.join(dir,name,'package.json');return {file:fs.realpathSync(file),manifest:JSON.parse(fs.readFileSync(file))}}catch{}}throw new Error(name)}
+          async function main(){
+            const req=createRequire('/app/server/package.json'),lang=createRequire('/app/server/node_modules/@langchain/community/package.json');
+            const eleven=pkg(req,'elevenlabs'),cohere=pkg(lang,'cohere-ai');
+            assert.equal(eleven.manifest.version,'0.10.0');assert.equal(cohere.manifest.version,'7.11.1');
+            const e=new (req('elevenlabs').ElevenLabsClient)({apiKey:'synthetic-fixture-not-a-key'}),c=new (lang('cohere-ai').CohereClient)({token:'synthetic-fixture-not-a-key'});
+            assert.equal(typeof e.generate,'function');assert.equal(typeof e.voices.getAll,'function');
+            for(const n of ['embed','rerank','chat'])assert.equal(typeof c[n],'function');
+            for(const p of [eleven,cohere]){
+              const r=createRequire(p.file),f=pkg(r,'form-data'),Form=r('form-data'),d=new Form();
+              assert.equal(f.manifest.version,'4.0.4');d.append('fixture','r35-combined');assert.ok(d.getBuffer().includes(Buffer.from('r35-combined')));
+            }
+            const cr=createRequire(cohere.file),sha=pkg(cr,'@aws-crypto/sha256-js'),{Sha256}=cr('@aws-crypto/sha256-js'),h=new Sha256();
+            assert.equal(sha.manifest.version,'5.2.0');h.update('r35-combined');assert.equal(Buffer.from(await h.digest()).toString('hex'),crypto.createHash('sha256').update('r35-combined').digest('hex'));
+            console.log(JSON.stringify({sdkNativeInterfaces:true,safeFormData:true,nativeSha256:true,externalServiceTested:false}));
+          }
+          main().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+      - name: Require zero native npm exit code and all seven diagnostic names absent
+
+        run: |
+          python3 - <<'PY'
+          import json,re,pathlib
+          p=pathlib.Path("r33-evidence")
+          graph=json.loads((p/"candidate-npm.json").read_text())
+          problems=set()
+          stack=[graph]
+          while stack:
+              item=stack.pop()
+              if not isinstance(item,dict):continue
+              problems.update(str(x) for x in item.get("problems",[]))
+              stack.extend((item.get("dependencies") or {}).values())
+          target={"apache-arrow","ws","zod","typescript","@datastax/astra-db-ts","request","form-data"}
+          residual=set()
+          names=set()
+          for row in sorted(problems):
+              print(row)
+              m=re.match(r"^(?:invalid|missing|extraneous):\s+((?:@[^/\s]+/)?[^@\s]+)@",row)
+              assert m,("unrecognized problem",row)
+              names.add(m.group(1))
+          assert not (names & target),("targeted problems remain",names & target)
+          assert names <= residual,("new problems",names-residual)
+          assert not problems
+          assert int((p/"candidate-npm-exit.txt").read_text().strip())==0
+          print("All seven native problem names absent; npm exit 0")
+          (p/"targeted-closure.json").write_text(json.dumps({"targeted":sorted(target),"residual":sorted(names),"full_npm_clean":not problems},indent=2))
+          PY
+      - name: Archive candidate diagnostics and runtime evidence without credentials
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r35-seven-edge-combined-evidence
+          path: |
+            r33-evidence/
+            r26-source-evidence/
+            anything-llm/docker/r9-response.json
+            anything-llm/docker/r10-history-before.json
+            anything-llm/docker/r10-history-after.json
+            anything-llm/docker/r20-memory-before.json
+            anything-llm/docker/r20-memory-after.json
+            anything-llm/docker/r20-memory-deleted.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Clean disposable test containers
+        if: always()
+        working-directory: anything-llm/docker
+        run: docker compose -f docker-compose.yml -f ../../engineering/integrations/intelligence/compose.test-overlay.yml -f ../../engineering/integrations/intelligence/compose.r9-test-only.yml -f "$GITHUB_WORKSPACE/r32-image-tags.yml" down || true
