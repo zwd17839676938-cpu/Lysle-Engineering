@@ -1,0 +1,77 @@
+name: R36 exact failed dependency and grounded-answer evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r36-failure-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve failed application evidence without rebuilding
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r35-form-data-application-evidence
+          run-id: 48554579187
+          github-token: ${{ github.token }}
+          path: sdk
+      - name: Retrieve failed unified memory evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r35-five-edge-unified-evidence
+          run-id: 48552837931
+          github-token: ${{ github.token }}
+          path: unified
+      - name: Extract exact npm graph edge and synthetic answer diagnostics
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 - <<'PY'
+          import json, pathlib, re
+          def one(root,name):
+              files=list(pathlib.Path(root).rglob(name))
+              assert len(files)==1,(root,name,len(files))
+              return files[0]
+          graph=json.loads(one("sdk","candidate-npm.json").read_text())
+          targets={"@smithy/eventstream-codec","@smithy/protocol-http","@smithy/signature-v4","form-data","request"}
+          rows=[]
+          def walk(node,chain=()):
+              for name,item in (node.get("dependencies") or {}).items():
+                  if not isinstance(item,dict):continue
+                  path=chain+(name+"@"+str(item.get("version","missing")),)
+                  if name in targets:
+                      rows.append({"path":list(path),"version":item.get("version"),"invalid":item.get("invalid"),"missing":item.get("missing"),"required":item.get("required"),"problems":item.get("problems",[])})
+                  walk(item,path)
+          walk(graph)
+          assert rows
+          manifest=json.loads(one("sdk","after-package.json").read_text())
+          lock=one("sdk","after-yarn.lock").read_text()
+          blocks=[b for b in re.split(r"\n(?=[^\s#])",lock) if any(n in b for n in targets) and any(n in b for n in targets-{"form-data","request"})]
+          report={"native_root_problems":graph.get("problems",[]),"edges":rows,"manifest_resolutions":manifest.get("resolutions"),"smithy_lock_blocks":blocks}
+          pathlib.Path("evidence/dependency-edges.json").write_text(json.dumps(report,indent=2))
+          print("ROOT PROBLEMS",json.dumps(report["native_root_problems"]))
+          for row in rows:
+              if row["invalid"] or row["missing"] or row["problems"]:
+                  print("EDGE",json.dumps(row))
+          for b in blocks:
+              print("LOCK",b[:2000])
+          answers={}
+          for phase in ("before","restored"):
+              obj=json.loads(one("unified","r26-experience-answer-"+phase+".json").read_text())
+              sources=obj.get("sources") or []
+              answers[phase]={"type":obj.get("type"),"error":obj.get("error"),"textResponse":obj.get("textResponse"),"source_count":len(sources),"source_contains_expected":any("48373208920" in str(s.get("text") or s.get("chunk") or "") for s in sources)}
+          print("SYNTHETIC_ANSWER",json.dumps(answers,ensure_ascii=False))
+          pathlib.Path("evidence/answer-diagnostic.json").write_text(json.dumps(answers,indent=2,ensure_ascii=False))
+          PY
+      - name: Preserve exact diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r36-failure-diagnostics
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
