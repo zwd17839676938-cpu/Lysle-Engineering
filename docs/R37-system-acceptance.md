@@ -39,3 +39,12 @@ V08 历史Gitea原生升级回滚有实证，完整跨组件回滚与回归未�
 完整功能验收仍0/78、完整端到端验收0/8、阶段性实证覆盖8/8；最终一次性完整源码未交付。
 
 本轮自主选择：精确补丁重放、扩大原生上下文及明确来源字段提示、独立前置验证、成功依赖条件触发冻结、私有未发布Android与证据归档。未修改总体规划、未购买额外资源、未新增原创业务逻辑、未部署生产；使用现有CI及存储额度。正式Owner与Android实机须在Owner控制可信设备完成，当前没有该设备接入条件。
+
+
+## R37 最新实际终态与追加工程
+- run48594050358 / job149321575309 completed/success。实际原始字节及补丁hunk比较、service/job两次零fuzz重放、真实组合镜像构建、原生Telegram Fetch、实际SDK与本地智能/语义记忆回归全部通过；原始日志明确 All seven native problem names absent; npm exit 0。原七异常已在同一真实应用依赖图完全闭合、无新增问题。artifact16428531709，487406 bytes，sha256:549fa7c6f6ac16bf7542e0c51b4b2a3e313341a7de3fcae08fa0e680604efbee。独立镜像组合通过并不等于统一源码冻结构建或全部供应链合规通过。
+- run48594518030 / jobs149323284028、149323923659 completed/success。实际 model=qwen-test、provider=GenericOpenAiLLM、原Qwen3 0.6B固定权重。两条真实经验精确回答分别48373208920与48362670819，每条source_count=1、error=null；分别249/240 prompt tokens、16 completion tokens；空库负对照通过。artifact16429611408，17974 bytes，sha256:555c5d7a99b6ea94b2533ff701364ff01fffd3595cad9d0c02a99bda6fe3b367。配置候选本次有效，不能确定此前错误仅因上下文大小；未完成三核心同环境加密恢复后复测。
+- f417d98995304d13de7a64bdb1dee8c357fbb8bf 更新 .github/workflows/r37-seven-edge-frozen-unified.yml：从持久私有draft release id476751174固定source.zip/model.zip远程摘要读取，复用R36隔离hydrate作业，不执行源码；只读verify作业重新核对ZIP与内部清单，不依赖即将过期R25/R30原始Actions归档。此前七项组合成功触发 run48595687113，实际使用最新配置提交；hydrate job149327542396 completed/success（4步骤）；verify job149328043515 in_progress（3步骤通过，接收持久归档）。实际成功依赖清单锁及适配已进入条件冻结工程，统一源码构建及经验恢复尚未取得终态。
+- 06c83cdc40e9c56c929a52c832cbbf87704d30c7 / .github/workflows/r37-preserve-combined-proof.yml / run48595859756 in_progress。将已成功的完整组合图、精确manifest/lock/适配源码与两条实际经验响应证据追加到现有私有草稿，不覆盖原8文件，校验native npm exit0、两个回答与引用、五项追加远程摘要。尚未取得终态。
+- 最后查询累计121次：81成功、36历史失败、2条件跳过、2运行中。R37新增5次实际运行，3成功、2运行中；无新增已终结失败。实际工程新增5份工作流，统一冻结配置一次更新，台账创建与本追加更新。上文较早快照保留。
+- 七项联合异常已闭合，R36实际生成失败已通过独立专项复测（恢复后统一运行仍待终态）。R36所有历史失败记录保留。Android原始APK与验证证据归档已成功；仍没有正式Owner真实身份、本地可信设备或ARM64实体手机验收、完整全系统离线包、全依赖合规、完整自主进化或最终源码交付。完整功能验收0/78、完整端到端验收0/8、阶段性实证覆盖8/8。
