@@ -27,7 +27,7 @@ jobs:
           jq -e '.measured_versions==7 and .exact_versions_with_archive_sha256==7 and .exact_versions_missing_archive_metadata==0' prior/archive-availability-summary.json
           mkdir -p package/debs
           python3 - <<'PY'
-          import hashlib,json,pathlib,subprocess
+          import hashlib,json,pathlib,subprocess,re,urllib.parse
           p=pathlib.Path("package")
           items=json.loads(pathlib.Path("prior/exact-host-package-availability.json").read_text())
           assert len(items)==7
@@ -39,9 +39,32 @@ jobs:
               assert len(expected)==1 and all(m["Package"]==name and m["Version"]==version and m["Architecture"]==arch for m in candidates)
               d=p/"debs"/str(i);d.mkdir()
               # APT downloads only; no dpkg install, no maintainer scripts.
-              subprocess.run(["apt-get","download",name+":"+arch+"="+version],cwd=d,check=True)
-              files=list(d.glob("*.deb"));assert len(files)==1
-              f=files[0];digest=hashlib.sha256(f.read_bytes()).hexdigest()
+              attempts=[]
+              rc=subprocess.run(["apt-get","download",name+":"+arch+"="+version],cwd=d).returncode
+              attempts.append({"source":"configured Ubuntu archive","exit":rc})
+              files=list(d.glob("*.deb"))
+              good=[f for f in files if hashlib.sha256(f.read_bytes()).hexdigest() in expected]
+              if len(good)!=1:
+                  for f in files:f.unlink()
+                  paths={m["Filename"] for m in candidates}
+                  assert len(paths)==1,paths
+                  rel=next(iter(paths))
+                  pp=pathlib.PurePosixPath(rel)
+                  assert not pp.is_absolute() and ".." not in pp.parts and rel.startswith("pool/") and re.fullmatch(r"[A-Za-z0-9+_.~/:%-]+\\.deb",rel)
+                  # Canonical historical snapshots: preserve the prior APT cache SHA256,
+                  # never accept a newer or merely similar version. Acquisition only.
+                  stamps=["20261210T203700Z","20261209T000000Z","20261203T000000Z","20261126T000000Z","20261119T000000Z"]
+                  f=d/pp.name
+                  for stamp in stamps:
+                      url="https://snapshot.ubuntu.com/ubuntu/"+stamp+"/"+urllib.parse.quote(rel,safe="/+._~-")
+                      code=subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https","--max-time","60",url,"-o",str(f)]).returncode
+                      actual=hashlib.sha256(f.read_bytes()).hexdigest() if code==0 and f.is_file() else None
+                      attempts.append({"source":url,"exit":code,"sha256":actual})
+                      if actual in expected:good=[f];break
+                      if f.exists():f.unlink()
+              (p/("acquisition-"+str(i)+".json")).write_text(json.dumps({"name":name,"version":version,"attempts":attempts},indent=2))
+              assert len(good)==1,("No exact original package payload from current archive or bounded official historical snapshots",name,version)
+              f=good[0];digest=hashlib.sha256(f.read_bytes()).hexdigest()
               assert digest in expected,(f,digest,expected)
               def field(k):return subprocess.check_output(["dpkg-deb","-f",str(f),k],text=True).strip()
               assert (field("Package"),field("Version"),field("Architecture"))==(name,version,arch)
@@ -51,7 +74,7 @@ jobs:
           PY
           cp prior/actual-host-library-ownership.json prior/required-host-packages.tsv prior/exact-host-package-availability.json prior/summary.json package/
           cp -a prior/copyright package/
-          printf '%s\n' 'Original R43 host preflight run48641915236 artifact16452699259. Exact measured shared-library owning packages only; not full OS dependency closure, no installation or maintainer script execution.' > package/SCOPE.txt
+          printf '%s\n' 'Original R43 host preflight run48641915236 artifact16452699259. First download run48642556180 failed exact libc6 404; official historical snapshots fallback, same measured archive hashes. Exact measured shared-library owning packages only; not full OS dependency closure, no installation or maintainer script execution.' > package/SCOPE.txt
           (cd package; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - name: Transfer exact verified Debian assets and measured identities to independent runner
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -60,6 +83,14 @@ jobs:
           path: package/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 30
+      - name: Preserve exact download attempts on failure without declaring partial package verified
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-host-library-acquisition-diagnostics
+          path: package/acquisition-*.json
+          if-no-files-found: warn
           retention-days: 30
   verify:
     needs: package
