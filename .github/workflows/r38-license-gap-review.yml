@@ -1,0 +1,241 @@
+name: R38 classify actual dependency gaps and preserve license evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r38-license-gap-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Retrieve exact successful installed dependency inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-dependency-license-inventory-retry-evidence
+          run-id: 48606629115
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Retrieve same previously verified original source archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-license-source-retry-input
+          run-id: 48606629115
+          github-token: ${{ github.token }}
+          path: hydrated
+      - name: Verify evidence and source before examining exact gap records
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          jq -e '.npm_unique_name_version_pairs==1611 and .publisher_metadata_status.declared==1587 and .publisher_metadata_status["missing-declaration"]==21 and .publisher_metadata_status["metadata-unavailable"]==3 and .unresolved_tree_entries==191 and .anythingllm_native_npm_exit==0 and .node_red_native_npm_exit==0 and .complete_license_compliance==false' prior/summary.json
+          echo "3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931  hydrated/source.zip" | sha256sum --strict --check
+          mkdir source evidence
+          unzip -q hydrated/source.zip -d source
+          rm hydrated/source.zip
+          (cd source; sha256sum --strict --check SHA256SUMS)
+      - name: Classify missing tree entries using actual graph and exact publisher parent metadata
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,concurrent.futures,collections,tarfile,re
+          p=pathlib.Path("prior");out=pathlib.Path("evidence")
+          local={}
+          for arc in (pathlib.Path("source/sources/nodered.tar.gz"),pathlib.Path("source/sources/anythingllm-with-pinned-submodules.tar.gz")):
+              with tarfile.open(arc,"r:gz") as t:
+                  for m in t:
+                      if not m.isfile() or not m.name.endswith("/package.json") or m.size>1_000_000:continue
+                      parts=pathlib.PurePosixPath(m.name).parts
+                      if "node_modules" in parts or ".." in parts:continue
+                      try:d=json.load(t.extractfile(m))
+                      except Exception:continue
+                      if not d.get("name") or not d.get("version"):continue
+                      local.setdefault((d["name"],d["version"]),[]).append({"archive":arc.name,"path":m.name,"manifest":{k:d.get(k) for k in ["name","version","license","dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta"]}})
+          graphs={a:json.loads((p/("r31-"+a+"-installed-npm.json")).read_text()) for a in ("anythingllm","node-red")}
+          gaps=json.loads((p/"npm-unresolved-entries.json").read_text())
+          def lookup(name,version):
+              url="https://registry.npmjs.org/"+urllib.parse.quote(name,safe="")+"/"+urllib.parse.quote(str(version),safe="")
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"Accept":"application/json"}),timeout=10) as r:d=json.load(r)
+                  if d.get("name")!=name or d.get("version")!=version:raise ValueError("identity mismatch")
+                  return {"source":url,"manifest":{k:d.get(k) for k in ["name","version","license","dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta"]}}
+              except Exception as e:return {"source":url,"error":str(e)[:160]}
+          work=[]
+          for g in gaps:
+              graph=graphs[g["app"]];node=graph;parent_name=graph.get("name")
+              for n in g["path"][:-1]:
+                  node=node["dependencies"][n];parent_name=n
+              target=g["path"][-1]
+              entry=(node.get("dependencies") or {}).get(target,{})
+              parent_version=node.get("version")
+              if g["app"]=="anythingllm" and parent_name=="lysle-astra-legacy":parent_name="@datastax/astra-db-ts"
+              work.append((g,entry,parent_name,parent_version,target))
+          keys=sorted({(n,v) for _,_,n,v,_ in work if n and v and (n,v) not in local})
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              remote=dict(zip(keys,pool.map(lambda k:lookup(*k),keys)))
+          rows=[]
+          for gap,entry,n,v,target in work:
+              sources=local.get((n,v)) or ([remote[(n,v)]] if (n,v) in remote else [])
+              categories=set()
+              for source in sources:
+                  m=source.get("manifest",{})
+                  if target in (m.get("optionalDependencies") or {}):categories.add("parent-declares-optional")
+                  if (m.get("peerDependenciesMeta") or {}).get(target,{}).get("optional") is True:categories.add("parent-declares-optional-peer")
+              if entry.get("optional") is True:categories.add("graph-explicit-optional")
+              status="optional-declaration-supported" if categories else "unresolved-needs-review"
+              rows.append(dict(gap,parent_name=n,parent_version=v,graph_entry=entry,parent_sources=sources,categories=sorted(categories),classification=status))
+          assert len(rows)==191
+          (out/"unresolved-tree-classification.json").write_text(json.dumps(rows,indent=2))
+          counts=collections.Counter(r["classification"] for r in rows)
+          (out/"tree-gap-summary.json").write_text(json.dumps(dict(counts),indent=2))
+          print("Actual unresolved entry classification:",dict(counts))
+          # Preserve local source identity for exact registry metadata gaps, not inferred equivalence.
+          meta=json.loads((p/"npm-publisher-license-metadata.json").read_text())
+          missing=[r for r in meta if r["status"]!="declared"]
+          assert len(missing)==24
+          result=[]
+          for r in missing:
+              result.append(dict(r,local_source_candidates=local.get((r["name"],r["version"]),[])))
+          (out/"license-gap-input.json").write_text(json.dumps(result,indent=2))
+          print("Exact publisher license gaps:",[(r["name"],r["version"],r["status"],len(r["local_source_candidates"])) for r in result])
+          PY
+      - name: Retrieve exact publisher package notice bytes with integrity checks and no code execution
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,json,urllib.request,urllib.parse,hashlib,base64,io,tarfile,re,concurrent.futures,collections
+          p=pathlib.Path("evidence");items=json.loads((p/"license-gap-input.json").read_text())
+          def verify(data,dist,old):
+              integ=dist.get("integrity")
+              old_i=old.get("dist_integrity")
+              if old_i and old_i!=integ:raise ValueError("registry integrity changed from prior evidence")
+              sha=dist.get("shasum")
+              if old.get("dist_shasum") and old["dist_shasum"]!=sha:raise ValueError("registry SHA1 changed from prior evidence")
+              if integ:
+                  matches=False
+                  for item in integ.split():
+                      method,sep,expected=item.partition("-")
+                      if method in {"sha256","sha384","sha512"} and sep:
+                          matches=matches or base64.b64encode(hashlib.new(method,data).digest()).decode()==expected
+                  if not matches:raise ValueError("strong package integrity mismatch")
+              elif sha:
+                  if hashlib.sha1(data).hexdigest()!=sha:raise ValueError("publisher SHA1 mismatch")
+              else:raise ValueError("no published package digest")
+          def inspect(r):
+              n,v=r["name"],r["version"]
+              result={k:r[k] for k in ["name","version","status","local_source_candidates"]}
+              url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+urllib.parse.quote(v,safe="")
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"Accept":"application/json"}),timeout=12) as res:d=json.load(res)
+                  if d.get("name")!=n or d.get("version")!=v:raise ValueError("publisher identity mismatch")
+                  dist=d.get("dist") or {};tarurl=dist.get("tarball","");u=urllib.parse.urlsplit(tarurl)
+                  if u.scheme!="https" or u.hostname!="registry.npmjs.org" or u.username or u.password:raise ValueError("unapproved tarball host")
+                  with urllib.request.urlopen(tarurl,timeout=30) as res:
+                      if urllib.parse.urlsplit(res.geturl()).hostname!="registry.npmjs.org":raise ValueError("unapproved redirected host")
+                      data=res.read(32*1024*1024+1)
+                  if len(data)>32*1024*1024:raise ValueError("bounded tarball limit")
+                  verify(data,dist,r)
+                  notices=[];manifest=None
+                  with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:
+                      for m in t:
+                          parts=pathlib.PurePosixPath(m.name).parts
+                          if not m.isfile() or len(parts)!=2 or parts[0]!="package" or m.size>2_000_000:continue
+                          if parts[1]=="package.json":manifest=json.load(t.extractfile(m))
+                          elif re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",parts[1],re.I):
+                              b=t.extractfile(m).read();notices.append({"path":m.name,"sha256":hashlib.sha256(b).hexdigest(),"base64":base64.b64encode(b).decode()})
+                  if not manifest or manifest.get("name")!=n or manifest.get("version")!=v:raise ValueError("tarball package manifest identity mismatch")
+                  result.update({"publisher_url":url,"tarball_url":tarurl,"publisher_integrity":dist.get("integrity"),"publisher_shasum":dist.get("shasum"),"tarball_sha256":hashlib.sha256(data).hexdigest(),"publisher_license":d.get("license"),"package_manifest_license":manifest.get("license"),"package_manifest_legacy_licenses":manifest.get("licenses"),"root_notice_files":notices,"result":"exact-package-notice-evidence" if notices else "exact-package-no-root-notice"})
+              except Exception as e:
+                  result.update({"result":"registry-gap-local-source-candidate" if r["local_source_candidates"] else "unresolved-package-evidence","error":str(e)[:240]})
+              return result
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:rows=list(pool.map(inspect,items))
+          assert len(rows)==24
+          (p/"exact-license-gap-notice-evidence.json").write_text(json.dumps(rows,indent=2))
+          counts=collections.Counter(r["result"] for r in rows)
+          summary={"publisher_license_gap_count":24,"results":dict(counts),"unresolved_tree_classification":json.loads((p/"tree-gap-summary.json").read_text()),"complete_license_compliance":False,"scope":"Verified exact publisher package notice bytes or local source candidates. Presence of text is not legal clearance; remaining obligations and scope require review."}
+          (p/"gap-review-summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,indent=2))
+          for r in rows:print(r["name"],r["version"],r["result"],len(r.get("root_notice_files",[])))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Archive actual gap classification and exact license evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r38-license-gap-review-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+  archive:
+    needs: audit
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require existing private repository and no existing archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          if gh release view r38-license-review-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Archive already exists; refuse replacement'; exit 1
+          fi
+      - name: Retrieve original successful inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-dependency-license-inventory-retry-evidence
+          run-id: 48606629115
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Retrieve exact gap review evidence from this successful audit
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-license-gap-review-evidence
+          path: review
+      - name: Verify and package actual license evidence without executing source
+        run: |
+          set -euo pipefail
+          (cd inventory; sha256sum --strict --check SHA256SUMS)
+          (cd review; sha256sum --strict --check SHA256SUMS)
+          jq -e '.complete_license_compliance==false' inventory/summary.json review/gap-review-summary.json
+          mkdir bundles
+          (cd inventory; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/inventory.zip" .)
+          (cd review; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/review.zip" .)
+          unzip -tq bundles/inventory.zip
+          unzip -tq bundles/review.zip
+          printf '%s\n' 'Inventory run48606629115 artifact16435080014' "Gap review run $GITHUB_RUN_ID" 'Private intermediate compliance evidence; no blanket license or vulnerability clearance.' > bundles/README.txt
+          (cd bundles; sha256sum inventory.zip review.zip README.txt > SHA256SUMS)
+      - name: Preserve private intermediate evidence with remote SHA256 checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r38-license-review-archive bundles/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R38 license evidence and unresolved gap review (intermediate only)" --notes "Private intermediate engineering evidence, not formal product release or complete license clearance."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r38-license-review-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > result.json
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          r=json.loads(pathlib.Path("result.json").read_text())
+          assert r["draft"] and r["prerelease"] and len(r["assets"])==4
+          for a in r["assets"]:
+              p=pathlib.Path("bundles")/a["name"]
+              assert a["size"]==p.stat().st_size and a["state"]=="uploaded"
+              assert a["digest"]=="sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()
+          print("All four durable license evidence archive assets match remote digest.")
+          PY
+      - name: Archive private release verification proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r38-license-review-durable-proof
+          path: |
+            result.json
+            bundles/SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 30
