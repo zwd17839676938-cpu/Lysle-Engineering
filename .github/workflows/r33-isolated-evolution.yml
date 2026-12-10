@@ -1,0 +1,98 @@
+# R33 isolate native Evolution Core extraction; no write, no credentials, no deployment.
+name: R33 isolated native evolution extraction
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r33-isolated-evolution.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Acquire fixed native Renovate package in disposable build environment
+        run: |
+          set -o pipefail
+          mkdir -p r33-tool evidence
+          npm install --prefix "$PWD/r33-tool" --save-exact --no-audit --no-fund renovate@45.23.1
+          jq -e '.packages["node_modules/renovate"].version=="45.23.1"' r33-tool/package-lock.json
+          cp r33-tool/package-lock.json evidence/renovate-package-lock.json
+          test -x r33-tool/node_modules/.bin/renovate
+          node -e 'if(typeof RegExp.escape !== "function") process.exit(1)'
+      - name: Establish independent nonlogin UID and read-only input with separate scratch
+        run: |
+          umask 077
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysleevolution
+          base=/srv/lysle-r33-evolution
+          sudo install -d -m 0755 "$base" "$base/input" "$base/input/.github" "$base/input/.github/workflows" "$base/tools"
+          sudo install -d -o lysleevolution -g lysleevolution -m 0700 "$base/scratch"
+          sudo install -d -o root -g root -m 0700 "$base/protected"
+          printf '%s\n' 'synthetic identity isolation fixture, not a real key' | sudo tee "$base/protected/identity-test" >/dev/null
+          sudo chmod 0600 "$base/protected/identity-test"
+          for file in r9-intelligence-runtime.yml r9-gateway-runtime.yml r11-gitea-project-tests.yml r12-node-red-tests.yml r31-archive-install-runtime.yml; do
+            sudo install -o root -g root -m 0444 "engineering/.github/workflows/$file" "$base/input/.github/workflows/$file"
+          done
+          sudo install -o root -g root -m 0444 engineering/integrations/evolution/renovate.discovery-test.json "$base/input/renovate.json"
+          sudo cp -a r33-tool/. "$base/tools/"
+          sudo chown -R root:root "$base/tools"
+          sudo chmod -R a+rX,go-w "$base/tools"
+          (cd "$base/input"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/input-before.sha256
+          jq -e '.automerge==false and .enabledManagers==["github-actions"]' "$base/input/renovate.json"
+          test "$(id -u lysleevolution)" != "$(id -u)"
+      - name: Execute native offline extraction under independent systemd security boundary
+        run: |
+          set -o pipefail
+          base=/srv/lysle-r33-evolution
+          nodebin="$(dirname "$(command -v node)")"
+          test -x "$nodebin/node"
+          sudo systemd-run --unit=lysle-r33-evolution --wait --pipe \
+            --property=User=lysleevolution --property=Group=lysleevolution \
+            --property=WorkingDirectory="$base/input" --property=NoNewPrivileges=yes \
+            --property=ProtectSystem=strict --property=ProtectHome=yes \
+            --property=PrivateTmp=yes --property=PrivateDevices=yes --property=PrivateNetwork=yes \
+            --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$base/scratch" \
+            --setenv=HOME="$base/scratch" --setenv=PATH="$nodebin:/usr/bin:/bin" \
+            --setenv=RENOVATE_BASE_DIR="$base/scratch/base" --setenv=RENOVATE_CACHE_DIR="$base/scratch/cache" \
+            --setenv=LOG_LEVEL=debug --setenv=LOG_FORMAT=json \
+            /bin/bash -euc '
+              test "$(id -un)" = lysleevolution
+              test ! -w .
+              test ! -w /etc
+              test ! -r ../protected/identity-test
+              test ! -w ../tools
+              test -w ../scratch
+              grep -E "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+              test "$(ls /sys/class/net | sort | tr "\n" " ")" = "lo "
+              test -z "${GITHUB_TOKEN:-}${GH_TOKEN:-}${RENOVATE_TOKEN:-}"
+              ../tools/node_modules/.bin/renovate-config-validator --strict
+              exec ../tools/node_modules/.bin/renovate --platform=local --dry-run=extract
+            ' 2>&1 | tee evidence/native-extract.log
+          grep -E 'depCount|packageFileCount|Dependency extraction complete' evidence/native-extract.log
+          grep -Ei 'NoNewPrivs:[[:space:]]+1' evidence/native-extract.log
+          (cd "$base/input"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/input-after.sha256
+          cmp evidence/input-before.sha256 evidence/input-after.sha256
+          test -z "$(git -C engineering status --porcelain --untracked-files=all)"
+          echo 'Native Evolution extraction ran as a distinct nonlogin account, private network, protected read-only input, no repository credentials, unchanged source.' > evidence/result.txt
+      - name: Record only bounded namespace failure diagnostics
+        if: failure()
+        run: |
+          sudo systemctl status lysle-r33-evolution --no-pager -n 0 || true
+          sudo journalctl -u lysle-r33-evolution --no-pager -n 50 | grep -Ei 'namespace|permission denied|read-only|failed at step|failed to start|chdir' || true
+      - name: Archive independent evolution isolation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r33-isolated-evolution-evidence
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
