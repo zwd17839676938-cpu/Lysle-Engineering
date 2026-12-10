@@ -21,6 +21,7 @@ jobs:
           docker buildx imagetools inspect "$old_tag" > evidence/legacy-publisher-manifest.txt
           digest="$(awk '/^Digest:/ {print $2;exit}' evidence/legacy-publisher-manifest.txt)"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          test "$digest" = sha256:e0e78dc7609a599b63c99753442c7d01b1d3d369ce0e3bf3e0540536fec4fa7a
           old_ref="chromadb/chroma@$digest"
           docker pull "$old_ref"
           docker pull "$new_ref"
@@ -29,6 +30,11 @@ jobs:
             docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}} {{.Os}}/{{.Architecture}}'
           done > evidence/image-identities.txt
           printf 'OLD_REF=%s\nNEW_REF=%s\n' "$old_ref" "$new_ref" >> "$GITHUB_ENV"
+      - name: Locate actual native legacy image Python module without installation
+        run: |
+          set -euo pipefail
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONPATH=/chroma --workdir /chroma --entrypoint python "$OLD_REF" -c 'import chromadb,sys,json;assert chromadb.__version__=="0.6.3";print(json.dumps({"version":chromadb.__version__,"module":chromadb.__file__,"executable":sys.executable}))' > evidence/legacy-native-python.json
+          jq -e '.version=="0.6.3" and (.module|length)>0' evidence/legacy-native-python.json
       - name: Create actual legacy persistent vector data via original native Python API in network-isolated container
         run: |
           set -euo pipefail
@@ -52,7 +58,7 @@ jobs:
           assert result["r44-beta"]["count"]==1 and result["r44-beta"]["ranking"]==["b1"]
           print(json.dumps(result,sort_keys=True))
           PY
-          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e ANONYMIZED_TELEMETRY=FALSE -e MODE=seed --mount "type=bind,source=$PWD/original,target=/fixture" --mount "type=bind,source=$PWD/legacy.py,target=/tmp/legacy.py,readonly" --entrypoint python "$OLD_REF" /tmp/legacy.py > evidence/legacy-result.json
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e ANONYMIZED_TELEMETRY=FALSE -e MODE=seed -e PYTHONPATH=/chroma --workdir /chroma --mount "type=bind,source=$PWD/original,target=/fixture" --mount "type=bind,source=$PWD/legacy.py,target=/tmp/legacy.py,readonly" --entrypoint python "$OLD_REF" /tmp/legacy.py > evidence/legacy-result.json
           jq -e '."r44-alpha".count==2 and ."r44-beta".count==1' evidence/legacy-result.json
           test -s original/chroma.sqlite3
           (cd original; find . -type f -print0 | sort -z | xargs -0 sha256sum > ../evidence/original-storage.sha256)
@@ -106,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd original; sha256sum --strict --check ../evidence/original-storage.sha256)
-          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e ANONYMIZED_TELEMETRY=FALSE -e MODE=read --mount "type=bind,source=$PWD/rollback,target=/fixture" --mount "type=bind,source=$PWD/legacy.py,target=/tmp/legacy.py,readonly" --entrypoint python "$OLD_REF" /tmp/legacy.py > evidence/legacy-rollback-result.json
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e ANONYMIZED_TELEMETRY=FALSE -e MODE=read -e PYTHONPATH=/chroma --workdir /chroma --mount "type=bind,source=$PWD/rollback,target=/fixture" --mount "type=bind,source=$PWD/legacy.py,target=/tmp/legacy.py,readonly" --entrypoint python "$OLD_REF" /tmp/legacy.py > evidence/legacy-rollback-result.json
           cmp evidence/legacy-result.json evidence/legacy-rollback-result.json
           printf '%s\n' '{"legacyVersion":"0.6.3","targetVersion":"1.0.6","actualRows":3,"namespaces":2,"allRecordsAndRankingIdentical":true,"restartPersistence":true,"untouchedOriginal":true,"independentLegacyRollback":true,"productionMigration":false}' > evidence/migration-result.json
       - name: Preserve actual migration evidence and cleanup disposable containers
