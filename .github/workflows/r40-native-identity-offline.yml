@@ -1,0 +1,158 @@
+name: R40 durable native Authelia isolated synthetic identity validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r40-native-identity-offline.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read exact verified native runtime archive without executing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh api "repos/$GITHUB_REPOSITORY/releases/477163408" --jq '.tag_name=="r40-native-runtime-archive" and .draft and .prerelease and any(.assets[];.id==861870199 and .name=="native-runtime.tar.gz" and .digest=="sha256:d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535" and .state=="uploaded")' | grep -Fx true
+          curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/861870199" -o native-runtime.tar.gz
+          echo "d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  native-runtime.tar.gz" | sha256sum --strict --check
+      - name: Transfer exact native runtime to independent read-only verifier
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r40-durable-native-runtime-input
+          path: native-runtime.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  verify:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact successful test configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: eedf55b4e09c3effd0073a4f5c90c050b3ea3895
+          path: engineering
+          persist-credentials: false
+      - name: Retrieve exact durable runtime archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r40-durable-native-runtime-input
+          path: package
+      - name: Reverify original archive and stage read-only binary and test configuration
+        run: |
+          set -euo pipefail
+          echo "d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  package/native-runtime.tar.gz" | sha256sum --strict --check
+          tar -xzf package/native-runtime.tar.gz --no-same-owner --no-same-permissions
+          (cd native; sha256sum --strict --check evidence/native-files.sha256)
+          base=/srv/lysle-r40-identity
+          test ! -e "$base"
+          sudo install -d -m 0755 "$base" "$base/runtime"
+          sudo install -m 0555 native/bin/authelia "$base/runtime/authelia"
+          sudo install -m 0444 engineering/integrations/security/r24-owner-local/configuration.yml "$base/runtime/configuration.yml"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 "$base/state"
+          cmp native/bin/authelia "$base/runtime/authelia"
+          mkdir evidence
+          sha256sum "$base/runtime/authelia" "$base/runtime/configuration.yml" > evidence/runtime-inputs.sha256
+      - name: Exercise actual offline identity service with disposable test identities in private network
+        run: |
+          set -euo pipefail
+          base=/srv/lysle-r40-identity
+          cat > "$RUNNER_TEMP/r40-identity-test.sh" <<'SH'
+          set -euo pipefail
+          umask 077
+          root=/srv/lysle-r40-identity
+          dir="$root/state"
+          bin="$root/runtime/authelia"
+          test "$(ls /sys/class/net | sort | tr '\n' ' ')" = "lo "
+          test "$(id -u)" != 0
+          grep -E '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+          test ! -w "$root/runtime"
+          "$bin" --version
+          sed "s|/srv/lysle-owner|$dir|g" "$root/runtime/configuration.yml" > "$dir/configuration.yml"
+          openssl rand -hex 32 > "$dir/storage-key"
+          openssl rand -hex 32 > "$dir/session-key"
+          openssl rand -hex 32 > "$dir/jwt-key"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=login.example.com' -addext 'subjectAltName=DNS:login.example.com' -keyout "$dir/tls.key" -out "$dir/tls.crt" >/dev/null 2>&1
+          printf '%s\n' 'users:' > "$dir/users.yml"
+          for name in owner probe; do
+            pw="$(openssl rand -hex 24)"
+            printf '%s' "$pw" > "$dir/$name.password"
+            digest="$("$bin" crypto hash generate argon2 --password "$pw" | sed -n 's/^Digest: //p')"
+            test -n "$digest"
+            printf '  %s:\n    displayname: "%s synthetic test"\n    email: "%s@example.invalid"\n    password: "%s"\n    groups: ["lysle-owner"]\n' "$name" "$name" "$name" "$digest" >> "$dir/users.yml"
+            unset pw digest
+          done
+          export AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE="$dir/storage-key" AUTHELIA_SESSION_SECRET_FILE="$dir/session-key" AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE="$dir/jwt-key"
+          "$bin" config validate --config "$dir/configuration.yml" > "$dir/validate.private" 2>&1
+          "$bin" --config "$dir/configuration.yml" > "$dir/service.private" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          url=https://login.example.com:9091
+          base=(curl -fsS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15)
+          "${base[@]}" --retry 30 --retry-all-errors --retry-delay 2 "$url/api/health" | jq -e '.status=="OK"'
+          authz=(curl -sS --noproxy '*' --cacert "$dir/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 15 -H 'X-Forwarded-Method: GET' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-URI: /' -H 'X-Forwarded-Host: admin.example.com' -H 'Accept: text/html; charset=utf8')
+          status="$("${authz[@]}" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+          printf '%s\n' "$status" | grep -Ex '302|401|403'
+          for name in owner probe; do
+            seed="$(openssl rand 20 | base32 -w0)"
+            "$bin" storage user totp generate "$name" --config "$dir/configuration.yml" --secret "$seed" --algorithm SHA1 --period 30 --digits 6 > "$dir/provision.private" 2>&1
+            jar="$dir/$name.cookies"
+            payload="$(jq -nc --arg u "$name" --arg p "$(cat "$dir/$name.password")" '{username:$u,password:$p,keepMeLoggedIn:false}')"
+            "${base[@]}" -c "$jar" -H 'Content-Type: application/json' -X POST "$url/api/firstfactor" -d "$payload" | jq -e '.status=="OK"'
+            "${base[@]}" -b "$jar" -c "$jar" "$url/api/state" | jq -e --arg u "$name" '.status=="OK" and .data.username==$u and .data.authentication_level==1'
+            status="$("${authz[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+            printf '%s\n' "$status" | grep -Ex '302|401|403'
+            csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+            test -n "$csrf"
+            token="$(SEED="$seed" python3 - <<'PY'
+          import base64, hashlib, hmac, os, struct, time
+          key=base64.b32decode(os.environ["SEED"])
+          d=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+          offset=d[-1]&15
+          print(f"{(int.from_bytes(d[offset:offset+4],'big')&0x7fffffff)%1000000:06d}")
+          PY
+            )"
+            payload="$(jq -nc --arg token "$token" '{token:$token}')"
+            "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$url/api/secondfactor/totp" -d "$payload" | jq -e '.status=="OK"'
+            unset token seed payload
+            "${base[@]}" -b "$jar" -c "$jar" "$url/api/state" | jq -e --arg u "$name" '.status=="OK" and .data.username==$u and .data.authentication_level==2'
+            status="$("${authz[@]}" -b "$jar" -D "$dir/authz.private" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+            if test "$name" = owner; then
+              test "$status" = 200
+              grep -qiE '^Remote-User: owner[[:space:]]*$' "$dir/authz.private"
+            else
+              printf '%s\n' "$status" | grep -Ex '302|401|403'
+            fi
+            echo "Synthetic $name actual two-factor policy result: $status"
+            cp "$jar" "$dir/replay.cookies"
+            csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+            "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$url/api/logout" -d '{}' | jq -e '.status=="OK"'
+            "${base[@]}" -b "$jar" "$url/api/state" | jq -e '.status=="OK" and .data.username=="" and .data.authentication_level==0'
+            status="$("${authz[@]}" -b "$dir/replay.cookies" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+            printf '%s\n' "$status" | grep -Ex '302|401|403'
+            "$bin" storage user totp delete "$name" --config "$dir/configuration.yml" > "$dir/delete.private" 2>&1
+          done
+          echo 'Durable native Authelia: isolated synthetic two-factor owner allowed, same-group nonowner denied, anonymous and one-factor denied, logout replay denied.'
+          SH
+          sudo install -m 0555 "$RUNNER_TEMP/r40-identity-test.sh" "$base/test.sh"
+          sudo systemd-run --unit=lysle-r40-native-identity --wait --pipe --property=User="$(id -un)" --property=Group="$(id -gn)" --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivateDevices=yes --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$base/state" --property=WorkingDirectory="$base/state" --setenv=HOME="$base/state" /bin/bash "$base/test.sh" | tee evidence/native-identity-result.txt
+          sha256sum --strict --check evidence/runtime-inputs.sha256
+          printf '%s\n' 'Synthetic fixture only; no real Owner enrollment, no production secrets, no full business proxy or device recovery acceptance.' > evidence/SCOPE.txt
+      - name: Archive only nonsecret test summary and asset identities
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r40-native-identity-offline-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
