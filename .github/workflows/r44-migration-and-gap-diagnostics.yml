@@ -1,0 +1,57 @@
+name: R44 exact migration startup and publisher gap diagnostics
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r44-migration-and-gap-diagnostics.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact failed migration evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-chroma-persistence-migration-evidence
+          run-id: 48654450215
+          github-token: ${{ github.token }}
+          path: migration
+      - name: Receive exact successful gap followup evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-publisher-gap-followup-evidence
+          run-id: 48654335615
+          github-token: ${{ github.token }}
+          path: gaps
+      - name: Verify original diagnostic files and identify exact failing operation and missing license identities
+        run: |
+          set -euo pipefail
+          (cd migration; sha256sum --strict --check SHA256SUMS)
+          (cd gaps; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,re
+          p=pathlib.Path("evidence")
+          raw=pathlib.Path("migration/server-test.log").read_text(errors="replace")
+          lines=[l[:1800] for l in raw.splitlines() if not re.search(r"(?i)(authorization|password|credential|secret|token)",l)]
+          (p/"migration-startup-diagnostic.txt").write_text("\n".join(lines)+"\n")
+          print("Actual server diagnostic from failed disposable migration:")
+          print("\n".join(lines[-50:]))
+          rows=json.loads(pathlib.Path("gaps/publisher-review.json").read_text())
+          assert len(rows)==65
+          fields=("component","name","version","status","prior_status","lock_identity_method","lock_candidates","error","publisher_license","publisher_legacy_licenses")
+          data=[{k:r[k] for k in fields if k in r} for r in rows]
+          (p/"publisher-gap-identities.json").write_text(json.dumps(data,indent=2))
+          print("Actual unresolved identities (public package names and versions, no private paths):")
+          for r in data:print(json.dumps(r,ensure_ascii=False))
+          PY
+      - name: Preserve diagnostic identity and exact unresolved group list
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-migration-and-gap-diagnostics-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
