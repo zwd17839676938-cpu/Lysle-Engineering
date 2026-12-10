@@ -1,0 +1,94 @@
+# R35 bounded follow-up to exact native missing SHA256 SDK dependency.
+name: R35 SDK compatibility retry with explicit missing publisher dependency
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r35-form-data-sdk-retry.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Restore exact failed candidate evidence and lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r35-form-data-sdk-evidence
+          run-id: 48553777902
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verify missing dependency and fixed publisher source before bounded repair
+        run: |
+          set -o pipefail
+          mkdir -p probe evidence
+          jq -e '.choices.elevenlabs.version=="0.10.0" and .choices["cohere-ai"].version=="7.11.1"' original/selection.json
+          cp original/package.json original/package-lock.json probe/
+          cp original/selection.json original/cohere-ai-installed-package.json evidence/
+          jq -e '.version=="7.11.1" and .dependencies["form-data"]=="^4.0.0" and (.dependencies["@aws-crypto/sha256-js"]==null)' original/cohere-ai-installed-package.json
+          jq -e '.packages["node_modules/@aws-crypto/sha256-js"]==null' original/package-lock.json
+          curl -fsSL --retry 1 --max-time 30 https://raw.githubusercontent.com/cohere-ai/cohere-typescript/7.11.1/src/aws-utils.ts -o evidence/upstream-aws-utils.ts
+          grep -F "from '@aws-crypto/sha256-js'" evidence/upstream-aws-utils.ts
+          curl -fsSL --retry 1 --max-time 30 https://raw.githubusercontent.com/cohere-ai/cohere-typescript/7.11.1/LICENSE -o evidence/cohere-upstream-LICENSE
+          grep -Fx 'MIT License' evidence/cohere-upstream-LICENSE
+          curl -fsSL --retry 1 --max-time 30 'https://registry.npmjs.org/%40aws-crypto%2Fsha256-js/5.2.0' -o evidence/sha256-js-publisher.json
+          jq -e '.name=="@aws-crypto/sha256-js" and .version=="5.2.0" and (.dist.integrity|startswith("sha512-")) and (.license|type=="string")' evidence/sha256-js-publisher.json
+      - name: Repair exact missing module in isolated SDK candidate without changing publisher package files
+        working-directory: probe
+        run: |
+          set -o pipefail
+          npm install --ignore-scripts --no-audit --no-fund --save-exact @aws-crypto/sha256-js@5.2.0
+          cp package.json package-lock.json ../evidence/
+          npm ls --all --omit=dev --json > ../evidence/npm-graph.json
+          node - <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const lock=JSON.parse(fs.readFileSync('package-lock.json')),prev=JSON.parse(fs.readFileSync('../original/package-lock.json')),meta=JSON.parse(fs.readFileSync('../evidence/sha256-js-publisher.json'));
+          for(const n of ['elevenlabs','cohere-ai'])assert.equal(lock.packages['node_modules/'+n].integrity,prev.packages['node_modules/'+n].integrity);
+          assert.equal(lock.packages['node_modules/@aws-crypto/sha256-js'].integrity,meta.dist.integrity);
+          for(const [name,p] of Object.entries(lock.packages))if(name.endsWith('/form-data'))assert.equal(p.version,'4.0.4');
+          console.log('Same SDK bytes retained; explicit fixed SHA256 dependency integrity verified.');
+          JS
+      - name: Independently test actual two SDK native interfaces and SHA256 implementation offline
+        working-directory: probe
+        run: |
+          set -o pipefail
+          cat > probe.cjs <<'JS'
+          const assert=require('node:assert/strict'),crypto=require('node:crypto'),{createRequire}=require('node:module');
+          async function main(){
+            const report={};
+            try{
+              const e=require('elevenlabs'),client=new e.ElevenLabsClient({apiKey:'synthetic-fixture-not-a-key'});
+              report.elevenlabs={load:true,generate:typeof client.generate==='function',voicesGetAll:typeof client.voices?.getAll==='function',convert:typeof client.textToSpeech?.convert==='function'};
+            }catch(e){report.elevenlabs={load:false,error:String(e.message)}}
+            try{
+              const c=require('cohere-ai'),client=new c.CohereClient({token:'synthetic-fixture-not-a-key'});
+              report.cohere={load:true,embed:typeof client.embed==='function',rerank:typeof client.rerank==='function',chat:typeof client.chat==='function'};
+              const req=createRequire(require.resolve('cohere-ai'));
+              const {Sha256}=req('@aws-crypto/sha256-js'),hash=new Sha256();hash.update('r35-synthetic');
+              assert.equal(Buffer.from(await hash.digest()).toString('hex'),crypto.createHash('sha256').update('r35-synthetic').digest('hex'));
+              report.cohere.nativeSha256=true;
+            }catch(e){report.cohere={...(report.cohere||{}),load:false,error:String(e.message)}}
+            report.externalServiceTested=false;
+            console.log(JSON.stringify(report,null,2));
+            assert.ok(report.cohere.load&&report.cohere.embed&&report.cohere.rerank&&report.cohere.chat&&report.cohere.nativeSha256,'Cohere fixed native module not fully loaded');
+            assert.ok(report.elevenlabs.load&&report.elevenlabs.generate&&report.elevenlabs.voicesGetAll,'ElevenLabs legacy interface does not match');
+          }
+          main().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          nodebin="$(command -v node)"
+          sudo unshare --net -- runuser -u "$(id -un)" -- "$nodebin" "$PWD/probe.cjs" | tee ../evidence/actual-retry-result.json
+          echo 'Missing SDK module repaired in isolated candidate; both native interface shapes pass. Full application and remote service compatibility not established.'
+      - name: Preserve retry result and exact dependency source evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r35-form-data-sdk-retry-evidence
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
