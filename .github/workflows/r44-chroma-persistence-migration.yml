@@ -70,7 +70,15 @@ jobs:
         run: |
           set -euo pipefail
           docker network create --internal r44-migration
-          docker run -d --pull=never --name r44-chroma-upgrade --network r44-migration --cap-drop ALL --security-opt no-new-privileges -e CHROMA_PERSIST_PATH=/data --mount "type=bind,source=$PWD/upgraded,target=/data" "$NEW_REF"
+          test "$(stat -c %u upgraded)" = "$(id -u)"
+          test "$(stat -c %g upgraded)" = "$(id -g)"
+          test "$(stat -c %u upgraded/chroma.sqlite3)" = "$(id -u)"
+          test -w upgraded && test -w upgraded/chroma.sqlite3
+          stat -c '%u:%g %a %n' upgraded upgraded/chroma.sqlite3 original original/chroma.sqlite3 > evidence/storage-ownership.txt
+          docker image inspect "$NEW_REF" --format '{{json .Config.User}}' > evidence/target-image-default-user.json
+          docker run -d --pull=never --name r44-chroma-upgrade --network r44-migration --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e CHROMA_PERSIST_PATH=/data --mount "type=bind,source=$PWD/upgraded,target=/data" "$NEW_REF"
+          docker inspect r44-chroma-upgrade | jq -e --arg user "$(id -u):$(id -g)" '.[0].Config.User==$user and (.[0].Mounts|length)==1 and .[0].Mounts[0].Destination=="/data" and .[0].Mounts[0].RW'
+          docker inspect r44-chroma-upgrade --format '{{json .State}}' > evidence/target-state-before.json
           docker network inspect r44-migration | jq -e '.[0].Internal==true'
           docker inspect r44-chroma-upgrade | jq -e '(.[0].HostConfig.PortBindings // {} | length)==0'
           cat > read-new.py <<'PY'
@@ -119,6 +127,7 @@ jobs:
         if: always()
         run: |
           mkdir -p evidence
+          docker inspect r44-chroma-upgrade --format '{{json .State}}' > evidence/target-state-final.json 2>/dev/null || true
           docker logs --tail 80 r44-chroma-upgrade > evidence/server-test.log 2>&1 || true
           docker rm -f r44-chroma-upgrade >/dev/null 2>&1 || true
           docker network rm r44-migration >/dev/null 2>&1 || true
