@@ -1,0 +1,290 @@
+name: R39 native project security workflow and backup offline asset candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r39-native-offline-assets.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve exact private source archive without executing source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh api "repos/$GITHUB_REPOSITORY/releases/476751174" --jq '.draft and .prerelease and any(.assets[];.id==860630732 and .name=="source.zip" and .digest=="sha256:3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931" and .state=="uploaded")' | grep -Fx true
+          curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/860630732" -o source.zip
+          echo "3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931  source.zip" | sha256sum --strict --check
+      - name: Transfer verified original source
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r39-native-source-input
+          path: source.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  package:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      TAGS: bindata
+    steps:
+      - name: Checkout the exact successful engineering test configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          ref: eedf55b4e09c3effd0073a4f5c90c050b3ea3895
+          persist-credentials: false
+      - name: Reclaim unused hosted SDK space before native build
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          df -h
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          df -h
+      - name: Retrieve exact verified source archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-source-input
+          path: hydrated
+      - name: Reconstruct four native sources with original publisher identity
+        run: |
+          set -euo pipefail
+          echo "3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931  hydrated/source.zip" | sha256sum --strict --check
+          mkdir source r26-source-evidence
+          unzip -q hydrated/source.zip -d source
+          rm hydrated/source.zip
+          (cd source; sha256sum --strict --check SHA256SUMS)
+          cp source/provenance/parents/source-pins.tsv r26-source-evidence/
+          while read -r name upstream commit target; do
+            grep -Fx "$name $upstream $commit" source/provenance/parents/source-pins.tsv
+            printf '%s %s\n' "$upstream" "$commit" | cmp - "source/provenance/parents/$name/source.txt"
+            test ! -e "$target"
+            tar -xzf "source/sources/$name.tar.gz" --no-same-owner --no-same-permissions
+            if test "$name" != "$target"; then mv "$name" "$target"; fi
+            test ! -e "$target/.git"
+            sha256sum "source/sources/$name.tar.gz" >> r26-source-evidence/used-source-archives.sha256
+            cp -a "source/provenance/parents/$name/licenses" "r26-source-evidence/$name-licenses"
+          done <<'PINS'
+          restic restic/restic f6b8187e1065245e3fb86c652e5aae0cb7880dde restic
+          gitea go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e gitea
+          authelia authelia/authelia 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3 authelia
+          nodered node-red/node-red f613ba109eff360a1c8f8cb9add7b39531c75f12 node-red
+          PINS
+          test "$(wc -l < r26-source-evidence/used-source-archives.sha256)" = 4
+          rm -rf source
+      # Reuse R3 native restic build on the verified archived source tree.
+      - name: Set up restic upstream toolchain
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: restic/go.mod
+          cache: false
+      - name: Build and verify restic using R3 native procedure
+        working-directory: restic
+        run: |
+          go run build.go
+          ./restic version | tee ../r26-source-evidence/restic-version.txt
+          sha256sum restic > ../r26-source-evidence/restic-binary.sha256
+          go version -m ./restic > ../r26-source-evidence/r31-restic-go-build-info.txt
+          go clean -cache -modcache
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: gitea/go.mod
+          cache: false
+      - name: Prepare native Gitea backend dependencies
+        working-directory: gitea
+        run: make deps-backend
+      - name: Build native Gitea backend
+        working-directory: gitea
+        run: |
+          set -o pipefail
+          df -h
+          free -h
+          go env GOCACHE GOMODCACHE
+          # Upstream Makefile supports explicit GITEA_VERSION when no Git metadata exists.
+          # Exact commit prefix is an archive identity, not a claimed release tag.
+          make backend GITHUB_REF_NAME=archive-2e315998d3ea GITEA_VERSION=2e315998d3ea 2>&1 | tee "$RUNNER_TEMP/r16-gitea-build.log"
+          test -x ./gitea
+          ./gitea --version | tee ../r26-source-evidence/gitea-version.txt
+          grep -F 2e315998d3ea ../r26-source-evidence/gitea-version.txt
+          sha256sum gitea > ../r26-source-evidence/gitea-binary.sha256
+          go version -m ./gitea > ../r26-source-evidence/r31-gitea-go-build-info.txt
+      - name: Release disposable Go compilation caches after successful native build
+        working-directory: gitea
+        run: |
+          go clean -cache -modcache
+          df -h
+          free -h
+          test -x ./gitea
+      - name: Set up upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: authelia/go.mod
+          cache: false
+      - name: Build native upstream API development binary without debugger
+        working-directory: authelia
+        run: |
+          grep -F 'go build -tags=dev' internal/suites/example/compose/authelia/resources/air.toml
+          go build -tags=dev -o "$RUNNER_TEMP/r18-authelia" ./cmd/authelia
+          "$RUNNER_TEMP/r18-authelia" --version | tee ../r26-source-evidence/authelia-version.txt
+          sha256sum "$RUNNER_TEMP/r18-authelia" > ../r26-source-evidence/authelia-binary.sha256
+          go version -m "$RUNNER_TEMP/r18-authelia" > ../r26-source-evidence/r31-authelia-go-build-info.txt
+      - name: Release identity compiler cache after successful native build
+        working-directory: authelia
+        run: |
+          test -x "$RUNNER_TEMP/r18-authelia"
+          go clean -cache -modcache
+          df -h
+      - name: Set up upstream Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install Node-RED exact locked dependencies
+        working-directory: node-red
+        run: npm ci
+      - name: Build native workflow source with original package lock
+        working-directory: node-red
+        run: |
+          set -euo pipefail
+          npm run build
+          npm ls --all --json > ../r26-source-evidence/node-red-actual-graph.json
+          node -p 'require("./package.json").version' > ../r26-source-evidence/node-red-version.txt
+          sha256sum package-lock.json > ../r26-source-evidence/node-red-lock.sha256
+          node --version > ../r26-source-evidence/node-version.txt
+      - name: Assemble native runtime candidate before creating any test data
+        run: |
+          set -euo pipefail
+          mkdir -p native/bin native/config native/evidence package
+          cp restic/restic native/bin/restic
+          cp gitea/gitea native/bin/gitea
+          cp "$RUNNER_TEMP/r18-authelia" native/bin/authelia
+          cp "$(command -v node)" native/bin/node
+          cp -a node-red native/node-red
+          cp -a r26-source-evidence/. native/evidence/
+          cp engineering/integrations/project/r13-test/app.ini native/config/
+          cp engineering/integrations/project/r13-test/flows.json native/config/
+          git -C engineering rev-parse HEAD > native/evidence/engineering-commit.txt
+          for bin in restic gitea authelia node; do
+            file "native/bin/$bin"
+            ldd "native/bin/$bin" > "native/evidence/$bin-ldd.txt" 2>&1 || true
+            ! grep -F 'not found' "native/evidence/$bin-ldd.txt"
+          done
+          (cd native; sha256sum bin/* config/* node-red/package-lock.json > evidence/native-files.sha256)
+          printf '%s\n' 'Four native component runtime candidate on Linux x86_64; includes Node-RED build tree and development dependencies, Go binaries and Node executable. No live database, keys, user data or production configuration. Host OS shared libraries are not yet self-contained; no full system or distribution compliance clearance.' > native/README.txt
+          df -h
+          tar -czf package/native-runtime.tar.gz native
+          gzip -t package/native-runtime.tar.gz
+          (cd package; sha256sum native-runtime.tar.gz > SHA256SUMS)
+      - name: Transfer actual native component runtime candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r39-native-offline-runtime-package
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Preserve build evidence without live credentials
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r39-native-offline-build-evidence
+          path: r26-source-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Retrieve exact native component package on an independent runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-offline-runtime-package
+          path: package
+      - name: Reverify every native runtime identity without rebuilding
+        run: |
+          set -euo pipefail
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          tar -xzf package/native-runtime.tar.gz --no-same-owner --no-same-permissions
+          (cd native; sha256sum --strict --check evidence/native-files.sha256)
+          test "$(cat native/evidence/engineering-commit.txt)" = eedf55b4e09c3effd0073a4f5c90c050b3ea3895
+          mkdir evidence
+          for bin in restic gitea authelia node; do
+            ldd "native/bin/$bin" > "evidence/$bin-ldd.txt" 2>&1 || true
+            ! grep -F 'not found' "evidence/$bin-ldd.txt"
+          done
+          cp native/evidence/native-files.sha256 evidence/
+      - name: Execute native project health workflow denial and encrypted recovery in isolated local network
+        run: |
+          set -euo pipefail
+          base=/srv/lysle-r39-native
+          test ! -e "$base"
+          sudo install -d -m 0755 "$base"
+          sudo cp -a native "$base/runtime"
+          sudo chown -R root:root "$base/runtime"
+          sudo chmod -R a+rX,go-w "$base/runtime"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 "$base/state"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 "$base/state/project" "$base/state/flow" "$base/state/backup"
+          cat > "$RUNNER_TEMP/r39-offline-test.sh" <<'SH'
+          set -euo pipefail
+          root=/srv/lysle-r39-native
+          bin="$root/runtime/bin"
+          state="$root/state"
+          test "$(ls /sys/class/net | sort | tr '\n' ' ')" = "lo "
+          grep -E '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+          test "$(id -u)" != 0
+          test ! -w "$root/runtime"
+          "$bin/restic" version | tee "$state/restic-version.txt"
+          "$bin/gitea" --version | tee "$state/gitea-version.txt"
+          "$bin/authelia" --version | tee "$state/authelia-version.txt"
+          "$bin/node" --version | tee "$state/node-version.txt"
+          cmp "$state/node-version.txt" "$root/runtime/evidence/node-version.txt"
+          cp "$root/runtime/config/app.ini" "$state/project/app.ini"
+          sed -i "s/^RUN_USER = runner$/RUN_USER = $(id -un)/" "$state/project/app.ini"
+          cp "$root/runtime/config/flows.json" "$state/flow/flows.json"
+          cp "$root/runtime/node-red/packages/node_modules/node-red/settings.js" "$state/flow/settings.js"
+          sed -i 's|//uiHost: "127.0.0.1",|uiHost: "127.0.0.1",|; s|//httpAdminRoot:.*|httpAdminRoot: false,|' "$state/flow/settings.js"
+          grep -F 'httpAdminRoot: false,' "$state/flow/settings.js"
+          (cd "$state/project"; exec "$bin/gitea" web --config "$state/project/app.ini") > "$state/project.log" 2>&1 &
+          gpid=$!
+          "$bin/node" "$root/runtime/node-red/packages/node_modules/node-red/red.js" --userDir "$state/flow" --settings "$state/flow/settings.js" > "$state/flow.log" 2>&1 &
+          npid=$!
+          trap 'kill "$gpid" "$npid" 2>/dev/null || true' EXIT
+          curl -fsS --noproxy '*' --retry 30 --retry-connrefused --retry-delay 2 --max-time 4 http://127.0.0.1:3002/api/healthz | jq -e '.status=="pass"'
+          curl -sS --noproxy '*' --retry 30 --retry-connrefused --retry-delay 2 --max-time 4 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+          printf 'native offline synthetic recovery fixture\n' > "$state/backup/test.txt"
+          export RESTIC_PASSWORD=synthetic-local-offline-fixture-only
+          "$bin/restic" -r "$state/repository" init
+          "$bin/restic" -r "$state/repository" backup "$state/backup"
+          "$bin/restic" -r "$state/repository" check --read-data
+          "$bin/restic" -r "$state/repository" restore latest --target "$state/restored"
+          cmp "$state/backup/test.txt" "$state/restored$state/backup/test.txt"
+          echo 'Independent native runtime, loopback-only project health, unauthorized Node-RED flow denial and encrypted restic recovery passed; no compilation or dependency acquisition.'
+          SH
+          sudo install -o root -g root -m 0555 "$RUNNER_TEMP/r39-offline-test.sh" "$base/offline-test.sh"
+          sudo systemd-run --unit=lysle-r39-native-offline --wait --pipe --property=User="$(id -un)" --property=Group="$(id -gn)" --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivateDevices=yes --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$base/state" --property=WorkingDirectory="$base/state" --setenv=HOME="$base/state" --setenv=PATH="/usr/bin:/bin" /bin/bash "$base/offline-test.sh" | tee evidence/native-offline-result.txt
+          for bin in restic gitea authelia node; do
+            cp "$base/state/$bin-version.txt" evidence/
+          done
+          (cd "$base/runtime"; sha256sum --strict --check evidence/native-files.sha256)
+      - name: Preserve independent actual runtime proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r39-native-offline-install-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
