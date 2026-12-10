@@ -59,10 +59,20 @@ jobs:
           run-id: 48637007207
           github-token: ${{ github.token }}
           path: inventory
+      - name: Retrieve exact original author licensing evidence from successful R43 verification
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-buffers-author-license-evidence
+          run-id: 48640976511
+          github-token: ${{ github.token }}
+          path: buffers
       - name: Verify actual successful gate results and preserve only explicitly selected non-sensitive evidence
         run: |
           set -euo pipefail
-          p=joint/r26-source-evidence
+          mapfile -t roots < <(find joint -type f -name r37-experience-before-pass.json -print)
+          test "${#roots[@]}" = 1
+          p="$(dirname "${roots[0]}")"
+          printf 'Unique original evidence root: %s\n' "$p"
           jq -e '.==true' "$p/r37-experience-before-pass.json" "$p/r37-experience-restored-pass.json"
           cmp "$p/r31-runtime-images-before.txt" "$p/r31-runtime-images-after.txt"
           cmp "$p/r34-evolution/input-before.sha256" "$p/r34-evolution/input-after.sha256"
@@ -75,20 +85,27 @@ jobs:
           jq -e '.actualAdapter and .heartbeat and .add and .ranking and .namespaceIsolation and .delete and .invalidEndpointRejected' chroma/native-adapter-result.json
           (cd inventory; sha256sum --strict --check SHA256SUMS)
           jq -e '.distinctNoticeBytes==856 and (.completeCompliance|not)' inventory/summary.json
-          mkdir -p selected/joint selected/spdx selected/chroma selected/inventory bundles
+          (cd buffers; sha256sum --strict --check SHA256SUMS)
+          jq -e '.author_commit=="1b745ee35d33eb166e15ef1866073a07c6d7de87" and .author_declared_license=="MIT/X11" and .runtime_bytes_identical and .published_files==6 and .identical_files==4 and .historical_full_notice_preserved and (.distribution_compliance_complete|not)' buffers/summary.json
+          mkdir -p selected/joint selected/spdx selected/chroma selected/inventory bundles selected/buffers
+          cp buffers/summary.json buffers/publisher-author-commit-comparison.json buffers/author-license-commit.json buffers/historical-debian-copyright.txt buffers/SCOPE.txt selected/buffers/
+          cp buffers/author-source/README.markdown buffers/author-source/package.json selected/buffers/
           for name in r42-durable-assets.sha256 r42-intelligence-image-identities.txt r42-security-image-identities.txt r42-native-files.sha256 r42-evolution-frozen.sha256 r42-unified-result.txt r42-scope.txt r31-runtime-images-before.txt r31-runtime-images-after.txt r34-candidate-source-lock.sha256 r34-candidate-installed-lock.sha256 r37-experience-before-pass.json r37-experience-restored-pass.json r28-chain-protocol.txt r28-chain-result.txt; do
             cp "$p/$name" selected/joint/
           done
           cp "$p/r34-evolution/input-before.sha256" "$p/r34-evolution/input-after.sha256" "$p/r34-evolution/cross-uid-result.txt" "$p/r34-evolution/result.txt" selected/joint/
           for phase in before restored; do
-            jq -e '.type=="textResponse" and .error==null and (.textResponse|gsub("^\\s+|\\s+$";"")=="48373208920") and ((.sources//[])|length)==1' "joint/anything-llm/docker/r26-experience-answer-$phase.json"
-            jq '{type,error,textResponse,source_count:((.sources//[])|length)}' "joint/anything-llm/docker/r26-experience-answer-$phase.json" > "selected/joint/experience-$phase.json"
+            mapfile -t answers < <(find joint -type f -name "r26-experience-answer-$phase.json" -print)
+            test "${#answers[@]}" = 1
+            answer="${answers[0]}"
+            jq -e '.type=="textResponse" and .error==null and (.textResponse|gsub("^\\s+|\\s+$";"")=="48373208920") and ((.sources//[])|length)==1' "$answer"
+            jq '{type,error,textResponse,source_count:((.sources//[])|length)}' "$answer" > "selected/joint/experience-$phase.json"
           done
           for name in production-native-spdx.json spdx-coverage.json production-graph-verdict.json frozen-before.sha256 frozen-after.sha256 production-native-spdx-exit.txt archive-inputs.sha256 missing-dev-only.json SCOPE.txt; do cp "spdx/$name" selected/spdx/; done
           for name in native-adapter-result.json actual-graph-diff.json after-package.json after-yarn.lock after-chroma.js chroma-adapter.patch unchanged-adapters.sha256 SCOPE.txt; do cp "chroma/$name" selected/chroma/; done
           for name in actual-package-entities.json missing-notice-and-declaration.json traversal-gaps.json separate-successful-candidate.json summary.json inputs.sha256 SCOPE.txt; do cp "inventory/$name" selected/inventory/; done
           cp -a inventory/notices selected/inventory/
-          printf '%s\n' 'Original R42 successful joint run48636353082 artifact16453545780' 'Native SPDX run48637698125 artifact16452696833' 'Chroma adapter run48637962362 artifact16451859624' 'Supply chain inventory run48637007207 artifact16450129429' 'Only explicitly selected digest, status, public source/lock, SBOM, and license evidence; reduced synthetic model verdicts, not raw credentials, cookies, keys, private service configuration, or full joint artifact. No production acceptance.' > selected/README.txt
+          printf '%s\n' 'Original R42 successful joint run48636353082 artifact16453545780' 'Native SPDX run48637698125 artifact16452696833' 'Chroma adapter run48637962362 artifact16451859624' 'Supply chain inventory run48637007207 artifact16450129429' 'Buffers original author license run48640976511 artifact16451534011' 'Only explicitly selected digest, status, public source/lock, SBOM, and license evidence; reduced synthetic model verdicts, not raw credentials, cookies, keys, private service configuration, or full joint artifact. No production acceptance.' > selected/README.txt
           (cd selected; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           (cd selected; sha256sum --strict --check SHA256SUMS)
           (cd selected; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/r42-selected-verification.zip" .)
