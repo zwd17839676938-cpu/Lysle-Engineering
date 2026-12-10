@@ -1,0 +1,101 @@
+name: R41 Chroma 3 native local server interface and license candidate preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r41-chroma-native-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact engineering test source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: eedf55b4e09c3effd0073a4f5c90c050b3ea3895
+          path: engineering
+          persist-credentials: false
+      - name: Acquire exact Chroma package and server candidate on disposable build host
+        run: |
+          set -euo pipefail
+          mkdir fixture evidence
+          curl -fsSL --retry 2 --max-time 60 https://registry.npmjs.org/chromadb/3.0.0 > evidence/publisher.json
+          jq -e '.name=="chromadb" and .version=="3.0.0" and (.dist.integrity|startswith("sha512-")) and (.dependencies.voyageai==null)' evidence/publisher.json
+          curl -fsSL --retry 2 --max-time 120 https://registry.npmjs.org/chromadb/-/chromadb-3.0.0.tgz -o fixture/chromadb.tgz
+          python3 - <<'PY'
+          import json,hashlib,base64,pathlib
+          m=json.loads(pathlib.Path("evidence/publisher.json").read_text())
+          b=pathlib.Path("fixture/chromadb.tgz").read_bytes()
+          assert m["dist"]["integrity"]=="sha512-"+base64.b64encode(hashlib.sha512(b).digest()).decode()
+          pathlib.Path("evidence/publisher-tarball.sha256").write_text(hashlib.sha256(b).hexdigest()+"  chromadb.tgz\n")
+          PY
+          docker pull chromadb/chroma:1.0.6
+          docker pull node:24.22.3-bookworm-slim
+          for image in chromadb/chroma:1.0.6 node:24.22.3-bookworm-slim; do
+            docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}} {{.Os}}/{{.Architecture}}'
+          done > evidence/image-identities.txt
+          docker run --rm --pull=never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm --mount "type=bind,source=$PWD/fixture,target=/fixture" -w /fixture node:24.22.3-bookworm-slim sh -ec 'npm init -y >/dev/null && npm install --ignore-scripts --no-audit --no-fund --save-exact ./chromadb.tgz && npm ls --all --omit=dev --json > native-npm.json'
+          jq -e 'has("dependencies") and ([..|objects|.problems[]?]|length)==0 and ([..|objects|.dependencies?.voyageai? | select(.!=null)]|length)==0' fixture/native-npm.json
+          cp fixture/package.json fixture/package-lock.json fixture/native-npm.json evidence/
+          find fixture/node_modules/chromadb -maxdepth 2 -type f \( -iname 'license*' -o -iname 'notice*' -o -name '*.d.ts' \) -print | sort > evidence/package-interface-files.txt
+          find fixture/node_modules/chromadb -maxdepth 1 -type f \( -iname 'license*' -o -iname 'notice*' \) -exec cp {} evidence/ \;
+      - name: Execute native Chroma service and explicit vector client in an internal network
+        run: |
+          set -euo pipefail
+          docker network create --internal r41-chroma-test
+          docker run -d --pull=never --name r41-chroma --network r41-chroma-test --cap-drop ALL --security-opt no-new-privileges chromadb/chroma:1.0.6
+          docker network inspect r41-chroma-test | jq -e '.[0].Internal==true'
+          docker inspect r41-chroma | jq -e '.[0].HostConfig.PortBindings==null or (.[0].HostConfig.PortBindings|length)==0'
+          cat > fixture/native-test.cjs <<'JS'
+          const assert=require('node:assert/strict');
+          const {ChromaClient}=require('chromadb');
+          (async()=>{
+            const client=new ChromaClient({host:'r41-chroma',port:8000,ssl:false});
+            let heartbeat;
+            for(let i=0;i<30;i++){
+              try{heartbeat=await client.heartbeat();if(heartbeat)break;}catch(e){}
+              await new Promise(r=>setTimeout(r,1000));
+            }
+            assert(heartbeat,'No real server heartbeat');
+            const a=await client.getOrCreateCollection({name:'lysle-r41-alpha',embeddingFunction:null,metadata:{'hnsw:space':'cosine'}});
+            const b=await client.getOrCreateCollection({name:'lysle-r41-beta',embeddingFunction:null,metadata:{'hnsw:space':'cosine'}});
+            await a.add({ids:['a1','a2'],embeddings:[[1,0,0],[0,1,0]],metadatas:[{source:'alpha'},{source:'alpha'}],documents:['alpha first','alpha second']});
+            await b.add({ids:['b1'],embeddings:[[1,0,0]],metadatas:[{source:'beta'}],documents:['beta independent']});
+            const list=await client.listCollections();
+            assert(list.some(x=>x.name==='lysle-r41-alpha')&&list.some(x=>x.name==='lysle-r41-beta'));
+            const reopened=await client.getCollection({name:'lysle-r41-alpha',embeddingFunction:null});
+            assert.equal(await reopened.count(),2);
+            const q=await reopened.query({queryEmbeddings:[[1,0,0]],nResults:2});
+            assert.equal(q.ids[0][0],'a1');assert.equal(q.documents[0][0],'alpha first');
+            assert.equal(q.metadatas[0][0].source,'alpha');assert.equal(q.distances[0][0],0);
+            assert(q.ids[0].every(x=>x.startsWith('a')));
+            await reopened.delete({ids:['a1']});assert.equal(await reopened.count(),1);
+            assert.equal(await b.count(),1);
+            await client.deleteCollection({name:'lysle-r41-alpha'});
+            await assert.rejects(client.getCollection({name:'lysle-r41-alpha',embeddingFunction:null}));
+            await client.deleteCollection({name:'lysle-r41-beta'});
+            console.log(JSON.stringify({heartbeat:true,listShape:'collection objects',explicitEmbeddings:true,ranking:true,namespaceIsolation:true,deleteVector:true,deleteCollection:true,clientVersion:'3.0.0',serverVersion:'1.0.6',scope:'standalone native client and server; not full AnythingLLM adapter migration'}));
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          docker run --rm --pull=never --network r41-chroma-test --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --mount "type=bind,source=$PWD/fixture,target=/fixture,readonly" -w /fixture node:24.22.3-bookworm-slim node native-test.cjs | tee evidence/native-chroma-result.json
+          jq -e '.heartbeat and .explicitEmbeddings and .ranking and .namespaceIsolation and .deleteVector and .deleteCollection' evidence/native-chroma-result.json
+      - name: Preserve source interface candidate scope and evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 60 r41-chroma > evidence/server-test.log 2>&1 || true
+          docker rm -f r41-chroma >/dev/null 2>&1 || true
+          docker network rm r41-chroma-test >/dev/null 2>&1 || true
+          printf '%s\n' 'Original AnythingLLM Chroma adapter uses path, list/getCollection, manually provided embeddings, query, delete, count and reset. Candidate exercises selected native interface only. No replacement of complete application dependency graph, no data migration or reset tested, no cloud provider credentials used.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual native Chroma preflight
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r41-native-chroma-preflight-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
