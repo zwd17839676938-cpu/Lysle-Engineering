@@ -1,0 +1,117 @@
+name: R40 exact R39 native package isolated work path retry
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r40-native-offline-install-retry.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Retrieve exact native component package on an independent runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-offline-runtime-package
+          run-id: 48618865312
+          github-token: ${{ github.token }}
+          path: package
+      - name: Reverify every native runtime identity without rebuilding
+        run: |
+          set -euo pipefail
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          tar -xzf package/native-runtime.tar.gz --no-same-owner --no-same-permissions
+          (cd native; sha256sum --strict --check evidence/native-files.sha256)
+          test "$(cat native/evidence/engineering-commit.txt)" = eedf55b4e09c3effd0073a4f5c90c050b3ea3895
+          mkdir evidence
+          for bin in restic gitea authelia node; do
+            ldd "native/bin/$bin" > "evidence/$bin-ldd.txt" 2>&1 || true
+            ! grep -F 'not found' "evidence/$bin-ldd.txt"
+          done
+          cp native/evidence/native-files.sha256 evidence/
+      - name: Execute native project health workflow denial and encrypted recovery in isolated local network
+        run: |
+          set -euo pipefail
+          base=/srv/lysle-r39-native
+          test ! -e "$base"
+          sudo install -d -m 0755 "$base"
+          sudo cp -a native "$base/runtime"
+          sudo chown -R root:root "$base/runtime"
+          sudo chmod -R a+rX,go-w "$base/runtime"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 "$base/state"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 "$base/state/project" "$base/state/flow" "$base/state/backup"
+          cat > "$RUNNER_TEMP/r39-offline-test.sh" <<'SH'
+          set -euo pipefail
+          root=/srv/lysle-r39-native
+          bin="$root/runtime/bin"
+          state="$root/state"
+          test "$(ls /sys/class/net | sort | tr '\n' ' ')" = "lo "
+          grep -E '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+          test "$(id -u)" != 0
+          test ! -w "$root/runtime"
+          "$bin/restic" version | tee "$state/restic-version.txt"
+          "$bin/gitea" --version | tee "$state/gitea-version.txt"
+          "$bin/authelia" --version | tee "$state/authelia-version.txt"
+          "$bin/node" --version | tee "$state/node-version.txt"
+          cmp "$state/node-version.txt" "$root/runtime/evidence/node-version.txt"
+          cp "$root/runtime/config/app.ini" "$state/project/app.ini"
+          sed -i "s/^RUN_USER = runner$/RUN_USER = $(id -un)/" "$state/project/app.ini"
+          cp "$root/runtime/config/flows.json" "$state/flow/flows.json"
+          cp "$root/runtime/node-red/packages/node_modules/node-red/settings.js" "$state/flow/settings.js"
+          sed -i 's|//uiHost: "127.0.0.1",|uiHost: "127.0.0.1",|; s|//httpAdminRoot:.*|httpAdminRoot: false,|' "$state/flow/settings.js"
+          grep -F 'httpAdminRoot: false,' "$state/flow/settings.js"
+          mkdir -p "$state/project/custom"
+          # Upstream cmd/main.go defaults work-path to the binary directory, which is intentionally read-only here.
+          # Explicit native flags select the writable state directory without weakening the runtime boundary.
+          (cd "$state/project"; exec "$bin/gitea" --work-path "$state/project" --custom-path "$state/project/custom" --config "$state/project/app.ini" web) > "$state/project.log" 2>&1 &
+          gpid=$!
+          "$bin/node" "$root/runtime/node-red/packages/node_modules/node-red/red.js" --userDir "$state/flow" --settings "$state/flow/settings.js" > "$state/flow.log" 2>&1 &
+          npid=$!
+          trap 'kill "$gpid" "$npid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if ! kill -0 "$gpid" 2>/dev/null; then echo 'Gitea exited before health check'; exit 1; fi
+            if curl -fsS --noproxy '*' --max-time 3 http://127.0.0.1:3002/api/healthz > "$state/health.json" && jq -e '.status=="pass"' "$state/health.json"; then break; fi
+            sleep 2
+          done
+          jq -e '.status=="pass"' "$state/health.json"
+          grep -F "$state/project" "$state/project.log"
+          test -f "$state/project/data/gitea.db"
+          test ! -w "$root/runtime/bin"
+          kill -0 "$npid"
+          curl -sS --noproxy '*' --retry 30 --retry-connrefused --retry-delay 2 --max-time 4 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/r13/projects | grep -Ex '401|403'
+          printf 'native offline synthetic recovery fixture\n' > "$state/backup/test.txt"
+          export RESTIC_PASSWORD=synthetic-local-offline-fixture-only
+          "$bin/restic" -r "$state/repository" init
+          "$bin/restic" -r "$state/repository" backup "$state/backup"
+          "$bin/restic" -r "$state/repository" check --read-data
+          "$bin/restic" -r "$state/repository" restore latest --target "$state/restored"
+          cmp "$state/backup/test.txt" "$state/restored$state/backup/test.txt"
+          echo 'Independent native runtime, loopback-only project health, unauthorized Node-RED flow denial and encrypted restic recovery passed; no compilation or dependency acquisition.'
+          SH
+          sudo install -o root -g root -m 0555 "$RUNNER_TEMP/r39-offline-test.sh" "$base/offline-test.sh"
+          sudo systemd-run --unit=lysle-r39-native-offline --wait --pipe --property=User="$(id -un)" --property=Group="$(id -gn)" --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivateDevices=yes --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$base/state" --property=WorkingDirectory="$base/state" --setenv=HOME="$base/state" --setenv=PATH="/usr/bin:/bin" /bin/bash "$base/offline-test.sh" | tee evidence/native-offline-result.txt
+          for bin in restic gitea authelia node; do
+            cp "$base/state/$bin-version.txt" evidence/
+          done
+          (cd "$base/runtime"; sha256sum --strict --check evidence/native-files.sha256)
+      - name: Record synthetic service startup diagnostics even on failure
+        if: always()
+        run: |
+          mkdir -p evidence
+          base=/srv/lysle-r39-native/state
+          for name in project.log flow.log health.json restic-version.txt gitea-version.txt authelia-version.txt node-version.txt; do
+            if test -f "$base/$name"; then cp "$base/$name" "evidence/$name"; fi
+          done
+          if test -f evidence/project.log; then tail -n 40 evidence/project.log; fi
+          if test -f evidence/flow.log; then tail -n 30 evidence/flow.log; fi
+      - name: Preserve independent actual runtime proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r40-native-offline-install-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
