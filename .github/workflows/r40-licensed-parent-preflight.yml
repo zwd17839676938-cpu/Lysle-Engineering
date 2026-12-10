@@ -1,0 +1,116 @@
+name: R40 native licensed combine-errors patch parent and Chroma candidate range review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r40-licensed-parent-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact candidate license evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r40-license-source-candidate-evidence
+          run-id: 48623978763
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Set up fixed Node major for isolated native parent test
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Reverify exact licensed patch and acquire native parent in disposable test fixture
+        run: |
+          set -euo pipefail
+          (cd candidate; sha256sum --strict --check SHA256SUMS)
+          jq -e 'any(.[];.name=="combine-errors" and .version=="3.0.4" and .sha256=="652e7377a2749060eea4a44db66dc087eec21da6f7cf007eaad9003b67569b9d" and any(.notices[];.mit_text==true))' candidate/exact-candidates.json
+          mkdir fixture evidence
+          curl -fsSL --retry 2 --max-time 60 https://registry.npmjs.org/combine-errors/-/combine-errors-3.0.4.tgz -o fixture/combine-errors-3.0.4.tgz
+          echo '652e7377a2749060eea4a44db66dc087eec21da6f7cf007eaad9003b67569b9d  fixture/combine-errors-3.0.4.tgz' | sha256sum --strict --check
+          cd fixture
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund --save-exact @mintplex-labs/bree@9.2.6 ./combine-errors-3.0.4.tgz semver@7.7.2
+          npm ls --all --omit=dev --json > ../evidence/fixture-native-npm.json
+          cp package.json package-lock.json ../evidence/
+          sha256sum node_modules/combine-errors/License.md > ../evidence/installed-license.sha256
+          cmp node_modules/combine-errors/License.md ../candidate/combine-errors-3.0.4/License.md
+          node --version > ../evidence/node-version.txt
+      - name: Test actual parent-resolved native error module and native worker execution
+        working-directory: fixture
+        run: |
+          set -euo pipefail
+          cat > worker.cjs <<'JS'
+          const {parentPort}=require('node:worker_threads');
+          parentPort.postMessage('R40-native-worker-ok');
+          JS
+          node - <<'JS' | tee ../evidence/native-parent-result.json
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+          const {createRequire}=require('node:module');
+          const semver=require('semver');
+          const parentEntry=require.resolve('@mintplex-labs/bree');
+          const parentRequire=createRequire(parentEntry);
+          const pkg=parentRequire('combine-errors/package.json');
+          assert.equal(pkg.version,'3.0.4');
+          const parentManifest=require('@mintplex-labs/bree/package.json');
+          assert.equal(parentManifest.version,'9.2.6');
+          assert(semver.satisfies(pkg.version,parentManifest.dependencies['combine-errors']));
+          const combine=parentRequire('combine-errors');
+          const a=new Error('R40-error-one'),b=new Error('R40-error-two');
+          const combined=combine([a,b]);
+          assert(combined instanceof Error);
+          const combinedText=String(combined.stack||combined);
+          assert(combinedText.includes('R40-error-one')&&combinedText.includes('R40-error-two'));
+          const Bree=require('@mintplex-labs/bree');
+          (async()=>{
+            let observed=false;
+            const bree=new Bree({root:false,logger:false,jobs:[{name:'r40-worker',path:path.resolve('worker.cjs')}],workerMessageHandler:(msg)=>{
+              if(msg&&msg.message==='R40-native-worker-ok')observed=true;
+            }});
+            try{
+              await bree.run('r40-worker');
+              const until=Date.now()+10000;
+              while(!observed&&Date.now()<until)await new Promise(r=>setTimeout(r,50));
+              assert(observed,'Actual native worker message not observed');
+              console.log(JSON.stringify({parent:parentManifest.name,parentVersion:parentManifest.version,range:parentManifest.dependencies['combine-errors'],installed:pkg.version,rangeSatisfied:true,combinedErrors:true,workerExecution:true}));
+            }finally{await bree.stop();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          jq -e '.rangeSatisfied and .combinedErrors and .workerExecution' ../evidence/native-parent-result.json
+      - name: Review exact Chroma publisher dependency ranges without forced resolution
+        working-directory: fixture
+        run: |
+          set -euo pipefail
+          node - <<'JS' > ../evidence/chroma-parent-ranges.json
+          const semver=require('semver');
+          const versions=['2.0.1','2.1.0','2.2.0','2.2.1','2.3.0','2.4.1','2.4.2','2.4.3','2.4.4','2.4.6','3.0.0'];
+          (async()=>{
+            const rows=[];
+            for(const version of versions){
+              const url='https://registry.npmjs.org/chromadb/'+version;
+              try{
+                const res=await fetch(url,{signal:AbortSignal.timeout(15000)});
+                if(!res.ok)throw Error('HTTP '+res.status);
+                const m=await res.json();
+                if(m.name!=='chromadb'||m.version!==version)throw Error('identity mismatch');
+                const range=m.dependencies?.voyageai||m.optionalDependencies?.voyageai||m.peerDependencies?.voyageai||null;
+                rows.push({version,license:m.license,integrity:m.dist?.integrity,voyageRange:range,licensed010Satisfies:range?semver.satisfies('0.1.0',range):null,licensed040Satisfies:range?semver.satisfies('0.4.0',range):null,dependencies:m.dependencies,optionalDependencies:m.optionalDependencies,peerDependencies:m.peerDependencies,source:url});
+              }catch(e){rows.push({version,error:String(e)});}
+            }
+            console.log(JSON.stringify(rows,null,2));
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          jq '[.[]|{version,license,voyageRange,licensed010Satisfies,licensed040Satisfies,error}]' ../evidence/chroma-parent-ranges.json
+          printf '%s\n' 'Standalone native parent fixture only; not full AnythingLLM frozen graph, candidate lock or cloud SDK functionality approval.' > ../evidence/SCOPE.txt
+          (cd ../evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual parent test and dependency range evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r40-licensed-parent-preflight-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
