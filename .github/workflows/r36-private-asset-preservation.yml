@@ -1,0 +1,90 @@
+name: R36 private intermediate asset preservation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r36-private-asset-preservation.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Require existing private repository and no existing archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          if gh release view r36-intermediate-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Archive already exists; refuse replacement'; exit 1
+          fi
+          df -h
+      - name: Retrieve expiring exact intelligence image transfer
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r32-intelligence-image-transfer
+          run-id: 48474376384
+          github-token: ${{ github.token }}
+          path: originals/intelligence
+      - name: Retrieve verified integrated source
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: originals/source
+      - name: Retrieve verified model assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r30-model-asset-candidate
+          run-id: 48451752923
+          github-token: ${{ github.token }}
+          path: originals/model
+      - name: Verify original manifests and prepare private intermediate archive
+        run: |
+          set -euo pipefail
+          mkdir bundles
+          for kind in intelligence source model; do
+            (cd "originals/$kind"; sha256sum --strict --check SHA256SUMS)
+            (cd "originals/$kind"; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/$kind.zip" .)
+            unzip -tq "bundles/$kind.zip"
+            test "$(stat -c %s "bundles/$kind.zip")" -lt 2147483648
+          done
+          (cd bundles; sha256sum *.zip > SHA256SUMS)
+          printf '%s\n' 'intelligence 48474376384 16368622852' 'source 48415078084 16338823107' 'model 48451752923 16356019530' > bundles/source-artifact-identities.txt
+          printf '%s\n' 'Private intermediate preservation only; not product release, final delivery, complete license clearance or offline installation approval.' > bundles/README.txt
+          cat bundles/SHA256SUMS
+      - name: Store verified original assets in a private unpublished draft archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r36-intermediate-archive bundles/intelligence.zip bundles/source.zip bundles/model.zip bundles/SHA256SUMS bundles/source-artifact-identities.txt bundles/README.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R36 private intermediate asset archive (not final delivery)" --notes "Verified preservation of R25 source, R30 model, and R32 intelligence image assets. Not a stable release or full acceptance. Original artifact provenance retained."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r36-intermediate-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,size,digest,state}]}' > archive-result.json
+          jq -e '.draft==true and .prerelease==true and (.assets|length)==6 and all(.assets[];.state=="uploaded")' archive-result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          data=json.loads(pathlib.Path("archive-result.json").read_text())
+          for asset in data["assets"]:
+              p=pathlib.Path("bundles")/asset["name"]
+              assert p.stat().st_size==asset["size"],asset["name"]
+              with p.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert asset["digest"]==digest,(asset["name"],asset.get("digest"),digest)
+          print("All six private draft archive asset digests match.")
+          PY
+      - name: Preserve archive identity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r36-private-asset-preservation-evidence
+          path: |
+            archive-result.json
+            bundles/SHA256SUMS
+            bundles/source-artifact-identities.txt
+          if-no-files-found: warn
+          retention-days: 30
