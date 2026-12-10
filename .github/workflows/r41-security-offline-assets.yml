@@ -1,0 +1,183 @@
+name: R41 exact security image and native nginx offline asset preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r41-security-offline-assets.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Acquire exact previously tested security images and identify installed NGINX
+        run: |
+          set -euo pipefail
+          mkdir package
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          df -h
+          docker pull envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          docker tag envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0 lysle-r41/envoy:offline
+          docker tag openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc lysle-r41/opa:offline
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+            docker image inspect "$image" --format '{{json .RepoDigests}}' >&2
+          done > package/image-identities.txt
+          printf '%s\n' 'envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0' 'openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc' > package/publisher-image-refs.txt
+          command -v nginx
+          dpkg-query -S "$(command -v nginx)" | tee package/nginx-owner-package.txt
+          dpkg-query -W -f='${Package} ${Version}\n' nginx nginx-common > package/nginx-package-versions.txt
+          nginx -V > package/nginx-build-version.txt 2>&1
+          grep -F -- '--with-http_auth_request_module' package/nginx-build-version.txt
+          cp "$(command -v nginx)" package/nginx
+          cp /usr/share/doc/nginx/copyright package/nginx-copyright.txt
+          cp /usr/share/doc/nginx-common/copyright package/nginx-common-copyright.txt
+          ldd package/nginx > package/nginx-host-libraries.txt
+          ! grep -F 'not found' package/nginx-host-libraries.txt
+          docker save lysle-r41/envoy:offline lysle-r41/opa:offline | gzip -1 > package/security-images.tar.gz
+          gzip -t package/security-images.tar.gz
+      - name: Preserve exact previously exercised native policy
+        run: |
+          set -euo pipefail
+          cat > "package/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["remote-user"] == "owner"
+          }
+          allow if {
+            http_request.method == "POST"
+            http_request.path == "/chat"
+            http_request.headers["remote-user"] == "owner"
+            http_request.headers["origin"] == "https://admin.example.com:9443"
+            http_request.headers["content-type"] == "application/json"
+          }
+          REGO
+          printf '%s\n' 'R38 .github/workflows/r38-seven-edge-unified-retry.yml commit eedf55b4e09c3effd0073a4f5c90c050b3ea3895, policy extracted verbatim. NGINX uses actual hosted installed binary, not a fully self-contained OS package. No real identity data or private keys.' > package/SCOPE.txt
+          (cd package; sha256sum * > "$RUNNER_TEMP/r41-security-sha"; mv "$RUNNER_TEMP/r41-security-sha" SHA256SUMS)
+      - name: Transfer exact offline security component candidates
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r41-security-offline-package
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  verify:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Retrieve exact security assets on independent runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-security-offline-package
+          path: package
+      - name: Validate archive identity and load only local exact images
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            if docker image inspect "$image" >/dev/null 2>&1; then exit 1; fi
+          done
+          gzip -dc package/security-images.tar.gz | docker load
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > evidence/loaded-image-identities.txt
+          cmp package/image-identities.txt evidence/loaded-image-identities.txt
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint envoy lysle-r41/envoy:offline --version | tee evidence/envoy-version.txt
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges lysle-r41/opa:offline version | tee evidence/opa-version.txt
+          chmod 0555 package/nginx
+          ldd package/nginx > evidence/nginx-ldd.txt
+          ! grep -F 'not found' evidence/nginx-ldd.txt
+          package/nginx -V > evidence/nginx-version.txt 2>&1
+          cmp package/nginx-build-version.txt evidence/nginx-version.txt
+      - name: Evaluate exact native policy against synthetic route authorization cases without network
+        run: |
+          set -euo pipefail
+          for test in project-owner project-probe project-write chat-owner chat-origin chat-content anonymous; do
+            case "$test" in
+              project-owner) method=GET; route=/projects; user=owner; origin=''; content=''; expected=true ;;
+              project-probe) method=GET; route=/projects; user=probe; origin=''; content=''; expected=false ;;
+              project-write) method=POST; route=/projects; user=owner; origin=''; content=''; expected=false ;;
+              chat-owner) method=POST; route=/chat; user=owner; origin=https://admin.example.com:9443; content=application/json; expected=true ;;
+              chat-origin) method=POST; route=/chat; user=owner; origin=https://untrusted.example.invalid; content=application/json; expected=false ;;
+              chat-content) method=POST; route=/chat; user=owner; origin=https://admin.example.com:9443; content=text/plain; expected=false ;;
+              anonymous) method=GET; route=/projects; user=''; origin=''; content=''; expected=false ;;
+            esac
+            jq -nc --arg method "$method" --arg path "$route" --arg user "$user" --arg origin "$origin" --arg content "$content" '{attributes:{request:{http:{method:$method,path:$path,headers:{"remote-user":$user,origin:$origin,"content-type":$content}}}}}' |
+              docker run --rm -i --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$PWD/package/policy.rego,target=/policy.rego,readonly" lysle-r41/opa:offline eval --format raw --stdin-input --data /policy.rego 'data.envoy.authz.allow' | tee "evidence/$test.txt"
+            test "$(cat "evidence/$test.txt")" = "$expected"
+          done
+          echo 'Seven native OPA route policy cases passed; transport and identity are not tested by direct evaluation.' | tee evidence/policy-result.txt
+          cp package/SHA256SUMS evidence/original-package-SHA256SUMS
+      - name: Verify native NGINX auth_request behavior in an independent loopback-only process
+        run: |
+          set -euo pipefail
+          base=/srv/lysle-r41-nginx
+          sudo install -d -m 0755 "$base" "$base/runtime"
+          sudo install -m 0555 package/nginx "$base/runtime/nginx"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 "$base/state"
+          cat > "$RUNNER_TEMP/r41-nginx-test.sh" <<'SH'
+          set -euo pipefail
+          root=/srv/lysle-r41-nginx
+          d="$root/state"
+          test "$(ls /sys/class/net | sort | tr '\n' ' ')" = "lo "
+          test "$(id -u)" != 0
+          test ! -w "$root/runtime"
+          grep -E '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+          mkdir -p "$d"/{client,proxy,fastcgi,uwsgi,scgi}
+          cat > "$d/nginx.conf" <<'NGINX'
+          worker_processes 1;
+          pid /srv/lysle-r41-nginx/state/nginx.pid;
+          error_log /srv/lysle-r41-nginx/state/error.log;
+          events { worker_connections 64; }
+          http {
+            access_log off;
+            client_body_temp_path /srv/lysle-r41-nginx/state/client;
+            proxy_temp_path /srv/lysle-r41-nginx/state/proxy;
+            fastcgi_temp_path /srv/lysle-r41-nginx/state/fastcgi;
+            uwsgi_temp_path /srv/lysle-r41-nginx/state/uwsgi;
+            scgi_temp_path /srv/lysle-r41-nginx/state/scgi;
+            server {
+              listen 127.0.0.1:19080;
+              location = /check-denied { internal; return 403; }
+              location = /check-allowed { internal; return 204; }
+              location = /denied { auth_request /check-denied; proxy_pass http://127.0.0.1:19081/; }
+              location = /allowed { auth_request /check-allowed; proxy_pass http://127.0.0.1:19081/; }
+            }
+            server { listen 127.0.0.1:19081; location / { return 200 "synthetic native route"; } }
+          }
+          NGINX
+          "$root/runtime/nginx" -t -p "$d/" -c "$d/nginx.conf"
+          "$root/runtime/nginx" -p "$d/" -c "$d/nginx.conf" -g 'daemon off;' > "$d/process.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 10); do
+            if curl -fsS --noproxy '*' http://127.0.0.1:19080/allowed >/dev/null; then break; fi
+            sleep 1
+          done
+          test "$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:19080/denied)" = 403
+          test "$(curl -fsS --noproxy '*' http://127.0.0.1:19080/allowed)" = 'synthetic native route'
+          test "$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:19080/check-allowed)" = 404
+          echo 'Native NGINX auth_request denied and allowed fixture routes, internal endpoint inaccessible.'
+          SH
+          sudo install -m 0555 "$RUNNER_TEMP/r41-nginx-test.sh" "$base/test.sh"
+          sudo systemd-run --unit=lysle-r41-nginx --wait --pipe --property=User="$(id -un)" --property=Group="$(id -gn)" --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivateDevices=yes --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$base/state" --property=WorkingDirectory="$base/state" /bin/bash "$base/test.sh" | tee evidence/nginx-native-result.txt
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          printf '%s\n' 'Independent no-build/no-pull image load, Envoy version, direct native OPA policy and NGINX auth_request fixture; not full mTLS/MFA chain or complete host dependency package.' > evidence/SCOPE.txt
+      - name: Archive actual offline security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r41-security-offline-install-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
