@@ -1,0 +1,99 @@
+name: R37 preserve successful combined source lock and exact memory evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r37-preserve-combined-proof.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require existing private draft and successful exact source evidence runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh api "repos/$GITHUB_REPOSITORY/releases/476983754" --jq '.tag_name=="r37-android-evidence-archive" and .draft and .prerelease and (.assets|length)==8' | grep -Fx true
+          for run in 48594050358 48594518030; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.status=="completed" and .conclusion=="success" and .head_branch=="main"' | grep -Fx true
+          done
+      - name: Download successful combined native graph and source lock proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r37-seven-edge-combined-evidence
+          run-id: 48594050358
+          github-token: ${{ github.token }}
+          path: originals/combined
+      - name: Download successful exact native memory response proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r37-native-experience-preflight-evidence
+          run-id: 48594518030
+          github-token: ${{ github.token }}
+          path: originals/experience
+      - name: Verify native zero status and exact successful source proof without executing source
+        run: |
+          set -euo pipefail
+          mkdir bundles
+          p=originals/combined/r33-evidence
+          jq -e '(.targeted|sort)==["@datastax/astra-db-ts","apache-arrow","form-data","request","typescript","ws","zod"] and .residual==[] and .full_npm_clean==true' "$p/targeted-closure.json"
+          test "$(cat "$p/candidate-npm-exit.txt")" = 0
+          for file in after-package.json after-yarn.lock astra-adapter-before.js astra-adapter-after.js telegram/service-import-reconstructed.js telegram/job-import-reconstructed.js; do
+            test -s "$p/$file"
+          done
+          (cd "$p"; sha256sum after-package.json after-yarn.lock astra-adapter-before.js astra-adapter-after.js telegram/service-import-reconstructed.js telegram/job-import-reconstructed.js) > bundles/r37-frozen-inputs.sha256
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("originals/experience")
+          for kind,expected in [("namespace","48373208920"),("disk","48362670819")]:
+              a=list(p.rglob("r37-"+kind+"-answer.json"))
+              b=list(p.rglob("r37-"+kind+"-pass.json"))
+              assert len(a)==len(b)==1
+              result=json.loads(a[0].read_text())
+              assert json.loads(b[0].read_text()) is True
+              assert result["textResponse"].strip()==expected and result["error"] is None
+              assert any(expected in (s.get("text") or s.get("chunk") or "") for s in result["sources"])
+          PY
+          for kind in combined experience; do
+            (cd "originals/$kind"; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/r37-$kind.zip" .)
+            unzip -tq "bundles/r37-$kind.zip"
+          done
+          printf '%s\n' 'combined 48594050358 16428531709' 'experience 48594518030 16429611408' > bundles/r37-combined-provenance.txt
+          (cd bundles; sha256sum r37-combined.zip r37-experience.zip r37-frozen-inputs.sha256 r37-combined-provenance.txt > r37-combined-SHA256SUMS)
+      - name: Append verified evidence to existing private unpublished draft without replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release upload r37-android-evidence-archive bundles/r37-combined.zip bundles/r37-experience.zip bundles/r37-frozen-inputs.sha256 bundles/r37-combined-provenance.txt bundles/r37-combined-SHA256SUMS --repo "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/476983754" --jq '{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > result.json
+          jq -e '.draft==true and .prerelease==true and (.assets|length)==13 and all(.assets[];.state=="uploaded")' result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          data=json.loads(pathlib.Path("result.json").read_text())
+          assets={x["name"]:x for x in data["assets"]}
+          for p in pathlib.Path("bundles").iterdir():
+              a=assets[p.name]
+              assert p.stat().st_size==a["size"]
+              with p.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert a["digest"]==digest,p.name
+          print("All five appended successful proof assets match their remote digests.")
+          PY
+      - name: Preserve archive verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r37-combined-durable-proof
+          path: |
+            result.json
+            bundles/r37-combined-SHA256SUMS
+            bundles/r37-frozen-inputs.sha256
+            bundles/r37-combined-provenance.txt
+          if-no-files-found: warn
+          retention-days: 30
