@@ -1,0 +1,76 @@
+name: R42 preserve exact verified source candidate and notice provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r42-preserve-source-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require existing private repository and exact successful source reconstruction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48636665550" --jq '.status=="completed" and .conclusion=="success" and .head_branch=="main" and .head_sha=="489a3fc87608b0769bcc9574325f0204ae5d9d3d"' | grep -Fx true
+          if gh release view r42-frozen-source-candidate-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Archive exists; refuse replacement'; exit 1; fi
+      - name: Retrieve exact verified source candidate package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-frozen-source-candidate-evidence
+          run-id: 48636665550
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Reverify every source and notice artifact without executing source
+        run: |
+          set -euo pipefail
+          (cd candidate; sha256sum --strict --check SHA256SUMS)
+          mkdir restored bundles
+          tar -xzf candidate/anythingllm-source-candidate.tar.gz -C restored --no-same-owner --no-same-permissions
+          (cd restored/anything-llm/server; sha256sum --strict --check ../../../candidate/provenance/installed-frozen.sha256)
+          jq -e 'length==1 and .[0].path==["@mintplex-labs/bree","combine-errors"] and .[0].before=="3.0.3" and .[0].after=="3.0.4"' candidate/provenance/actual-graph-diff.json
+          echo "6ff58ad508cf3a7fe1b469cfbf47e21d4757a33f8578833cd3b36c34c08b2ede  candidate/notices/combine-errors-3.0.4-LICENSE.md" | sha256sum --strict --check
+          cp candidate/anythingllm-source-candidate.tar.gz bundles/
+          (cd candidate; zip -q -0 -r "$GITHUB_WORKSPACE/bundles/source-provenance-and-notices.zip" provenance notices SCOPE.txt SHA256SUMS)
+          unzip -tq bundles/source-provenance-and-notices.zip
+          printf '%s\n' 'Original R42 successful reconstruction run48636665550 artifact16452160798; actual installed identity from R41 run48632004352 artifact16449983266.' 'Private intermediate source candidate only. Not complete project source delivery or complete distribution compliance; Chroma not merged, buffers direct publisher grant remains open.' > bundles/README.txt
+          (cd bundles; sha256sum anythingllm-source-candidate.tar.gz source-provenance-and-notices.zip README.txt > SHA256SUMS)
+      - name: Preserve exact independently verified source candidate privately
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r42-frozen-source-candidate-archive bundles/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R42 verified source candidate (intermediate only)" --notes "Private intermediate source preservation. Not final product delivery or license clearance."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r42-frozen-source-candidate-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          r=json.loads(pathlib.Path("result.json").read_text())
+          assert r["draft"] and r["prerelease"] and len(r["assets"])==4
+          for a in r["assets"]:
+              p=pathlib.Path("bundles")/a["name"]
+              with p.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert a["size"]==p.stat().st_size and a["state"]=="uploaded" and a["digest"]==digest,p.name
+          print("All four private source candidate archive assets match remote digest.")
+          PY
+      - name: Preserve durable source archive identity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-source-candidate-durable-proof
+          path: |
+            result.json
+            bundles/SHA256SUMS
+            bundles/README.txt
+          if-no-files-found: warn
+          retention-days: 30
