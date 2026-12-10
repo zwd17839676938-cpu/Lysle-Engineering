@@ -1,0 +1,129 @@
+# R34 remaining dependency diagnostics, actual native modules; no external service credentials.
+name: R34 residual dependency native behavior and source compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r34-residual-dependency-runtime.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Restore exact verified R32 image archive before its limited retention expires
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r32-intelligence-image-transfer
+          run-id: 48474376384
+          github-token: ${{ github.token }}
+          path: transfer
+      - name: Verify original image identity and load without registry access
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          (cd transfer; sha256sum --strict --check SHA256SUMS)
+          test "$(cat transfer/engineering-commit.txt)" = 874b38e0a938dd7920f81c1a035a69e4b2172917
+          gzip -dc transfer/intelligence-images.tar.gz | docker load
+          for image in lysle-r32/anything-llm:archive lysle-r32/llama-server:archive; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > evidence/loaded-image-identities.txt
+          cmp transfer/image-identities.txt evidence/loaded-image-identities.txt
+          cp transfer/SHA256SUMS evidence/transfer-sha256.txt
+          rm -rf transfer
+      - name: Read exact installed parent modules and exercise native request fork and multipart without external network
+        run: |
+          set -o pipefail
+          timeout 90s docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint node -i lysle-r32/anything-llm:archive - <<'JS' | tee evidence/native-behavior.json
+          const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),{createRequire}=require('node:module');
+          const root='/app/server', req=createRequire(root+'/package.json');
+          function pkg(r,name){
+            for(const dir of r.resolve.paths(name)||[]){
+              try{const file=path.join(dir,name,'package.json');return {file:fs.realpathSync(file),manifest:JSON.parse(fs.readFileSync(file))}}catch{}
+            }
+            throw new Error('Package manifest not found: '+name);
+          }
+          function record(r,name){
+            const {file,manifest:m}=pkg(r,name);
+            return {name:m.name,version:m.version,license:m.license??null,dependencies:m.dependencies??{},peerDependencies:m.peerDependencies??{},peerDependenciesMeta:m.peerDependenciesMeta??{},manifestSha256:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')};
+          }
+          async function main(){
+            const bot=createRequire(pkg(req,'node-telegram-bot-api').file);
+            const rpPkg=pkg(bot,'@cypress/request-promise'), rpReq=createRequire(rpPkg.file), core=pkg(rpReq,'request-promise-core'), coreReq=createRequire(core.file);
+            assert.equal(rpPkg.manifest.version,'5.0.0');
+            assert.equal(core.manifest.version,'1.1.3');
+            assert.throws(()=>coreReq.resolve('request'),{code:'MODULE_NOT_FOUND'});
+            const fork=record(rpReq,'@cypress/request');
+            const entry=bot.resolve('@cypress/request-promise'), source=fs.readFileSync(entry,'utf8');
+            assert.match(source,/require\(['"]@cypress\/request['"]\)/);
+            const rp=bot('@cypress/request-promise');
+            const result={request:{fork,core:record(rpReq,'request-promise-core'),publisher:record(bot,'@cypress/request-promise'),entrySha256:crypto.createHash('sha256').update(source).digest('hex'),legacyRequestMissing:true},formData:[],astra:{}};
+            const srv=http.createServer((request,response)=>{
+              if(request.url==='/denied'){response.writeHead(403);response.end('denied');return}
+              if(request.url==='/native'){response.setHeader('content-type','application/json');response.end(JSON.stringify({ok:true,fixture:'r34-local-only'}));return}
+              let buffers=[];
+              request.on('data',x=>buffers.push(x));
+              request.on('end',()=>{response.setHeader('content-type','application/json');response.end(JSON.stringify({type:request.headers['content-type'],body:Buffer.concat(buffers).toString('utf8')}))});
+            });
+            await new Promise((resolve,reject)=>{srv.once('error',reject);srv.listen(0,'127.0.0.1',resolve)});
+            try{
+              const url='http://127.0.0.1:'+srv.address().port;
+              assert.deepEqual(await rp({uri:url+'/native',json:true,timeout:5000}),{ok:true,fixture:'r34-local-only'});
+              await assert.rejects(rp({uri:url+'/denied',timeout:5000}),e=>e.statusCode===403);
+              const post=await rp({uri:url+'/multipart',method:'POST',formData:{fixture:'r34-native-multipart'},json:true,timeout:5000});
+              assert.match(post.type,/^multipart\/form-data; boundary=/);
+              assert.match(post.body,/r34-native-multipart/);
+              result.request.nativeLocalGet=true;result.request.nativeHttp403Rejection=true;result.request.nativeMultipart=true;
+              for(const name of ['elevenlabs','cohere-ai']){
+                const parent=pkg(req,name), pr=createRequire(parent.file), form=record(pr,'form-data');
+                assert.equal(form.version,'4.0.4');
+                const FormData=pr('form-data'), data=new FormData();
+                data.append('fixture','r34-safe-version');
+                const body=data.getBuffer(), headers=data.getHeaders();
+                assert.match(headers['content-type'],/^multipart\/form-data; boundary=/);
+                assert.ok(body.includes(Buffer.from('r34-safe-version')));
+                result.formData.push({parent:record(req,name),resolved:form,nativeSerialization:true});
+              }
+              const astra=req('@datastax/astra-db-ts');
+              assert.equal(typeof astra.AstraDB,'function');
+              const adapter=fs.readFileSync(root+'/utils/vectorDbProviders/astra/index.js','utf8');
+              assert.match(adapter,/AstraDB:\s*AstraClient/);
+              result.astra={installed:record(req,'@datastax/astra-db-ts'),exports:Object.keys(astra).sort(),oldConstructorExists:true,adapterSha256:crypto.createHash('sha256').update(adapter).digest('hex'),adapterUsesLegacyConstructor:true};
+            } finally {await new Promise(resolve=>srv.close(resolve))}
+            console.log(JSON.stringify(result,null,2));
+          }
+          main().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          jq -e '.request.nativeLocalGet and .request.nativeHttp403Rejection and .request.nativeMultipart and (.formData|length==2) and .astra.adapterUsesLegacyConstructor' evidence/native-behavior.json
+          echo 'Native local fixture passed without legacy request installation; form-data actual resolved safe override serialized multipart. Peer constraints remain unresolved.'
+      - name: Record publisher candidate metadata for remaining dependency migration without automatic upgrade
+        run: |
+          set -o pipefail
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse, pathlib
+          out=pathlib.Path("evidence")
+          queries=[("@datastax/astra-db-ts","1.0.0"),("elevenlabs","latest"),("cohere-ai","latest"),("@cypress/request-promise","5.0.0"),("request-promise-core","1.1.3")]
+          for name,version in queries:
+              url="https://registry.npmjs.org/"+urllib.parse.quote(name,safe="")+"/"+version
+              try:
+                  with urllib.request.urlopen(url,timeout=20) as r: m=json.load(r)
+                  assert m["name"]==name
+                  if version!="latest": assert m["version"]==version
+                  data={k:m.get(k) for k in ("name","version","license","deprecated","dependencies","peerDependencies","peerDependenciesMeta","engines","dist","repository")}
+              except Exception as exc:
+                  data={"name":name,"requested":version,"error":str(exc)}
+              (out/(name.replace("@","").replace("/","-")+"-publisher.json")).write_text(json.dumps(data,indent=2))
+              print(json.dumps({k:data.get(k) for k in ("name","version","license","deprecated","peerDependencies","error")},ensure_ascii=False))
+          PY
+          printf '%s\n' 'Publisher metadata candidates only, not a compatible replacement, license clearance, or deployed upgrade. Native tests above use original R32 installed modules, not a cloud service.' > evidence/scope.txt
+      - name: Preserve real native behavior and source migration evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r34-residual-dependency-evidence
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
