@@ -1,0 +1,107 @@
+# R32 read-only audit of actual R31 dependency evidence, not a license clearance.
+name: R32 independent installed dependency evidence audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r32-dependency-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Restore exact R31 runtime evidence from successful build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r31-archive-install-runtime-evidence
+          run-id: 48468626910
+          github-token: ${{ github.token }}
+          path: restored
+      - name: Independently parse actual Go npm and OS inventories and identify unresolved issues
+        run: |
+          set -o pipefail
+          mkdir -p audit
+          python3 - <<'PY'
+          import json, pathlib, hashlib, csv
+          root=pathlib.Path("restored")
+          out=pathlib.Path("audit")
+          def unique(name):
+              paths=list(root.rglob(name))
+              assert len(paths)==1, (name,paths)
+              return paths[0]
+          def read(name):
+              return unique(name).read_text(encoding="utf-8")
+          report={"origin":{"run":48468626910,"artifact":16366767084},"scope":"Actual R31 installed dependency evidence. Not complete license or vulnerability clearance.","go":{},"npm":{},"os":{},"unresolved":[]}
+          records=set()
+          for app in ("restic","gitea","authelia"):
+              content=read(f"r31-{app}-go-build-info.txt")
+              deps=set()
+              for line in content.splitlines():
+                  parts=line.strip().split("\t")
+                  if parts[0]=="dep" and len(parts)>=3:
+                      deps.add((parts[1],parts[2]))
+                  if parts[0]=="=>" and len(parts)>=2:
+                      report["unresolved"].append({"app":app,"kind":"go replacement needs independent source check","record":line.strip()})
+              assert deps,app
+              report["go"][app]={"unique_module_versions":len(deps)}
+              for name,version in deps: records.add((app,"go",name,version))
+          for app in ("anythingllm","node-red"):
+              obj=json.loads(read(f"r31-{app}-installed-npm.json"))
+              status=int(read(f"r31-{app}-npm-exit.txt").strip())
+              deps=set()
+              problems=set()
+              stack=[obj]
+              while stack:
+                  item=stack.pop()
+                  if not isinstance(item,dict): continue
+                  for issue in item.get("problems",[]): problems.add(str(issue))
+                  for name,dep in (item.get("dependencies") or {}).items():
+                      if not isinstance(dep,dict): continue
+                      version=dep.get("version")
+                      if isinstance(version,str) and version: deps.add((name,version))
+                      else: problems.add(f"unresolved version: {name}")
+                      for flag in ("invalid","missing","extraneous"):
+                          if dep.get(flag): problems.add(f"{flag}: {name} {version or ''}")
+                      stack.append(dep)
+              assert deps,app
+              report["npm"][app]={"unique_package_versions":len(deps),"native_exit_status":status,"problems":sorted(problems)}
+              if status or problems: report["unresolved"].append({"app":app,"kind":"npm inventory diagnostics","status":status,"problem_count":len(problems)})
+              for name,version in deps: records.add((app,"npm",name,version))
+          for app in ("anything-llm","llama-server"):
+              lines=read(f"r31-{app}-debian-packages.tsv").splitlines()
+              packages=set()
+              for line in lines:
+                  fields=line.split("\t")
+                  assert len(fields)==3,(app,line)
+                  packages.add(tuple(fields))
+              assert packages,app
+              copyrights=read(f"r31-{app}-copyright-sha256.txt").splitlines()
+              report["os"][app]={"unique_package_arch_versions":len(packages),"copyright_digest_records":len(copyrights)}
+              for name,version,arch in packages: records.add((app,"deb",name+":"+arch,version))
+          report["unresolved"].append({"kind":"complete SPDX license expressions, notices, build-time dependencies, image layer provenance and security advisories not established by this input"})
+          with (out/"installed-components.tsv").open("w") as f:
+              w=csv.writer(f,delimiter="\t",lineterminator="\n")
+              w.writerow(("component","ecosystem","dependency","version"))
+              w.writerows(sorted(records))
+          report["component_dependency_rows"]=len(records)
+          (out/"audit.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
+          with (out/"input-files.sha256").open("w") as f:
+              for p in sorted(root.rglob("r31-*")):
+                  if p.is_file(): f.write(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+str(p.relative_to(root))+"\n")
+          # Log counts and native statuses; preserve the detailed problem records in the private artifact.
+          print(json.dumps({k:report[k] for k in ("go","os","component_dependency_rows")},indent=2))
+          print(json.dumps({a:{k:v for k,v in x.items() if k!="problems"}|{"problem_count":len(x["problems"])} for a,x in report["npm"].items()},indent=2))
+          print("Unresolved diagnostic records:",len(report["unresolved"]))
+          PY
+      - name: Preserve independent audit and unresolved diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r32-installed-dependency-audit
+          path: audit
+          if-no-files-found: warn
+          retention-days: 7
