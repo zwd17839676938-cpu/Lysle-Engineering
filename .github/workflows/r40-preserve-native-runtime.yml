@@ -1,0 +1,87 @@
+name: R40 preserve independently verified native runtime candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r40-preserve-native-runtime.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Require existing private repository and exact successful package and independent proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48618865312/jobs" --jq 'any(.jobs[];.id==149411511438 and .name=="package" and .conclusion=="success")' | grep -Fx true
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48623654921" --jq '.status=="completed" and .conclusion=="success" and .head_branch=="main" and .head_sha=="672c2fe2e7debb690d48a2876e9d95419b5cb321"' | grep -Fx true
+          if gh release view r40-native-runtime-archive --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Archive exists; refuse replacement'; exit 1; fi
+      - name: Retrieve exact original successful native package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-offline-runtime-package
+          run-id: 48618865312
+          github-token: ${{ github.token }}
+          path: package
+      - name: Retrieve exact successful independent runtime evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r40-native-offline-install-evidence
+          run-id: 48623654921
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Validate archive and actual native test evidence without executing package
+        run: |
+          set -euo pipefail
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          grep -F 'Independent native runtime, loopback-only project health, unauthorized Node-RED flow denial and encrypted restic recovery passed; no compilation or dependency acquisition.' proof/native-offline-result.txt
+          grep -F 'snapshot 795d1ad1 saved' proof/native-offline-result.txt
+          jq -e '.status=="pass"' proof/health.json
+          grep -F 'WorkPath: /srv/lysle-r39-native/state/project' proof/project.log
+          grep -F '403 Forbidden' proof/project.log
+          mkdir bundles
+          cp package/native-runtime.tar.gz bundles/
+          cp package/SHA256SUMS bundles/original-package-SHA256SUMS
+          # Only nonsecret identity and test result summaries, not the full service logs.
+          cp proof/native-files.sha256 bundles/
+          cp proof/health.json bundles/
+          printf '%s\n' 'Original R39 build run48618865312 artifact16441455871' 'R40 independent install run48623654921 artifact16444101227' 'Intermediate native runtime only: Gitea health, unauthorized Node-RED request denial and restic synthetic recovery passed. Authelia version/linked library checks only. Host libraries required; no production identity or complete offline system acceptance.' > bundles/README.txt
+          (cd bundles; sha256sum native-runtime.tar.gz original-package-SHA256SUMS native-files.sha256 health.json README.txt > SHA256SUMS)
+      - name: Save actual verified intermediate assets as private unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh release create r40-native-runtime-archive bundles/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "R40 verified native offline runtime candidate (intermediate only)" --notes "Private intermediate artifact preservation; not formal product release."
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.tag_name=="r40-native-runtime-archive")|{id,tag_name,draft,prerelease,assets:[.assets[]|{name,id,size,digest,state}]}' > result.json
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          r=json.loads(pathlib.Path("result.json").read_text())
+          assert r["draft"] and r["prerelease"] and len(r["assets"])==6
+          for a in r["assets"]:
+              p=pathlib.Path("bundles")/a["name"]
+              with p.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              assert a["size"]==p.stat().st_size and a["state"]=="uploaded" and a["digest"]==digest,p.name
+          print("All six private native archive assets match remote digest.")
+          PY
+      - name: Preserve archive identity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r40-native-runtime-durable-proof
+          path: |
+            result.json
+            bundles/SHA256SUMS
+            bundles/README.txt
+          if-no-files-found: warn
+          retention-days: 30
