@@ -1,0 +1,41 @@
+# R37 工程复核与验收
+
+严格继承 V1.8.0 总体建设规划、唯一最高 Owner、三元主权公理、二十大体系、九层架构、21阶段、三独立核心、八逻辑管理中心、十项智能能力、五层记忆、五级开源复用、五工程控制平面、五设备运行配置、八系统运行状态、十二进化活动、附录 A—V、78项初始需求、V01—V08 及最终一次性完整源码交付。原规划不变，不新增原创应用业务逻辑、不降级验收、不追加逐阶段审批门槛。
+
+## R36 七项实际终态
+- 48561416949 completed/success：原始失败证据独立诊断。
+- 48561862896 completed/success：完整应用 form-data、三项 Smithy 修复，原生 npm 仅剩 request；artifact16413184956。R35 Telegram 另一路修复通过，不能将两个依赖图当作最终同一图。
+- 48561583505 completed/success：三类私有持久归档，原 release id476751174，三个主要 ZIP及三个清单/说明文件远程摘要匹配。
+- 48562778296 completed/failure：只读令牌读草稿403，保留历史失败。
+- 48563334934 completed/success：hydrate job149211279614 和 install job149212219466 均成功（4、26步骤）。固定源/模型/智能镜像 ZIP 远程摘要、本地及内部清单复验，隔离读取作业转移至只读安装作业，原生无构建/拉取安装、实际本地推理、语义检索、工作区隔离、重启及删除均通过；artifact16414152277，实际13350 bytes，sha256:21db9e177e0d23908784fd9cbf20dac2a15b8cf4c89c3bb4c50d3bc0bf0115ec。原403及清理故障通过完整复测闭合。不代表全系统物理离线安装。
+- 48563073550 / job149210345974 completed/failure：第21步组合适配时 service-import.patch differ: byte 135, line 2；没有执行后续最终 npm 图、安装、推理、SDK与验收。现有 diff -u 包含运行间时间戳；判断为可能的头部元数据比较问题，需实际原始字节、全部 hunk 与零模糊度重放验证，不预判成功。
+- 48562094636 / job149206896311 completed/failure：第70步，原生经验检索排名通过，但实际恢复前 textResponse="28947320920"，error=null，source_count=1；正确48373208920，后续恢复步骤未执行。R35恢复后返回不完整48373208；R36温度0与提示调整不足以解决，具体生成原因未确认。不可把检索通过认定为问答通过或将失败归因于已证实的数据库损坏。
+R36最终116次累计：78成功、36历史失败、2条件跳过，全部结束。
+
+## R37 实际工程
+1. 480841e82b2773d30d27ec33f762e9be75c7b243 / .github/workflows/r37-seven-edge-combined-retry.yml / run48594050358 job149321575309 in_progress。固定成功SDK候选48561862896及独立Telegram候选48553452960。比对实际原始源文件字节，记录原始patch header差异，比较除前两行统一diff头之外的所有hunk字节，零fuzz应用此前已成功的补丁到原始源文件，比较重放结果与当前适配完整字节及摘要。保留完整真实 SDK、Telegram loopback、智能回归与原生 npm ls --all --omit=dev exit0，七原问题名及任何新增问题均须消失。未取得最终结果。
+2. 5f1d78d7578b43a3987fe4b0e98385f137ba033a / .github/workflows/r37-native-experience-preflight.yml / run48594518030。hydrate job149323284028 completed/success；install job149323923659 in_progress。复用原R36持久归档独立读取与只读安装路径；固定原源码/模型镜像与SHA256、禁止重建和拉取。依据固定AnythingLLM GenericOpenAiLLM 上游配置 GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT，原生测试上下文1024→4096，单并行slot，输出预算128→256；工作区 native topN=1、similarityThreshold=0、temperature=0、明确只复制来源字段的提示，两个独立真实历史CI记录、问题不含答案、精确结果和引用验证、空库负对照。保持原始权重，属于候选修复而非已确定的截断根因；不宣称提示语提供生产级防注入保证。两项真实答案均须完整正确；未取得终态。
+3. 5d829cd73ea9cf260b0df88c1ff4f881bb8cd6c9 / .github/workflows/r37-seven-edge-frozen-unified.yml。仅同仓 main push run48594050358 completed/success 时触发，精确成功候选 manifest/lock、原Astra适配前后字节、两个Telegram重放源文件；检查原源码字节、清单仅预期变更、安全resolution及7项无异常证据。冻结原生Yarn构建；构建前后 package.json、yarn.lock、Astra与两个Telegram源文件五项SHA256必须一致，实际安装的npm原生exit0且无任何问题。继承六组件原生、独立项目进程、独立Evolution、项目与Chat双路MFA/mTLS/OPA、网络/账户交叉拒绝、数据库及向量加密恢复和其它运行组检查。原生上下文候选纳入统一运行；精确经验问答恢复前后分别记录实际bool，独立恢复验证后最终严格要求两者均true，不把失败隐藏、不降低旧门禁。当前条件任务尚未触发，未实际完成源码冻结构建。
+4. bb166735d4a95bd41f2ed8d7bc9732a404347456 / .github/workflows/r37-private-android-evidence-archive.yml / run48594936723 job149324814847 completed/success，10步骤通过。此前一次性授权构建APK artifact16229659841 原字节 SHA256 0373ac6b940fd5f2829352fb9576f2feefb3c1a35a6a0be1732c7fc8bd63a791，原Android manifest禁止备份且无INTERNET声明，原许可证保留，未重新构建、签名或接受SDK许可证。R36 SDK、R35 Telegram与R36独立安装实证一并保存；私有未发布draft release id476983754，tag r37-android-evidence-archive，八文件上传并远程摘要与本地全部一致。android.zip id861279878，133667475 bytes，sha256:8bde0531db725fb05cda2a3cfd57e3fdc291ca437cb0059b815c5eb001c98fdf；sdk.zip id861279885，1597956 bytes；telegram.zip id861279875，1427710 bytes；installation.zip id861279882，29566 bytes；原APK摘要、来源ID、README、SHA256SUMS。证据artifact16427717189。不是正式产品APK或最终交付。现有两套私有draft可脱离Actions自动过期，不等于不可删除或Owner独立备份。
+当前查询119次：79成功、36历史失败、2条件跳过、2运行中。R37新增3次实际运行，1成功、2运行中，另1条件工作流尚未触发。新增4份工作流及本台账。
+
+## 八大管理中心、五层记忆和完整验收
+独立安全中心：R34合成Owner、MFA/mTLS/OPA项目与Chat双路与交叉隔离历史通过；正式Owner可信设备本地登记、全工具/进程/网络/密钥隔离待验。
+自主智能中心：本地推理、Android模拟器原生推理、七项依赖分别通过；最终组合未闭合；R37精确经验候选待验。
+长期记忆中心：M1会话、M2项目任务、M3语义检索排序、M4历史来源及经验、M5独立治理ACL及版本撤销已有阶段实证；最新经验生成失败尚待复测，完整来源、可信度、期限、冲突、版本、删除恢复、恶意指令防护、自主经验提取和受控利用未完成。
+项目管理中心与任务执行中心：继承实际项目、任务、成果、原生Node-RED，统一用户交互仍待验。
+工具扩展中心：原生只读及权限撤销局部实证，全部工具不可绕过待验。
+自主进化中心：继承Renovate独立提取、依赖发现、原生版本回滚；本轮实际失败分析、修复和自动条件门禁不等于系统自主完成进化。
+数据资产中心：三类持久归档已独立取回安装通过；新增Android及证据持久保存通过。完整全组件源码、依赖、镜像、正式密钥和真实数据灾难恢复待验。
+
+V01 正式Owner本地可信设备登记未完成；不在对话、CI或仓库生成或保存真实密码/TOTP种子/私钥，不将合成账户认定为正式Owner。
+V02 ARM64实体Android真实安装与完整产品、16KiB运行等验收未完成；原样APK归档不等于实机。
+V03 全五层、经验生成正确性及自主抽取利用未闭合。
+V04 全八中心统一交互与完整功能映射未完成。
+V05 全核心与工具进程、网络、密钥、文件完整隔离及故障阻断/恢复未完成。
+V06 七项组合与源码冻结待实际成功；完整SBOM、许可证、依赖与全组件离线包仍需补齐，不能以npm exit0替代全部供应链合规。智能组件持久归档独立安装通过，宿主仍联网取回私有ZIP，不是全物理离线安装。
+V07 合成数据恢复有历史实证，正式密钥/真实数据/物理设备灾难恢复未验，私有仓库不能替代Owner独立备份。
+V08 历史Gitea原生升级回滚有实证，完整跨组件回滚与回归未完成。
+完整功能验收仍0/78、完整端到端验收0/8、阶段性实证覆盖8/8；最终一次性完整源码未交付。
+
+本轮自主选择：精确补丁重放、扩大原生上下文及明确来源字段提示、独立前置验证、成功依赖条件触发冻结、私有未发布Android与证据归档。未修改总体规划、未购买额外资源、未新增原创业务逻辑、未部署生产；使用现有CI及存储额度。正式Owner与Android实机须在Owner控制可信设备完成，当前没有该设备接入条件。
