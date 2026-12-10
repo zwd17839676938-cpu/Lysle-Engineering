@@ -1,0 +1,44 @@
+# R29 bounded metadata-only diagnostic. No model weight download or redistribution.
+name: R29 exact model license provenance diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r29-model-license-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect exact public model card and revision metadata without weights
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          repo=Xenova/all-MiniLM-L6-v2
+          revision=cb3d680149bf9a3209564e1b27ab3bb355b65707
+          curl -fsSL --retry 1 --max-time 30 -D /tmp/card-headers "https://huggingface.co/$repo/resolve/$revision/README.md" -o evidence/model-card.md
+          grep -iE '^(x-repo-commit|etag):' /tmp/card-headers > evidence/card-revision-headers.txt || true
+          curl -fsSL --retry 1 --max-time 30 "https://huggingface.co/api/models/$repo/revision/$revision" -o /tmp/revision.json
+          jq '{id,sha,license:.cardData.license,tags:[.tags[]?|select(startswith("license:"))]}' /tmp/revision.json > evidence/revision-metadata.json
+          cat evidence/revision-metadata.json
+          cat evidence/card-revision-headers.txt
+          grep -inE 'license|apache' evidence/model-card.md | cut -c1-240 | head -n 25 || true
+          sha256sum evidence/model-card.md > evidence/model-card.sha256
+          # Missing or contradictory metadata is a real unresolved gap, not permission to redistribute.
+          if jq -e --arg rev "$revision" '.sha==$rev and ((.license=="apache-2.0") or (.tags|index("license:apache-2.0")!=null))' evidence/revision-metadata.json; then
+            echo 'Exact registry revision license metadata confirmed.' > evidence/result.txt
+          else
+            echo 'Exact revision license metadata not confirmed; model redistribution candidate remains blocked.' > evidence/result.txt
+          fi
+          cat evidence/result.txt
+      - name: Archive public metadata diagnostic only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r29-model-license-diagnostic
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
