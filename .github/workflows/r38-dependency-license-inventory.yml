@@ -1,0 +1,173 @@
+name: R38 actual installed dependency and publisher license evidence inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r38-dependency-license-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read exact private draft source asset without executing source or writing repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh api "repos/$GITHUB_REPOSITORY/releases/476751174" --jq '.draft and .prerelease and any(.assets[];.id==860630732 and .name=="source.zip" and .digest=="sha256:3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931" and .state=="uploaded")' | grep -Fx true
+          curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/860630732" -o source.zip
+          echo "3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931  source.zip" | sha256sum --strict --check
+      - name: Transfer exact source ZIP to read-only inventory job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r38-license-source-input
+          path: source.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  audit:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Download exact durable source ZIP
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-license-source-input
+          path: hydrated
+      - name: Retrieve actual installed R37 inventory despite later unrelated workflow failure
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r37-seven-edge-frozen-unified-evidence
+          run-id: 48595687113
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify source archive and actual native npm zero exit evidence
+        run: |
+          set -euo pipefail
+          echo "3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931  hydrated/source.zip" | sha256sum --strict --check
+          mkdir source evidence
+          unzip -q hydrated/source.zip -d source
+          rm hydrated/source.zip
+          (cd source; sha256sum --strict --check SHA256SUMS)
+          cp source/provenance/parents/source-pins.tsv evidence/
+          test "$(cat prior/r26-source-evidence/r31-anythingllm-npm-exit.txt)" = 0
+          jq -e '.full_npm_clean==true and .residual==[]' prior/r26-source-evidence/r34-rebuilt-dependency-status.json
+          cmp prior/r26-source-evidence/r34-candidate-source-lock.sha256 prior/r26-source-evidence/r34-candidate-installed-lock.sha256
+          cmp prior/r26-source-evidence/r34-evolution/input-before.sha256 prior/r26-source-evidence/r34-evolution/input-after.sha256
+          cp prior/r26-source-evidence/r37-context-candidate.patch evidence/
+          git apply --numstat evidence/r37-context-candidate.patch > evidence/context-patch-numstat.tsv
+          cat evidence/context-patch-numstat.tsv
+      - name: Preserve actual upstream license texts and installed component inventory without executing source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, tarfile, hashlib, re, csv, shutil
+          root=pathlib.Path("prior/r26-source-evidence")
+          out=pathlib.Path("evidence")
+          notices=out/"upstream-notices";notices.mkdir()
+          source_rows=[]
+          for arc in sorted(pathlib.Path("source/sources").glob("*.tar.gz")):
+              found=[]
+              with tarfile.open(arc,"r:gz") as t:
+                  for m in t:
+                      parts=pathlib.PurePosixPath(m.name).parts
+                      if not m.isfile() or not parts or ".." in parts or parts[0]=="/":continue
+                      # Parent root and pinned AnythingLLM submodule root notices only.
+                      root_notice=len(parts)==2 or (len(parts)==3 and parts[0]=="anythingllm" and parts[1] in {"browser-extension","embed"})
+                      if not root_notice or not re.match(r"^(licen[cs]e|copying|notice|copyright|authors)([._-].*)?$",parts[-1],re.I):continue
+                      if m.size>2_000_000:continue
+                      data=t.extractfile(m).read()
+                      dest=notices/arc.name/ pathlib.Path(*parts)
+                      dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(data)
+                      found.append({"path":m.name,"sha256":hashlib.sha256(data).hexdigest(),"size":len(data)})
+              source_rows.append({"archive":arc.name,"root_notice_files":found,"status":"notice-text-preserved" if found else "manual-review-no-root-notice-found"})
+          (out/"source-notice-index.json").write_text(json.dumps(source_rows,indent=2))
+          # Preserve original measured inventories including nonzero statuses.
+          for glob in ["r31-*-go-build-info.txt","r31-*-debian-packages.tsv","r31-*-copyright-sha256.txt","r31-*-installed-npm.json","r31-*-npm-exit.txt","r31-*-npm-diagnostics.txt"]:
+              for p in root.glob(glob):shutil.copy2(p,out/p.name)
+          # Traverse actual npm tree, retain aliases and unresolved entries explicitly.
+          manifest=json.loads((root/"after-package.json").read_text())
+          aliases={}
+          for k,v in manifest.get("dependencies",{}).items():
+              if isinstance(v,str) and v.startswith("npm:"):
+                  aliases[k]=v[4:].rsplit("@",1)[0]
+          rows={};unresolved=[]
+          for app in ("anythingllm","node-red"):
+              graph=json.loads((root/("r31-"+app+"-installed-npm.json")).read_text())
+              def walk(node,chain=()):
+                  for name,item in (node.get("dependencies") or {}).items():
+                      if not isinstance(item,dict):continue
+                      version=item.get("version")
+                      canonical=aliases.get(name,name) if app=="anythingllm" else name
+                      if not version or item.get("missing") or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?",str(version)):
+                          unresolved.append({"app":app,"path":list(chain+(name,)),"version":version,"missing":item.get("missing",False)})
+                      else:
+                          key=(canonical,version)
+                          row=rows.setdefault(key,{"name":canonical,"version":version,"apps":set(),"installed_names":set(),"resolved":set()})
+                          row["apps"].add(app);row["installed_names"].add(name)
+                          if item.get("resolved"):row["resolved"].add(item["resolved"])
+                      walk(item,chain+(name,))
+              walk(graph)
+          data=[{k:sorted(v) if isinstance(v,set) else v for k,v in row.items()} for key,row in sorted(rows.items())]
+          assert len(data)>100
+          (out/"npm-exact-inventory.json").write_text(json.dumps(data,indent=2))
+          (out/"npm-unresolved-entries.json").write_text(json.dumps(unresolved,indent=2))
+          print("Unique measured npm name/version pairs",len(data),"unresolved edges",len(unresolved))
+          print("Source archives indexed",len(source_rows))
+          PY
+      - name: Resolve exact npm publisher-declared license metadata and retain every gap
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import concurrent.futures, json, pathlib, urllib.request, urllib.parse, urllib.error, csv, time, collections
+          p=pathlib.Path("evidence")
+          items=json.loads((p/"npm-exact-inventory.json").read_text())
+          def lookup(row):
+              name,version=row["name"],row["version"]
+              url="https://registry.npmjs.org/"+urllib.parse.quote(name,safe="")+"/"+urllib.parse.quote(version,safe="")
+              result=dict(row,metadata_url=url)
+              # Do not fetch arbitrary URLs or execute package code.
+              for attempt in range(2):
+                  try:
+                      req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"Lysle-private-license-inventory"})
+                      with urllib.request.urlopen(req,timeout=12) as res:
+                          data=json.load(res)
+                      if data.get("name")!=name or data.get("version")!=version:raise ValueError("publisher identity mismatch")
+                      result.update({"declared_license":data.get("license"),"legacy_licenses":data.get("licenses"),"dist_integrity":(data.get("dist") or {}).get("integrity"),"dist_shasum":(data.get("dist") or {}).get("shasum"),"deprecated":data.get("deprecated"),"status":"declared" if data.get("license") else "missing-declaration"})
+                      return result
+                  except Exception as e:
+                      result["metadata_error"]=str(e)[:180]
+                      if isinstance(e,urllib.error.HTTPError) and e.code==404:break
+                      if attempt==0:time.sleep(0.5)
+              result["status"]="metadata-unavailable"
+              return result
+          with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+              result=list(pool.map(lookup,items))
+          assert len(result)==len(items)
+          (p/"npm-publisher-license-metadata.json").write_text(json.dumps(result,indent=2))
+          with (p/"npm-publisher-license-review.tsv").open("w") as f:
+              w=csv.writer(f,delimiter="\t");w.writerow(["name","version","apps","declared_license","status","integrity","deprecated"])
+              for r in result:
+                  w.writerow([r["name"],r["version"],",".join(r["apps"]),json.dumps(r.get("declared_license"),ensure_ascii=False),r["status"],r.get("dist_integrity",""),bool(r.get("deprecated"))])
+          counts=collections.Counter(r["status"] for r in result)
+          summary={"npm_unique_name_version_pairs":len(result),"publisher_metadata_status":dict(counts),"unresolved_tree_entries":len(json.loads((p/"npm-unresolved-entries.json").read_text())),"source_archive_count":len(json.loads((p/"source-notice-index.json").read_text())),"anythingllm_native_npm_exit":int((p/"r31-anythingllm-npm-exit.txt").read_text()),"node_red_native_npm_exit":int((p/"r31-node-red-npm-exit.txt").read_text()),"complete_license_compliance":False,"scope":"Publisher-declared metadata, parent source notices, actual npm trees, Go binary build metadata, Debian package inventories and copyright digests. Not installed package license text completeness, distribution-obligation or vulnerability clearance."}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,indent=2))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve inspectable actual dependency and license evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r38-dependency-license-inventory-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
