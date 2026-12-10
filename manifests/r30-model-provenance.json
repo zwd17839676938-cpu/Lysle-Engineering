@@ -1,0 +1,61 @@
+{
+  "schema": "lysle-engineering-model-provenance-v1",
+  "baseline": "V1.8.0",
+  "revision": "R30",
+  "scope": "Private test asset candidate; not complete redistribution clearance or production installation",
+  "previous_runtime": {
+    "run": 48446204582,
+    "evidence_artifact": 16356746217
+  },
+  "models": [
+    {
+      "role": "local-inference",
+      "repository": "ggml-org/Qwen3-0.6B-GGUF",
+      "revision": "a41486f827d17edd055fe6b3b0ba3f8d427c0519",
+      "file": "Qwen3-0.6B-Q4_0.gguf",
+      "archive_path": "models/Qwen3-0.6B-Q4_0.gguf",
+      "sha256": "da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4",
+      "license_evidence": "Exact pinned model card Apache-2.0",
+      "upstream_model": "https://huggingface.co/Qwen/Qwen3-0.6B"
+    },
+    {
+      "role": "native-embedding",
+      "repository": "Xenova/all-MiniLM-L6-v2",
+      "previous_tested_revision": "cb3d680149bf9a3209564e1b27ab3bb355b65707",
+      "archive_revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+      "file": "onnx/model_quantized.onnx",
+      "archive_path": "embedding/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx",
+      "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+      "git_blob_oid": "bdb02d11c4446148e92a9210ab4d1013b3450a72",
+      "license_evidence": "Exact archive revision registry cardData.license and license tag Apache-2.0; previous revision API license null retained as historical evidence",
+      "runtime_files_byte_identical": [
+        "config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "vocab.txt"
+      ],
+      "upstream_model": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2"
+    }
+  ],
+  "archive": {
+    "run": 48451752923,
+    "gate_job": 148829461801,
+    "archive_job": 148829557508,
+    "independent_verify_job": 148829766534,
+    "artifact_id": 16356019530,
+    "archive_zip_sha256": "d633ffe20ce0df23dbd3680bebd4a5741a9eff577ee0c466dfb95d7ae7b93f64",
+    "bytes": 454818049,
+    "expires_at": "2026-12-17T01:51:35Z",
+    "provenance_artifact": 16357223003,
+    "manifest": "SHA256SUMS",
+    "verification": "All three jobs completed/success, independent transfer without model retrieval verified both original weight SHA256 and every archived file"
+  },
+  "limitations": [
+    "Model metadata and byte identity do not establish all dependency or redistribution obligations.",
+    "Original tested revision is not falsely assigned a missing historical license field.",
+    "Model weights and five small runtime files match; README and provenance differ.",
+    "Archive restored in independent runner, but not yet used to start the full system without remote acquisition.",
+    "GitHub artifacts are temporary private engineering assets."
+  ]
+}
