@@ -1,0 +1,260 @@
+name: R44 exact publisher alias and nested notice followup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r44-publisher-gap-followup.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact original component inventory archives without execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          mkdir hydrated
+          while read -r release tag id file digest; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release" > release.json
+            jq -e --arg tag "$tag" --argjson id "$id" --arg file "$file" --arg sha "sha256:$digest" '.draft and .prerelease and .tag_name==$tag and any(.assets[];.id==$id and .name==$file and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$file"
+            echo "$digest  hydrated/$file" | sha256sum --strict --check
+          done <<'ASSETS'
+          477163408 r40-native-runtime-archive 861870199 native-runtime.tar.gz d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535
+          477234853 r41-evolution-runtime-archive 862050076 evolution-runtime.tar.gz 2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc
+          ASSETS
+      - name: Transfer exact verified original assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-notice-review-inputs
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  audit:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact archived native package trees
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-notice-review-inputs
+          path: hydrated
+      - name: Receive actual cross-component installed inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-durable-supply-chain-inventory-evidence
+          run-id: 48637007207
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Receive original installed stable intelligence lock from successful Chroma proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-chroma-structured-adapter-evidence
+          run-id: 48637962362
+          github-token: ${{ github.token }}
+          path: chroma
+      - name: Receive exact prior 113 group publisher review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-frozen-publisher-notice-review-evidence
+          run-id: 48641675231
+          github-token: ${{ github.token }}
+          path: prior-review
+      - name: Reverify exact archived package bytes and previous inventory
+        run: |
+          set -euo pipefail
+          echo "d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  hydrated/native-runtime.tar.gz" | sha256sum --strict --check
+          echo "2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc  hydrated/evolution-runtime.tar.gz" | sha256sum --strict --check
+          (cd inventory; sha256sum --strict --check SHA256SUMS)
+          (cd prior-review; sha256sum --strict --check SHA256SUMS)
+          (cd chroma; sha256sum --strict --check SHA256SUMS)
+          mkdir -p native-package evolution-package evidence/notices
+          tar -xzf hydrated/native-runtime.tar.gz -C native-package --no-same-owner --no-same-permissions
+          (cd native-package/native; sha256sum --strict --check evidence/native-files.sha256)
+          tar -xzf hydrated/evolution-runtime.tar.gz -C evolution-package --no-same-owner --no-same-permissions
+          (cd evolution-package/runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          test -s chroma/before-yarn.lock
+      - name: Inspect exact public publisher archives for measured missing notice and declaration records without installing or executing code
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,collections,csv,hashlib,io,json,os,pathlib,re,tarfile,urllib.parse,urllib.request,concurrent.futures
+          p=pathlib.Path("evidence")
+          rows=json.loads(pathlib.Path("inventory/actual-package-entities.json").read_text())
+          assert len(rows)==2633
+          roots={"Node-RED native archive":pathlib.Path("native-package/native/node-red"),"Renovate native archive":pathlib.Path("evolution-package/runtime/tool")}
+          stable="AnythingLLM stable archive"
+          groups=collections.defaultdict(list)
+          for r in rows:
+              if not r.get("license") and not r.get("legacyLicenses") or not r.get("notices"):
+                  groups[(r["component"],r.get("name"),r.get("version"))].append(r)
+          assert sum(not r.get("notices") for r in rows)==112
+          assert sum(not r.get("license") and not r.get("legacyLicenses") for r in rows)==17
+          prior=json.loads(pathlib.Path("prior-review/publisher-review.json").read_text())
+          assert len(prior)==113
+          wanted={(r["component"],r.get("name"),r.get("version")):r["status"] for r in prior if r["status"]!="frozen-publisher-verified-notice-candidate"}
+          assert len(wanted)==65 and set(wanted)<=set(groups)
+          groups={k:groups[k] for k in wanted}
+          path_index={}
+
+          def write(name,obj):(p/name).write_text(json.dumps(obj,indent=2,ensure_ascii=False))
+          def hashbytes(b):return hashlib.sha256(b).hexdigest()
+          def save_notice(b):
+              h=hashbytes(b);q=p/"notices"/h
+              if not q.exists():q.write_bytes(b)
+              assert q.read_bytes()==b
+              return h
+          lock_index=collections.defaultdict(set)
+          name_pattern=re.compile(r"^(@[^/@]+/[^@]+|[^@]+)@")
+          s=pathlib.Path("chroma/before-yarn.lock").read_text()
+          for b in re.split(r"\n(?=[^\s#])",s):
+              lines=b.splitlines()
+              if not lines or not lines[0].endswith(":"):continue
+              v=re.search(r'^  version "([^"]+)"$',b,re.M)
+              u=re.search(r'^  resolved "([^"]+)"$',b,re.M)
+              z=re.search(r'^  integrity (\S+)$',b,re.M)
+              if not (v and u and z):continue
+              for selector in next(csv.reader([lines[0][:-1]],skipinitialspace=True)):
+                  m=name_pattern.match(selector)
+                  if m:lock_index[(stable,m[1],v[1])].add((u[1].split("#")[0],z[1]))
+                  if m:
+                      alias=re.fullmatch(r"npm:(@[^/@]+/[^@]+|[^@]+)@.+",selector[m.end():])
+                      if alias:lock_index[(stable,alias[1],v[1])].add((u[1].split("#")[0],z[1]))
+          for component,root in roots.items():
+              lock=root/"package-lock.json"
+              assert lock.is_file(),str(lock)
+              data=json.loads(lock.read_text())
+              assert isinstance(data.get("packages"),dict)
+              for rel,v in data["packages"].items():
+                  if not rel or not v.get("resolved") or not v.get("integrity") or not v.get("version"):continue
+                  name=v.get("name") or rel.rsplit("node_modules/",1)[-1]
+                  lock_index[(component,name,v["version"])].add((v["resolved"],v["integrity"]))
+                  path_index[(component,rel)]=(name,v["version"],v["resolved"],v["integrity"])
+          def validate_url(u):
+              a=urllib.parse.urlsplit(u)
+              return a.scheme=="https" and a.hostname in {"registry.npmjs.org","registry.yarnpkg.com"} and not a.username and not a.password and not a.query and not a.fragment and a.path.endswith(".tgz")
+          def verify_integrity(raw,integrity):
+              parts=integrity.split()
+              for token in parts:
+                  alg,sep,d=token.partition("-")
+                  if not sep or alg not in {"sha512","sha384","sha256","sha1"}:continue
+                  try:
+                      if hashlib.new(alg,raw).digest()==base64.b64decode(d,validate=True):return True
+                  except Exception:pass
+              return False
+          root_notice=re.compile(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",re.I)
+          readme=re.compile(r"^readme([._-].*)?$",re.I)
+          declaration=re.compile(rb"(?im)^(?:#{1,6}\s*)?(?:licen[cs]e|copyright)(?:\s*[:\-].*|\s*)$|Permission is hereby granted|Licensed under the Apache License")
+          def review(key,entities):
+              component,name,version=key
+              row={"component":component,"name":name,"version":version,"actual_paths":[r["path"] for r in entities],"missing_declarations":sum(not r.get("license") and not r.get("legacyLicenses") for r in entities),"missing_root_notices":sum(not r.get("notices") for r in entities)}
+              row["prior_status"]=wanted[key]
+              matches=set(lock_index.get(key,set()))
+              row["lock_identity_method"]="canonical-name-version"
+              if component in roots:
+                  direct=[]
+                  for ent in entities:
+                      x=path_index.get((component,ent["path"]))
+                      if x and x[1]==version:
+                          mf=roots[component]/ent["path"]/"package.json"
+                          if mf.is_file() and not mf.is_symlink():
+                              m=json.loads(mf.read_text())
+                              if m.get("name")==name and m.get("version")==version:
+                                  direct.append((x[2],x[3]))
+                  if len(direct)==len(entities) and len(set(direct))==1:
+                      matches=set(direct)
+                      row["lock_identity_method"]="exact-installed-path-and-manifest"
+              if len(matches)!=1:
+                  row.update(status="unresolved-lock-identity",lock_candidates=len(matches));return row
+              url,integrity=next(iter(matches))
+              if not validate_url(url):
+                  row.update(status="non-public-registry-or-unapproved-url");return row
+              row.update(lock_url=url,lock_integrity=integrity)
+              try:
+                  # Only exact public tarball URLs present in frozen locks; no arbitrary metadata queries.
+                  req=urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"})
+                  with urllib.request.urlopen(req,timeout=20) as res:
+                      assert validate_url(res.geturl()),"Unapproved redirect"
+                      raw=res.read(20_000_001)
+                  assert len(raw)<=20_000_000,"Publisher package exceeds review size limit"
+                  assert verify_integrity(raw,integrity),"Publisher tarball does not match frozen integrity"
+                  row["publisher_sha256"]=hashbytes(raw)
+                  files={}
+                  total=0
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for m in t:
+                          if not m.isfile():continue
+                          q=pathlib.PurePosixPath(m.name)
+                          assert not q.is_absolute() and ".." not in q.parts and len(q.parts)>=2
+                          total+=m.size
+                          assert total<=100_000_000 and len(files)<20000
+                          rel="/".join(q.parts[1:])
+                          assert rel not in files
+                          data=t.extractfile(m).read()
+                          files[rel]=data
+                  mf=json.loads(files["package.json"])
+                  assert mf["name"]==name and mf["version"]==version
+                  row["publisher_manifest_sha256"]=hashbytes(files["package.json"])
+                  row["publisher_license"]=mf.get("license")
+                  row["publisher_legacy_licenses"]=mf.get("licenses")
+                  row["original_notice_candidates"]=[]
+                  for rel,data in files.items():
+                      if len(data)>2_000_000:continue
+                      base=pathlib.PurePosixPath(rel).name
+                      is_notice=bool(root_notice.match(base))
+                      is_readme=bool(readme.match(base) and declaration.search(data))
+                      if is_notice or is_readme:
+                          row["original_notice_candidates"].append({"path":rel,"kind":("nested-notice-candidate" if "/" in rel else "root-notice") if is_notice else "readme-license-candidate","sha256":hashbytes(data),"bytes":len(data)})
+                          # Store in main thread to avoid writes to same digest racing.
+                  row["publisher_file_count"]=len(files)
+                  row["actual_native_byte_comparison"]=[]
+                  if component in roots:
+                      root=roots[component].resolve()
+                      for ent in entities:
+                          d=(root/ent["path"]).resolve()
+                          if d!=root and root not in d.parents:raise ValueError("Archived package path escaped root")
+                          installed=[]
+                          for rel,data in files.items():
+                              q=d/rel
+                              if not q.is_file() or q.is_symlink():continue
+                              resolved=q.resolve()
+                              if d!=resolved and d not in resolved.parents:continue
+                              if q.stat().st_size==len(data) and hashbytes(q.read_bytes())==hashbytes(data):installed.append(rel)
+                          row["actual_native_byte_comparison"].append({"path":ent["path"],"matched_publisher_files":len(installed),"publisher_files":len(files),"all_publisher_files_identical":len(installed)==len(files),"manifest_bytes_match":"package.json" in installed})
+                  row["status"]="frozen-publisher-verified-notice-candidate" if row["original_notice_candidates"] else "frozen-publisher-verified-no-recognized-notice"
+                  row["_notice_bytes"]=[(x["sha256"],files[x["path"]]) for x in row["original_notice_candidates"]]
+              except Exception as e:row.update(status="publisher-review-unresolved",error=str(e)[:250])
+              return row
+          results=[]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              futures=[pool.submit(review,k,v) for k,v in sorted(groups.items(),key=lambda x:tuple(str(a) for a in x[0]))]
+              for f in futures:
+                  r=f.result()
+                  for h,b in r.pop("_notice_bytes",[]):
+                      assert save_notice(b)==h
+                  results.append(r)
+          status=collections.Counter(r["status"] for r in results)
+          summary={"measured_records":len(rows),"missing_root_notice_records":112,"missing_declaration_records":17,"prior_unresolved_groups":65,"review_groups":len(results),"statuses":dict(status),"verified_original_notice_bytes":len(list((p/"notices").iterdir())),"full_compliance":False}
+          write("publisher-review.json",results);write("summary.json",summary)
+          print(json.dumps(summary,indent=2,ensure_ascii=False))
+          PY
+          printf '%s\n' 'Exact public registry tarballs from archived frozen locks only; integrity verified before reading publisher source. Followup on 65 previously unresolved or no-notice groups; canonical aliases and exact installed native paths can resolve identities, nested notice files and README sections are candidates only. Missing root declarations or texts remain flagged when no reliable lock or complete notice is available. README candidate is not automatic license clearance. AnythingLLM publisher candidates are linked to measured identities and lock, not full installed byte comparison. Native source byte comparison is recorded individually; no package code executed or package installed. Full distribution and vulnerability clearance remain open.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact publisher review and remaining evidence gaps
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r44-publisher-gap-followup-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
