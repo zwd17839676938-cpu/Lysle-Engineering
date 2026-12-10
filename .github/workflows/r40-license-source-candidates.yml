@@ -1,0 +1,127 @@
+name: R40 historical buffers source comparison and exact licensed upgrade candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r40-license-source-candidates.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact original historical license and parent records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-historical-license-provenance-evidence
+          run-id: 48618073828
+          github-token: ${{ github.token }}
+          path: historical
+      - name: Retrieve actual dependency parent evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-license-parent-candidate-evidence
+          run-id: 48618576615
+          github-token: ${{ github.token }}
+          path: parents
+      - name: Inspect exact original packages and immutable candidate package bytes without executing code
+        run: |
+          set -euo pipefail
+          (cd historical; sha256sum --strict --check SHA256SUMS)
+          (cd parents; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json, pathlib, hashlib, base64, urllib.request, urllib.parse, tarfile, io, re
+          out=pathlib.Path("evidence")
+          old={r["name"]:r for r in json.loads(pathlib.Path("historical/historical-review.json").read_text())}
+          def fetch(url,host,limit=32*1024*1024):
+              u=urllib.parse.urlsplit(url)
+              assert u.scheme=="https" and u.hostname==host and not u.username and not u.password
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=25) as r:
+                  assert urllib.parse.urlsplit(r.geturl()).hostname==host
+                  data=r.read(limit+1)
+              assert len(data)<=limit
+              return data
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def package(n,v):
+              url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v
+              meta=json.loads(fetch(url,"registry.npmjs.org"))
+              assert meta["name"]==n and meta["version"]==v
+              dist=meta["dist"]
+              data=fetch(dist["tarball"],"registry.npmjs.org")
+              sri=dist.get("integrity","")
+              if sri:
+                  assert any(alg in {"sha256","sha384","sha512","sha1"} and base64.b64encode(hashlib.new(alg,data).digest()).decode()==value for alg,sep,value in (x.partition("-") for x in sri.split()) if sep)
+              else:
+                  assert dist.get("shasum")==hashlib.sha1(data).hexdigest()
+              files={}
+              with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:
+                  for m in t:
+                      p=pathlib.PurePosixPath(m.name)
+                      if not m.isfile() or len(p.parts)<2 or ".." in p.parts or p.is_absolute() or m.size>4_000_000:continue
+                      key="/".join(p.parts[1:])
+                      assert key not in files
+                      files[key]=t.extractfile(m).read()
+              mf=json.loads(files["package.json"])
+              assert mf["name"]==n and mf["version"]==v
+              return meta,mf,files,sha(data)
+          # Debian historical copyright attribution is separate from original publisher metadata.
+          meta,mf,files,digest=package("buffers","0.1.1")
+          assert digest==old["buffers"]["tarball_sha256"]
+          result={"original_package_sha256":digest,"original_runtime_files":[{"path":p,"sha256":sha(b)} for p,b in sorted(files.items()) if p.endswith(".js") and not p.startswith(("test/","example/","examples/"))],"comparisons":[]}
+          base="https://sources.debian.org/data/main/n/node-buffers/0.1.1-2/"
+          try:
+              notice=fetch(base+"debian/copyright","sources.debian.org",100000)
+              assert b"James Halliday" in notice and b"License: MIT" in notice
+              (out/"buffers-debian-copyright.txt").write_bytes(notice)
+              result["debian_copyright_sha256"]=sha(notice)
+              result["debian_copyright_url"]=base+"debian/copyright"
+              for item in result["original_runtime_files"]:
+                  p=item["path"]
+                  try:
+                      b=fetch(base+urllib.parse.quote(p,safe="/"),"sources.debian.org",4_000_000)
+                      item2={"path":p,"npm_sha256":item["sha256"],"debian_sha256":sha(b),"byte_identical":b==files[p]}
+                      result["comparisons"].append(item2)
+                  except Exception as e:result["comparisons"].append({"path":p,"error":str(e)[:180]})
+          except Exception as e:result["debian_error"]=str(e)[:240]
+          result["all_runtime_files_identical"]=bool(result["original_runtime_files"]) and len(result["comparisons"])==len(result["original_runtime_files"]) and all(x.get("byte_identical") is True for x in result["comparisons"])
+          result["scope"]="Historical Debian copyright attribution and exact runtime file comparison, not direct original publisher grant or full legal clearance."
+          (out/"buffers-source-comparison.json").write_text(json.dumps(result,indent=2))
+          print("Buffers source comparison:",json.dumps(result))
+          candidates=[]
+          for name,version in [("combine-errors","3.0.4"),("voyageai","0.0.5"),("voyageai","0.0.6"),("voyageai","0.1.0"),("voyageai","0.4.0"),("node-buffers","0.1.1")]:
+              row={"name":name,"version":version,"runtime_approved":False}
+              try:
+                  meta,mf,files,digest=package(name,version)
+                  row.update({"sha256":digest,"publisher_license":meta.get("license"),"manifest_license":mf.get("license"),"repository":meta.get("repository"),"gitHead":meta.get("gitHead"),"dependencies":mf.get("dependencies"),"engines":mf.get("engines"),"main":mf.get("main"),"exports":mf.get("exports"),"notices":[]})
+                  p=out/(name+"-"+version);p.mkdir()
+                  (p/"package.json").write_bytes(files["package.json"])
+                  for path,b in files.items():
+                      if "/" in path:continue
+                      if re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",path,re.I):
+                          (p/path).write_bytes(b)
+                          row["notices"].append({"path":path,"sha256":sha(b),"mit_text":b"Permission is hereby granted" in b and b"Copyright" in b and b"THE SOFTWARE IS PROVIDED" in b})
+                  row["explicit_license_and_full_mit_notice"]=row["publisher_license"]=="MIT" and row["manifest_license"]=="MIT" and any(n["mit_text"] for n in row["notices"])
+                  if name=="node-buffers":
+                      origmeta,origmf,origfiles,origsha=package("buffers","0.1.1")
+                      assert origsha==old["buffers"]["tarball_sha256"]
+                      row["original_runtime_comparisons"]=[{"path":p,"byte_identical":files.get(p)==origfiles[p]} for p in sorted(origfiles) if p.endswith(".js") and not p.startswith(("test/","example/","examples/"))]
+              except Exception as e:row["error"]=str(e)[:250]
+              candidates.append(row)
+              print("Candidate:",json.dumps(row,ensure_ascii=False))
+          (out/"exact-candidates.json").write_text(json.dumps(candidates,indent=2))
+          summary={"buffers_debian_runtime_match":result["all_runtime_files_identical"],"candidate_count":len(candidates),"explicit_license_and_full_mit_notice":[{"name":r["name"],"version":r["version"]} for r in candidates if r.get("explicit_license_and_full_mit_notice")],"dependency_changes_applied":False,"complete_license_compliance":False}
+          (out/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,indent=2))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve historical comparison and exact candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r40-license-source-candidate-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
