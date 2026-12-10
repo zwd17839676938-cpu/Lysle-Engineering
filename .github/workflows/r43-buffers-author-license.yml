@@ -1,0 +1,87 @@
+name: R43 buffers original author license commit and published source identity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r43-buffers-author-license.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve exact previous installed identity and historical attribution
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-buffers-notice-staging-evidence
+          run-id: 48633263919
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify original author commit and compare all publisher package files without executing source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence/author-source
+          commit=1b745ee35d33eb166e15ef1866073a07c6d7de87
+          gh api "repos/bitpay/node-buffers/commits/$commit" > evidence/author-license-commit.json
+          jq -e --arg sha "$commit" '.sha==$sha and .commit.author.name=="James Halliday" and .commit.message=="license" and ([.files[].filename]|sort)==["README.markdown","package.json"]' evidence/author-license-commit.json
+          python3 - <<'PY'
+          import json,pathlib,hashlib,tarfile,io,urllib.request,urllib.parse
+          p=pathlib.Path("evidence")
+          commit=json.loads((p/"author-license-commit.json").read_text())
+          sha=commit["sha"]
+          def fetch(url,host,limit=4000000):
+              assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname==host
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=15) as r:
+                  assert urllib.parse.urlsplit(r.geturl()).hostname==host
+                  data=r.read(limit+1)
+              assert len(data)<=limit
+              return data
+          def blob(data):return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()
+          raw=fetch("https://registry.npmjs.org/buffers/-/buffers-0.1.1.tgz","registry.npmjs.org")
+          assert hashlib.sha256(raw).hexdigest()=="f8de49c60e467005182d9687b5d87775bbcec6385ac63220b7741327441deb6d"
+          rows=[]
+          with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+              for m in t:
+                  if not m.isfile():continue
+                  path=pathlib.PurePosixPath(m.name)
+                  assert not path.is_absolute() and ".." not in path.parts and len(path.parts)>1
+                  name="/".join(path.parts[1:])
+                  data=t.extractfile(m).read()
+                  row={"path":name,"published_sha256":hashlib.sha256(data).hexdigest()}
+                  try:
+                      src=fetch("https://raw.githubusercontent.com/bitpay/node-buffers/"+sha+"/"+urllib.parse.quote(name,safe="/"),"raw.githubusercontent.com")
+                      row.update({"author_commit_sha256":hashlib.sha256(src).hexdigest(),"author_commit_git_blob":blob(src),"byte_identical":data==src})
+                      q=p/"author-source"/name;q.parent.mkdir(parents=True,exist_ok=True);q.write_bytes(src)
+                  except Exception as e:row["error"]=str(e)[:200]
+                  rows.append(row)
+          readme=(p/"author-source/README.markdown").read_bytes()
+          manifest=json.loads((p/"author-source/package.json").read_text())
+          assert manifest["license"]=="MIT/X11" and manifest["version"]=="0.1.1"
+          assert b"MIT/X11" in readme
+          for f in commit["files"]:
+              assert blob((p/"author-source"/f["filename"]).read_bytes())==f["sha"]
+          runtime=next(r for r in rows if r["path"]=="index.js")
+          assert runtime["byte_identical"] is True and runtime["published_sha256"]=="97801e296ba5f3c32242f647e1daac5917e300367fed7935ab1e62f40adb1b8a"
+          notice=pathlib.Path("prior/buffers-0.1.1-historical-debian-copyright.txt").read_bytes()
+          assert hashlib.sha256(notice).hexdigest()=="97423a03bc4476a98de2bf3fa7efff55b3f338da76a7b3cbf747b4dc6f52a056"
+          (p/"historical-debian-copyright.txt").write_bytes(notice)
+          (p/"publisher-author-commit-comparison.json").write_text(json.dumps(rows,indent=2))
+          summary={"author_commit":sha,"author_declared_license":manifest["license"],"runtime_bytes_identical":True,"published_files":len(rows),"identical_files":sum(r.get("byte_identical") is True for r in rows),"unmatched_files":[r["path"] for r in rows if r.get("byte_identical") is not True],"historical_full_notice_preserved":True,"distribution_compliance_complete":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,indent=2))
+          PY
+          printf '%s\n' 'Original author license declaration preserved from exact historical Git commit retained in a public fork. Git author metadata is not a cryptographic signature. Runtime source matches original npm package; unmatched files remain listed, historical Debian notice retained. No package modification or blanket distribution clearance.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact original author licensing evidence and comparison
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-buffers-author-license-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
