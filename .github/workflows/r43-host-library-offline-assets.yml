@@ -1,0 +1,125 @@
+name: R43 exact measured host library package offline asset proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r43-host-library-offline-assets.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Retrieve exact successful measured host ownership and package archive evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-runtime-closure-evidence
+          run-id: 48641915236
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify measured host package identity and acquire only exact known archive versions
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          jq -e '.elf_files==8 and .missing_loader_dependencies==0 and .unique_loader_paths==13 and .unresolved_package_ownership==0 and .unique_host_package_versions==7 and (.full_host_os_closure|not)' prior/summary.json
+          jq -e '.measured_versions==7 and .exact_versions_with_archive_sha256==7 and .exact_versions_missing_archive_metadata==0' prior/archive-availability-summary.json
+          mkdir -p package/debs
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess
+          p=pathlib.Path("package")
+          items=json.loads(pathlib.Path("prior/exact-host-package-availability.json").read_text())
+          assert len(items)==7
+          results=[]
+          for i,x in enumerate(items):
+              name,version,arch=x["name"],x["version"],x["architecture"]
+              candidates=x["matching_archive_metadata"]
+              expected={m["SHA256"] for m in candidates}
+              assert len(expected)==1 and all(m["Package"]==name and m["Version"]==version and m["Architecture"]==arch for m in candidates)
+              d=p/"debs"/str(i);d.mkdir()
+              # APT downloads only; no dpkg install, no maintainer scripts.
+              subprocess.run(["apt-get","download",name+":"+arch+"="+version],cwd=d,check=True)
+              files=list(d.glob("*.deb"));assert len(files)==1
+              f=files[0];digest=hashlib.sha256(f.read_bytes()).hexdigest()
+              assert digest in expected,(f,digest,expected)
+              def field(k):return subprocess.check_output(["dpkg-deb","-f",str(f),k],text=True).strip()
+              assert (field("Package"),field("Version"),field("Architecture"))==(name,version,arch)
+              results.append({"name":name,"version":version,"architecture":arch,"file":str(f.relative_to(p)),"sha256":digest,"bytes":f.stat().st_size})
+          (p/"exact-deb-identities.json").write_text(json.dumps(results,indent=2))
+          print("Seven exact measured Debian packages downloaded; metadata, version and SHA256 all match.")
+          PY
+          cp prior/actual-host-library-ownership.json prior/required-host-packages.tsv prior/exact-host-package-availability.json prior/summary.json package/
+          cp -a prior/copyright package/
+          printf '%s\n' 'Original R43 host preflight run48641915236 artifact16452699259. Exact measured shared-library owning packages only; not full OS dependency closure, no installation or maintainer script execution.' > package/SCOPE.txt
+          (cd package; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Transfer exact verified Debian assets and measured identities to independent runner
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-host-library-offline-package
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+  verify:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact archived shared-library package payloads
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-library-offline-package
+          path: package
+      - name: Independently extract without installing packages and compare actual previously measured library bytes
+        run: |
+          set -euo pipefail
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence extracted
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess
+          p=pathlib.Path("package");root=pathlib.Path("extracted").resolve();e=pathlib.Path("evidence")
+          ids=json.loads((p/"exact-deb-identities.json").read_text())
+          assert len(ids)==7
+          roots={}
+          for i,x in enumerate(ids):
+              f=p/x["file"]
+              assert hashlib.sha256(f.read_bytes()).hexdigest()==x["sha256"]
+              def field(k):return subprocess.check_output(["dpkg-deb","-f",str(f),k],text=True).strip()
+              key=(x["name"],x["version"],x["architecture"])
+              assert (field("Package"),field("Version"),field("Architecture"))==key
+              dest=root/str(i);dest.mkdir()
+              subprocess.run(["dpkg-deb","--extract",str(f),str(dest)],check=True)
+              roots[key]=dest
+          rows=json.loads((p/"actual-host-library-ownership.json").read_text())
+          assert len(rows)==13
+          results=[]
+          for r in rows:
+              matches=[]
+              for x in r["packages"]:
+                  dest=roots[(x["package"],x["version"],x["architecture"])]
+                  for rel in {r["realpath"].lstrip("/"),r["loader_path"].lstrip("/"),r["realpath"].removeprefix("/usr").lstrip("/")}:
+                      q=dest/rel
+                      if not q.is_file():continue
+                      real=q.resolve()
+                      if dest not in real.parents:continue
+                      digest=hashlib.sha256(real.read_bytes()).hexdigest()
+                      if digest==r["sha256"]:matches.append({"package":x["package"],"relative_path":rel,"sha256":digest})
+              results.append({"loader_path":r["loader_path"],"measured_sha256":r["sha256"],"matches":matches})
+          (e/"measured-library-byte-comparison.json").write_text(json.dumps(results,indent=2))
+          summary={"exact_debian_packages":len(ids),"measured_loader_paths":len(rows),"byte_identical_paths":sum(bool(r["matches"]) for r in results),"packages_installed":0,"full_os_dependency_closure":False}
+          (e/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2))
+          assert summary["byte_identical_paths"]==13,results
+          PY
+          cp package/SHA256SUMS evidence/original-package-SHA256SUMS
+          cp package/exact-deb-identities.json evidence/
+          printf '%s\n' 'Independent runner extracted exact measured Debian packages without package installation or executing their code; actual shared library bytes compared to prior measured host. No full OS or runtime deployment claim.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual independent library payload proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-host-library-offline-proof
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
