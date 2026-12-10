@@ -1,0 +1,155 @@
+name: R43 native host shared library ownership and offline package preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r43-host-runtime-closure.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact original component inventory archives without execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          mkdir hydrated
+          while read -r release tag id file digest; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release" > release.json
+            jq -e --arg tag "$tag" --argjson id "$id" --arg file "$file" --arg sha "sha256:$digest" '.draft and .prerelease and .tag_name==$tag and any(.assets[];.id==$id and .name==$file and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$file"
+            echo "$digest  hydrated/$file" | sha256sum --strict --check
+          done <<'ASSETS'
+          477163408 r40-native-runtime-archive 861870199 native-runtime.tar.gz d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535
+          477233514 r41-security-runtime-archive 862045094 security-runtime.zip e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4
+          477234853 r41-evolution-runtime-archive 862050076 evolution-runtime.tar.gz 2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc
+          ASSETS
+      - name: Transfer exact verified original assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-host-runtime-inputs
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  audit:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Receive exact archived native security and evolution assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-host-runtime-inputs
+          path: hydrated
+      - name: Independently reverify locked archives and restore native files
+        run: |
+          set -euo pipefail
+          echo "d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  hydrated/native-runtime.tar.gz" | sha256sum --strict --check
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  hydrated/security-runtime.zip" | sha256sum --strict --check
+          echo "2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc  hydrated/evolution-runtime.tar.gz" | sha256sum --strict --check
+          mkdir -p native-package evolution-package security evidence/copyright evidence/elf
+          tar -xzf hydrated/native-runtime.tar.gz -C native-package --no-same-owner --no-same-permissions
+          (cd native-package/native; sha256sum --strict --check evidence/native-files.sha256)
+          tar -xzf hydrated/evolution-runtime.tar.gz -C evolution-package --no-same-owner --no-same-permissions
+          (cd evolution-package/runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          unzip -q hydrated/security-runtime.zip -d security
+          (cd security; sha256sum --strict --check SHA256SUMS)
+      - name: Inspect exact ELF executables native addons and actual loader resolution without running service code
+        run: |
+          set -euo pipefail
+          cp /etc/os-release evidence/os-release.txt
+          uname -m > evidence/architecture.txt
+          uname -r > evidence/kernel.txt
+          dpkg --print-architecture > evidence/dpkg-architecture.txt
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re,subprocess
+          p=pathlib.Path("evidence")
+          roots=[pathlib.Path("native-package/native"),pathlib.Path("evolution-package/runtime")]
+          files=[roots[0]/"bin"/x for x in ("node","gitea","authelia","restic")]+[roots[1]/"bin/node",pathlib.Path("security/nginx")]
+          for root in roots:
+              files.extend(x for x in root.rglob("*.node") if x.is_file() and not x.is_symlink())
+          assert all(x.is_file() and not x.is_symlink() for x in files[:6])
+          records=[];libs=set()
+          for f in sorted(set(files)):
+              if f.open("rb").read(4)!=b"\x7fELF":continue
+              data=f.read_bytes();sha=hashlib.sha256(data).hexdigest()
+              # readelf does not execute target code. ldd is used only for the already
+              # digest-verified upstream runtime assets, not arbitrary downloaded input.
+              hdr=subprocess.run(["readelf","-h","-l","-d",str(f)],capture_output=True,text=True,check=True)
+              log=subprocess.run(["ldd",str(f)],capture_output=True,text=True,timeout=15)
+              out=log.stdout+log.stderr
+              (p/"elf"/(sha+".readelf.txt")).write_text(hdr.stdout)
+              (p/"elf"/(sha+".ldd.txt")).write_text(out)
+              paths=[]
+              for line in out.splitlines():
+                  m=re.search(r"(?:=>\s*)?(/[^\s]+)\s+\(0x[0-9a-f]+\)",line)
+                  if m:paths.append(m[1]);libs.add(m[1])
+              records.append({"path":str(f),"sha256":sha,"loader_exit":log.returncode,"missing":any("not found" in l for l in out.splitlines()),"libraries":sorted(set(paths)),"static_or_nondynamic":"not a dynamic executable" in out or "statically linked" in out})
+          assert len(records)>=6
+          results=[]
+          for lib in sorted(libs):
+              f=pathlib.Path(lib);resolved=f.resolve()
+              owners=set()
+              for candidate in {str(f),str(resolved),str(f).removeprefix("/usr") if str(f).startswith("/usr/lib/") else str(f)}:
+                  r=subprocess.run(["dpkg-query","-S",candidate],capture_output=True,text=True)
+                  if r.returncode==0:
+                      for line in r.stdout.splitlines():
+                          if ": " in line:owners.update(line.split(": ",1)[0].split(", "))
+              row={"loader_path":lib,"realpath":str(resolved),"sha256":hashlib.sha256(resolved.read_bytes()).hexdigest(),"owners":sorted(owners),"packages":[]}
+              for owner in sorted(owners):
+                  r=subprocess.run(["dpkg-query","-W","-f=${Package}\t${Version}\t${Architecture}\n",owner],capture_output=True,text=True)
+                  if r.returncode!=0:continue
+                  name,version,arch=r.stdout.strip().split("\t")
+                  entry={"package":name,"version":version,"architecture":arch}
+                  notice=pathlib.Path("/usr/share/doc")/name/"copyright"
+                  if notice.is_file():
+                      b=notice.read_bytes();h=hashlib.sha256(b).hexdigest()
+                      (p/"copyright"/h).write_bytes(b);entry["copyright_sha256"]=h
+                  row["packages"].append(entry)
+              results.append(row)
+          (p/"actual-elf-dependencies.json").write_text(json.dumps(records,indent=2))
+          (p/"actual-host-library-ownership.json").write_text(json.dumps(results,indent=2))
+          unique=sorted({(x["package"],x["version"],x["architecture"]) for r in results for x in r["packages"]})
+          (p/"required-host-packages.tsv").write_text("".join("\t".join(x)+"\n" for x in unique))
+          summary={"elf_files":len(records),"missing_loader_dependencies":sum(x["missing"] for x in records),"unique_loader_paths":len(results),"unresolved_package_ownership":sum(not r["packages"] for r in results),"unique_host_package_versions":len(unique),"copyright_texts":len(list((p/"copyright").iterdir())),"full_host_os_closure":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2))
+          PY
+      - name: Check signed package cache availability for measured exact host package versions without installing
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          p=pathlib.Path("evidence")
+          out=[]
+          for line in (p/"required-host-packages.tsv").read_text().splitlines():
+              name,version,arch=line.split("\t")
+              q=subprocess.run(["apt-cache","show",name+":"+arch+"="+version],capture_output=True,text=True)
+              blocks=[]
+              for para in q.stdout.split("\n\n"):
+                  fields=dict(l.split(": ",1) for l in para.splitlines() if ": " in l and not l.startswith(" "))
+                  if fields.get("Package")==name and fields.get("Version")==version and fields.get("Architecture")==arch and fields.get("SHA256") and fields.get("Filename"):
+                      blocks.append({k:fields[k] for k in ("Package","Version","Architecture","Filename","SHA256")})
+              out.append({"name":name,"version":version,"architecture":arch,"matching_archive_metadata":blocks})
+          (p/"exact-host-package-availability.json").write_text(json.dumps(out,indent=2))
+          summary={"measured_versions":len(out),"exact_versions_with_archive_sha256":sum(bool(x["matching_archive_metadata"]) for x in out),"exact_versions_missing_archive_metadata":sum(not x["matching_archive_metadata"] for x in out),"packages_downloaded_or_installed":0}
+          (p/"archive-availability-summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2))
+          PY
+          printf '%s\n' 'Current Ubuntu hosted runner measurement for exact archived native executables and addon ELF files. Actual shared library hashes and owning package versions, installed copyright texts, local APT metadata availability only. Not a complete OS, kernel, Docker, systemd, toolchain or transitive package closure; no package download or installation; no claim exact historical host equivalence or final distribution clearance.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual native host library evidence and unresolved package identities
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r43-host-runtime-closure-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
