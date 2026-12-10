@@ -1,0 +1,172 @@
+name: R42 actual durable runtime inventory and missing notice audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r42-durable-supply-chain-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact original component inventory archives without execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          mkdir hydrated
+          while read -r release tag id file digest; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release" > release.json
+            jq -e --arg tag "$tag" --argjson id "$id" --arg file "$file" --arg sha "sha256:$digest" '.draft and .prerelease and .tag_name==$tag and any(.assets[];.id==$id and .name==$file and .digest==$sha and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "hydrated/$file"
+            echo "$digest  hydrated/$file" | sha256sum --strict --check
+          done <<'ASSETS'
+          477174753 r40-frozen-intelligence-runtime-archive 861913272 r38-runtime-metadata.zip 654307f4c63f4eac29b27ff3cbf73b855438ab053a5ca3dc521d43733fc85849
+          477163408 r40-native-runtime-archive 861870199 native-runtime.tar.gz d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535
+          477233514 r41-security-runtime-archive 862045094 security-runtime.zip e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4
+          477234853 r41-evolution-runtime-archive 862050076 evolution-runtime.tar.gz 2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc
+          ASSETS
+      - name: Transfer exact verified original assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-inventory-inputs
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  audit:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Receive exact durable inventory inputs on independent read-only runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-inventory-inputs
+          path: hydrated
+      - name: Retrieve exact successful candidate dependency graph and license
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-combine-errors-full-graph-evidence
+          run-id: 48632004352
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Reverify archived inputs and unpack only previously verified artifacts
+        run: |
+          set -euo pipefail
+          cat > inputs.sha256 <<'SHA'
+          654307f4c63f4eac29b27ff3cbf73b855438ab053a5ca3dc521d43733fc85849  r38-runtime-metadata.zip
+          d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  native-runtime.tar.gz
+          e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  security-runtime.zip
+          2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc  evolution-runtime.tar.gz
+          SHA
+          (cd hydrated; sha256sum --strict --check ../inputs.sha256)
+          mkdir -p metadata native-package evolution-package security evidence/notices
+          unzip -q hydrated/r38-runtime-metadata.zip -d metadata
+          unzip -q hydrated/security-runtime.zip -d security
+          (cd security; sha256sum --strict --check SHA256SUMS)
+          tar -xzf hydrated/native-runtime.tar.gz -C native-package --no-same-owner --no-same-permissions
+          (cd native-package/native; sha256sum --strict --check evidence/native-files.sha256)
+          tar -xzf hydrated/evolution-runtime.tar.gz -C evolution-package --no-same-owner --no-same-permissions
+          (cd evolution-package/runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          cp inputs.sha256 evidence/
+      - name: Inventory actual installed package entities and original notice bytes without executing package code
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,collections,hashlib,json,os,pathlib,re
+          out=pathlib.Path("evidence")
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          def save_notice(b):
+              h=digest(b); p=out/"notices"/h
+              if not p.exists():p.write_bytes(b)
+              assert p.read_bytes()==b
+              return h
+          def write(name,obj):(out/name).write_text(json.dumps(obj,indent=2,ensure_ascii=False))
+          installed=json.loads(pathlib.Path("metadata/installed-license-evidence.json").read_text())
+          assert installed["packageCount"]==len(installed["rows"]) and installed["packageCount"]>100
+          rows=[]
+          for r in installed["rows"]:
+              row={k:v for k,v in r.items() if k!="notices"}
+              row["component"]="AnythingLLM stable archive"
+              row["notices"]=[]
+              for n in r["notices"]:
+                  b=base64.b64decode(n["base64"],validate=True)
+                  assert len(b)==n["bytes"] and digest(b)==n["sha256"]
+                  row["notices"].append({"name":n["name"],"bytes":len(b),"sha256":save_notice(b)})
+              rows.append(row)
+          gaps=[dict(r,component="AnythingLLM stable archive") for r in installed["gaps"]]
+          notice=re.compile(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",re.I)
+          def scan(root,component):
+              for folder,dirs,files in os.walk(root,followlinks=False):
+                  p=pathlib.Path(folder); rel=p.relative_to(root); parts=rel.parts
+                  for d in list(dirs):
+                      q=p/d
+                      if q.is_symlink():
+                          if "node_modules" in q.relative_to(root).parts:gaps.append({"component":component,"path":str(q.relative_to(root)),"reason":"symlink-not-traversed"})
+                          dirs.remove(d)
+                  if "package.json" not in files:continue
+                  is_package=not parts or (len(parts)>=2 and parts[-2]=="node_modules") or (len(parts)>=3 and parts[-3]=="node_modules" and parts[-2].startswith("@"))
+                  if not is_package:
+                      # Workspace source packages outside node_modules are recorded separately rather than silently counted as dependencies.
+                      if "node_modules" in parts:continue
+                  try:
+                      f=p/"package.json"
+                      if f.is_symlink() or f.stat().st_size>4_000_000:raise ValueError("manifest symlink or too large")
+                      m=json.loads(f.read_text())
+                      row={"component":component,"path":str(rel),"scope":"installed-package-root" if is_package else "source-workspace-manifest","name":m.get("name"),"version":m.get("version"),"license":m.get("license"),"legacyLicenses":m.get("licenses"),"notices":[]}
+                      for n in sorted(files):
+                          if not notice.match(n):continue
+                          f=p/n
+                          if f.is_symlink() or f.stat().st_size>2_000_000:
+                              gaps.append({"component":component,"path":str(f.relative_to(root)),"reason":"notice-symlink-or-too-large"});continue
+                          b=f.read_bytes();row["notices"].append({"name":n,"bytes":len(b),"sha256":save_notice(b)})
+                      rows.append(row)
+                  except Exception as e:gaps.append({"component":component,"path":str(rel),"reason":str(e)[:200]})
+          scan(pathlib.Path("native-package/native/node-red"),"Node-RED native archive")
+          scan(pathlib.Path("evolution-package/runtime/tool"),"Renovate native archive")
+          summary={}
+          for component in sorted({r["component"] for r in rows}):
+              rr=[r for r in rows if r["component"]==component]
+              summary[component]={"entities":len(rr),"uniqueNameVersions":len({(r.get("name"),r.get("version")) for r in rr}),"missingDeclared":sum(not r.get("license") and not r.get("legacyLicenses") for r in rr),"missingRootNotices":sum(not r["notices"] for r in rr),"sourceWorkspaceManifests":sum(r.get("scope")=="source-workspace-manifest" for r in rr),"traversalGaps":sum(g["component"]==component for g in gaps)}
+              assert len(rr)>100
+          write("actual-package-entities.json",rows)
+          write("missing-notice-and-declaration.json",[r for r in rows if not r.get("license") or not r["notices"]])
+          write("traversal-gaps.json",gaps)
+          e=pathlib.Path("candidate/r41-evidence")
+          change=json.loads((e/"actual-graph-diff.json").read_text())
+          assert change==[{"path":["@mintplex-labs/bree","combine-errors"],"before":"3.0.3","after":"3.0.4"}]
+          b=(e/"License.md").read_bytes()
+          assert digest(b)=="6ff58ad508cf3a7fe1b469cfbf47e21d4757a33f8578833cd3b36c34c08b2ede"
+          h=save_notice(b)
+          write("separate-successful-candidate.json",{"graphChange":change,"candidateNoticeSha256":h,"notMergedIntoStableArchive":True})
+          sbom=pathlib.Path("metadata/native-npm-spdx-exit.txt").read_text().strip()
+          assert sbom.isdecimal()
+          summary["stable-intelligence-native-spdx-exit"]=int(sbom)
+          summary["distinctNoticeBytes"]=len(list((out/"notices").iterdir()))
+          summary["completeCompliance"]=False
+          write("summary.json",summary)
+          print(json.dumps(summary,indent=2,ensure_ascii=False))
+          PY
+          cp native-package/native/evidence/*-ldd.txt evidence/ 2>/dev/null || true
+          cp evolution-package/runtime/evidence/node-host-libraries.txt evidence/
+          cp security/nginx-host-libraries.txt security/nginx-copyright.txt security/nginx-common-copyright.txt security/publisher-image-refs.txt evidence/
+          find native-package/native/evidence -type f -print | sort > evidence/native-provenance-file-list.txt
+          find native-package/native/evidence -type f -name '*go-build-info*' -exec cp {} evidence/ \;
+          printf '%s\n' 'Inventory of actual archived package manifests and root notices, not authorization or full distribution clearance. Scope: stable AnythingLLM installed scan, packaged Node-RED and Renovate files, separately successful combine-errors candidate, native shared-library evidence. Workspace manifests and symlink gaps explicitly distinguished. Envoy/OPA/llama OS and all transitive binary and model licensing, vulnerabilities, complete host dependency closure and notice obligations remain open.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual cross-component inventory and exact original notice bytes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r42-durable-supply-chain-inventory-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
