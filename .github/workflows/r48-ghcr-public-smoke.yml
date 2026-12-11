@@ -37,18 +37,12 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx build --platform linux/amd64 --push --tag "$image" context
           docker logout ghcr.io
-      - name: Set the package visibility to public using the authorized package API
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api --method PATCH "user/packages/container/lysle-r48-smoke/visibility" -f visibility=public
       - name: Verify anonymous pull and byte-identical content
         run: |
           set -euo pipefail
           image="ghcr.io/zwd17839676938-cpu/lysle-r48-smoke:$GITHUB_SHA"
           docker pull "$image"
-          cid="$(docker create "$image")"
+          cid="$(docker create --entrypoint /probe.txt "$image")"
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           docker cp "$cid:/probe.txt" "$RUNNER_TEMP/probe-received.txt"
           grep -Fx "Lysle R48 GHCR public access probe" "$RUNNER_TEMP/probe-received.txt"
