@@ -1,4 +1,4 @@
-name: R48 public GHCR write and anonymous pull smoke test
+name: R48 GHCR public package visibility and anonymous pull probe
 on:
   workflow_dispatch:
   push:
@@ -12,13 +12,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Verify public repository metadata
+      - name: Verify public repository
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY" --jq 'select(.visibility=="public" and .archived==false) | .full_name'
-      - name: Build a non-sensitive minimal OCI probe image
+        run: gh api "repos/$GITHUB_REPOSITORY" --jq 'select(.visibility=="public" and .archived==false) | .full_name'
+      - name: Build minimal non-sensitive OCI image
         run: |
           set -euo pipefail
           mkdir context
@@ -27,10 +25,10 @@ jobs:
           FROM scratch
           COPY probe.txt /probe.txt
           LABEL org.opencontainers.image.source="https://github.com/zwd17839676938-cpu/Lysle-Engineering"
-          LABEL org.opencontainers.image.description="Lysle R48 public GHCR access smoke test; contains no runtime assets or credentials"
+          LABEL org.opencontainers.image.description="Lysle R48 public GHCR access probe; no system assets or credentials"
           EOF
           docker buildx version
-      - name: Publish tiny package using the repository-scoped GITHUB_TOKEN
+      - name: Publish package with repository-scoped GITHUB_TOKEN
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -39,8 +37,13 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx build --platform linux/amd64 --push --tag "$image" context
           docker logout ghcr.io
-          printf '%s\n' "$image" > "$RUNNER_TEMP/lysle-r48-image-ref.txt"
-      - name: Verify anonymous public pull and exact image content
+      - name: Set the package visibility to public using the authorized package API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "user/packages/container/lysle-r48-smoke/visibility" -f visibility=public
+      - name: Verify anonymous pull and byte-identical content
         run: |
           set -euo pipefail
           image="ghcr.io/zwd17839676938-cpu/lysle-r48-smoke:$GITHUB_SHA"
