@@ -12,6 +12,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - name: Prepare disposable hosted runner storage using previously verified cleanup
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          df -PB1 .
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          docker builder prune -af
+          docker image prune -af
+          df -PB1 .
       - name: Receive exact R44 successfully independently installed merged image package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -29,6 +40,8 @@ jobs:
           root="$(docker info --format '{{.DockerRootDir}}')"
           required="$(awk '{s+=$2} END {printf "%.0f",s*2+4294967296}' merged/export-image-sizes.txt)"
           available="$(df -PB1 "$root" | awk 'NR==2 {print $4}')"
+          mkdir -p evidence
+          printf 'required=%s available=%s\n' "$required" "$available" | tee evidence/load-budget.txt
           test "$available" -ge "$required"
           cat merged/intelligence-images.tar.gz.part-* | gzip -dc | docker load
           mkdir -p evidence
