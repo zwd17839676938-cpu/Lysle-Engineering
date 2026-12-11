@@ -1,0 +1,42 @@
+name: R45 inspect actual offline vulnerability scanner failure
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r45-osv-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact actual failed scan evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-offline-vulnerability-review-evidence
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: failed
+      - name: Verify and display actual scanner exit and stderr
+        run: |
+          set -euo pipefail
+          (cd failed; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence
+          cp failed/osv-exit.txt failed/osv-stderr.txt failed/scanner-version.txt evidence/
+          printf 'Actual scanner exit: '; cat evidence/osv-exit.txt
+          python3 - <<'PY'
+          import pathlib,re
+          p=pathlib.Path("evidence/osv-stderr.txt")
+          for l in p.read_text(errors="replace").splitlines():
+              if not re.search(r"(?i)(authorization|password|credential|secret|token)",l):print(l[:1800])
+          PY
+          (cd evidence; sha256sum *.txt > SHA256SUMS)
+      - name: Preserve exact diagnostics
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r45-osv-diagnostic-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
