@@ -28,22 +28,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/r48-audit"
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r48-audit:/out" -w /repo "$image" git --log-opts='--all' --redact=100 --report-format=json --report-path=/out/git-history.json --exit-code=0 .
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r48-audit:/out" "$image" dir --redact=100 --report-format=json --report-path=/out/current-tree.json --exit-code=0 /repo
-          python3 - <<'PY'
-          import json,pathlib
-          root=pathlib.Path(__import__("os").environ["RUNNER_TEMP"])/"r48-audit"
-          for name in ("git-history.json","current-tree.json"):
-              rows=json.loads((root/name).read_text())
-              print(json.dumps({"scan":name,"findings":len(rows),"items":[{"file":x.get("File"),"commit":(x.get("Commit") or "")[:12],"rule":x.get("RuleID"),"line":x.get("StartLine")} for x in rows[:100]]},ensure_ascii=False))
-          PY
-      - name: Download every retained Actions run log without exposing log content
+      - name: Download every available historical Actions run log without exposing content
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/r48-audit/actions-logs"
           python3 - <<'PY'
-          import io,json,os,pathlib,re,time,urllib.error,urllib.request,zipfile,hashlib
-          repo=os.environ["GITHUB_REPOSITORY"];token=os.environ["GH_TOKEN"]
+          import io,json,os,pathlib,time,urllib.error,urllib.request,zipfile,hashlib
+          repo=os.environ["GITHUB_REPOSITORY"];token=os.environ["GH_TOKEN"];current=int(os.environ["GITHUB_RUN_ID"])
           root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r48-audit"/"actions-logs"
           headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Lysle-R48-public-exposure-audit"}
           def get(url,limit):
@@ -67,26 +60,28 @@ jobs:
               if len(runs)>=payload.get("total_count",0) or not payload.get("workflow_runs"):break
               page+=1
               if page>20:raise RuntimeError("unexpected run pagination")
-          total=0;files=0;missing=[];failures=[]
+          total=0;files=0;missing=[];no_jobs=[];skipped_current=0;not_completed=[]
           for run in runs:
               rid=run["id"]
+              if rid==current:skipped_current+=1;continue
+              if run.get("status")!="completed":not_completed.append(rid);continue
               try:data=get(f"https://api.github.com/repos/{repo}/actions/runs/{rid}/logs",300_000_000)
               except urllib.error.HTTPError as e:
+                  if e.code==404:
+                      jobs=json.loads(get(f"https://api.github.com/repos/{repo}/actions/runs/{rid}/jobs?per_page=100",20_000_000))
+                      if not jobs.get("jobs"):no_jobs.append(rid);continue
                   missing.append({"run":rid,"status":e.code});continue
-              try:z=zipfile.ZipFile(io.BytesIO(data))
-              except Exception:
-                  failures.append({"run":rid,"reason":"invalid log archive"});continue
+              z=zipfile.ZipFile(io.BytesIO(data))
               for info in z.infolist():
                   if info.is_dir() or not info.filename.lower().endswith(".txt"):continue
                   if info.file_size>100_000_000 or total+info.file_size>2_000_000_000:
-                      failures.append({"run":rid,"reason":"bounded log scan size exceeded"});continue
+                      raise RuntimeError("bounded log scan size exceeded")
                   raw=z.read(info);total+=len(raw);files+=1
                   safe=hashlib.sha256((str(rid)+info.filename).encode()).hexdigest()+".txt"
                   (root/safe).write_bytes(raw)
-          result={"workflow_runs":len(runs),"log_files":files,"uncompressed_bytes":total,"unavailable_runs":missing,"scan_failures":failures}
-          (root.parent/"log-coverage.json").write_text(json.dumps(result,indent=2))
-          print(json.dumps(result))
-          if missing or failures or files==0:raise SystemExit("Historical Actions log coverage incomplete; no clean result may be declared.")
+          result={"workflow_runs":len(runs),"current_run_skipped_until_completion":skipped_current,"completed_no_job_runs_without_logs":no_jobs,"not_completed_runs":not_completed,"log_files":files,"uncompressed_bytes":total,"unavailable_runs":missing}
+          (root.parent/"log-coverage.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          if missing or not_completed or files==0:raise SystemExit("Historical Actions log coverage incomplete; no clean result may be declared.")
           PY
       - name: Scan all downloaded historical Actions logs with redacted output
         run: |
@@ -97,21 +92,20 @@ jobs:
         if: always()
         run: |
           python3 - <<'PY'
-          import json,pathlib,os,sys
+          import json,pathlib,os,collections
           root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r48-audit"
           names=("git-history.json","current-tree.json","actions-logs.json")
           summary=[]
           for name in names:
               p=root/name
               if not p.exists():summary.append({"scan":name,"status":"not_completed"});continue
-              rows=json.loads(p.read_text())
-              summary.append({"scan":name,"status":"completed","findings":len(rows),"items":[{"file":x.get("File"),"commit":(x.get("Commit") or "")[:12],"rule":x.get("RuleID"),"line":x.get("StartLine")} for x in rows[:100]]})
+              rows=json.loads(p.read_text());by_rule=collections.Counter(x.get("RuleID","unknown") for x in rows);by_file=collections.Counter(x.get("File","unknown") for x in rows)
+              summary.append({"scan":name,"status":"completed","findings":len(rows),"rule_counts":dict(sorted(by_rule.items())),"files":[{"file":k,"findings":v} for k,v in by_file.most_common(200)],"items":[{"file":x.get("File"),"commit":(x.get("Commit") or "")[:12],"rule":x.get("RuleID"),"line":x.get("StartLine")} for x in rows[:300]]})
           coverage=root/"log-coverage.json"
           if coverage.exists():summary.append({"scan":"historical-actions-log-coverage","coverage":json.loads(coverage.read_text())})
-          text=json.dumps(summary,ensure_ascii=False,indent=2)
-          print(text)
-          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:f.write("## R48 public exposure audit (sanitized)\n\n\x60\x60\x60json\n"+text+"\n\x60\x60\x60\n")
-          incomplete=any(x.get("status")!="completed" for x in summary if "scan" in x and x["scan"] in names)
+          report=json.dumps(summary,ensure_ascii=False,indent=2);print(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:f.write("## R48 public exposure audit (sanitized)\n\n\x60\x60\x60json\n"+report+"\n\x60\x60\x60\n")
+          incomplete=any(x.get("status")!="completed" for x in summary if x.get("scan") in names)
           findings=sum(x.get("findings",0) for x in summary)
           if incomplete or findings:raise SystemExit("Public exposure audit requires review; no clean clearance granted.")
           PY
