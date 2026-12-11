@@ -1,0 +1,88 @@
+name: R46 actual Go binary module source and license inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r46-go-module-license-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOSUMDB: sum.golang.org
+      GOPROXY: https://proxy.golang.org
+      GOTOOLCHAIN: local
+      GOWORK: off
+    steps:
+      - name: Receive exact actual original Go build dependency identities
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-offline-vulnerability-review-evidence
+          run-id: 48682552667
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Set up fixed previously verified upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Match original actual Go build module checksums and publisher root license bytes without code execution
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence/notices scratch
+          go version | tee evidence/go-version.txt
+          python3 - <<'PY'
+          import json,hashlib,pathlib,re,subprocess,collections,concurrent.futures
+          p=pathlib.Path("evidence").resolve()
+          inputs=json.loads(pathlib.Path("prior/actual-go-identity-evidence.json").read_text())
+          groups=collections.defaultdict(list)
+          for r in inputs:groups[(r["effective_name"],r["effective_version"])].append(r)
+          assert len(groups)>200
+          def work(k,rows):
+              n,v=k;out={"name":n,"version":v,"components":sorted({r["binary_build_info"] for r in rows}),"status":"unresolved"}
+              sums=set()
+              for r in rows:
+                  x=r["original"]
+                  if x.get("replacement"):
+                      z=x["replacement"]
+                      if len(z)>2 and z[2].startswith("h1:"):sums.add(z[2])
+                  elif x.get("sum") and x["sum"].startswith("h1:"):sums.add(x["sum"])
+              out["actual_build_sums"]=sorted(sums)
+              try:
+                  assert re.fullmatch(r"[A-Za-z0-9._~+/-]+",n) and re.fullmatch(r"v[0-9][A-Za-z0-9.+-]*",v)
+                  assert len(sums)==1,"No unique actual binary module checksum"
+                  proc=subprocess.run(["go","mod","download","-json",n+"@"+v],cwd="scratch",capture_output=True,text=True,timeout=100)
+                  raw=json.loads(proc.stdout)
+                  assert proc.returncode==0 and not raw.get("Error") and raw["Path"]==n and raw["Version"]==v
+                  assert raw["Sum"] in sums and raw["GoModSum"].startswith("h1:")
+                  root=pathlib.Path(raw["Dir"])
+                  notices=[]
+                  for f in sorted(root.iterdir()):
+                      if not f.is_file() or f.is_symlink() or f.stat().st_size>2_000_000:continue
+                      if not re.match(r"^(licen[cs]e|copying|notice|copyright|third[-_ ]?party[-_ ]?notices?)([._-].*)?$",f.name,re.I):continue
+                      b=f.read_bytes();h=hashlib.sha256(b).hexdigest();(p/"notices"/h).write_bytes(b)
+                      notices.append({"path":f.name,"sha256":h,"bytes":len(b)})
+                  out.update(module_sum=raw["Sum"],go_mod_sum=raw["GoModSum"],module_zip_sha256=hashlib.sha256(pathlib.Path(raw["Zip"]).read_bytes()).hexdigest(),notices=notices,status="exact-build-sum-notice-present" if notices else "exact-build-sum-no-root-notice")
+              except Exception as e:out["reason"]=str(e)[:250]
+              return out
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:rows=list(ex.map(lambda item:work(*item),sorted(groups.items())))
+          counts=collections.Counter(r["status"] for r in rows)
+          out={"actual_unique_module_identities":len(rows),"actual_module_occurrences":len(inputs),"statuses":dict(counts),"distinct_original_notice_bytes":len(list((p/"notices").iterdir())),"full_distribution_compliance":False}
+          (p/"summary.json").write_text(json.dumps(out,indent=2));(p/"module-license-records.json").write_text(json.dumps(rows,indent=2));print(json.dumps(out,indent=2))
+          for r in rows:
+              if r["status"]!="exact-build-sum-notice-present":print(json.dumps({k:r.get(k) for k in ("name","version","status","reason")}))
+          PY
+          printf '%s\n' 'Exact prior native compiled Go module versions and h1 build sums, public Go proxy with Go checksum database enabled, publisher source module zip and root notice identities. Missing sums or files explicit. No module execution or package changes; not complete source offer, transitive C libraries, toolchain or distribution clearance.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual Go source identity and license bytes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r46-go-module-license-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
