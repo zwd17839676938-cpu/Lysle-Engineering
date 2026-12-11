@@ -1,0 +1,41 @@
+name: R48 public Actions artifact storage smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r48-public-storage-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Confirm repository is public and not archived
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY" --jq 'select(.visibility=="public" and .archived==false) | .full_name'
+      - name: Create minimal non-sensitive storage probe
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r48-probe"
+          printf 'Lysle R48 public Actions storage probe\nrun=%s\ncommit=%s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" > "$RUNNER_TEMP/r48-probe/probe.txt"
+          sha256sum "$RUNNER_TEMP/r48-probe/probe.txt"
+      - name: Upload one tiny one-day artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r48-public-storage-smoke
+          path: ${{ runner.temp }}/r48-probe/probe.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify artifact is visible through the Actions API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          size="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name=="r48-public-storage-smoke" and .expired==false)] | if length==1 then .[0].size_in_bytes else error("smoke artifact missing or duplicated") end')"
+          test "$size" -gt 0
+          printf 'Public Actions artifact upload and read-back succeeded; size=%s bytes; retention=1 day.\n' "$size"
