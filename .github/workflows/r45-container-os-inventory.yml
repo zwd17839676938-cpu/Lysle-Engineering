@@ -1,0 +1,152 @@
+name: R45 exact installed container base OS package inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r45-container-os-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hydrate:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read existing private exact security archive without any repository write
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          gh api "repos/$GITHUB_REPOSITORY/releases/477233514" > release.json
+          jq -e '.draft and .prerelease and .tag_name=="r41-security-runtime-archive" and any(.assets[];.id==862045094 and .name=="security-runtime.zip" and .digest=="sha256:e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4" and .state=="uploaded")' release.json
+          mkdir hydrated
+          curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/862045094" -o hydrated/security-runtime.zip
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  hydrated/security-runtime.zip" | sha256sum --strict --check
+      - name: Transfer exact existing security image archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r45-existing-security-input
+          path: hydrated/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  audit:
+    needs: hydrate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Prepare disposable hosted runner storage
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          docker builder prune -af
+          docker image prune -af
+          df -PB1 .
+      - name: Receive exact successful merged intelligence image package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-merged-intelligence-image-package
+          run-id: 48653844523
+          github-token: ${{ github.token }}
+          path: merged
+      - name: Receive existing exact security package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-existing-security-input
+          path: hydrated
+      - name: Independently reverify archived bytes and load exact four images without pull or build
+        run: |
+          set -euo pipefail
+          (cd merged; sha256sum --strict --check SHA256SUMS)
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  hydrated/security-runtime.zip" | sha256sum --strict --check
+          mkdir -p security evidence
+          unzip -q hydrated/security-runtime.zip -d security
+          (cd security; sha256sum --strict --check SHA256SUMS)
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          required="$(awk '{s+=$2} END {printf "%.0f",s*2+6442450944}' merged/export-image-sizes.txt)"
+          available="$(df -PB1 "$root" | awk 'NR==2 {print $4}')"
+          printf 'required=%s available=%s\n' "$required" "$available" | tee evidence/load-budget.txt
+          test "$available" -ge "$required"
+          cat merged/intelligence-images.tar.gz.part-* | gzip -dc | docker load
+          gzip -dc security/security-images.tar.gz | docker load
+          for image in lysle-r44/anything-llm:merged-candidate lysle-r38/llama-server:frozen-candidate; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > evidence/intelligence-image-identities.txt
+          cmp merged/image-identities.txt evidence/intelligence-image-identities.txt
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > evidence/security-image-identities.txt
+          cmp security/image-identities.txt evidence/security-image-identities.txt
+          rm merged/intelligence-images.tar.gz.part-* security/security-images.tar.gz
+      - name: Read installed OS release and package databases from stopped image containers without starting target code
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/raw
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,collections
+          p=pathlib.Path("evidence");allrows=[];summary=[]
+          images={"anythingllm":"lysle-r44/anything-llm:merged-candidate","llama":"lysle-r38/llama-server:frozen-candidate","envoy":"lysle-r41/envoy:offline","opa":"lysle-r41/opa:offline"}
+          for key,image in images.items():
+              d=p/"raw"/key;d.mkdir()
+              cid=subprocess.check_output(["docker","create","--pull=never","--network","none","--entrypoint","/bin/false",image],text=True).strip()
+              try:
+                  state=json.loads(subprocess.check_output(["docker","inspect",cid]))[0]["State"]
+                  assert not state["Running"] and state["Status"]=="created"
+                  copied={}
+                  for src,target in [("/etc/os-release","os-release"),("/usr/lib/os-release","usr-lib-os-release"),("/var/lib/dpkg/status","dpkg-status"),("/lib/apk/db/installed","apk-installed")]:
+                      q=d/target
+                      r=subprocess.run(["docker","cp","-L",cid+":"+src,str(q)],capture_output=True,text=True)
+                      copied[src]=r.returncode==0
+                      if r.returncode==0:assert q.is_file()
+                      elif q.exists():raise RuntimeError("Unexpected partial file "+str(q))
+                  state=json.loads(subprocess.check_output(["docker","inspect",cid]))[0]["State"]
+                  assert not state["Running"] and state["Status"]=="created"
+              finally:subprocess.run(["docker","rm","-v",cid],check=True,capture_output=True)
+              release={}
+              for f in (d/"os-release",d/"usr-lib-os-release"):
+                  if f.is_file():
+                      for line in f.read_text(errors="replace").splitlines():
+                          k,sep,v=line.partition("=")
+                          if sep:release[k]=v.strip().strip('"')
+                      break
+              rows=[]
+              if (d/"dpkg-status").is_file():
+                  for para in (d/"dpkg-status").read_text(errors="replace").split("\n\n"):
+                      fields=dict(l.split(": ",1) for l in para.splitlines() if ": " in l and not l.startswith((" ","\t")))
+                      if fields.get("Status")!="install ok installed":continue
+                      n=fields["Package"];v=fields["Version"];src=fields.get("Source",n)
+                      m=re.fullmatch(r"([^\s]+)(?: \(([^)]+)\))?",src)
+                      assert m,(n,src)
+                      rows.append({"image":key,"format":"dpkg","binary_name":n,"binary_version":v,"architecture":fields.get("Architecture"),"source_name":m[1],"source_version":m[2] or v,"distro":release.get("ID"),"distro_version":release.get("VERSION_ID")})
+              if (d/"apk-installed").is_file():
+                  for para in (d/"apk-installed").read_text(errors="replace").split("\n\n"):
+                      fields=dict(l.split(":",1) for l in para.splitlines() if ":" in l)
+                      if not fields.get("P") or not fields.get("V"):continue
+                      rows.append({"image":key,"format":"apk","binary_name":fields["P"],"binary_version":fields["V"],"architecture":fields.get("A"),"source_name":fields.get("o") or fields["P"],"source_version":fields["V"],"distro":release.get("ID"),"distro_version":release.get("VERSION_ID")})
+              allrows.extend(rows)
+              item={"image":key,"image_ref":image,"release":{k:release.get(k) for k in ("ID","VERSION_ID","VERSION_CODENAME","PRETTY_NAME")},"readable_database_paths":copied,"actual_os_package_records":len(rows),"no_recognized_package_database":not (copied["/var/lib/dpkg/status"] or copied["/lib/apk/db/installed"]),"target_started":False}
+              summary.append(item)
+          (p/"actual-os-package-records.json").write_text(json.dumps(allrows,indent=2))
+          (p/"image-os-inventory.json").write_text(json.dumps(summary,indent=2))
+          out={"images":len(summary),"actual_package_records":len(allrows),"unique_source_identities":len({(r["distro"],r["distro_version"],r["source_name"],r["source_version"]) for r in allrows}),"images_without_recognized_db":sum(x["no_recognized_package_database"] for x in summary),"full_os_vulnerability_review":False}
+          (p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
+          for r in summary:print(json.dumps(r))
+          assert len(allrows)>0
+          PY
+          printf '%s\n' 'Exact four independently verified image identities. Stopped container filesystem inspection only; native installed dpkg/APK records and OS release. Missing database is an explicit coverage gap, not proof of no libraries or no vulnerabilities. No target code executed, no pull or rebuild, no production data. Source identity and distro advisory matching still required.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual installed base package inventory and exact image identities
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r45-container-os-inventory-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
