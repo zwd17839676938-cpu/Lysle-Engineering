@@ -1,0 +1,120 @@
+name: R48 public exposure audit - full Git history and Actions logs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r48-public-exposure-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout every reachable commit and ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pull digest-pinned Gitleaks scanner
+        run: |
+          set -euo pipefail
+          docker pull ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+      - name: Scan complete reachable Git history and current tracked tree
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          mkdir -p "$RUNNER_TEMP/r48-audit"
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r48-audit:/out" -w /repo "$image" git --log-opts='--all' --redact=100 --report-format=json --report-path=/out/git-history.json --exit-code=0 .
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r48-audit:/out" "$image" dir --redact=100 --report-format=json --report-path=/out/current-tree.json --exit-code=0 /repo
+          python3 - <<'PY'
+          import json,pathlib
+          root=pathlib.Path(__import__("os").environ["RUNNER_TEMP"])/"r48-audit"
+          for name in ("git-history.json","current-tree.json"):
+              rows=json.loads((root/name).read_text())
+              print(json.dumps({"scan":name,"findings":len(rows),"items":[{"file":x.get("File"),"commit":(x.get("Commit") or "")[:12],"rule":x.get("RuleID"),"line":x.get("StartLine")} for x in rows[:100]]},ensure_ascii=False))
+          PY
+      - name: Download every retained Actions run log without exposing log content
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r48-audit/actions-logs"
+          python3 - <<'PY'
+          import io,json,os,pathlib,re,time,urllib.error,urllib.request,zipfile,hashlib
+          repo=os.environ["GITHUB_REPOSITORY"];token=os.environ["GH_TOKEN"]
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r48-audit"/"actions-logs"
+          headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Lysle-R48-public-exposure-audit"}
+          def get(url,limit):
+              req=urllib.request.Request(url,headers=headers)
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(req,timeout=90) as response:
+                          data=response.read(limit+1)
+                          if len(data)>limit:raise RuntimeError("response exceeded bounded scan size")
+                          return data
+                  except urllib.error.HTTPError as e:
+                      if e.code in (404,410):raise
+                      if e.code==403 and "rate limit" in e.read(2048).decode("utf-8","ignore").lower() and attempt<3:
+                          time.sleep(2**(attempt+1));continue
+                      raise
+              raise RuntimeError("GitHub API retry budget exhausted")
+          runs=[];page=1
+          while True:
+              payload=json.loads(get(f"https://api.github.com/repos/{repo}/actions/runs?per_page=100&page={page}",20_000_000))
+              runs.extend(payload.get("workflow_runs",[]))
+              if len(runs)>=payload.get("total_count",0) or not payload.get("workflow_runs"):break
+              page+=1
+              if page>20:raise RuntimeError("unexpected run pagination")
+          total=0;files=0;missing=[];failures=[]
+          for run in runs:
+              rid=run["id"]
+              try:data=get(f"https://api.github.com/repos/{repo}/actions/runs/{rid}/logs",300_000_000)
+              except urllib.error.HTTPError as e:
+                  missing.append({"run":rid,"status":e.code});continue
+              try:z=zipfile.ZipFile(io.BytesIO(data))
+              except Exception:
+                  failures.append({"run":rid,"reason":"invalid log archive"});continue
+              for info in z.infolist():
+                  if info.is_dir() or not info.filename.lower().endswith(".txt"):continue
+                  if info.file_size>100_000_000 or total+info.file_size>2_000_000_000:
+                      failures.append({"run":rid,"reason":"bounded log scan size exceeded"});continue
+                  raw=z.read(info);total+=len(raw);files+=1
+                  safe=hashlib.sha256((str(rid)+info.filename).encode()).hexdigest()+".txt"
+                  (root/safe).write_bytes(raw)
+          result={"workflow_runs":len(runs),"log_files":files,"uncompressed_bytes":total,"unavailable_runs":missing,"scan_failures":failures}
+          (root.parent/"log-coverage.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result))
+          if missing or failures or files==0:raise SystemExit("Historical Actions log coverage incomplete; no clean result may be declared.")
+          PY
+      - name: Scan all downloaded historical Actions logs with redacted output
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker run --rm -v "$RUNNER_TEMP/r48-audit:/out" "$image" dir --redact=100 --report-format=json --report-path=/out/actions-logs.json --exit-code=0 /out/actions-logs
+      - name: Publish sanitized audit summary and enforce zero unclassified findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,pathlib,os,sys
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r48-audit"
+          names=("git-history.json","current-tree.json","actions-logs.json")
+          summary=[]
+          for name in names:
+              p=root/name
+              if not p.exists():summary.append({"scan":name,"status":"not_completed"});continue
+              rows=json.loads(p.read_text())
+              summary.append({"scan":name,"status":"completed","findings":len(rows),"items":[{"file":x.get("File"),"commit":(x.get("Commit") or "")[:12],"rule":x.get("RuleID"),"line":x.get("StartLine")} for x in rows[:100]]})
+          coverage=root/"log-coverage.json"
+          if coverage.exists():summary.append({"scan":"historical-actions-log-coverage","coverage":json.loads(coverage.read_text())})
+          text=json.dumps(summary,ensure_ascii=False,indent=2)
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:f.write("## R48 public exposure audit (sanitized)\n\n\x60\x60\x60json\n"+text+"\n\x60\x60\x60\n")
+          incomplete=any(x.get("status")!="completed" for x in summary if "scan" in x and x["scan"] in names)
+          findings=sum(x.get("findings",0) for x in summary)
+          if incomplete or findings:raise SystemExit("Public exposure audit requires review; no clean clearance granted.")
+          PY
+      - name: Remove all transient secret scan reports and downloaded logs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/r48-audit"
