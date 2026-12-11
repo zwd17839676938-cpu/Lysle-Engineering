@@ -1,0 +1,140 @@
+name: R45 current merged publisher notice recovery and obligations evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r45-current-publisher-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact current installed license delta
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-merged-license-delta-evidence
+          run-id: 48682151016
+          github-token: ${{ github.token }}
+          path: delta
+      - name: Receive exact successful merged application source and lock proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Verify actual remaining records and search only the current exact frozen publisher archives
+        run: |
+          set -euo pipefail
+          (cd delta; sha256sum --strict --check SHA256SUMS)
+          (cd proof/r41-chroma-evidence; sha256sum --strict --check SHA256SUMS)
+          jq -e '.actual_locations==1018 and .actual_unique_identities==904 and .remaining_declaration_or_notice_records==36 and (.complete_distribution_compliance|not)' delta/summary.json
+          mkdir -p evidence/notices downloads
+          python3 - <<'PY'
+          import base64,collections,csv,hashlib,json,pathlib,re,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("evidence");d=pathlib.Path("downloads")
+          rows=json.loads(pathlib.Path("delta/remaining-evidence-gaps.json").read_text())
+          assert len(rows)==36
+          groups=collections.defaultdict(list)
+          for r in rows:groups[(r["name"],r["version"])].append(r)
+          lock=pathlib.Path("proof/r41-chroma-evidence/after-yarn.lock").read_text()
+          index=collections.defaultdict(set)
+          for block in re.split(r"\n(?=[^\s#])",lock):
+              lines=block.splitlines()
+              if not lines or not lines[0].endswith(":"):continue
+              v=re.search(r'^  version "([^"]+)"$',block,re.M)
+              u=re.search(r'^  resolved "([^"]+)"$',block,re.M)
+              z=re.search(r'^  integrity (\S+)$',block,re.M)
+              if not (v and u and z):continue
+              for s in next(csv.reader([lines[0][:-1]],skipinitialspace=True)):
+                  m=re.match(r"^(@[^/@]+/[^@]+|[^@]+)@",s)
+                  if m:
+                      index[(m[1],v[1])].add((u[1].split("#")[0],z[1]))
+                      a=re.fullmatch(r"npm:(@[^/@]+/[^@]+|[^@]+)@.+",s[m.end():])
+                      if a:index[(a[1],v[1])].add((u[1].split("#")[0],z[1]))
+          notice=re.compile(r"^(licen[cs]e|copying|notice|copyright|third[-_ ]?party[-_ ]?(?:notice|license)s?)([._-].*)?$",re.I)
+          readme=re.compile(r"^readme([._-].*)?$",re.I)
+          decl=re.compile(rb"(?im)^(?:#{1,6}\s*)?(?:licen[cs]e|copyright)(?:\s*[:\-].*|\s*)$|Permission is hereby granted|Licensed under the Apache License")
+          def validurl(url):
+              u=urllib.parse.urlsplit(url)
+              return u.scheme=="https" and u.hostname in {"registry.npmjs.org","registry.yarnpkg.com"} and not u.username and not u.password and not u.query and not u.fragment and u.path.endswith(".tgz")
+          def save(raw):
+              h=hashlib.sha256(raw).hexdigest();f=p/"notices"/h
+              if not f.exists():f.write_bytes(raw)
+              assert f.read_bytes()==raw
+              return h
+          results=[]
+          for i,(key,records) in enumerate(sorted(groups.items())):
+              name,version=key
+              row={"name":name,"version":version,"actual_locations":[r["path"] for r in records],"installed_license_declarations":[r["license"] for r in records],"prior_statuses":sorted({r["review_status"] for r in records})}
+              if name=="anything-llm-server" and version=="1.20.0":
+                  row["status"]="original-project-source-not-registry-package";results.append(row);continue
+              matches=index[key]
+              if len(matches)!=1:
+                  row.update(status="unresolved-current-lock-identity",lock_candidates=len(matches));results.append(row);continue
+              url,integrity=next(iter(matches))
+              if not validurl(url):
+                  row["status"]="unapproved-locked-url";results.append(row);continue
+              row.update(lock_url=url,lock_integrity=integrity)
+              file=d/(str(i)+".tgz")
+              try:
+                  algos=[]
+                  for token in integrity.split():
+                      alg,sep,val=token.partition("-")
+                      if sep and alg in {"sha512","sha384","sha256","sha1"}:
+                          algos.append((hashlib.new(alg),base64.b64decode(val,validate=True)))
+                  assert algos
+                  sha=hashlib.sha256();size=0
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f,file.open("wb") as out:
+                      assert validurl(f.geturl())
+                      while True:
+                          b=f.read(1024*1024)
+                          if not b:break
+                          size+=len(b);assert size<=256_000_000,"Compressed package exceeds 256 MB bound"
+                          sha.update(b);out.write(b)
+                          for h,_ in algos:h.update(b)
+                  assert any(h.digest()==expected for h,expected in algos),"Exact lock integrity mismatch"
+                  row.update(publisher_sha256=sha.hexdigest(),publisher_compressed_bytes=size)
+                  files=[];manifest=None;total=0
+                  with tarfile.open(file,mode="r:gz") as t:
+                      for m in t:
+                          if not m.isfile():continue
+                          q=pathlib.PurePosixPath(m.name)
+                          assert not q.is_absolute() and ".." not in q.parts and len(q.parts)>=2
+                          total+=m.size
+                          assert total<=1_000_000_000,"Expanded package exceeds 1 GB bound"
+                          rel="/".join(q.parts[1:]);base=q.name
+                          if rel=="package.json":
+                              assert m.size<=2_000_000
+                              manifest=json.loads(t.extractfile(m).read())
+                          elif m.size<=2_000_000 and (notice.match(base) or readme.match(base)):
+                              b=t.extractfile(m).read()
+                              if notice.match(base) or decl.search(b):files.append({"path":rel,"sha256":save(b),"bytes":len(b),"kind":"notice-candidate" if notice.match(base) else "readme-license-candidate"})
+                  assert manifest and manifest.get("name")==name and manifest.get("version")==version
+                  row.update(publisher_license=manifest.get("license"),publisher_legacy_licenses=manifest.get("licenses"),original_notice_candidates=files,expanded_bytes=total)
+                  # Review candidates are never automatic distribution clearance.
+                  row["status"]="publisher-verified-notice-candidate" if files else "publisher-verified-no-recognized-notice"
+              except Exception as e:row.update(status="publisher-review-unresolved",error=str(e)[:250])
+              finally:
+                  if file.exists():file.unlink()
+              results.append(row)
+          counts=collections.Counter(r["status"] for r in results)
+          summary={"original_records":len(rows),"current_groups":len(results),"statuses":dict(counts),"new_distinct_notice_candidates":len(list((p/"notices").iterdir())),"full_distribution_compliance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          (p/"current-publisher-review.json").write_text(json.dumps(results,indent=2))
+          print(json.dumps(summary,indent=2))
+          for r in results:print(json.dumps({k:r[k] for k in ("name","version","status","publisher_license","error") if k in r}))
+          PY
+          printf '%s\n' 'Current merged graph 36 declaration/notice records, exact frozen current publisher URLs and integrity. Sequential bounded download; only read archive manifests and candidate notice files, never execute or install. Upstream root package tracked separately. Original texts and declarations remain subject to exact license obligations and bundled binary source/notice review. No automatic clearance, no runtime changes.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual current publisher notice candidates and gaps
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r45-current-publisher-review-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
