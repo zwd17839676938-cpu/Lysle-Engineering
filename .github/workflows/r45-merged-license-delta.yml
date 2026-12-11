@@ -1,0 +1,145 @@
+name: R45 exact merged license inventory delta and distribution evidence staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r45-merged-license-delta.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive actual successful merged installed inventory and SPDX
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-merged-intelligence-image-package
+          run-id: 48653844523
+          github-token: ${{ github.token }}
+          path: merged
+      - name: Receive actual previous measured cross-component inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r42-durable-supply-chain-inventory-evidence
+          run-id: 48637007207
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact original publisher notice evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-frozen-publisher-notice-review-evidence
+          run-id: 48641675231
+          github-token: ${{ github.token }}
+          path: publisher
+      - name: Receive original large publisher notice followup
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-large-native-publisher-evidence
+          run-id: 48655138624
+          github-token: ${{ github.token }}
+          path: large
+      - name: Receive exact historical buffers author license and runtime identity evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-buffers-author-license-evidence
+          run-id: 48640976511
+          github-token: ${{ github.token }}
+          path: buffers
+      - name: Receive exact successful merged application source and lock proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Reverify exact inputs and stage byte-identical notices for current merged graph
+        run: |
+          set -euo pipefail
+          for d in merged prior publisher large buffers proof/r41-chroma-evidence; do (cd "$d"; sha256sum --strict --check SHA256SUMS); done
+          jq -e '.identical and .paths==2128 and (.voyageai|not)' merged/graph-verdict.json
+          jq -e '.nativePackages==904 and .actualInstalledNameVersions==904 and .missingInstalledNameVersions==[]' merged/spdx-coverage.json
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import json,hashlib,base64,pathlib,collections,re,csv
+          p=pathlib.Path("evidence")
+          def read(f):return json.loads(pathlib.Path(f).read_text())
+          def save(data,sha):
+              assert hashlib.sha256(data).hexdigest()==sha
+              q=p/"notices"/sha
+              if not q.exists():q.write_bytes(data)
+              assert q.read_bytes()==data
+              return sha
+          current=read("merged/installed-license-evidence.json")
+          assert len(current["rows"])==1018 and not current["gaps"]
+          stable=[r for r in read("prior/actual-package-entities.json") if r["component"]=="AnythingLLM stable archive"]
+          old={(r.get("name"),r.get("version")) for r in stable}
+          new={(r.get("name"),r.get("version")) for r in current["rows"]}
+          assert len(new)==904
+          assert not any(n=="voyageai" for n,v in new)
+          # Only transfer publisher notice evidence if exact current lock URL and integrity still agree.
+          lock=pathlib.Path("proof/r41-chroma-evidence/after-yarn.lock").read_text()
+          index=collections.defaultdict(set)
+          for block in re.split(r"\n(?=[^\s#])",lock):
+              lines=block.splitlines()
+              if not lines or not lines[0].endswith(":"):continue
+              v=re.search(r'^  version "([^"]+)"$',block,re.M)
+              u=re.search(r'^  resolved "([^"]+)"$',block,re.M)
+              z=re.search(r'^  integrity (\S+)$',block,re.M)
+              if not (v and u and z):continue
+              for selector in next(csv.reader([lines[0][:-1]],skipinitialspace=True)):
+                  m=re.match(r"^(@[^/@]+/[^@]+|[^@]+)@",selector)
+                  if m:
+                      index[(m[1],v[1])].add((u[1].split("#")[0],z[1]))
+                      a=re.fullmatch(r"npm:(@[^/@]+/[^@]+|[^@]+)@.+",selector[m.end():])
+                      if a:index[(a[1],v[1])].add((u[1].split("#")[0],z[1]))
+          candidates=collections.defaultdict(list)
+          for root in ("publisher","large"):
+              for r in read(root+"/publisher-review.json"):
+                  if r["component"]!="AnythingLLM stable archive" or r["status"]!="frozen-publisher-verified-notice-candidate":continue
+                  key=(r["name"],r["version"])
+                  pair=(r.get("lock_url"),r.get("lock_integrity"))
+                  if key not in new or index[key]!={pair}:continue
+                  for n in r["original_notice_candidates"]:
+                      h=n["sha256"]
+                      f=pathlib.Path(root)/"notices"/h
+                      save(f.read_bytes(),h)
+                      candidates[key].append({"source":root,"path":n["path"],"sha256":h,"kind":n["kind"],"exact_lock_identity":True})
+          rows=[]
+          for r in current["rows"]:
+              key=(r["name"],r["version"])
+              notices=[]
+              for n in r["notices"]:
+                  b=base64.b64decode(n["base64"],validate=True)
+                  assert len(b)==n["bytes"]
+                  notices.append({"path":n["name"],"sha256":save(b,n["sha256"]),"bytes":n["bytes"]})
+              row={"path":r["path"],"name":key[0],"version":key[1],"license":r.get("license"),"legacyLicenses":r.get("legacyLicenses"),"installed_notices":notices,"prior_exact_publisher_notice_candidates":candidates[key],"new_identity":key not in old}
+              if key==("buffers","0.1.1"):
+                  h="97423a03bc4476a98de2bf3fa7efff55b3f338da76a7b3cbf747b4dc6f52a056"
+                  b=pathlib.Path("buffers/historical-debian-copyright.txt").read_bytes()
+                  save(b,h)
+                  br=read("buffers/summary.json")
+                  assert br["runtime_bytes_identical"] and br["author_declared_license"]=="MIT/X11"
+                  row["historical_notice_candidate"]={"sha256":h,"author_commit":br["author_commit"],"current_installed_runtime_byte_recheck_required":True}
+              row["review_status"]="installed-notice-present" if notices else "exact-publisher-notice-candidate" if candidates[key] else "historical-notice-candidate" if row.get("historical_notice_candidate") else "missing-notice-evidence"
+              rows.append(row)
+          assert any(x["name"]=="combine-errors" and x["version"]=="3.0.4" and any(n["sha256"]=="6ff58ad508cf3a7fe1b469cfbf47e21d4757a33f8578833cd3b36c34c08b2ede" for n in x["installed_notices"]) for x in rows)
+          gaps=[r for r in rows if r["review_status"]=="missing-notice-evidence" or not r["license"] and not r["legacyLicenses"]]
+          summary={"actual_locations":len(rows),"actual_unique_identities":len(new),"added_name_versions":len(new-old),"removed_name_versions":len(old-new),"actual_missing_modern_declaration":sum(not r["license"] for r in rows),"actual_missing_root_notice":sum(not r["installed_notices"] for r in rows),"statuses":dict(collections.Counter(r["review_status"] for r in rows)),"distinct_original_notice_bytes":len(list((p/"notices").iterdir())),"remaining_declaration_or_notice_records":len(gaps),"complete_distribution_compliance":False}
+          for n,obj in [("summary.json",summary),("current-license-records.json",rows),("remaining-evidence-gaps.json",gaps),("identity-delta.json",{"added":[list(x) for x in sorted(new-old)],"removed":[list(x) for x in sorted(old-new)]})]:
+              (p/n).write_text(json.dumps(obj,indent=2))
+          print(json.dumps(summary,indent=2))
+          print("New or unresolved package identities:")
+          for r in sorted({(x["name"],x["version"],x["review_status"]) for x in gaps}):print(json.dumps(r))
+          PY
+          printf '%s\n' 'Current R44 merged installed inventory, not prior stable graph; exact original installed notice bytes and earlier publisher notice only with matching current frozen URL/integrity. Historical buffers candidate preserves author and Debian evidence but new actual installed byte comparison remains required. Notice presence is not legal clearance; obligations, source offer, attribution, other components and vulnerabilities remain open. No source or package mutation.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve current merged attribution evidence and remaining gaps
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r45-merged-license-delta-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
