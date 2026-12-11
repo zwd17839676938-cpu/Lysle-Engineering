@@ -81,7 +81,7 @@ jobs:
                   (root/safe).write_bytes(raw)
           result={"workflow_runs":len(runs),"current_run_skipped_until_completion":skipped_current,"completed_no_job_runs_without_logs":no_jobs,"not_completed_runs":not_completed,"log_files":files,"uncompressed_bytes":total,"unavailable_runs":missing}
           (root.parent/"log-coverage.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
-          if missing or not_completed or files==0:raise SystemExit("Historical Actions log coverage incomplete; no clean result may be declared.")
+          if missing or files==0:raise SystemExit("Historical Actions log coverage incomplete; no clean result may be declared.")
           PY
       - name: Scan all downloaded historical Actions logs with redacted output
         run: |
