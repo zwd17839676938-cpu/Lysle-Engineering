@@ -1,0 +1,181 @@
+name: R46 targeted exact publisher source and current buffers runtime license provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r46-license-source-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Prepare disposable hosted runner storage
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          docker builder prune -af
+          docker image prune -af
+      - name: Retrieve exact current publisher review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-current-publisher-review-evidence
+          run-id: 48682681899
+          github-token: ${{ github.token }}
+          path: publisher
+      - name: Retrieve exact current installed graph and license records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-merged-license-delta-evidence
+          run-id: 48682151016
+          github-token: ${{ github.token }}
+          path: delta
+      - name: Retrieve verified original buffers author and notice evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-buffers-author-license-evidence
+          run-id: 48640976511
+          github-token: ${{ github.token }}
+          path: buffers
+      - name: Retrieve exact verified current merged image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-merged-intelligence-image-package
+          run-id: 48653844523
+          github-token: ${{ github.token }}
+          path: merged
+      - name: Reverify input bytes and check actual current installed buffers source against original author proof
+        run: |
+          set -euo pipefail
+          for d in publisher delta buffers merged; do (cd "$d"; sha256sum --strict --check SHA256SUMS); done
+          jq -e '.author_declared_license=="MIT/X11" and .runtime_bytes_identical and .historical_full_notice_preserved' buffers/summary.json
+          mkdir -p evidence/notices
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          required="$(awk '{s+=$2} END {printf "%.0f",s*2+4294967296}' merged/export-image-sizes.txt)"
+          available="$(df -PB1 "$root" | awk 'NR==2 {print $4}')"
+          printf 'required=%s available=%s\n' "$required" "$available"
+          test "$available" -ge "$required"
+          cat merged/intelligence-images.tar.gz.part-* | gzip -dc | docker load
+          for image in lysle-r44/anything-llm:merged-candidate lysle-r38/llama-server:frozen-candidate; do docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'; done > evidence/image-identities.txt
+          cmp merged/image-identities.txt evidence/image-identities.txt
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh lysle-r44/anything-llm:merged-candidate -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js utils/vectorDbProviders/chroma/index.js node_modules/combine-errors/License.md' > evidence/installed-frozen.sha256
+          cmp merged/installed-frozen.sha256 evidence/installed-frozen.sha256
+          cid="$(docker create --pull=never --network none --entrypoint /bin/false lysle-r44/anything-llm:merged-candidate)"
+          trap 'docker rm -v "$cid" >/dev/null' EXIT
+          python3 - "$cid" <<'PY'
+          import json,pathlib,subprocess,hashlib,sys
+          p=pathlib.Path("evidence");rows=[r for r in json.loads(pathlib.Path("delta/current-license-records.json").read_text()) if (r["name"],r["version"])==("buffers","0.1.1")]
+          assert rows
+          result=[]
+          for i,r in enumerate(rows):
+              path=pathlib.PurePosixPath(r["path"])
+              assert not path.is_absolute() and ".." not in path.parts and path.parts[0]=="node_modules"
+              target=p/f"buffers-runtime-{i}.js"
+              subprocess.run(["docker","cp",sys.argv[1]+":/app/server/"+str(path/"index.js"),str(target)],check=True)
+              b=target.read_bytes();h=hashlib.sha256(b).hexdigest()
+              assert h=="97801e296ba5f3c32242f647e1daac5917e300367fed7935ab1e62f40adb1b8a"
+              assert b==pathlib.Path("buffers/author-source/index.js").read_bytes()
+              result.append({"actual_path":str(path/"index.js"),"sha256":h,"original_author_bytes_identical":True})
+          n=pathlib.Path("buffers/historical-debian-copyright.txt").read_bytes()
+          h=hashlib.sha256(n).hexdigest();assert h=="97423a03bc4476a98de2bf3fa7efff55b3f338da76a7b3cbf747b4dc6f52a056"
+          (p/"notices"/h).write_bytes(n)
+          (p/"buffers-current-runtime-proof.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
+          test "$(docker inspect "$cid" --format '{{.State.Status}}')" = created
+          rm merged/intelligence-images.tar.gz.part-*
+      - name: Match selected current exact publisher versions to pinned public upstream source and original notice candidates
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,hashlib,base64,io,pathlib,re,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("evidence")
+          rows=json.loads(pathlib.Path("publisher/current-publisher-review.json").read_text())
+          targets={"@chroma-core/ai-embeddings-common","@chroma-core/default-embed","chromadb-js-bindings-linux-x64-gnu","@img/sharp-libvips-linux-x64","@img/sharp-libvips-linuxmusl-x64"}
+          chosen=[r for r in rows if r["name"] in targets]
+          assert {r["name"] for r in chosen}==targets
+          def fetch(url,host,limit):
+              assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname==host
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname==host
+                  b=f.read(limit+1);assert len(b)<=limit
+                  return b
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def save(b):
+              h=sha(b);(p/"notices"/h).write_bytes(b);return h
+          def safe_members(raw):
+              out={}
+              total=0
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for m in t:
+                      q=pathlib.PurePosixPath(m.name)
+                      assert not q.is_absolute() and ".." not in q.parts
+                      if not m.isfile() or len(q.parts)<2:continue
+                      total+=m.size;assert total<=800_000_000
+                      rel="/".join(q.parts[1:])
+                      if m.size<=2_000_000:out[rel]=t.extractfile(m).read()
+              return out
+          results=[]
+          for r in chosen:
+              name=r["name"];ver=r["version"];o={"name":name,"version":ver,"status":"unresolved"}
+              try:
+                  meta=json.loads(fetch("https://registry.npmjs.org/"+urllib.parse.quote(name,safe="")+"/"+ver,"registry.npmjs.org",4_000_000))
+                  assert meta["name"]==name and meta["version"]==ver
+                  assert meta["dist"]["integrity"]==r["lock_integrity"]
+                  url=meta["dist"]["tarball"]
+                  raw=fetch(url,"registry.npmjs.org",256_000_000)
+                  assert sha(raw)==r["publisher_sha256"]
+                  o["publisher_sha256"]=sha(raw)
+                  tar=safe_members(raw)
+                  m=json.loads(tar["package.json"]);assert m["name"]==name and m["version"]==ver
+                  repo=meta.get("repository") or m.get("repository") or {}
+                  if isinstance(repo,str):repo={"url":repo}
+                  url=repo.get("url","")
+                  match=re.fullmatch(r"(?:git\+)?https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?",url)
+                  githead=meta.get("gitHead","")
+                  o.update(publisher_repository=url,publisher_githead=githead,publisher_declared_license=m.get("license"))
+                  assert match and re.fullmatch(r"[a-f0-9]{40}",githead),"Exact publisher commit or supported upstream URL unavailable"
+                  slug=match[1]
+                  source=fetch("https://codeload.github.com/"+slug+"/tar.gz/"+githead,"codeload.github.com",128_000_000)
+                  src=safe_members(source)
+                  o.update(source_archive_sha256=sha(source),source_commit=githead)
+                  roots=[]
+                  for path,b in src.items():
+                      if pathlib.PurePosixPath(path).name!="package.json":continue
+                      try:obj=json.loads(b)
+                      except Exception:continue
+                      if obj.get("name")==name and obj.get("version")==ver:roots.append(str(pathlib.PurePosixPath(path).parent))
+                  assert len(roots)==1,("No unique exact upstream package manifest",roots)
+                  root=pathlib.PurePosixPath(roots[0]);prefix="" if str(root)=="." else str(root)+"/"
+                  identical=[];different=[]
+                  for rel,b in tar.items():
+                      key=prefix+rel
+                      if key in src:
+                          (identical if b==src[key] else different).append(rel)
+                  notices=[]
+                  ancestors=[root,*root.parents]
+                  for ancestor in ancestors:
+                      for path,b in src.items():
+                          q=pathlib.PurePosixPath(path)
+                          if q.parent==ancestor and re.match(r"^(licen[cs]e|copying|notice|copyright|third[-_ ]?party[-_ ]?notices?)([._-].*)?$",q.name,re.I):
+                              notices.append({"path":path,"sha256":save(b),"scope":"exact-package-root" if ancestor==root else "ancestor-license-candidate"})
+                  o.update(source_package_root=str(root),source_manifest_license=json.loads(src[prefix+"package.json"]).get("license"),byte_identical_files=identical,different_files=different,source_notice_candidates=notices,status="exact-upstream-source-notice-candidate" if identical and notices else "upstream-source-identity-incomplete")
+              except Exception as e:o["reason"]=str(e)[:300]
+              results.append(o);print(json.dumps({k:o.get(k) for k in ("name","version","status","source_commit","source_manifest_license","reason")}))
+          (p/"upstream-source-review.json").write_text(json.dumps(results,indent=2))
+          print(json.dumps({"target_groups":len(results),"exact_source_notice_candidates":sum(r["status"]=="exact-upstream-source-notice-candidate" for r in results),"distribution_clearance":False}))
+          PY
+          printf '%s\n' 'Current installed buffers runtime recheck and publisher-linked exact upstream commit notice candidates. Monorepo ancestor notice is not automatic license scope; native compiled binaries need corresponding source and obligations assessment. No package execution except original image digest command, no install or source changes.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual current source license evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r46-license-source-provenance-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
