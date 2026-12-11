@@ -42,3 +42,10 @@
 完整功能验收仍0/78、完整端到端验收0/8、阶段实证覆盖8/8；最终一次性完整源码未交付。
 
 本次最后查询202次：134成功、60历史失败、4条件跳过、4运行中。R46新增12次实际工作流，4成功、4历史失败（系统层4次，最终修复复测待终态）、4运行中。新增8份workflow、4次修复提交、本台账共13次实际提交。自主选择同R45数据库全部候选复核、保守npm补丁批次、x/net新Go候选及restic所需x/crypto版本、原Go模块checksum/许可及MIT非标准文件名补查、系统PURL审查、仅三二进制联合回归。未修改总体规划、未新增原创应用业务逻辑、未生产部署或购买额外资源，但使用既有CI与存储额度。未终结工作流不登记成功，实际安全发现不隐去。
+
+## 最后状态复核追加（覆盖前述运行中快照）
+- run48686240450 completed/success，audit149649661365 10步。当前R44真实镜像7冻结文件及精确身份通过，停态container原node_modules/buffers/index.js实际SHA256 97801e296ba5f3c32242f647e1daac5917e300367fed7935ab1e62f40adb1b8a，与原作者固定commit运行源码字节一致，原历史Debian notice保留。5个当前冻结publisher目标全部经过原完整性检查；实际两个sharp-libvips 1.2.4上游gitHead20b5e899954907a3039d6e3d4c200aaa0ec52c4c，源manifest LGPL-3.0-or-later；chromadb-js-bindings-linux-x64-gnu0.1.3上游gitHead51222b14d9b5d27461f2076d57c2ed75a8df1ecc，源manifest MIT；三个均取得精确上游源/相同文件和原notice候选。@chroma-core/ai-embeddings-common0.1.11、@chroma-core/default-embed0.1.9仍缺唯一精确publisher commit或支持的upstream URL，未建立原授权证据，仍阻塞。artifact16473204324 15684 bytes sha256:05602c65ea93da47d0375ccb1e280a7cf2a8e8b46d2dbfba96b286f8fd711019。LGPL等原生对应源码和完整分发义务尚未完成。
+- run48686629526 completed/failure，audit149650976430 实际597输入、0无库身份、CycloneDX已生成；托管Runner收到shutdown signal，exit143，未取得扫描结果或artifact。不能断言唯一根因是内存/资源。修复db0f305e9fc4922d76c68bf432604ea48a3e8def / run48687466163：复用原完整公共Ubuntu/Wolfi档案和摘要，逐条流式解析、按实际包名与原matcher规则保留所有相关完整原文（Ubuntu/Wolfi NormalizeName为identity，额外保留repo匹配），保存原档案及每条保留记录SHA256、筛选数量，再使用原固定native scanner/distro PURL/断网及全身份返回门禁；减少运行资源占用、不改漏洞匹配版本规则。audit149653871389最新1步成功、读取原DB中。最终OS扫描仍未完成。
+- run48685608061 package149647425789最新14步成功：原锁候选组合、原生镜像构建与2128全路径严格变更门禁、实际安装notice inventory、原生SPDX、同R45原DB全测量身份复扫（要求减少匹配且无新增）、导出预算均已成功通过，正在实际分卷镜像导出。当前运行日志API blob未就绪，尚不能给出精确实际选中版本及新剩余匹配数、镜像digest/独立联合终态；不能宣布完整安全回归通过。
+- run48686929847 hydrate149652026012 4步success，verify149652510774最新4步success，正在读全部固定原档案。三Go候选的独立联合安全链待终态。
+- 最新累计203次：135成功、61历史失败、4条件跳过、3运行中。R46新增13次工作流：5成功、5历史失败（全部系统层，仍待最后修复终态）、3运行中。8份新workflow、5次修复提交、台账及本追加共15次实际提交。完整验收0/78、0/8、阶段实证8/8；原稳定部署不变，403不规避。原83/343基线和当前候选不得混为已完成系统级修复。
