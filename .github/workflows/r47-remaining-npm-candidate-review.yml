@@ -1,0 +1,164 @@
+name: R47 remaining npm patch and parent constraint provenance review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r47-remaining-npm-candidate-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Receive exact merged source lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Receive exact same-snapshot candidate screening
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-candidate-screen-evidence
+          run-id: 48685189571
+          github-token: ${{ github.token }}
+          path: screen
+      - name: Receive independently verified R46 first repair selection
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-batch1-joint-evidence
+          run-id: 48685608061
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Review every original affected identity and bounded compatible npm patch candidates
+        run: |
+          set -euo pipefail
+          (cd proof/r41-chroma-evidence; sha256sum --strict --check SHA256SUMS)
+          (cd screen; sha256sum --strict --check SHA256SUMS)
+          jq -e '.baseline_identities==83 and .baseline_advisory_records==343' screen/summary.json
+          mkdir -p evidence/notices
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import base64,csv,hashlib,io,json,pathlib,re,subprocess,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("evidence")
+          source=pathlib.Path("proof/r41-chroma-evidence")
+          text=(source/"after-yarn.lock").read_text()
+          m=json.loads((source/"after-package.json").read_text())
+          screen=json.loads(pathlib.Path("screen/candidate-review.json").read_text())
+          assert len(screen)==83
+          selected_files=list(pathlib.Path("joint").rglob("selected-repairs.json"))
+          assert len(selected_files)==1
+          verified=json.loads(selected_files[0].read_text())
+          first={(r["name"],r["old"],r["new"]) for r in verified}
+          assert first=={("@protobufjs/utf8","1.1.0","1.1.1"),("bn.js","4.12.2","4.12.3"),("path-to-regexp","0.1.12","0.1.13"),("nanoid","5.1.7","5.1.16"),("fast-uri","3.1.0","3.1.9")}
+          summary_files=list(pathlib.Path("joint").rglob("rescan-summary.json"))
+          assert len(summary_files)==1
+          summary=json.loads(summary_files[0].read_text())
+          assert summary["remaining_matches"]==326 and summary["remaining_affected_identities"]==78 and summary["new_matches"]==0
+          blocks=re.split(r"\n(?=[^\s#])",text)
+          def get(url,limit):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=30) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  b=f.read(limit+1);assert len(b)<=limit
+                  return b
+          def registry(n,v):return json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+          def valid_range(version,selector):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",version,selector],capture_output=True).returncode==0
+          def semver(v):
+              return tuple(map(int,v.split("."))) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) else None
+          def check_publisher(name,old,new):
+              a=registry(name,old);b=registry(name,new)
+              for k in ("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu"):
+                  assert a.get(k)==b.get(k),"publisher dependency/platform declaration changed: "+k
+              assert a.get("license")==b.get("license") and b.get("license"),"publisher license changed or absent"
+              dist=b["dist"];url=dist["tarball"];u=urllib.parse.urlsplit(url)
+              assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              raw=get(url,32_000_000)
+              alg,encoded=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              notices=[];manifest=None
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for f in t:
+                      q=pathlib.PurePosixPath(f.name)
+                      assert not q.is_absolute() and ".." not in q.parts
+                      if not f.isfile() or len(q.parts)!=2:continue
+                      if q.name=="package.json":manifest=json.loads(t.extractfile(f).read())
+                      if re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2_000_000:
+                          data=t.extractfile(f).read();digest=hashlib.sha256(data).hexdigest()
+                          (p/"notices"/digest).write_bytes(data);notices.append({"name":q.name,"sha256":digest})
+              assert manifest and manifest["name"]==name and manifest["version"]==new and manifest.get("license")==b["license"] and notices,"publisher license text or identity missing"
+              for k in ("dependencies","optionalDependencies","peerDependencies","engines"):
+                  assert manifest.get(k)==b.get(k)
+              return {"publisher_sha256":hashlib.sha256(raw).hexdigest(),"integrity":dist["integrity"],"license":b["license"],"notices":notices}
+          results=[]
+          for x in screen:
+              eco,n,old=x["ecosystem"],x["name"],x["installed_version"]
+              row={"ecosystem":eco,"name":n,"old":old,"components":x["components"],"zero_match_candidates":x["zero_match_candidates"],"status":"not_reviewed_for_install","attempts":[]}
+              already=next((v for a,b,v in first if (a,b)==(n,old) and eco=="npm"),None)
+              if already:
+                  row.update(status="prior_npm_repair_verified",new=already)
+              elif eco!="npm" or "merged-intelligence" not in x["components"]:
+                  row["status"]="other_component_requires_own_frozen_graph"
+              else:
+                  base=semver(old)
+                  patch=sorted((v for v in x["zero_match_candidates"] if base and semver(v) and semver(v)[:2]==base[:2] and semver(v)>base),key=semver)
+                  selectors=[]
+                  for b in blocks:
+                      lines=b.splitlines()
+                      if not lines or not lines[0].endswith(":"):continue
+                      if not re.search(r'^  version "'+re.escape(old)+r'"$',b,re.M):continue
+                      group=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+                      if any(z.startswith(n+"@") for z in group):selectors.extend(group)
+                  roots={k:m[k][n] for k in ("dependencies","optionalDependencies","devDependencies","peerDependencies") if n in m.get(k,{})}
+                  resolutions={k:v for k,v in m.get("resolutions",{}).items() if k==n or k.endswith("/"+n)}
+                  row.update(original_selectors=selectors,root_ranges=roots,resolutions=resolutions,patch_candidates=patch)
+                  if not patch:row["status"]="no_same_minor_zero_match_patch"
+                  elif not selectors:row["status"]="no_exact_original_lock_block"
+                  else:
+                      compatible=[]
+                      for v in patch:
+                          reasons=[]
+                          if not all(z.startswith(n+"@") and valid_range(v,z[len(n)+1:]) for z in selectors):reasons.append("lock selector incompatible")
+                          if not all(valid_range(v,s) for s in roots.values()):reasons.append("root direct range incompatible")
+                          if not all(valid_range(v,s) for s in resolutions.values()):reasons.append("resolution incompatible")
+                          if reasons:row["attempts"].append({"version":v,"status":"blocked","reasons":reasons})
+                          else:compatible.append(v)
+                      row["compatible_before_publisher_check"]=compatible
+                      row["status"]="parent_or_lock_migration_required" if not compatible else "publisher_check_blocked_or_incomplete"
+                      # Bound public publisher requests, no execution or installation.
+                      for v in compatible[:3]:
+                          try:
+                              proof=check_publisher(n,old,v)
+                              row["attempts"].append(dict(proof,version=v,status="candidate_evidence_pass"))
+                              row.update(status="candidate_evidence_pass_not_installed",new=v)
+                              break
+                          except Exception as e:row["attempts"].append({"version":v,"status":"blocked_or_unavailable","reason":str(e)[:350]})
+              results.append(row)
+              print(json.dumps({k:v for k,v in row.items() if k!="attempts"},ensure_ascii=False),flush=True)
+          assert len({(r["ecosystem"],r["name"],r["old"]) for r in results})==83
+          from collections import Counter
+          counts=dict(Counter(r["status"] for r in results))
+          (p/"all-original-identities-review.json").write_text(json.dumps(results,indent=2))
+          (p/"summary.json").write_text(json.dumps({"original_identities":83,"already_verified_first_npm_batch":5,"classification_counts":counts,"publisher_candidates_are_not_installed":True,"runtime_repairs_applied":0,"full_system_clearance":False},indent=2))
+          (p/"original-source-lock-sha256.txt").write_text(hashlib.sha256(text.encode()).hexdigest()+"\n")
+          print(json.dumps(counts),flush=True)
+          PY
+          cp screen/public-database-SHA256SUMS evidence/
+      - name: Preserve bounded candidate and parent constraint evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          printf '%s\n' 'Original R43 lock and manifest, R46 same-snapshot screen and independently verified first repair selection; remaining same-minor candidates reviewed for original ranges and publisher bytes, at most three compatible publisher attempts per identity. Not a current rebuilt graph, runtime repair, or license clearance. Other components require own actual graph review. No upstream package code executed.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Archive actual candidate review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r47-remaining-npm-candidate-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
