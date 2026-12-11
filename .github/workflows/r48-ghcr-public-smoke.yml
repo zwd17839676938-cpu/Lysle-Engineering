@@ -1,0 +1,53 @@
+name: R48 public GHCR write and anonymous pull smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r48-ghcr-public-smoke.yml']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify public repository metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY" --jq 'select(.visibility=="public" and .archived==false) | .full_name'
+      - name: Build a non-sensitive minimal OCI probe image
+        run: |
+          set -euo pipefail
+          mkdir context
+          printf 'Lysle R48 GHCR public access probe\ncommit=%s\n' "$GITHUB_SHA" > context/probe.txt
+          cat > context/Dockerfile <<'EOF'
+          FROM scratch
+          COPY probe.txt /probe.txt
+          LABEL org.opencontainers.image.source="https://github.com/zwd17839676938-cpu/Lysle-Engineering"
+          LABEL org.opencontainers.image.description="Lysle R48 public GHCR access smoke test; contains no runtime assets or credentials"
+          EOF
+          docker buildx version
+      - name: Publish tiny package using the repository-scoped GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/zwd17839676938-cpu/lysle-r48-smoke:$GITHUB_SHA"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64 --push --tag "$image" context
+          docker logout ghcr.io
+          printf '%s\n' "$image" > "$RUNNER_TEMP/lysle-r48-image-ref.txt"
+      - name: Verify anonymous public pull and exact image content
+        run: |
+          set -euo pipefail
+          image="ghcr.io/zwd17839676938-cpu/lysle-r48-smoke:$GITHUB_SHA"
+          docker pull "$image"
+          cid="$(docker create "$image")"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker cp "$cid:/probe.txt" "$RUNNER_TEMP/probe-received.txt"
+          grep -Fx "Lysle R48 GHCR public access probe" "$RUNNER_TEMP/probe-received.txt"
+          grep -Fx "commit=$GITHUB_SHA" "$RUNNER_TEMP/probe-received.txt"
+          docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.source"}}' | grep -Fx 'https://github.com/zwd17839676938-cpu/Lysle-Engineering'
