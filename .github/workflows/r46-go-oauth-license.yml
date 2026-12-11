@@ -1,0 +1,64 @@
+name: R46 exact original OAuth module nonstandard license notice closure
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r46-go-oauth-license.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOSUMDB: sum.golang.org
+      GOPROXY: https://proxy.golang.org
+      GOTOOLCHAIN: local
+      GOWORK: off
+    steps:
+      - name: Receive exact actual module license inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-module-license-evidence
+          run-id: 48686392932
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Set up fixed original Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Reverify module h1 and original exact source nonstandard MIT notice
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence scratch
+          (cd scratch; go mod download -json github.com/mrjones/oauth@v0.0.0-20190623134757-126b35219450) > evidence/module-download.json
+          curl -fsSL --retry 2 --max-time 30 https://raw.githubusercontent.com/mrjones/oauth/126b3521945043926caf026a3b969659b6a38d23/MIT-LICENSE.txt -o evidence/upstream-MIT-LICENSE.txt
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("evidence");records=json.loads(pathlib.Path("prior/module-license-records.json").read_text())
+          gaps=[r for r in records if r["status"]!="exact-build-sum-notice-present"]
+          assert len(records)==309 and len(gaps)==1
+          r=gaps[0];assert (r["name"],r["version"])==("github.com/mrjones/oauth","v0.0.0-20190623134757-126b35219450")
+          d=json.loads((p/"module-download.json").read_text())
+          assert d["Sum"]==r["module_sum"] and d["Sum"] in r["actual_build_sums"] and d["GoModSum"]==r["go_mod_sum"]
+          assert hashlib.sha256(pathlib.Path(d["Zip"]).read_bytes()).hexdigest()==r["module_zip_sha256"]
+          data=(pathlib.Path(d["Dir"])/"MIT-LICENSE.txt").read_bytes()
+          assert data==(p/"upstream-MIT-LICENSE.txt").read_bytes()
+          assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()=="6c9461e6c67816f50a890ccaab5e2da7629bbe2f"
+          assert b"Permission is hereby granted" in data and b"Copyright" in data
+          result={"actual_module_identity":r["name"]+"@"+r["version"],"module_h1_matches":True,"module_zip_matches":True,"exact_source_commit":"126b3521945043926caf026a3b969659b6a38d23","original_git_blob":"6c9461e6c67816f50a890ccaab5e2da7629bbe2f","notice_sha256":hashlib.sha256(data).hexdigest(),"module_notice_bytes_identical":True,"prior_measured_modules_with_root_notice_evidence":309,"full_distribution_compliance":False}
+          (p/"summary.json").write_text(json.dumps(result,indent=2));print(json.dumps(result,indent=2))
+          PY
+          printf '%s\n' 'Exact prior module h1 and publisher module zip; nonstandard MIT-LICENSE.txt verified against exact upstream source Git blob. Closes original measured Go root notice filename gap only. Other obligations remain.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact original nonstandard license text and module identity
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r46-go-oauth-license-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
