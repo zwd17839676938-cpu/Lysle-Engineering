@@ -1,0 +1,101 @@
+name: R46 exact reported repair version offline candidate screening
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r46-repair-candidate-screen.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact prior public npm and Go advisory database snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: public
+      - name: Receive exact original 343 advisory match triage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-vulnerability-triage-evidence
+          run-id: 48682911023
+          github-token: ${{ github.token }}
+          path: triage
+      - name: Reverify original inputs and generate exact reported repair version and installed baseline identities
+        run: |
+          set -euo pipefail
+          (cd public; sha256sum --strict --check SHA256SUMS)
+          (cd triage; sha256sum --strict --check SHA256SUMS)
+          cmp public/SHA256SUMS triage/public-database-SHA256SUMS
+          mkdir -p evidence inputs public/db/osv-scalibr
+          for eco in npm Go; do
+            mkdir -p "public/db/osv-scalibr/$eco"
+            cp "public/db/osv-scanner/$eco/all.zip" "public/db/osv-scalibr/$eco/all.zip"
+            cmp "public/db/osv-scanner/$eco/all.zip" "public/db/osv-scalibr/$eco/all.zip"
+          done
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence");rows=json.loads(pathlib.Path("triage/component-fix-candidates.json").read_text())
+          assert len(rows)==343
+          groups=collections.defaultdict(list)
+          for r in rows:groups[(r["ecosystem"],r["name"],r["installed_version"])].append(r)
+          assert len(groups)==83
+          ids=set(groups)
+          for k,v in groups.items():
+              for r in v:
+                  for fix in r["reported_fixed_versions"]:ids.add((k[0],k[1],fix))
+          pathlib.Path("inputs/osv.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(ids)]}]}))
+          (p/"input-identities.json").write_text(json.dumps([list(x) for x in sorted(ids)],indent=2))
+          print(json.dumps({"baseline":83,"candidate_and_baseline_identities":len(ids)}))
+          PY
+      - name: Run exact same offline advisory database against all reported candidate versions
+        run: |
+          set -euo pipefail
+          chmod 0555 public/osv-scanner
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/public/db" "$PWD/public/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/inputs/osv.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" | tee evidence/osv-exit.txt
+          grep -E 'Loaded .* local db|could not load db|Error during extraction|found [0-9]+ packages' evidence/osv-stderr.txt || true
+          test "$rc" = 1
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence")
+          expected={tuple(x) for x in json.loads((p/"input-identities.json").read_text())}
+          matches={}
+          for r in json.loads((p/"osv-result.json").read_text())["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"])
+                  matches[k]=sorted({a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn")})
+          assert expected==set(matches)
+          groups=collections.defaultdict(list)
+          for r in json.loads(pathlib.Path("triage/component-fix-candidates.json").read_text()):groups[(r["ecosystem"],r["name"],r["installed_version"])].append(r)
+          out=[]
+          for k,rows in sorted(groups.items()):
+              baseline={r["advisory"] for r in rows}
+              assert baseline==set(matches[k]),(k,baseline,matches[k])
+              versions=sorted({v for r in rows for v in r["reported_fixed_versions"]})
+              candidates=[{"version":v,"remaining_advisories":matches[(k[0],k[1],v)],"same_snapshot_zero_matches":not matches[(k[0],k[1],v)]} for v in versions]
+              out.append({"ecosystem":k[0],"name":k[1],"installed_version":k[2],"components":rows[0]["components"],"baseline_advisories":sorted(baseline),"candidates":candidates,"zero_match_candidates":[x["version"] for x in candidates if x["same_snapshot_zero_matches"]],"compatibility_verified":False})
+          summary={"baseline_identities":len(out),"baseline_advisory_records":sum(len(x["baseline_advisories"]) for x in out),"all_scanned_identities":len(matches),"identities_with_zero_match_reported_candidate":sum(bool(x["zero_match_candidates"]) for x in out),"identities_without_zero_match_reported_candidate":sum(not x["zero_match_candidates"] for x in out),"runtime_repairs_applied":0}
+          assert summary["baseline_advisory_records"]==343
+          (p/"candidate-review.json").write_text(json.dumps(out,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2))
+          for x in out:print(json.dumps({k:x[k] for k in ("ecosystem","name","installed_version","components","zero_match_candidates")}))
+          PY
+          cp public/SHA256SUMS evidence/public-database-SHA256SUMS
+          printf '%s\n' 'All reported fixed version events compared against the exact R45 database snapshot. Zero matches for a candidate is not proof of available publisher package, semver compatibility, transitive closure or installed runtime repair. No updates applied.' > evidence/SCOPE.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve actual candidate screening
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r46-repair-candidate-screen-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
