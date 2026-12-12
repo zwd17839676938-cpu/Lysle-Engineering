@@ -1,0 +1,109 @@
+name: R57 inspect exact Git source trees for nonstandard upstream license notices
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r57-upstream-notice-tree.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Receive exact prior fixed source candidate evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-upstream-notice-recovery-evidence
+          run-id: 49017704459
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Inspect exact public Git trees and verify actual notice blob bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib,base64,subprocess,urllib.parse,urllib.request,collections
+          p=pathlib.Path("evidence");rows=json.load(open("prior/review.json"))
+          targets=[r for r in rows if any(c["matching_source_files"] for c in r["source_candidates"])]
+          assert len(targets)==10
+          def api(repo,path):
+              assert re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repo)
+              r=subprocess.run(["gh","api","--method","GET","repos/"+repo+"/"+path],capture_output=True,check=True,timeout=45)
+              assert len(r.stdout)<=16000000
+              return json.loads(r.stdout)
+          def tree(repo,sha):
+              assert re.fullmatch(r"[a-f0-9]{40}",sha)
+              data=api(repo,"git/trees/"+sha);assert data["sha"]==sha and not data.get("truncated")
+              return data["tree"]
+          def blob(repo,entry):
+              sha=entry["sha"];assert re.fullmatch(r"[a-f0-9]{40}",sha)
+              data=api(repo,"git/blobs/"+sha)
+              assert data["sha"]==sha and data["encoding"]=="base64" and data["size"]<=2000000
+              raw=base64.b64decode(data["content"])
+              assert len(raw)==data["size"] and hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==sha
+              return raw
+          def notice(name):return bool(re.match(r"^(licen[cs]e|notice|copying|copyright|mit.licen[cs]e|unlicense|third.party.licen[cs]es|legal)([._-].*)?$",name,re.I))
+          results=[]
+          for r in targets:
+              n,v=r["identity"];repo=r["upstream_repository"]
+              out={"identity":r["identity"],"candidates":[]}
+              try:
+                  url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v
+                  with urllib.request.urlopen(url,timeout=30) as f:
+                      assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                      meta=json.load(f)
+                  directory=(meta.get("repository") or {}).get("directory","") if isinstance(meta.get("repository"),dict) else ""
+                  parts=pathlib.PurePosixPath(directory).parts
+                  assert not pathlib.PurePosixPath(directory).is_absolute() and ".." not in parts
+                  for c in r["source_candidates"]:
+                      if not c["matching_source_files"]:continue
+                      sha=c["commit"];assert re.fullmatch(r"[a-f0-9]{40}",sha)
+                      d={"commit":sha,"notice_candidates":[],"matched_source_files":c["matching_source_files"]}
+                      try:
+                          commit=api(repo,"git/commits/"+sha);assert commit["sha"]==sha
+                          rootsha=commit["tree"]["sha"];current=rootsha
+                          dirs=[("",tree(repo,current))]
+                          prefix=""
+                          for part in parts:
+                              matches=[e for e in dirs[-1][1] if e["path"]==part and e["type"]=="tree"];assert len(matches)==1
+                              current=matches[0]["sha"];prefix+=part+"/";dirs.append((prefix,tree(repo,current)))
+                          # Reverify a source code blob against the exact prior
+                          # publisher byte hash before accepting any notice candidate.
+                          verified=0
+                          for f in c["matching_source_files"]:
+                              elements=pathlib.PurePosixPath(f["path"]).parts
+                              assert elements and ".." not in elements
+                              entries=dirs[-1][1]
+                              for name in elements[:-1]:
+                                  hits=[x for x in entries if x["type"]=="tree" and x["path"]==name];assert len(hits)==1
+                                  entries=tree(repo,hits[0]["sha"])
+                              hits=[x for x in entries if x["type"]=="blob" and x["path"]==elements[-1]];assert len(hits)==1
+                              assert hashlib.sha256(blob(repo,hits[0])).hexdigest()==f["sha256"]
+                              verified+=1
+                          assert verified>0
+                          d["verified_source_blobs"]=verified
+                          for prefix,entries in dirs:
+                              for e in entries:
+                                  if e["type"]=="blob" and notice(e["path"]) and e.get("size",0)<=2000000:
+                                      raw=blob(repo,e);h=hashlib.sha256(raw).hexdigest();(p/"notices"/h).write_bytes(raw)
+                                      d["notice_candidates"].append({"path":prefix+e["path"],"git_blob":e["sha"],"sha256":h,"scope":"package_directory_candidate" if prefix==dirs[-1][0] else "ancestor_scope_review_required"})
+                      except Exception as exc:d["blocker"]=type(exc).__name__+":"+str(exc)[:160]
+                      out["candidates"].append(d)
+              except Exception as exc:out["blocker"]=type(exc).__name__+":"+str(exc)[:160]
+              results.append(out)
+          summary={"target_identities":len(results),"source_blob_reverified_identities":sum(any(c.get("verified_source_blobs",0)>0 for c in r["candidates"]) for r in results),"identities_with_exact_git_notice_candidates":sum(any(c["notice_candidates"] for c in r["candidates"]) for r in results),"unique_notice_texts":len(list((p/"notices").iterdir())),"distribution_clearance":False}
+          (p/"review.json").write_text(json.dumps(results,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact source notice candidates only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r57-upstream-notice-tree-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
