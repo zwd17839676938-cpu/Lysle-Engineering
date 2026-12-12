@@ -1,0 +1,133 @@
+name: R62 verify all 53 measured residual npm identities and script-only publisher candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r62-npm-residual-publisher-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact r61-twenty-nine-npm-forty-six-os-joint-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r61-twenty-nine-npm-forty-six-os-joint-evidence
+          run-id: 49032620452
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Receive exact r60-intelligence-cross-spawn-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r60-intelligence-cross-spawn-evidence
+          run-id: 49030415499
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact r57-residual-risk-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-residual-risk-inventory-evidence
+          run-id: 49018503113
+          github-token: ${{ github.token }}
+          path: risk
+      - name: Receive exact r43-merged-license-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: source
+      - name: Evaluate exact measured residual identities and ordinary-registry lifecycle blockers without executing new package scripts
+        run: |
+          set -euo pipefail
+          for p in native risk source/r41-chroma-evidence; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,collections,csv,re,hashlib,urllib.request,urllib.parse,subprocess,base64,tarfile,io
+          def load(p):return json.load(open(p))
+          p=pathlib.Path("evidence");paths=list(pathlib.Path("joint").rglob("combined-identity-input.json"));assert len(paths)==1
+          d=paths[0].parent
+          scope=load(paths[0]);actual={tuple(k) for rows in scope.values() for k in rows};assert len(actual)==2285
+          findings=collections.defaultdict(set)
+          for k,a in load(d/"remaining-matches.json"):findings[tuple(k)].add(a)
+          assert len(findings)==53 and sum(map(len,findings.values()))==246 and set(findings)<=actual
+          risk={tuple(x["identity"]):x for x in load("risk/remaining-npm-go.json")}
+          assert set(findings)<=set(risk)
+          rows=[{"identity":k,"matches":len(v),"components":[c for c,r in scope.items() if list(k) in r],"previous_candidate_status":risk[k]["status"],"screened_zero_match_versions":risk[k]["screened_zero_match_versions"],"runtime_repair_applied":False} for k,v in sorted(findings.items())]
+          (p/"residual-53.json").write_text(json.dumps(rows,indent=2))
+          root=load("source/r41-chroma-evidence/after-package.json")
+          lock=pathlib.Path("native/after-yarn.lock").read_text()
+          blocks=re.split(r"\n(?=[^\s#])",lock)
+          def selectors(name,version):
+              out=[]
+              for b in blocks:
+                  lines=b.splitlines()
+                  if not lines or not lines[0].endswith(":") or not re.search(r'^  version "'+re.escape(version)+r'"$',b,re.M):continue
+                  s=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+                  if any(x.startswith(name+"@") for x in s):
+                      assert all(x.startswith(name+"@") for x in s)
+                      i=re.search(r'^  integrity (\S+)$',b,re.M);assert i
+                      out.append({"selectors":s,"integrity":i[1]})
+              return out
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+              return data
+          def publisher(n,v):
+              raw=get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000);m=json.loads(raw);assert m["name"]==n and m["version"]==v
+              d=m["dist"];t=get(d["tarball"],32_000_000);alg,h=d["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(t).digest()==base64.b64decode(h,validate=True) and hashlib.sha1(t).hexdigest()==d["shasum"]
+              notices=[];manifest=None
+              with tarfile.open(fileobj=io.BytesIO(t),mode="r:gz") as a:
+                  for f in a:
+                      q=pathlib.PurePosixPath(f.name);assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                      if not f.isfile() or len(q.parts)!=2:continue
+                      if q.name=="package.json":manifest=json.loads(a.extractfile(f).read())
+                      elif re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2_000_000:notices.append({"name":q.name,"sha256":hashlib.sha256(a.extractfile(f).read()).hexdigest()})
+              assert manifest and manifest["name"]==n and manifest["version"]==v
+              return m,manifest,hashlib.sha256(t).hexdigest(),notices
+          stages=pathlib.Path("native/yarn-actual-lifecycle.txt").read_text();assert "preinstall" in stages and "postinstall" in stages
+          targets=[("@azure/msal-node","2.8.1","2.9.2"),("@modelcontextprotocol/sdk","1.24.3","1.32.0"),("axios","1.6.8","1.20.0"),("js-yaml","4.1.0","4.3.2"),("mysql2","3.10.3","3.23.1"),("yaml","2.4.2","2.8.3")]
+          results=[]
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          for name,old,new in targets:
+              k=("npm",name,old);assert k in findings and new in risk[k]["screened_zero_match_versions"]
+              r={"name":name,"old":old,"new":new,"original_matches":len(findings[k]),"eligible_for_isolated_native_build":False}
+              try:
+                  a,am,ah,an=publisher(name,old);b,bm,bh,bn=publisher(name,new)
+                  groups=selectors(name,old);assert groups
+                  root_ranges=[{"field":f,"selector":root[f][name]} for f in ("dependencies","optionalDependencies","devDependencies","peerDependencies") if name in root.get(f,{})]
+                  root_ranges.extend({"field":"resolutions","selector":v} for n,v in root.get("resolutions",{}).items() if n==name or n.endswith("/"+name))
+                  incompatible=[s for g in groups for s in g["selectors"] if not valid(new,s[len(name)+1:])]
+                  incompatible_root=[x for x in root_ranges if not valid(new,x["selector"])]
+                  changed_fields=[f for f in fields if a.get(f)!=b.get(f) or am.get(f)!=bm.get(f)]
+                  manifest_disagreement=[f for f in (*fields,"scripts") if a.get(f)!=am.get(f) or b.get(f)!=bm.get(f)]
+                  scripts_a=am.get("scripts") or {};scripts_b=bm.get("scripts") or {}
+                  changed_scripts=sorted(k for k in set(scripts_a)|set(scripts_b) if scripts_a.get(k)!=scripts_b.get(k))
+                  changed_lifecycle=sorted(set(changed_scripts)&lifecycle)
+                  r.update(old_publisher_sha256=ah,new_publisher_sha256=bh,old_lock_integrity_matches=all(g["integrity"]==a["dist"]["integrity"] for g in groups),lock_groups=groups,root_declarations=root_ranges,incompatible_lock_selectors=incompatible,incompatible_root_selectors=incompatible_root,changed_manifest_fields=changed_fields,registry_manifest_disagreement=manifest_disagreement,changed_script_names=changed_scripts,changed_install_lifecycle=changed_lifecycle,old_notices=an,new_notices=bn,license=bm.get("license"),native_build_verified=False)
+                  r["eligible_for_isolated_native_build"]=bool(r["old_lock_integrity_matches"] and bn and bm.get("license") and not incompatible and not incompatible_root and not changed_fields and not manifest_disagreement and not changed_lifecycle and not (set(scripts_b)&lifecycle))
+              except Exception as e:r["blocker"]=type(e).__name__+":"+str(e)[:160]
+              results.append(r)
+          assert len(results)==6
+          out={"remaining_identities":len(rows),"remaining_matches":sum(x["matches"] for x in rows),"previously_screened_candidate_identities":sum(bool(x["screened_zero_match_versions"]) for x in rows),"script_blockers_reviewed":len(results),"eligible_for_isolated_native_build":sum(x["eligible_for_isolated_native_build"] for x in results),"native_repairs_applied":0,"full_system_clearance":False}
+          (p/"publisher-review.json").write_text(json.dumps(results,indent=2));(p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact non-secret publisher provenance and compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r62-npm-residual-publisher-review-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
