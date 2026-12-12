@@ -1,0 +1,36 @@
+name: R49 independent uncached public OCI probe pull
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r49-ghcr-independent-pull.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public probe on fresh runner with empty Docker config
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/r49-empty-docker"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          image=ghcr.io/zwd17839676938-cpu/lysle-r48-smoke:0c44b1a37275a84df9c0afa6ba79c4f35194cead
+          if docker image inspect "$image" >/dev/null 2>&1; then echo 'Unexpected cached probe'; exit 1; fi
+          docker buildx imagetools inspect "$image" --raw > "$RUNNER_TEMP/manifest.json"
+          digest="sha256:$(sha256sum "$RUNNER_TEMP/manifest.json" | cut -d' ' -f1)"
+          # Resolve the registry manifest digest independently; verify raw bytes against it.
+          registry_digest="$(docker buildx imagetools inspect "$image" | awk '/^Digest:/ {print $2; exit}')"
+          test "$digest" = "$registry_digest"
+          pinned="${image%:*}@$digest"
+          docker pull --platform linux/amd64 "$pinned"
+          docker image inspect "$pinned" --format '{{json .RepoDigests}}' | jq -e --arg p "$pinned" 'index($p)!=null'
+          cid="$(docker create --entrypoint /probe.txt "$pinned")"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker cp "$cid:/probe.txt" "$RUNNER_TEMP/probe.txt"
+          printf 'Lysle R48 GHCR public access probe\ncommit=0c44b1a37275a84df9c0afa6ba79c4f35194cead\n' > "$RUNNER_TEMP/expected.txt"
+          cmp "$RUNNER_TEMP/probe.txt" "$RUNNER_TEMP/expected.txt"
+          docker image inspect "$pinned" --format '{{index .Config.Labels "org.opencontainers.image.source"}}' | grep -Fx 'https://github.com/zwd17839676938-cpu/Lysle-Engineering'
+          printf 'Verified independent anonymous pull: %s\n' "$pinned"
+          sha256sum "$RUNNER_TEMP/probe.txt"
