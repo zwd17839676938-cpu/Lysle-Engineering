@@ -1,0 +1,288 @@
+name: R50 reproduce protobufjs divergence and independently verify Node resolution
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r50-protobuf-resolution-diagnosis.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - name: Prepare disposable hosted runner storage
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          docker builder prune -af
+          docker image prune -af
+      - name: Receive exact previously successful merged runtime images
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-merged-intelligence-image-package
+          run-id: 48653844523
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact merged source lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Receive exact same-snapshot candidate screening
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-candidate-screen-evidence
+          run-id: 48685189571
+          github-token: ${{ github.token }}
+          path: screen
+      - name: Receive original measured vulnerability inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-offline-vulnerability-review-evidence
+          run-id: 48682552667
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact original public advisory database snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: public
+      - name: Independently reverify baseline and load without pulling
+        run: |
+          set -euo pipefail
+          for d in prior proof/r41-chroma-evidence screen scan public; do (cd "$d"; sha256sum --strict --check SHA256SUMS); done
+          cmp public/SHA256SUMS scan/public-database-SHA256SUMS
+          cmp public/SHA256SUMS screen/public-database-SHA256SUMS
+          jq -e '.identical and .paths==2128 and (.voyageai|not)' prior/graph-verdict.json
+          jq -e '.baseline_identities==83 and .baseline_advisory_records==343' screen/summary.json
+          mkdir -p package/notices build/cache
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          required="$(awk '{s+=$2} END {printf "%.0f",s*2+6442450944}' prior/export-image-sizes.txt)"
+          available="$(df -PB1 "$root" | awk 'NR==2 {print $4}')"
+          printf 'required=%s available=%s\n' "$required" "$available" | tee package/load-budget.txt
+          test "$available" -ge "$required"
+          cat prior/intelligence-images.tar.gz.part-* | gzip -dc | docker load
+          for image in lysle-r44/anything-llm:merged-candidate lysle-r38/llama-server:frozen-candidate; do docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'; done > package/base-image-identities.txt
+          cmp prior/image-identities.txt package/base-image-identities.txt
+          rm prior/intelligence-images.tar.gz.part-*
+          cp proof/r41-chroma-evidence/after-package.json build/package.json
+          cp proof/r41-chroma-evidence/after-yarn.lock build/yarn.lock
+          cp build/yarn.lock package/before-yarn.lock
+          cp prior/used-source-archives.sha256 prior/r31-model-provenance.json prior/engineering-commit.txt package/
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh lysle-r44/anything-llm:merged-candidate -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js utils/vectorDbProviders/chroma/index.js node_modules/combine-errors/License.md' > package/baseline-frozen.sha256
+          cmp prior/installed-frozen.sha256 package/baseline-frozen.sha256
+          (cd build; head -n 2 ../package/baseline-frozen.sha256 | sha256sum --strict --check)
+      - name: Compose only exact patch candidates satisfying all existing lock selectors and unchanged dependency declarations
+        run: |
+          set -euo pipefail
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import base64,csv,hashlib,io,json,pathlib,re,subprocess,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("package");lock=pathlib.Path("build/yarn.lock");text=lock.read_text()
+          m=json.loads(pathlib.Path("build/package.json").read_text())
+          screen=json.loads(pathlib.Path("screen/candidate-review.json").read_text())
+          candidates=[("@protobufjs/utf8","1.1.0","1.1.1"),("bn.js","4.12.2","4.12.3"),("path-to-regexp","0.1.12","0.1.13"),("nanoid","5.1.7","5.1.16"),("fast-uri","3.1.0","3.1.9"),("brace-expansion","1.1.11","1.1.21"),("joi","17.13.0","17.13.9"),("minimatch","3.1.2","3.1.4"),("protobufjs","7.6.4","7.6.6"),("proxy-addr","2.0.7","2.0.8"),("tar-fs","2.1.1","2.1.4")]
+          blocks=re.split(r"\n(?=[^\s#])",text);results=[]
+          def get(url,limit):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  b=f.read(limit+1);assert len(b)<=limit
+                  return b
+          def registry(n,v):return json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+          def valid_range(version,selector):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",version,selector],capture_output=True).returncode==0
+          for name,old,new in candidates:
+              row={"name":name,"old":old,"new":new,"status":"blocked"}
+              try:
+                  s=next(x for x in screen if x["ecosystem"]=="npm" and x["name"]==name and x["installed_version"]==old)
+                  assert new in s["zero_match_candidates"] and "merged-intelligence" in s["components"]
+                  assert old.split(".")[:2]==new.split(".")[:2]
+                  found=[]
+                  for i,b in enumerate(blocks):
+                      lines=b.splitlines()
+                      if not lines or not lines[0].endswith(":"):continue
+                      if not re.search(r'^  version "'+re.escape(old)+r'"$',b,re.M):continue
+                      selectors=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+                      if not any(z.startswith(name+"@") for z in selectors):continue
+                      assert all(z.startswith(name+"@") and valid_range(new,z[len(name)+1:]) for z in selectors),"existing lock selector incompatible"
+                      found.append(i)
+                  assert found,"no original lock block"
+                  for field in ("dependencies","optionalDependencies","devDependencies","peerDependencies"):
+                      if name in m.get(field,{}):assert valid_range(new,m[field][name]),"root direct range incompatible"
+                  for k,v in m.get("resolutions",{}).items():
+                      if k==name or k.endswith("/"+name):assert valid_range(new,v),"original resolution incompatible"
+                  a=registry(name,old);b=registry(name,new)
+                  for k in ("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu"):
+                      assert a.get(k)==b.get(k),"publisher dependency/platform declaration changed: "+k
+                  assert a.get("license")==b.get("license") and b.get("license"),"publisher license changed or absent"
+                  dist=b["dist"];url=dist["tarball"];u=urllib.parse.urlsplit(url)
+                  assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+                  raw=get(url,32_000_000)
+                  alg,encoded=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+                  assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+                  notices=[];manifest=None
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for f in t:
+                          q=pathlib.PurePosixPath(f.name)
+                          assert not q.is_absolute() and ".." not in q.parts
+                          if not f.isfile() or len(q.parts)!=2:continue
+                          if q.name=="package.json":manifest=json.loads(t.extractfile(f).read())
+                          if re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2_000_000:
+                              data=t.extractfile(f).read();digest=hashlib.sha256(data).hexdigest()
+                              (p/"notices"/digest).write_bytes(data);notices.append({"name":q.name,"sha256":digest})
+                  assert manifest and manifest["name"]==name and manifest["version"]==new and manifest.get("license")==b["license"] and notices,"original publisher license text or identity missing"
+                  for k in ("dependencies","optionalDependencies","peerDependencies","engines"):
+                      assert manifest.get(k)==b.get(k)
+                  for i in found:
+                      block=blocks[i]
+                      block,n1=re.subn(r'^  version "[^"]+"$',f'  version "{new}"',block,flags=re.M)
+                      block,n2=re.subn(r'^  resolved "[^"]+"$',f'  resolved "{url}#{dist["shasum"]}"',block,flags=re.M)
+                      block,n3=re.subn(r'^  integrity \S+$',f'  integrity {dist["integrity"]}',block,flags=re.M)
+                      assert (n1,n2,n3)==(1,1,1)
+                      blocks[i]=block
+                  row.update(status="selected",blocks=len(found),publisher_sha256=hashlib.sha256(raw).hexdigest(),integrity=dist["integrity"],license=b["license"],notices=notices)
+              except Exception as e:row["reason"]=str(e)[:350]
+              results.append(row)
+              print(json.dumps(row))
+          selected=[x for x in results if x["status"]=="selected"]
+          (p/"batch-candidate-review.json").write_text(json.dumps(results,indent=2))
+          (p/"selected-repairs.json").write_text(json.dumps(selected,indent=2))
+          assert len(selected)==len(candidates)==11,"Every first and second batch candidate must pass"
+          lock.write_text("\n".join(blocks))
+          (p/"after-yarn.lock").write_bytes(lock.read_bytes())
+          print(json.dumps({"selected":len(selected),"blocked":len(results)-len(selected)}))
+          PY
+          diff -u package/before-yarn.lock build/yarn.lock > package/lock-only.patch || test "$?" = 1
+          test -s package/lock-only.patch
+          cp build/package.json package/package.json
+      - name: Reproduce rejected image and verify actual Node module resolution in both frozen images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz
+          gh api --method GET repos/microsoft/ripgrep-prebuilt/releases/tags/v15.0.1 --jq '{tag_name,assets:[.assets[]|{name,id,digest,browser_download_url,size}]}' > package/ripgrep-release.json
+          digest="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' package/ripgrep-release.json)"
+          curl -fsSL --retry 2 --max-time 120 "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v15.0.1/$asset" -o "build/cache/$asset"
+          echo "$digest  build/cache/$asset" | sha256sum --strict --check
+          cat > build/Dockerfile <<'DOCKER'
+          FROM lysle-r44/anything-llm:merged-candidate
+          USER 1000:1000
+          WORKDIR /app/server
+          COPY --chown=1000:1000 cache/ /tmp/vscode-ripgrep-cache-1.17.1/
+          COPY --chown=1000:1000 yarn.lock /app/server/
+          RUN sha256sum package.json yarn.lock > /tmp/lysle-repair-lock.sha256 && yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 && sha256sum --strict --check /tmp/lysle-repair-lock.sha256 && yarn cache clean && rm -rf /tmp/vscode-ripgrep-cache-1.17.1
+          WORKDIR /app
+          DOCKER
+          docker build --pull=false -t lysle-r49/anything-llm:repair-batch2 build
+          image=lysle-r49/anything-llm:repair-batch2
+          common=(docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server)
+          "${common[@]}" --entrypoint sh "$image" -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js utils/vectorDbProviders/chroma/index.js node_modules/combine-errors/License.md' > package/installed-frozen.sha256
+          cp package/baseline-frozen.sha256 package/expected-frozen.sha256
+          digest="$(sha256sum build/yarn.lock | cut -d' ' -f1)"
+          sed -i "2c$digest  yarn.lock" package/expected-frozen.sha256
+          cmp package/expected-frozen.sha256 package/installed-frozen.sha256
+          "${common[@]}" --entrypoint sh "$image" -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > package/actual-npm.json
+          mkdir -p diagnosis
+          python3 - <<'PY'
+          import json,pathlib
+          def graph(file):
+              out={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      path=chain+(n,);out[path]=c.get("version");walk(c,path)
+              walk(json.loads(pathlib.Path(file).read_text()));return out
+          a=graph("prior/actual-npm.json");b=graph("package/actual-npm.json")
+          assert len(a)==2128
+          selected=json.loads(pathlib.Path("package/selected-repairs.json").read_text())
+          wanted={(r["name"],r["old"]):r["new"] for r in selected}
+          expected={k:wanted.get((k[-1],v),v) for k,v in a.items()}
+          missing=sorted(set(a)-set(b))
+          added=sorted(set(b)-set(a))
+          changed=[k for k in sorted(set(a)&set(b)) if b[k]!=expected[k]]
+          out={"original_paths":len(a),"actual_paths":len(b),"missing":len(missing),"added":len(added),"mismatched":len(changed),"strict_graph_gate_pass":set(a)==set(b) and b==expected,"candidate_promoted":False}
+          pathlib.Path("diagnosis/graph.json").write_text(json.dumps(out,indent=2))
+          print(json.dumps(out))
+          assert len(missing)==24 and not added and not changed
+          assert all("protobufjs" in k for k in missing)
+          pairs=[{"path":list(k),"baseline_versions":[a[k[:j]] for j in range(1,len(k)+1)],"candidate_versions":[expected[k[:j]] for j in range(1,len(k)+1)]} for k in missing]
+          pathlib.Path("diagnosis/paths.json").write_text(json.dumps(pairs,indent=2))
+          PY
+          cat > diagnosis/check.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module'),assert=require('node:assert/strict');
+          const input=JSON.parse(fs.readFileSync('/diagnosis/paths.json','utf8')), mode=process.env.DIAG_MODE;
+          const root='/app/server', paths=[],branches=new Map();
+          function locate(from,name){
+            const req=createRequire(from);
+            const dirs=req.resolve.paths(name);
+            if(!Array.isArray(dirs))throw Error('no Node search paths');
+            for(const dir of dirs){
+              const mf=path.join(dir,name,'package.json');
+              if(!fs.existsSync(mf))continue;
+              const real=fs.realpathSync(mf);
+              if(!real.startsWith(root+'/node_modules/'))throw Error('package resolves outside frozen server tree');
+              const m=JSON.parse(fs.readFileSync(real,'utf8'));
+              if(m.name!==name)throw Error('resolved manifest name differs');
+              return {manifest:real,version:m.version};
+            }
+            throw Error('package manifest not found by Node search paths');
+          }
+          for(const row of input){
+            let from=path.join(root,'package.json'), resolved=[],problem=null;
+            try{
+              for(let i=0;i<row.path.length;i++){
+                const n=row.path[i], item=locate(from,n),expected=(mode==='baseline'?row.baseline_versions:row.candidate_versions)[i];
+                assert.equal(item.version,expected);
+                if(n==='protobufjs'){
+                  const key=row.path.slice(0,i+1).join(' > ');
+                  if(!branches.has(key)){
+                    const req=createRequire(from),entry=req.resolve(n),api=req(n);
+                    assert(fs.realpathSync(entry).startsWith(path.dirname(item.manifest)+'/'));
+                    const msg=api.parse('syntax = "proto3"; message Probe { string text = 1; uint32 number = 2; }').root.lookupType('Probe');
+                    const fixture={text:'Lysle synthetic test',number:37};
+                    assert.equal(msg.verify(fixture),null);
+                    const encoded=msg.encode(msg.create(fixture)).finish();
+                    const decoded=msg.decode(encoded);
+                    assert.equal(decoded.text,fixture.text);assert.equal(decoded.number,fixture.number);
+                    branches.set(key,{path:key,version:item.version,entry:path.relative(root,entry),wire_hex:Buffer.from(encoded).toString('hex'),roundtrip:true});
+                  }
+                }
+                resolved.push({name:n,version:item.version,manifest:path.relative(root,item.manifest)});from=item.manifest;
+              }
+            }catch(e){problem=e.name+': '+String(e.message).slice(0,200)}
+            paths.push({path:row.path,resolved,complete:problem===null,problem});
+          }
+          console.log(JSON.stringify({mode,paths,branches:[...branches.values()],complete:paths.filter(x=>x.complete).length}));
+          JS
+          for mode in baseline candidate; do
+            target=lysle-r44/anything-llm:merged-candidate
+            if test "$mode" = candidate; then target=lysle-r49/anything-llm:repair-batch2; fi
+            docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --env DIAG_MODE="$mode" --mount "type=bind,src=$PWD/diagnosis,dst=/diagnosis,readonly" --entrypoint node "$target" /diagnosis/check.cjs > "diagnosis/$mode.json"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("diagnosis");a=json.loads((p/"baseline.json").read_text());b=json.loads((p/"candidate.json").read_text())
+          wa={x["path"]:x["wire_hex"] for x in a["branches"]};wb={x["path"]:x["wire_hex"] for x in b["branches"]}
+          out={"baseline_resolved":a["complete"],"candidate_resolved":b["complete"],"branch_wire_roundtrip_same":len(wa)==2 and wa==wb,"native_npm_graph_gate_pass":False,"candidate_promoted":False,"full_runtime_equivalence_proven":False}
+          (p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          assert a["complete"]==24 and b["complete"]==24 and len(wa)==2 and wa==wb
+          PY
+      - name: Preserve diagnostic-only proof (never promote candidate)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r50-protobuf-resolution-diagnostic
+          path: diagnosis/
+          if-no-files-found: error
+          retention-days: 30
