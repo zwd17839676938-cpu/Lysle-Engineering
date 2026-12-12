@@ -1,0 +1,247 @@
+name: R54 Renovate minimatch exact publisher lifecycle script review and native regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r54-renovate-minimatch.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: renovate
+            artifact: r41-evolution-offline-package
+            run: 48632207323
+            archive: evolution-runtime.tar.gz
+            digest: 2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc
+            root: runtime/tool
+            node: runtime/bin/node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMPONENT: ${{ matrix.id }}
+      PACKAGE_ROOT: ${{ matrix.root }}
+    steps:
+      - name: Receive exact original native runtime archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: original
+      - name: Receive exact candidate screening evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-candidate-screen-evidence
+          run-id: 48685189571
+          github-token: ${{ github.token }}
+          path: screen
+      - name: Receive exact original advisory snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: public
+      - name: Independently verify original archive and identify its original Node toolchain
+        id: restore
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+          DIGEST: ${{ matrix.digest }}
+          NODE_BINARY: ${{ matrix.node }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for p in original screen public; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          cmp screen/public-database-SHA256SUMS public/SHA256SUMS
+          echo "$DIGEST  original/$ARCHIVE" | sha256sum --strict --check
+          mkdir evidence
+          tar -xzf "original/$ARCHIVE" --no-same-owner --no-same-permissions
+          if test "$COMPONENT" = node-red; then
+            (cd native; sha256sum --strict --check evidence/native-files.sha256)
+          else
+            (cd runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          fi
+          version="$("$NODE_BINARY" --version)"
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'version=%s\n' "${version#v}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$version" > evidence/original-node-version.txt
+          cp "$PACKAGE_ROOT/package-lock.json" evidence/before-package-lock.json
+          sha256sum "$PACKAGE_ROOT/package.json" > evidence/original-manifest.sha256
+      - name: Install original declared Node release and capture native baseline graph
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ steps.restore.outputs.version }}
+      - name: Capture actual original native dependency paths before changing anything
+        run: |
+          set -euo pipefail
+          node --version > evidence/node-version.txt
+          cmp evidence/node-version.txt evidence/original-node-version.txt
+          npm --version > evidence/npm-version.txt
+          args=(ls --all --json)
+          if test "$COMPONENT" = renovate; then args+=(--omit=dev); fi
+          (cd "$PACKAGE_ROOT"; npm "${args[@]}") > evidence/before-native-npm.json
+          jq -e 'has("dependencies") and ([..|objects|.problems[]?]|length)==0' evidence/before-native-npm.json
+      - name: Select exact compatible publisher versions against actual native lock without changing parent manifests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,copy,hashlib,io,json,os,pathlib,re,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("evidence");root=pathlib.Path(os.environ["PACKAGE_ROOT"])
+          comp=os.environ["COMPONENT"]
+          scope="Node-RED native archive" if comp=="node-red" else "Renovate native archive"
+          candidates=[("ws","7.5.13","7.5.14"),("minimatch","11.0.8","11.0.10"),("dompurify","3.4.17","3.5.0"),("cross-spawn","7.0.6","7.1.1")] if comp=="node-red" else [("minimatch","11.0.9","11.0.10")]
+          screen=json.load(open("screen/candidate-review.json"))
+          lock=json.load(open(p/"before-package-lock.json"));before=copy.deepcopy(lock)
+          assert lock["lockfileVersion"]==3 and isinstance(lock["packages"],dict),"Require original v3 lock, no automatic lock migration"
+          selected=[];reviews=[]
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit;return data
+          def registry(n,v):return json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4000000))
+          for n,old,new in candidates:
+              row={"name":n,"old":old,"new":new,"status":"blocked"}
+              try:
+                  s=next(x for x in screen if x["ecosystem"]=="npm" and x["name"]==n and x["installed_version"]==old)
+                  assert new in s["zero_match_candidates"] and scope in s["components"]
+                  paths=[k for k,x in lock["packages"].items() if k.endswith("node_modules/"+n) and x.get("version")==old]
+                  assert paths,"No exact original lock path"
+                  for k in paths:
+                      installed=json.load(open(root/k/"package.json"))
+                      assert installed["name"]==n and installed["version"]==old
+                  a=registry(n,old);b=registry(n,new)
+                  for k in ("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license"):
+                      assert a.get(k)==b.get(k),"publisher declaration changed: "+k
+                  assert b.get("license")
+                  # Review exact script changes, not a blanket waiver of publisher scripts.
+                  # npm ci executes lifecycle hooks, never arbitrary named development scripts.
+                  # Retain exact install/prepare/publish/pack lifecycle entries, and reject
+                  # changes to any script referenced by those lifecycle scripts.
+                  aa=a.get("scripts") or {};bb=b.get("scripts") or {}
+                  changed={k for k in aa.keys()|bb.keys() if aa.get(k)!=bb.get(k)}
+                  lifecycle={"preinstall","install","postinstall","prepublish","preprepare","prepare","postprepare","prepublishOnly","prepack","postpack","publish","postpublish","dependencies"}
+                  assert not changed&lifecycle,"publisher lifecycle script changed"
+                  assert not any(k in aa or k in bb for k in lifecycle),"conservative gate: no lifecycle hooks may be present for changed-script candidate"
+                  script_result={"changed_script_names":sorted(changed),"old_lifecycle_hooks":sorted(set(aa)&lifecycle),"new_lifecycle_hooks":sorted(set(bb)&lifecycle),"ordinary_npm_ci_lifecycle_unchanged":True}
+                  assert changed,"expected actual upstream script delta"
+                  (p/"publisher-script-review.json").write_text(json.dumps(script_result,indent=2));print(json.dumps(script_result))
+                  d=b["dist"];raw=get(d["tarball"],32000000)
+                  alg,encoded=d["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+                  assert hashlib.sha1(raw).hexdigest()==d["shasum"]
+                  notices=[];manifest=None
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for member in t:
+                          q=pathlib.PurePosixPath(member.name);assert not q.is_absolute() and ".." not in q.parts
+                          if not member.isfile() or len(q.parts)!=2:continue
+                          if q.name=="package.json":manifest=json.loads(t.extractfile(member).read())
+                          if re.match(r"^(licen[cs]e|notice|copying|copyright)([._-].*)?$",q.name,re.I) and member.size<=2000000:
+                              data=t.extractfile(member).read();digest=hashlib.sha256(data).hexdigest()
+                              (p/"notices").mkdir(exist_ok=True);(p/"notices"/digest).write_bytes(data);notices.append(digest)
+                  assert manifest and manifest["name"]==n and manifest["version"]==new and manifest.get("license")==b["license"] and notices
+                  for k in ("dependencies","optionalDependencies","peerDependencies","engines","scripts","bin"):
+                      assert manifest.get(k)==b.get(k),k
+                  for k in paths:
+                      entry=lock["packages"][k];assert entry["integrity"]==a["dist"]["integrity"]
+                      assert entry["resolved"]==a["dist"]["tarball"]
+                      entry.update(version=new,resolved=d["tarball"],integrity=d["integrity"])
+                  row.update(status="selected",paths=paths,publisher_sha256=hashlib.sha256(raw).hexdigest(),notices=notices)
+                  selected.append(row)
+              except Exception as exc:row["reason"]=str(exc)[:240]
+              reviews.append(row)
+          (p/"candidate-review.json").write_text(json.dumps(reviews,indent=2))
+          print(json.dumps(reviews))
+          assert selected,"No candidate satisfies unchanged publisher and actual lock gates"
+          expected=copy.deepcopy(before)
+          for r in selected:
+              for k in r["paths"]:
+                  for f in ("version","resolved","integrity"):expected["packages"][k][f]=lock["packages"][k][f]
+          assert lock==expected
+          (p/"selected-repairs.json").write_text(json.dumps(selected,indent=2))
+          (root/"package-lock.json").write_text(json.dumps(lock,indent=2)+"\n")
+          PY
+          cp "$PACKAGE_ROOT/package-lock.json" evidence/after-package-lock.json
+          sha256sum "$PACKAGE_ROOT/package-lock.json" > evidence/frozen-candidate-lock.sha256
+      - name: Install candidate with native npm ci and require exact real graph differences
+        run: |
+          set -euo pipefail
+          (cd "$PACKAGE_ROOT"; npm ci --no-audit --no-fund)
+          if test "$COMPONENT" = node-red; then (cd "$PACKAGE_ROOT"; npm run build); fi
+          sha256sum --strict --check evidence/frozen-candidate-lock.sha256
+          sha256sum --strict --check evidence/original-manifest.sha256
+          args=(ls --all --json)
+          if test "$COMPONENT" = renovate; then args+=(--omit=dev); fi
+          (cd "$PACKAGE_ROOT"; npm "${args[@]}") > evidence/after-native-npm.json
+          python3 - <<'PY'
+          import json,pathlib,os
+          p=pathlib.Path("evidence")
+          def graph(file):
+              rows={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      k=chain+(n,);rows[k]=c.get("version");walk(c,k)
+              walk(json.load(open(p/file)));return rows
+          a=graph("before-native-npm.json");b=graph("after-native-npm.json")
+          selected=json.load(open(p/"selected-repairs.json"))
+          wanted={(r["name"],r["old"]):r["new"] for r in selected}
+          result={"original_paths":len(a),"actual_paths":len(b),"missing":len(set(a)-set(b)),"added":len(set(b)-set(a)),"selected_identities":len(selected)}
+          (p/"graph-summary.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          assert set(a)==set(b) and b=={k:wanted.get((k[-1],v),v) for k,v in a.items()}
+          assert all(any(k[-1]==n and v==old for k,v in a.items()) for n,old in wanted)
+          def ids(x):return sorted({("npm",k[-1],v) for k,v in x.items() if isinstance(v,str)})
+          old,new=ids(a),ids(b)
+          (p/"before-identities.json").write_text(json.dumps(old));(p/"after-identities.json").write_text(json.dumps(new))
+          combined=sorted(set(old)|set(new))
+          (p/"scan-input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in combined]}]}))
+          PY
+      - name: Verify native component entrypoint without external network and rescan exact graph versions
+        run: |
+          set -euo pipefail
+          if test "$COMPONENT" = renovate; then
+            (cd "$PACKAGE_ROOT"; sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" ./node_modules/.bin/renovate --version) | tee evidence/component-version.txt
+          else
+            (cd "$PACKAGE_ROOT"; sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" node packages/node_modules/node-red/red.js --help) > evidence/component-help.txt
+          fi
+          mkdir -p public/db/osv-scalibr/npm
+          cp public/db/osv-scanner/npm/all.zip public/db/osv-scalibr/npm/all.zip
+          cmp public/db/osv-scanner/npm/all.zip public/db/osv-scalibr/npm/all.zip
+          chmod 0555 public/osv-scanner
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/public/db" "$PWD/public/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/scan-input.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          old={tuple(k) for k in json.load(open(p/"before-identities.json"))};new={tuple(k) for k in json.load(open(p/"after-identities.json"))}
+          seen={}
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.setdefault(k,set()).update(a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn"))
+          assert set(seen)==old|new
+          a={(k,v) for k in old for v in seen[k]};b={(k,v) for k in new for v in seen[k]}
+          for r in json.load(open(p/"selected-repairs.json")):assert not seen[("npm",r["name"],r["new"])]
+          out={"same_snapshot":True,"baseline_graph_identities":len(old),"actual_graph_identities":len(new),"baseline_matches":len(a),"remaining_matches":len(b),"removed_matches":len(a-b),"new_matches":len(b-a),"full_system_clearance":False}
+          (p/"rescan-summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          assert len(a-b)>0 and not b-a
+          PY
+      - name: Preserve compact native candidate evidence without publishing runtime archive
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload native candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r54-renovate-minimatch-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
