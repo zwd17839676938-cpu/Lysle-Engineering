@@ -193,7 +193,10 @@ jobs:
           # The source tag package.json blob 6ad85d602fde1acbe2aea2e8e013831816e37bac
           # independently declares the same exact pin.
           (p/"original-root-package.json").write_bytes(raw)
-          m["overrides"]={"renovate@45.23.1":{"minimatch":"11.0.10"}}
+          # R54 graph diagnosis proved the unqualified descendant override also
+          # changed unrelated minimatch 3.1.5, 9.0.9 and 10.2.6. Match only
+          # the exact old version under the verified Renovate parent.
+          m["overrides"]={"renovate@45.23.1":{"minimatch@11.0.9":"11.0.10"}}
           f.write_text(json.dumps(m,indent=2)+"\n")
           (p/"candidate-root-package.json").write_bytes(f.read_bytes())
           (p/"parent-manifest-before.sha256").write_text(hashlib.sha256((root/"node_modules/renovate/package.json").read_bytes()).hexdigest()+"  "+str(root/"node_modules/renovate/package.json")+"\n")
