@@ -1,0 +1,107 @@
+name: R54 remaining measured vulnerability and workflow pin inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r54-residual-risk-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact engineering revision without persistent credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: engineering
+      - name: Receive exact r53-sixteen-npm-joint-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r53-sixteen-npm-joint-evidence
+          run-id: 49005480020
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Receive exact r46-repair-candidate-screen-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-candidate-screen-evidence
+          run-id: 48685189571
+          github-token: ${{ github.token }}
+          path: screen
+      - name: Receive exact r52-full-os-postinstall-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-full-os-postinstall-evidence
+          run-id: 48995041698
+          github-token: ${{ github.token }}
+          path: os
+      - name: Receive exact r50-os-fix-candidate-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r50-os-fix-candidate-evidence
+          run-id: 48988465909
+          github-token: ${{ github.token }}
+          path: os-review
+      - name: Reconcile every remaining measured advisory identity and original candidate classification
+        run: |
+          set -euo pipefail
+          for p in screen os os-review; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections,re
+          p=pathlib.Path("evidence")
+          def one(root,name):
+              found=list(pathlib.Path(root).rglob(name));assert len(found)==1,(root,name,len(found));return found[0]
+          matches=json.load(open(one("joint","remaining-matches.json")))
+          counts=collections.Counter(tuple(x[0]) for x in matches)
+          assert len(counts)==65 and len(matches)==268
+          candidates=json.load(open("screen/candidate-review.json"))
+          lookup={(x["ecosystem"],x["name"],x["installed_version"]):x for x in candidates}
+          rows=[]
+          for k,n in sorted(counts.items()):
+              x=lookup.get(k)
+              if x is None:
+                  status="original_screen_identity_not_found"
+                  zero=[]
+              else:
+                  zero=x.get("zero_match_candidates",[])
+                  status="original_screen_has_zero_match_candidate" if zero else "original_screen_no_zero_match_candidate"
+              rows.append({"identity":k,"matches":n,"status":status,"screened_zero_match_versions":zero})
+          os_matches=json.load(open("os/findings.json"))
+          oc=collections.Counter(tuple(x[:3]) for x in os_matches)
+          assert len(oc)==131 and len(os_matches)==3830
+          review={tuple(x["identity"]):x for x in json.load(open("os-review/review.json"))}
+          assert set(oc)<=set(review)
+          os_rows=[]
+          for k,n in sorted(oc.items()):
+              r=review[k];assert r["advisory_count"]==n
+              os_rows.append({"identity":k,"matches":n,"status":r["status"],"later_fixed_versions":r["later_fixed_versions"],"images":r["images"]})
+          # Inspect action pins only, not secrets or historical log content.
+          refs=[]
+          for f in sorted(pathlib.Path("engineering/.github/workflows").glob("*.y*ml")):
+              for line in f.read_text().splitlines():
+                  m=re.match(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)",line)
+                  if not m:continue
+                  ref=m[1].strip("'\x22")
+                  if ref.startswith("./"):state="local"
+                  elif ref.startswith("docker://"):state="digest" if re.search(r"@sha256:[a-f0-9]{64}$",ref) else "mutable"
+                  else:state="full_commit" if re.search(r"@[a-f0-9]{40}$",ref) else "mutable"
+                  refs.append({"workflow":f.name,"reference":ref,"status":state})
+          new=[x for x in refs if x["workflow"].startswith("r54-")]
+          assert new and all(x["status"]!="mutable" for x in new)
+          result={"npm_go_remaining_identities":len(rows),"npm_go_remaining_matches":sum(counts.values()),"npm_go_by_ecosystem":dict(collections.Counter(k[0] for k in counts)),"npm_go_original_candidate_status":dict(collections.Counter(x["status"] for x in rows)),"os_remaining_identities":len(os_rows),"os_remaining_matches":sum(oc.values()),"os_original_candidate_status":dict(collections.Counter(x["status"] for x in os_rows)),"action_references":len(refs),"action_reference_status":dict(collections.Counter(x["status"] for x in refs)),"r54_action_references":len(new),"r54_mutable_action_refs":0,"new_actual_repairs_claimed":0,"fresh_advisory_snapshot":False,"full_system_clearance":False}
+          for name,data in [("remaining-npm-go.json",rows),("remaining-os.json",os_rows),("action-pin-inventory.json",refs),("summary.json",result)]:
+              (p/name).write_text(json.dumps(data,indent=2))
+          print(json.dumps(result))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve compact measured residual inventory
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r54-residual-risk-inventory-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
