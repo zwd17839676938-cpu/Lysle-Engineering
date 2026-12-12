@@ -49,7 +49,9 @@ jobs:
           ref: ${{ matrix.ref }}
           path: upstream
           persist-credentials: false
-          sparse-checkout: clients/new-js
+          sparse-checkout: |
+            clients/new-js
+            schemas/embedding_functions
       - name: Verify fixed source lock and exact public publisher archive
         env:
           REF: ${{ matrix.ref }}
@@ -84,6 +86,7 @@ jobs:
         env:
           PACKAGE_NAME: ${{ matrix.package }}
           FOLDER: ${{ matrix.folder }}
+          CANDIDATE_ID: ${{ matrix.id }}
         run: |
           set -euo pipefail
           # Upstream lockfile v9. The chosen patch version is a reproducibility candidate,
@@ -97,7 +100,18 @@ jobs:
           "$pnpm" --version > evidence/pnpm-version.txt
           root="$PWD"
           cd upstream/clients/new-js
-          sha256sum pnpm-lock.yaml package.json pnpm-workspace.yaml > "$root/evidence/frozen-inputs.sha256"
+          test -s ../../schemas/embedding_functions/jina.json
+          sha256sum pnpm-lock.yaml package.json > "$root/evidence/frozen-inputs.sha256"
+          git hash-object pnpm-workspace.yaml > "$root/evidence/original-workspace-blob.txt"
+          # The default-a upstream lock is inconsistent in an unrelated chromadb
+          # importer. Restrict only this diagnostic workspace, not its package
+          # manifests or dependency lock; the unmodified full workspace failed.
+          if test "$CANDIDATE_ID" = default-a; then
+            cp pnpm-workspace.yaml "$root/evidence/original-workspace.yaml"
+            printf '%s\n' 'packages:' "  - 'packages/ai-embeddings/common'" "  - 'packages/ai-embeddings/default-embed'" > pnpm-workspace.yaml
+            cp pnpm-workspace.yaml "$root/evidence/diagnostic-workspace.yaml"
+          fi
+          sha256sum pnpm-workspace.yaml >> "$root/evidence/frozen-inputs.sha256"
           # No publisher token, repository credentials, or lifecycle install scripts.
           clean=(env -i "PATH=$PATH" "HOME=$HOME" CI=true)
           "${clean[@]}" "$pnpm" --filter @chroma-core/ai-embeddings-common --filter "$PACKAGE_NAME" install --frozen-lockfile --ignore-scripts
