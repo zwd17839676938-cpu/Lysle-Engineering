@@ -1,0 +1,117 @@
+name: R50 exact OS advisory fix-event and image scope review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r50-os-fix-candidate-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact successful full OS result
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r49-os-complete-evidence
+          run-id: 48978323599
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact original public database
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-public-os-db
+          run-id: 48685801629
+          github-token: ${{ github.token }}
+          path: public
+      - name: Receive actual image inventories
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-container-os-inventory-evidence
+          run-id: 48683060053
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Resolve exact source package and distribution fix events without installing anything
+        run: |
+          set -euo pipefail
+          for d in scan public inventory; do (cd "$d"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,zipfile,collections,subprocess,functools
+          p=pathlib.Path("evidence")
+          summary=json.loads(pathlib.Path("scan/summary.json").read_text())
+          assert (summary["input_identities"],summary["returned_identities"],summary["affected_identities"],summary["finding_records"])==(597,597,157,3908)
+          findings=json.loads(pathlib.Path("scan/findings.json").read_text())
+          ids=collections.defaultdict(list);by_advisory=collections.defaultdict(list)
+          for r in findings:
+              k=tuple(r["identity"]);assert len(k)==3
+              ids[k].append(r);by_advisory[(k[0].split(":")[0],r["advisory"])].append(k)
+          assert len(ids)==157 and len(findings)==3908
+          source_rows=json.loads(pathlib.Path("inventory/actual-os-package-records.json").read_text())
+          assert len(source_rows)==918
+          installed=collections.defaultdict(list)
+          for r in source_rows:
+              e="Ubuntu:"+r["distro_version"]+":LTS" if r["distro"]=="ubuntu" else "Wolfi"
+              installed[e,r["source_name"],r["source_version"]].append(r)
+          assert len(installed)==597 and set(ids)<=set(installed)
+          records={};duplicate=set()
+          for base,filename in (("Ubuntu","Ubuntu-original-all.zip"),("Wolfi","Wolfi.zip")):
+              with zipfile.ZipFile(pathlib.Path("public/db/transport")/filename) as z:
+                  for e in z.infolist():
+                      if e.is_dir() or not e.filename.endswith(".json"):continue
+                      # Official export filenames normally carry the ID; check JSON identity
+                      # even when filename differs rather than silently dropping a record.
+                      r=json.loads(z.read(e));k=(base,r.get("id"))
+                      if k not in by_advisory:continue
+                      if k in records:duplicate.add(k)
+                      records[k]=r
+          assert not duplicate
+          missing=sorted(set(by_advisory)-set(records))
+          assert not missing, {"missing_advisory_records":len(missing)}
+          @functools.lru_cache(maxsize=None)
+          def greater(a,b):
+              proc=subprocess.run(["dpkg","--compare-versions",a,"gt",b],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              if proc.returncode not in (0,1):raise ValueError("invalid Debian version")
+              return proc.returncode==0
+          rows=[];statuses=collections.Counter();image_counts=collections.defaultdict(lambda:{"identities":0,"matches":0})
+          for k,items in sorted(ids.items()):
+              eco,name,version=k;base=eco.split(":")[0];detail=[];fixed=set()
+              for item in items:
+                  r=records[base,item["advisory"]];exact=[a for a in r.get("affected",[]) if a.get("package",{}).get("ecosystem")==eco and a.get("package",{}).get("name")==name]
+                  events=sorted({ev["fixed"] for a in exact for rang in a.get("ranges",[]) if rang.get("type")=="ECOSYSTEM" for ev in rang.get("events",[]) if "fixed" in ev})
+                  eligible=[]
+                  if base=="Ubuntu":
+                      for v in events:
+                          try:
+                              if greater(v,version):eligible.append(v)
+                          except ValueError:pass
+                  fixed.update(eligible)
+                  detail.append({"advisory":item["advisory"],"exact_distro_source_entries":len(exact),"fixed_events":events,"later_ubuntu_fix_events":eligible,"images":item["images"]})
+              if base!="Ubuntu":status="wolfi_native_version_comparator_and_package_availability_required"
+              elif any(not d["exact_distro_source_entries"] for d in detail):status="exact_distro_mapping_review_required"
+              elif any(not d["later_ubuntu_fix_events"] for d in detail):status="one_or_more_matches_lack_later_fixed_event"
+              else:status="all_matches_have_later_fix_event_not_yet_rescanned"
+              statuses[status]+=1
+              images=sorted({r["image"] for r in installed[k]})
+              for image in images:
+                  image_counts[image]["identities"]+=1;image_counts[image]["matches"]+=len(items)
+              ordered=sorted(fixed,key=functools.cmp_to_key(lambda a,b:1 if greater(a,b) else -1 if greater(b,a) else 0))
+              rows.append({"identity":k,"images":images,"installed_binary_records":len(installed[k]),"advisory_count":len(items),"status":status,"later_fixed_versions":ordered,"highest_observed_fixed_event":ordered[-1] if ordered else None,"advisories":detail,"candidate_zero_match_verified":False,"runtime_repair_applied":False})
+          assert len(rows)==157 and sum(r["advisory_count"] for r in rows)==3908
+          out={"original_identities":597,"affected_identities_reviewed":len(rows),"advisory_matches_reviewed":3908,"distinct_advisories":len({r["advisory"] for r in findings}),"missing_original_advisory_records":len(missing),"status_counts":dict(statuses),"per_image":dict(image_counts),"runtime_repairs_applied":0,"candidate_zero_match_verified":0,"full_system_clearance":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2))
+          (p/"summary.json").write_text(json.dumps(out,indent=2))
+          print(json.dumps(out))
+          PY
+          cp scan/SHA256SUMS evidence/original-scan-SHA256SUMS
+          cp public/SHA256SUMS evidence/original-database-SHA256SUMS
+          (cd evidence; sha256sum *.json *-SHA256SUMS > SHA256SUMS)
+      - name: Preserve exact repair screening evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r50-os-fix-candidate-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
