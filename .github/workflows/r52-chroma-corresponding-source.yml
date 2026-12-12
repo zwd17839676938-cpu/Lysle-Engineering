@@ -1,0 +1,105 @@
+name: R52 Chroma corresponding source and license scope evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r52-chroma-corresponding-source.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: common
+            ref: 60e55785f72030947a47fb34a85a9acedcf7031c
+            folder: common
+            files: 8
+          - id: default-a
+            ref: 6cf44b17eaad008e000b1e0b4f8df8025a123138
+            folder: default-embed
+            files: 11
+          - id: default-b
+            ref: 526265dc1c472260806e40581c393ff01459212c
+            folder: default-embed
+            files: 11
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact successful R51 native pack comparison
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r51-chroma-native-pack-${{ matrix.id }}
+          run-id: 48992311704
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Checkout pinned corresponding upstream candidate, not a moving tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: chroma-core/chroma
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+          path: upstream
+          sparse-checkout: |
+            clients/new-js
+            schemas/embedding_functions
+      - name: Verify native pack evidence and source tree scope, capture immutable license text
+        env:
+          REF: ${{ matrix.ref }}
+          FOLDER: ${{ matrix.folder }}
+          EXPECTED_FILES: ${{ matrix.files }}
+          CANDIDATE_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          (cd proof; sha256sum --strict --check SHA256SUMS)
+          test "$(git -C upstream rev-parse HEAD)" = "$REF"
+          test "$(git -C upstream rev-parse HEAD:LICENSE)" = 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64
+          mkdir -p evidence/notices
+          git -C upstream show HEAD:LICENSE > evidence/notices/LICENSE
+          test "$(git hash-object evidence/notices/LICENSE)" = 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess,hashlib
+          p=pathlib.Path("evidence");root=pathlib.Path("upstream");folder=os.environ["FOLDER"];n=int(os.environ["EXPECTED_FILES"])
+          c=json.load(open("proof/comparison.json"))
+          assert c["all_file_bytes_equal"] and c["manifest_semantic_equal"] and c["workspace_dependency_equal"]
+          assert c["original_files"]==c["rebuilt_files"]==len(c["byte_identical_files"])==n
+          def git(*args):return subprocess.check_output(["git","-C",str(root),*args])
+          base="clients/new-js/packages/ai-embeddings"
+          paths=[base+"/"+folder,"schemas/embedding_functions","clients/new-js/package.json","clients/new-js/pnpm-lock.yaml","clients/new-js/pnpm-workspace.yaml"]
+          if folder!="common":paths.append(base+"/common")
+          records=[]
+          for line in git("ls-tree","-r","HEAD","--",*paths).decode().splitlines():
+              meta,name=line.split("\t",1);mode,kind,blob=meta.split()
+              assert kind=="blob",name
+              data=git("show","HEAD:"+name)
+              records.append({"path":name,"mode":mode,"git_blob":blob,"sha256":hashlib.sha256(data).hexdigest(),"size":len(data)})
+          assert records and any(x["path"].endswith("/package.json") for x in records)
+          (p/"corresponding-source-files.json").write_text(json.dumps(records,indent=2))
+          allnames=git("ls-tree","-r","--name-only","HEAD").decode().splitlines()
+          relevant=[]
+          ancestors=["","clients","clients/new-js","clients/new-js/packages",base,base+"/"+folder,"schemas","schemas/embedding_functions"]
+          if folder!="common":ancestors.append(base+"/common")
+          import re
+          for name in allnames:
+              path=pathlib.PurePosixPath(name)
+              parent="" if str(path.parent)=="." else str(path.parent)
+              in_package=any(name.startswith(d+"/") for d in [base+"/"+folder,base+"/common","schemas/embedding_functions"])
+              if (parent in ancestors or in_package) and re.match(r"^(license|licence|notice|copying|copyright)([._-].*)?$",path.name,re.I):
+                  data=git("show","HEAD:"+name);h=hashlib.sha256(data).hexdigest()
+                  (p/"notices"/h).write_bytes(data)
+                  relevant.append({"path":name,"sha256":h})
+          assert any(x["path"]=="LICENSE" for x in relevant)
+          (p/"notice-scope.json").write_text(json.dumps(relevant,indent=2))
+          result={"candidate":os.environ["REF"],"native_pack_equal_files":n,"source_files_inventory":len(records),"notice_candidates":len(relevant),"root_license_git_blob":"261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64","root_license":"Apache-2.0","unique_publisher_commit_proven":False,"transitive_third_party_obligations_closed":False,"distribution_clearance":False}
+          (p/"summary.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve only public license texts and source provenance evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r52-chroma-source-license-${{ matrix.id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
