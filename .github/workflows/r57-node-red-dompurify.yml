@@ -171,6 +171,13 @@ jobs:
                               data=t.extractfile(member).read();digest=hashlib.sha256(data).hexdigest()
                               (p/"notices").mkdir(exist_ok=True);(p/"notices"/digest).write_bytes(data);notices.append(digest)
                   assert manifest and manifest["name"]==n and manifest["version"]==new and manifest.get("license")==b["license"] and notices
+                  if n=="dompurify":
+                      # Capture only public dependency declaration fields from
+                      # each independently verified source before the strict gate.
+                      compare={}
+                      for k in ("dependencies","optionalDependencies","peerDependencies","engines"):
+                          compare[k]={"registry_old":a.get(k),"registry_new":b.get(k),"publisher_old":old_manifest.get(k),"publisher_new":manifest.get(k),"original_lock":[{"path":path,"value":lock["packages"][path].get(k)} for path in paths]}
+                      (p/"dompurify-exact-declaration-delta.json").write_text(json.dumps(compare,indent=2));print(json.dumps({"dompurify_declaration_delta":compare}))
                   for k in ("dependencies","optionalDependencies","peerDependencies","engines","scripts","bin"):
                       assert semantic(k,manifest.get(k))==semantic(k,b.get(k)),k
                   if n=="dompurify":
