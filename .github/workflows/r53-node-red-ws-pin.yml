@@ -157,6 +157,9 @@ jobs:
           pins={"package.json":"f4137f577924273409b01717ad44e18697bdb92d",
                 "packages/node_modules/@node-red/editor-api/package.json":"25de962f2f09cde0cbef6f9b9383a983872e0c04",
                 "packages/node_modules/@node-red/nodes/package.json":"22a064dfe6552f7a083f9b57742fc38b9c804be4"}
+          rawlock=(p/"before-package-lock.json").read_bytes()
+          assert hashlib.sha1(b"blob "+str(len(rawlock)).encode()+b"\x00"+rawlock).hexdigest()=="08510f33644d2180fb8b9cb4f33c5397449d81c8"
+          assert [k for k,x in before["packages"].items() if x.get("dependencies",{}).get("ws")=="7.5.13"]==[""]
           edits=[]
           for rel,blob in pins.items():
               file=root/rel;raw=file.read_bytes()
@@ -165,15 +168,20 @@ jobs:
               manifest=json.loads(raw);assert manifest["dependencies"]["ws"]=="7.5.13"
               key=str(pathlib.PurePosixPath(rel).parent)
               key="" if key=="." else key
-              entry=lock["packages"][key];assert entry["dependencies"]["ws"]=="7.5.13"
+              # The original upstream v3 lock contains only the root source pin.
+              # The bundled native source manifests are not npm workspace lock entries.
+              if key=="":
+                  entry=lock["packages"][key];assert entry["dependencies"]["ws"]=="7.5.13"
+              else:assert key not in lock["packages"]
               # Replace only the exact manifest field, retaining original formatting.
               changed,n=re.subn(rb'("ws"\s*:\s*)"7\.5\.13"',rb'\g<1>"7.5.14"',raw)
               assert n==1
               manifest["dependencies"]["ws"]="7.5.14"
               assert json.loads(changed)==manifest
               file.write_bytes(changed)
-              entry["dependencies"]["ws"]="7.5.14"
-              expected["packages"][key]["dependencies"]["ws"]="7.5.14"
+              if key=="":
+                  entry["dependencies"]["ws"]="7.5.14"
+                  expected["packages"][key]["dependencies"]["ws"]="7.5.14"
               edits.append({"path":rel,"upstream_git_blob":blob,"before_sha256":hashlib.sha256(raw).hexdigest(),"after_sha256":hashlib.sha256(changed).hexdigest(),"only_changed_field":"dependencies.ws"})
           assert lock==expected
           (p/"manifest-pin-edits.json").write_text(json.dumps(edits,indent=2))
