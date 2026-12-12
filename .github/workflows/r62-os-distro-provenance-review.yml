@@ -1,0 +1,105 @@
+name: R62 classify 11 exact OS distro mapping blockers without suppressing matches
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r62-os-distro-provenance-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact r58-fresh-os-residual-candidate-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-fresh-os-residual-candidate-evidence
+          run-id: 49022440091
+          github-token: ${{ github.token }}
+          path: review
+      - name: Receive exact r45-container-os-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-container-os-inventory-evidence
+          run-id: 48683060053
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Receive exact r58-fresh-os-full-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-fresh-os-full-evidence
+          run-id: 49020359167
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive exact retained public database record shards
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: r58-fresh-os-input-*
+          run-id: 49020359167
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Match actual installed source identities with exact advisory entry, upstream aliases, and distro scope
+        run: |
+          set -euo pipefail
+          for p in review inventory fresh inputs/*; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          for p in inputs/*; do cmp "$p/original-db-sha256.txt" fresh/original-db-sha256.txt; done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,zipfile,hashlib,collections
+          def load(p):return json.load(open(p))
+          rows=load("review/review.json");assert len(rows)==130
+          blocked=[r for r in rows if r["status"]=="exact_distro_mapping_review_required"]
+          assert len(blocked)==11 and sum(r["matches"] for r in blocked)==652
+          wanted={tuple(r["identity"]):{a["advisory"] for a in r["advisories"]} for r in blocked}
+          matches={tuple(x) for x in load("fresh/findings.json")}
+          assert all({f[3] for f in matches if f[:3]==k}==v for k,v in wanted.items())
+          inv=load("inventory/actual-os-package-records.json")
+          def bucket(n):return int(hashlib.sha256(n.encode()).hexdigest()[:8],16)%8
+          records={}
+          for i in sorted({bucket(k[1]) for k in wanted}):
+              d=pathlib.Path("inputs","r58-fresh-os-input-"+str(i))
+              needed={a for k,advs in wanted.items() if bucket(k[1])==i for a in advs}
+              zpath=d/"db/osv-scalibr/Ubuntu/all.zip"
+              manifest={r["file"]:r["sha256"] for r in load(d/"Ubuntu-retained-record-digests.json")}
+              with zipfile.ZipFile(zpath) as z:
+                  assert set(z.namelist())==set(manifest)
+                  for name in z.namelist():
+                      raw=z.read(name);assert hashlib.sha256(raw).hexdigest()==manifest[name]
+                      record=json.loads(raw);a=record.get("id")
+                      if a in needed:
+                          if a in records:assert records[a]==record
+                          records[a]=record
+          assert {a for v in wanted.values() for a in v}<=set(records)
+          details=[];counts=collections.Counter()
+          for (eco,name,version),advisories in sorted(wanted.items()):
+              native=[r for r in inv if r["distro"]=="ubuntu" and "Ubuntu:"+r["distro_version"]+":LTS"==eco and r["source_name"]==name]
+              assert native
+              for aid in sorted(advisories):
+                  r=records[aid];entries=r.get("affected",[])
+                  exact=[x for x in entries if x.get("package",{}).get("ecosystem")==eco and x.get("package",{}).get("name")==name]
+                  same_name=[x for x in entries if x.get("package",{}).get("name")==name]
+                  same_distro=[x for x in entries if x.get("package",{}).get("ecosystem")==eco]
+                  git=[{"package":x.get("package",{}).get("name"),"ecosystem":x.get("package",{}).get("ecosystem"),"repositories":sorted({rg["repo"] for rg in x.get("ranges",[]) if rg.get("type")=="GIT" and rg.get("repo")})} for x in entries if any(rg.get("type")=="GIT" for rg in x.get("ranges",[]))]
+                  if exact:status="exact_distro_source_entry_present"
+                  elif same_name:status="same_name_different_or_missing_distro"
+                  elif same_distro:status="same_distro_different_source_name"
+                  elif git:status="upstream_git_range_requires_exact_source_commit"
+                  else:status="no_exact_native_mapping"
+                  counts[status]+=1
+                  details.append({"identity":[eco,name,version],"advisory":aid,"classification":status,"exact_entries":len(exact),"same_name_ecosystems":sorted({x.get("package",{}).get("ecosystem","") for x in same_name}),"same_distro_names":sorted({x.get("package",{}).get("name","") for x in same_distro}),"upstream_git_entries":git,"native_source_records":[{"image":x["image"],"source_version":x["source_version"],"binary_name":x["binary_name"]} for x in native],"suppressed":False,"runtime_repair_applied":False})
+          assert len(details)==652
+          out={"reviewed_identities":len(wanted),"reviewed_advisory_matches":len(details),"exact_entry_classification":dict(counts),"suppressed_matches":0,"runtime_repairs_applied":0,"full_system_clearance":False}
+          for n,v in [("review.json",details),("summary.json",out)]:pathlib.Path("evidence",n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(out))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact advisory mapping evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r62-os-distro-provenance-review-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
