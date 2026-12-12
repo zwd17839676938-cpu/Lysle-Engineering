@@ -1,0 +1,94 @@
+name: R57 reconcile all eight measured OS scan shards with convergent source versions
+on:
+  workflow_run:
+    workflows: ['R56 full measured forty-six OS post-install native rescan']
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  aggregate:
+    if: github.event.workflow_run.id == 49015712216
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Receive all eight full post-install scan results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: r56-os-postinstall-result-*
+          run-id: 49015712216
+          github-token: ${{ github.token }}
+          path: results
+      - name: Receive measured scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r56-measured-os-scope
+          run-id: 49015712216
+          github-token: ${{ github.token }}
+          path: scope
+      - name: Receive exact r49-os-complete-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r49-os-complete-evidence
+          run-id: 48978323599
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Receive exact r50-os-fix-candidate-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r50-os-fix-candidate-evidence
+          run-id: 48988465909
+          github-token: ${{ github.token }}
+          path: review
+      - name: Independently compare every post-install measured identity and all advisory records
+        run: |
+          set -euo pipefail
+          for p in scope baseline review; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          for d in results/*; do (cd "$d"; sha256sum --strict --check candidate-SHA256SUMS); cmp "$d/original-db-sha256.txt" review/original-database-SHA256SUMS; done
+          mkdir final
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("final");expected={tuple(k) for k in json.load(open("scope/actual.json"))}
+          oldids={tuple(k) for k in json.load(open("scope/original.json"))}
+          assert oldids=={tuple(k) for k in json.load(open("baseline/seen.json"))}
+          old={(*x["identity"],x["advisory"]) for x in json.load(open("baseline/findings.json"))};assert len(old)==3908
+          seen=set();new=set()
+          for i in range(8):
+              d=pathlib.Path("results","r56-os-postinstall-result-"+str(i))
+              part={tuple(k) for k in json.loads((d/"seen.json").read_text())}
+              assert part=={tuple(k) for k in json.loads((d/"expected.json").read_text())} and not seen&part
+              seen.update(part)
+              for f in json.loads((d/"findings.json").read_text()):
+                  assert tuple(f[:3]) in part;new.add(tuple(f))
+          assert seen==expected
+          choices=json.load(open("scope/selected-source-candidates.json"))
+          from collections import defaultdict
+          mapping=defaultdict(set)
+          for x in choices:mapping[tuple(x["candidate"])].add(tuple(x["original"]))
+          retired={tuple(x["original"]) for x in choices}
+          assert len(choices)==len(retired)==46 and len(mapping)==45
+          assert expected==(oldids-retired)|set(mapping)
+          assert len(oldids)==597 and len(expected)==596
+          assert not set(mapping)&(oldids-retired)
+          normalized={(*k,f[3]) for f in new for k in mapping.get(f[:3],{f[:3]})}
+          for x in choices:
+              k=tuple(x["original"]);v=tuple(x["candidate"])
+              baseline_ids={f[3] for f in old if f[:3]==k}
+              actual_ids={f[3] for f in new if f[:3]==v}
+              expected_ids=set() if x.get("same_snapshot_zero_match") else baseline_ids-set(x["removed_advisories"])
+              assert actual_ids==expected_ids,(k,v)
+          convergence=[{"candidate":list(v),"originals":[list(k) for k in sorted(ks)],"remaining_advisories":sorted(f[3] for f in new if f[:3]==v)} for v,ks in sorted(mapping.items()) if len(ks)>1]
+          assert len(convergence)==1 and len(convergence[0]["originals"])==2
+          (p/"version-convergence.json").write_text(json.dumps(convergence,indent=2));print(json.dumps({"version_convergence":convergence}))
+          result={"original_identities":len(oldids),"actual_measured_identities":len(seen),"baseline_matches":len(old),"remaining_matches":len(new),"removed_matches":len(old-normalized),"introduced_matches":len(normalized-old),"raw_version_identity_new_matches":len(new-old),"normalized_remaining_matches":len(normalized),"deduplicated_remaining_matches":len(normalized)-len(new),"remaining_affected_identities":len({f[:3] for f in new}),"fresh_full_os_scan_performed":True,"joint_runtime_image_scope":False,"full_system_clearance":False}
+          (p/"summary.json").write_text(json.dumps(result,indent=2));(p/"findings.json").write_text(json.dumps(sorted(new)));(p/"seen.json").write_text(json.dumps(sorted(seen)));(p/"introduced.json").write_text(json.dumps(sorted(normalized-old)));(p/"raw-version-new-matches.json").write_text(json.dumps(sorted(new-old)))
+          print(json.dumps(result));assert not normalized-old and len(new)<3830 and len(old-normalized)==78+191
+          PY
+          (cd final; sha256sum *.json > SHA256SUMS)
+      - name: Preserve complete measured OS scan evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r57-full-os-postinstall-evidence
+          path: final/
+          if-no-files-found: warn
+          retention-days: 30
