@@ -1,14 +1,14 @@
 name: R57 reconcile all eight measured OS scan shards with convergent source versions
 on:
-  workflow_run:
-    workflows: ['R56 full measured forty-six OS post-install native rescan']
-    types: [completed]
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r57-os-convergence-aggregate.yml']
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   aggregate:
-    if: github.event.workflow_run.id == 49015712216
     runs-on: ubuntu-24.04
     steps:
       - name: Receive all eight full post-install scan results
@@ -65,11 +65,19 @@ jobs:
           mapping=defaultdict(set)
           for x in choices:mapping[tuple(x["candidate"])].add(tuple(x["original"]))
           retired={tuple(x["original"]) for x in choices}
-          assert len(choices)==len(retired)==46 and len(mapping)==45
-          assert expected==(oldids-retired)|set(mapping)
+          assert len(choices)==len(retired)==46
+          assert retired<=oldids
+          unchanged=oldids-retired
+          assert expected==unchanged|set(mapping)
           assert len(oldids)==597 and len(expected)==596
-          assert not set(mapping)&(oldids-retired)
-          normalized={(*k,f[3]) for f in new for k in mapping.get(f[:3],{f[:3]})}
+          overlaps=set(mapping)&unchanged
+          for k in unchanged:mapping[k].add(k)
+          assert set(mapping)==expected and set().union(*mapping.values())==oldids
+          assert sum(map(len,mapping.values()))==597
+          normalized={(*k,f[3]) for f in new for k in mapping[f[:3]]}
+          for k in unchanged:
+              assert {f[3] for f in new if f[:3]==k}=={f[3] for f in old if f[:3]==k},k
+          print(json.dumps({"retired":len(retired),"target_versions":len({tuple(x["candidate"]) for x in choices}),"unchanged":len(unchanged),"target_overlap_with_unchanged":sorted(overlaps)}))
           for x in choices:
               k=tuple(x["original"]);v=tuple(x["candidate"])
               baseline_ids={f[3] for f in old if f[:3]==k}
@@ -77,7 +85,7 @@ jobs:
               expected_ids=set() if x.get("same_snapshot_zero_match") else baseline_ids-set(x["removed_advisories"])
               assert actual_ids==expected_ids,(k,v)
           convergence=[{"candidate":list(v),"originals":[list(k) for k in sorted(ks)],"remaining_advisories":sorted(f[3] for f in new if f[:3]==v)} for v,ks in sorted(mapping.items()) if len(ks)>1]
-          assert len(convergence)==1 and len(convergence[0]["originals"])==2
+          assert sum(len(x["originals"])-1 for x in convergence)==1
           (p/"version-convergence.json").write_text(json.dumps(convergence,indent=2));print(json.dumps({"version_convergence":convergence}))
           result={"original_identities":len(oldids),"actual_measured_identities":len(seen),"baseline_matches":len(old),"remaining_matches":len(new),"removed_matches":len(old-normalized),"introduced_matches":len(normalized-old),"raw_version_identity_new_matches":len(new-old),"normalized_remaining_matches":len(normalized),"deduplicated_remaining_matches":len(normalized)-len(new),"remaining_affected_identities":len({f[:3] for f in new}),"fresh_full_os_scan_performed":True,"joint_runtime_image_scope":False,"full_system_clearance":False}
           (p/"summary.json").write_text(json.dumps(result,indent=2));(p/"findings.json").write_text(json.dumps(sorted(new)));(p/"seen.json").write_text(json.dumps(sorted(seen)));(p/"introduced.json").write_text(json.dumps(sorted(normalized-old)));(p/"raw-version-new-matches.json").write_text(json.dumps(sorted(new-old)))
