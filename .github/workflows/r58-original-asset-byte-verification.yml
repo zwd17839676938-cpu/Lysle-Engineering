@@ -1,0 +1,73 @@
+name: R58 urgent original asset exact archive and existing draft metadata verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r58-original-asset-byte-verification.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout owner backup manifest without persistent credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify five original archive ZIPs by exact byte count and SHA256, compare known internal payloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,subprocess,hashlib,zipfile,tempfile,os
+          p=pathlib.Path("evidence");m=json.load(open("manifests/r55-owner-original-artifacts.json"))
+          repo=os.environ["GITHUB_REPOSITORY"];assert m["repository"]==repo and len(m["assets"])==5
+          # Pinned previously observed existing draft asset metadata; do not
+          # request the previously denied draft binary endpoint or alter it.
+          drafts={
+            860630732:("source.zip","3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931",219612080),
+            860630728:("model.zip","3a19727652d4217bf9cfdd7b9c4d1c2ae474459871baaf47aa0daa0933d00365",454820561),
+            861870199:("native-runtime.tar.gz","d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535",239737110),
+            862045094:("security-runtime.zip","e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4",107369616),
+            862050076:("evolution-runtime.tar.gz","2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc",101584886)}
+          rows=[]
+          for a in m["assets"]:
+              name,digest,size=drafts[a["draft_asset_id"]]
+              row={"id":a["id"],"name":a["name"],"original_expected_sha256":a["sha256"],"original_expected_bytes":a["bytes"],"draft_asset_id":a["draft_asset_id"],"prior_observed_draft_payload_sha256":digest,"prior_observed_draft_payload_bytes":size,"original_zip_verified":False,"direct_member_matches_draft_metadata":False,"permanent_copy_created":False}
+              with tempfile.TemporaryFile() as f:
+                  result=subprocess.run(["gh","api","--method","GET",f"repos/{repo}/actions/artifacts/{a['id']}/zip"],stdout=f,stderr=subprocess.DEVNULL)
+                  assert result.returncode==0,(a["id"],"authorized original Actions archive download unavailable")
+                  assert f.tell()==a["bytes"],(a["id"],"archive byte count mismatch")
+                  f.seek(0);assert hashlib.file_digest(f,"sha256").hexdigest()==a["sha256"],(a["id"],"archive digest mismatch")
+                  f.seek(0)
+                  with zipfile.ZipFile(f) as z:
+                      assert z.testzip() is None
+                      files=[x for x in z.infolist() if not x.is_dir()]
+                      assert len({x.filename for x in files})==len(files)
+                      row["original_zip_verified"]=True
+                      row["zip_members"]=len(files)
+                      matching=[x for x in files if pathlib.PurePosixPath(x.filename).name==name]
+                      assert len(matching)<=1
+                      if matching:
+                          member=matching[0]
+                          with z.open(member) as obj:h=hashlib.file_digest(obj,"sha256").hexdigest()
+                          row["direct_member_matches_draft_metadata"]=h==digest and member.file_size==size
+                          row["direct_member_digest"]=h
+                          row["direct_member_bytes"]=member.file_size
+              rows.append(row);print(json.dumps(row))
+          summary={"original_archives_verified":sum(r["original_zip_verified"] for r in rows),"total_exact_zip_bytes":sum(r["original_expected_bytes"] for r in rows),"direct_member_draft_metadata_matches":sum(r["direct_member_matches_draft_metadata"] for r in rows),"draft_binary_download_performed":False,"permanent_payload_copies_created":0,"retention_extended":False}
+          (p/"original-archive-verification.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert summary["original_archives_verified"]==5
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve compact verification only, never archive payload bytes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r58-original-asset-byte-verification-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
