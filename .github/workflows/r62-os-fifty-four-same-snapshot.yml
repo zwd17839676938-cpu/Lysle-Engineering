@@ -1,0 +1,314 @@
+name: R62 full native rescan of 54 signed OS source repairs on identical snapshot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r62-os-fifty-four-same-snapshot.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact r60-os-ten-fresh-native-install-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r60-os-ten-fresh-native-install-evidence
+          run-id: 49031561039
+          github-token: ${{ github.token }}
+          path: installed
+      - name: Receive exact r56-os-forty-six-native-install-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r56-os-forty-six-native-install-evidence
+          run-id: 49014659253
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Receive exact r45-container-os-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-container-os-inventory-evidence
+          run-id: 48683060053
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Receive exact r58-fresh-os-full-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-fresh-os-full-evidence
+          run-id: 49020359167
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact r59-fresh-os-candidate-rescan-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r59-fresh-os-candidate-rescan-evidence
+          run-id: 49023210916
+          github-token: ${{ github.token }}
+          path: candidates
+      - name: Derive actual complete binary inventory scope and independently validate every source transition
+        run: |
+          set -euo pipefail
+          for p in installed previous inventory prior candidates; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir scope
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          def identity(r):return ("Ubuntu:"+r["distro_version"]+":LTS" if r["distro"]=="ubuntu" else "Wolfi",r["source_name"],r["source_version"])
+          inv=load("inventory/actual-os-package-records.json");original={identity(r) for r in inv};assert len(original)==597
+          def measured(folder,count,targets):
+              rows=load(folder+"/install-results.json");s=load(folder+"/summary.json");choices=load(folder+"/selected-source-candidates.json")
+              assert len(choices)==s["source_identities"]==s["all_binary_targets_installed"]==count and len(rows)==targets and all(r["status"]=="installed_exact_source_version" for r in rows)
+              mapping={tuple(x["original"]):tuple(x["candidate"]) for x in choices}
+              assert len(mapping)==count and set(mapping)<=original and all(k[:2]==v[:2] and k!=v for k,v in mapping.items())
+              images={r["image"] for r in rows};assert images=={"anythingllm","llama","envoy"}
+              actual={identity(r) for r in inv if r["image"] not in images}
+              for image in sorted(images):
+                  group=[r for r in rows if r["image"]==image];ecos={identity(r)[0] for r in group};assert len(ecos)==1;eco=next(iter(ecos))
+                  records=[l.split("\t") for l in pathlib.Path(folder,image+"-post-install-dpkg.tsv").read_text().splitlines()]
+                  assert all(len(r)==4 and all(r) for r in records)
+                  actual.update((eco,r[2],r[3]) for r in records)
+                  for r in group:
+                      assert any(x[0].split(":")[0]==r["binary_name"] and x[1]==r["selected_binary_version"] and x[2]==r["source_name"] and x[3]==r["candidate_source_version"] for x in records)
+              assert actual=={mapping.get(k,k) for k in original}, "unexplained installed identity delta"
+              return actual,mapping
+          prior,oldmap=measured("previous",46,85);actual,newmap=measured("installed",54,120)
+          assert prior=={tuple(k) for k in load("prior/seen.json")} and len(prior)==596
+          changes={tuple(x["original"]):tuple(x["candidate"]) for x in load("candidates/candidates.json")};assert len(changes)==10
+          assert all(newmap.get(k,k)==changes.get(oldmap.get(k,k),oldmap.get(k,k)) for k in original)
+          assert set(changes)<=prior and set(changes.values())<=actual
+          p=pathlib.Path("scope")
+          (p/"seen.json").write_text(json.dumps(sorted(actual)))
+          (p/"mapping.json").write_text(json.dumps([{"original":k,"previous":oldmap.get(k,k),"current":newmap.get(k,k)} for k in sorted(original)]))
+          out={"original_identities":len(original),"prior_identities":len(prior),"actual_measured_identities":len(actual),"signed_source_repairs":54,"binary_targets":120,"changed_prior_identities":len(changes),"unexplained_identity_delta":0}
+          (p/"scope-summary.json").write_text(json.dumps(out));print(json.dumps(out))
+          PY
+          (cd scope; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r62-os-installed-scope
+          path: scope/
+          if-no-files-found: error
+          retention-days: 30
+  audit:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0,1,2,3,4,5,6,7]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Receive exact fresh public database shard
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-fresh-os-input-${{ matrix.shard }}
+          run-id: 49020359167
+          github-token: ${{ github.token }}
+          path: input
+      - name: Receive independently derived exact installed scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-installed-scope
+          path: scope
+      - name: Verify complete retained public record archive and exact scanner input
+        run: |
+          set -euo pipefail
+          (cd input; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          (cd scope; sha256sum --strict --check SHA256SUMS)
+          cp input/original-db-sha256.txt input/database-status.tsv evidence/
+          SHARD=${{ matrix.shard }} python3 - <<'PY'
+          import json,pathlib,os,hashlib,urllib.parse
+          p=pathlib.Path("input")
+          prior={tuple(x) for x in json.load(open(p/"expected.json"))}
+          def bucket(e,n):return 0 if e=="Wolfi" else int(hashlib.sha256(n.encode()).hexdigest()[:8],16)%8
+          actual={tuple(x) for x in json.load(open("scope/seen.json")) if bucket(x[0],x[1])==int(os.environ["SHARD"])}
+          assert actual and {(e,n) for e,n,v in actual}=={(e,n) for e,n,v in prior}, "retained database cannot cover changed package names"
+          def purl(e,n,v):
+              n=urllib.parse.quote(n,safe="");v=urllib.parse.quote(v,safe="")
+              return "pkg:apk/wolfi/"+n+"@"+v if e=="Wolfi" else "pkg:deb/ubuntu/"+n+"@"+v+"?distro=ubuntu-"+e.split(":")[1]
+          comps=[{"type":"library","name":n,"version":v,"purl":purl(e,n,v),"bom-ref":purl(e,n,v)} for e,n,v in sorted(actual)]
+          pathlib.Path("evidence/expected.json").write_text(json.dumps(sorted(actual)))
+          (p/"sbom.cdx.json").write_text(json.dumps({"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":comps}))
+          PY
+          cp input/filter-proof.json evidence/mapping.json
+          chmod 0555 input/osv-scanner
+          python3 - <<'PY'
+          import pathlib,json,hashlib,zipfile
+          p=pathlib.Path("input")
+          for zpath in sorted((p/"db/osv-scalibr").glob("*/all.zip")):
+              eco=zpath.parent.name;rows=json.load(open(p/(eco+"-retained-record-digests.json")))
+              with zipfile.ZipFile(zpath) as z:
+                  assert set(z.namelist())=={r["file"] for r in rows}
+                  assert all(hashlib.sha256(z.read(r["file"])).hexdigest()==r["sha256"] for r in rows)
+          PY
+      - name: Native offline scan against all retained fresh public records
+        run: |
+          set -euo pipefail
+          # Complete original advisory records are partitioned into bounded batches.
+          # Each batch scans the same SBOM, and findings are unioned only after
+          # exact per-batch identity coverage and byte-identical record coverage.
+          python3 - <<'PY'
+          import pathlib,zipfile,hashlib,json,shutil,collections
+          root=pathlib.Path("input/db/osv-scalibr");out=pathlib.Path("batches")
+          sources=sorted(root.glob("*/all.zip"));assert sources
+          manifests={}
+          for src in sources:
+              eco=src.parent.name
+              with zipfile.ZipFile(src) as z:
+                  entries=sorted(i.filename for i in z.infolist() if not i.is_dir())
+                  assert entries and len(entries)==len(set(entries))
+                  manifests[eco]=[{"file":n,"sha256":hashlib.sha256(z.read(n)).hexdigest()} for n in entries]
+          count=max((len(v)+999)//1000 for v in manifests.values())
+          assert count>=1
+          seen=collections.defaultdict(list)
+          for i in range(count):
+              for src in sources:
+                  eco=src.parent.name;rows=manifests[eco]
+                  # Reuse the final small ecosystem batch when another ecosystem
+                  # has more records; union deduplicates repeated records.
+                  k=min(i,(len(rows)-1)//1000)
+                  selected=rows[k*1000:(k+1)*1000]
+                  dst=out/str(i)/"osv-scalibr"/eco/"all.zip";dst.parent.mkdir(parents=True,exist_ok=True)
+                  with zipfile.ZipFile(src) as z,zipfile.ZipFile(dst,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=1) as w:
+                      for row in selected:
+                          data=z.read(row["file"]);assert hashlib.sha256(data).hexdigest()==row["sha256"]
+                          w.writestr(row["file"],data);seen[eco].append((row["file"],row["sha256"]))
+                  with zipfile.ZipFile(dst) as z:
+                      assert z.testzip() is None and len(z.namelist())<=1000
+          for eco,rows in manifests.items():
+              assert set(seen[eco])=={(r["file"],r["sha256"]) for r in rows}
+          proof={"batches":count,"record_limit_per_ecosystem":1000,"original_retained_records":{k:len(v) for k,v in manifests.items()},"byte_coverage_complete":True}
+          pathlib.Path("evidence/batch-plan.json").write_text(json.dumps(proof,indent=2));print(json.dumps(proof))
+          PY
+          count="$(jq -er .batches evidence/batch-plan.json)"
+          for ((i=0;i<count;i++)); do
+            mkdir -p "$RUNNER_TEMP/r52-scan-$i" "evidence/batch-$i"
+            set +e
+            timeout 240s sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP/r52-scan-$i" GOMEMLIMIT=2GiB GOGC=50 GOMAXPROCS=2 OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/batches/$i" "$PWD/input/osv-scanner" scan source --offline --all-packages --format=json -L "$PWD/input/sbom.cdx.json" > "evidence/batch-$i/osv-result.json" 2> "evidence/batch-$i/osv-stderr.txt"
+            rc=$?
+            set -e
+            printf '%s\n' "$rc" > "evidence/batch-$i/exit.txt"
+            test "$rc" = 0 || test "$rc" = 1
+            if grep -Ei 'could not load db|Error during extraction|failed to load' "evidence/batch-$i/osv-stderr.txt"; then exit 1; fi
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          expected={tuple(k) for k in json.loads((p/"expected.json").read_text())}
+          findings=set();counts=[]
+          plan=json.loads((p/"batch-plan.json").read_text())
+          for i in range(plan["batches"]):
+              part=p/("batch-"+str(i))
+              assert (part/"exit.txt").read_text().strip() in ("0","1")
+              seen=set()
+              for r in json.loads((part/"osv-result.json").read_text())["results"]:
+                  for x in r["packages"]:
+                      q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                      for a in x.get("vulnerabilities") or []:
+                          if not a.get("withdrawn"):findings.add((*k,a["id"]))
+              assert seen==expected, {"batch":i,"missing":sorted(expected-seen),"unexpected":sorted(seen-expected)}
+              counts.append(len(seen))
+          out={"expected":len(expected),"seen":len(expected),"missing":[],"unexpected":[],"findings":len(findings),"batches":plan["batches"],"per_batch_identity_counts":counts}
+          (p/"summary.json").write_text(json.dumps(out,indent=2))
+          (p/"seen.json").write_text(json.dumps(sorted(expected)))
+          (p/"findings.json").write_text(json.dumps(sorted(findings)))
+          (p/"osv-exit.txt").write_text(("1" if findings else "0")+"\n")
+          print(json.dumps(out))
+          PY
+      - name: Preserve compact shard result only
+        run: |
+          set -euo pipefail
+          (cd evidence; sha256sum mapping.json expected.json seen.json findings.json summary.json batch-plan.json original-db-sha256.txt > candidate-SHA256SUMS)
+      - name: Upload small exact candidate result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r62-os-installed-shard-${{ matrix.shard }}
+          path: |
+            evidence/mapping.json
+            evidence/expected.json
+            evidence/seen.json
+            evidence/findings.json
+            evidence/summary.json
+            evidence/batch-plan.json
+            evidence/original-db-sha256.txt
+            evidence/candidate-SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+  aggregate:
+    needs: audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: r62-os-installed-shard-*
+          path: results
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-installed-scope
+          path: scope
+      - name: Receive exact r58-fresh-os-full-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-fresh-os-full-evidence
+          run-id: 49020359167
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact r59-fresh-os-candidate-rescan-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r59-fresh-os-candidate-rescan-evidence
+          run-id: 49023210916
+          github-token: ${{ github.token }}
+          path: candidates
+      - name: Compare exact same snapshot with previous measured scope, normalize version changes and fail on new advisories
+        run: |
+          set -euo pipefail
+          for p in scope prior candidates; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          for d in results/*; do (cd "$d"; sha256sum --strict --check candidate-SHA256SUMS); cmp "$d/original-db-sha256.txt" prior/original-db-sha256.txt; done
+          cmp candidates/fresh-original-db-sha256.txt prior/original-db-sha256.txt
+          mkdir final
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          expected={tuple(k) for k in load("scope/seen.json")}
+          old={tuple(k) for k in load("prior/findings.json")};assert len(old)==3535
+          seen=set();new=set()
+          for i in range(8):
+              d=pathlib.Path("results","r62-os-installed-shard-"+str(i))
+              ids={tuple(k) for k in load(d/"seen.json")}
+              assert ids=={tuple(k) for k in load(d/"expected.json")} and not seen&ids
+              seen.update(ids)
+              for f in load(d/"findings.json"):assert tuple(f[:3]) in ids;new.add(tuple(f))
+          assert seen==expected
+          mapping=load("scope/mapping.json");assert len(mapping)==597
+          prior_by=collections.defaultdict(set);current_by=collections.defaultdict(set)
+          for m in mapping:
+              prior_by[tuple(m["previous"])].add(tuple(m["original"]));current_by[tuple(m["current"])].add(tuple(m["original"]))
+          assert set(prior_by)=={tuple(k) for k in load("prior/seen.json")} and set(current_by)==seen
+          old_normalized={(*k,f[3]) for f in old for k in prior_by[f[:3]]}
+          new_normalized={(*k,f[3]) for f in new for k in current_by[f[:3]]}
+          changes=load("candidates/candidates.json")
+          assert len(changes)==10
+          for row in changes:
+              v=tuple(row["candidate"]);assert {f[3] for f in new if f[:3]==v}==set(row["same_snapshot_matches"])
+          removed=old_normalized-new_normalized;introduced=new_normalized-old_normalized
+          summary={"same_snapshot":True,"fresh_full_os_scan_performed":True,"actual_measured_identities":len(seen),"prior_matches":len(old),"remaining_matches":len(new),"prior_normalized_matches":len(old_normalized),"normalized_remaining_matches":len(new_normalized),"removed_normalized_matches":len(removed),"introduced_matches":len(introduced),"affected_identities":len({f[:3] for f in new}),"signed_source_repairs":54,"binary_targets":120,"full_system_clearance":False}
+          for n,v in [("summary.json",summary),("findings.json",sorted(new)),("seen.json",sorted(seen)),("removed-normalized.json",sorted(removed)),("introduced-normalized.json",sorted(introduced)),("mapping.json",mapping)]:
+              pathlib.Path("final",n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          assert not introduced and removed and len(new)<len(old),"new risk or no improvement"
+          PY
+          cp prior/original-db-sha256.txt final/
+          (cd final; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve complete measured evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r62-os-fifty-four-full-evidence
+          path: final/
+          if-no-files-found: error
+          retention-days: 30
