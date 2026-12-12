@@ -1,0 +1,108 @@
+name: R56 reconcile rejected deployment, OS installation and license evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r56-evidence-reconciliation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact r55-eighteen-npm-joint-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-eighteen-npm-joint-evidence
+          run-id: 49009912613
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Receive exact r55-os-partial-native-install-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-os-partial-native-install-evidence
+          run-id: 49010966613
+          github-token: ${{ github.token }}
+          path: os
+      - name: Receive exact r55-os-partial-candidate-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-os-partial-candidate-evidence
+          run-id: 49010121098
+          github-token: ${{ github.token }}
+          path: candidates
+      - name: Receive exact r54-npm-notice-gap-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-npm-notice-gap-evidence
+          run-id: 49007933138
+          github-token: ${{ github.token }}
+          path: r54
+      - name: Receive exact r55-license-provenance-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-license-provenance-evidence
+          run-id: 49010375608
+          github-token: ${{ github.token }}
+          path: r55
+      - name: Reconcile actual graph field differences and exact blocked targets and license identity coverage
+        run: |
+          set -euo pipefail
+          for p in candidates r54 r55; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence")
+          def one(root,name):
+              rows=list(pathlib.Path(root).rglob(name));assert len(rows)==1,(root,name,len(rows));return rows[0]
+          d=one("joint","deployed-native-npm.json").parent
+          def graph(file):
+              out={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      k=chain+(n,);assert k not in out
+                      out[k]={f:v for f,v in c.items() if f!="dependencies"}
+                      walk(c,k)
+              walk(json.load(open(file)));return out
+          a=graph(d/"actual-native-npm.json");b=graph(d/"deployed-native-npm.json")
+          common=set(a)&set(b)
+          counts=collections.Counter()
+          for k in common:
+              for f in set(a[k])|set(b[k]):
+                  if a[k].get(f)!=b[k].get(f):counts[f]+=1
+          graph_summary={"original_paths":len(a),"deployed_paths":len(b),"missing":len(set(a)-set(b)),"added":len(set(b)-set(a)),"changed_fields":dict(counts),"version_differences":counts["version"],"resolved_differences":counts["resolved"],"integrity_differences":counts["integrity"]}
+          (p/"graph-diagnosis.json").write_text(json.dumps(graph_summary,indent=2));print(json.dumps(graph_summary))
+          rows=json.load(open("os/install-results.json"));assert len(rows)==44
+          grouped=collections.defaultdict(list)
+          for r in rows:grouped[tuple(r["identity"])].append(r)
+          complete={k for k,v in grouped.items() if all(r["status"]=="installed_exact_source_version" for r in v)}
+          assert len(complete)==19 and len(grouped)==20
+          blocked=[{k:r[k] for k in ("identity","image","binary_name","architecture","binary_version","candidate_source_version","status","matching_versions") if k in r} for r in rows if r["status"]!="installed_exact_source_version"]
+          assert len(blocked)==2
+          c=json.load(open("candidates/candidates.json"));good=[x for x in c if tuple(x["original"]) in complete];assert len(good)==19
+          os_summary={"complete_source_identities":len(complete),"blocked_source_identities":len(grouped)-len(complete),"installed_binary_targets":sum(r["status"]=="installed_exact_source_version" for r in rows),"blocked_binary_targets":len(blocked),"candidate_advisory_removals_for_complete_sources":sum(len(x["removed_advisories"]) for x in good),"joint_runtime_passed":False}
+          (p/"os-complete-candidates.json").write_text(json.dumps(good,indent=2));(p/"os-blocked-targets.json").write_text(json.dumps(blocked,indent=2));(p/"os-summary.json").write_text(json.dumps(os_summary,indent=2))
+          print(json.dumps(os_summary));print(json.dumps({"blocked_targets":blocked}))
+          a={(x["name"],x["version"]):x for x in json.load(open("r54/gap-review.json"))}
+          b={(x["name"],x["version"]):x for x in json.load(open("r55/review.json"))}
+          assert a.keys()==b.keys() and len(a)==53
+          old={k for k,v in a.items() if v.get("lock_integrity_verified")}
+          new={k for k,v in b.items() if v.get("publisher_integrity_verified")}
+          assert len(old)==30 and len(new)==48
+          for k in old&new:assert a[k]["publisher_sha256"]==b[k]["publisher_sha256"]
+          diff=[{"identity":k,"previous_sha256":a[k]["publisher_sha256"],"current_blocker":b[k].get("remaining_blocker")} for k in sorted(old-new)]
+          pending=[{"identity":k,"current_blocker":b[k].get("remaining_blocker"),"previous_reason":a[k].get("reason")} for k in sorted(set(a)-old-new)]
+          lic={"original_gaps":53,"prior_verified":len(old),"current_verified":len(new),"both_verified":len(old&new),"union_verified":len(old|new),"unverified_in_both":len(pending),"prior_only":len(diff),"full_distribution_clearance":False}
+          (p/"license-reconciliation.json").write_text(json.dumps({"summary":lic,"prior_only":diff,"unverified":pending},indent=2));print(json.dumps(lic));print(json.dumps({"prior_only":diff,"unverified":pending}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact compact reconciliation evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r56-evidence-reconciliation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
