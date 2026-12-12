@@ -1,0 +1,89 @@
+name: R57 exact 53-license-gap notice and obligation evidence reconciliation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r57-license-obligation-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact r54-npm-notice-gap-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-npm-notice-gap-evidence
+          run-id: 49007933138
+          github-token: ${{ github.token }}
+          path: r54
+      - name: Receive exact r55-license-provenance-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-license-provenance-evidence
+          run-id: 49010375608
+          github-token: ${{ github.token }}
+          path: r55
+      - name: Receive exact r56-targeted-license-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r56-targeted-license-evidence
+          run-id: 49014809092
+          github-token: ${{ github.token }}
+          path: r56
+      - name: Reconcile actual verified notice text bytes and all unresolved obligation categories
+        run: |
+          set -euo pipefail
+          for p in r54 r55 r56; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import json,pathlib,hashlib,collections,re
+          p=pathlib.Path("evidence")
+          sources={"r54":json.load(open("r54/gap-review.json")),"r55":json.load(open("r55/review.json")),"r56":json.load(open("r56/review.json"))}
+          grouped=collections.defaultdict(list)
+          for stage,rows in sources.items():
+              for r in rows:grouped[(r["name"],r["version"])].append((stage,r))
+          assert len(grouped)==53
+          out=[]
+          for k,records in sorted(grouped.items()):
+              verified=[(stage,r) for stage,r in records if r.get("lock_integrity_verified") or r.get("publisher_integrity_verified")]
+              source=[(stage,r) for stage,r in records if r.get("source_root_identity_verified")]
+              assert bool(verified)!=bool(source)
+              hashes={r["publisher_sha256"] for _,r in verified};assert len(hashes)<=1
+              declarations=[r.get("declared_license") for _,r in verified]+[r.get("source_manifest_license") for _,r in source]
+              assert declarations and all(x==declarations[0] for x in declarations)
+              declared=declarations[0];notices=[]
+              for stage,r in verified+source:
+                  for field in ("notice_candidates","publisher_notices","upstream_notice_candidates"):
+                      for a in r.get(field,[]):
+                          h=a["sha256"];assert re.fullmatch(r"[a-f0-9]{64}",h)
+                          f=pathlib.Path(stage,"notices",h);raw=f.read_bytes();assert hashlib.sha256(raw).hexdigest()==h
+                          (p/"notices"/h).write_bytes(raw)
+                          path=a["path"]
+                          if field=="notice_candidates":root=a.get("root",False)
+                          elif field=="publisher_notices":root=len(pathlib.PurePosixPath(path).parts)==1
+                          else:root=False
+                          notices.append({"stage":stage,"field":field,"path":path,"sha256":h,"publisher_root":root})
+              hasroot=any(a["publisher_root"] for a in notices)
+              upstream=any(a["field"]=="upstream_notice_candidates" for a in notices)
+              # A byte-verified notice or SPDX declaration alone cannot determine
+              # whether all third-party notices and corresponding source duties are satisfied.
+              if not declared:status="missing_license_declaration_requires_review"
+              elif hasroot:status="publisher_root_notice_and_declaration_verified"
+              elif upstream:status="source_notice_candidate_scope_review_required"
+              elif notices:status="nested_publisher_notice_scope_review_required"
+              else:status="no_notice_text_recovered"
+              out.append({"identity":k,"provenance":"registry" if verified else "application_source","publisher_sha256":next(iter(hashes),None),"declared_license":declared,"notices":notices,"notice_status":status,"distribution_obligations_fully_verified":False})
+          summary={"gap_identities":len(out),"registry_provenance_verified":sum(x["provenance"]=="registry" for x in out),"source_root_verified":sum(x["provenance"]=="application_source" for x in out),"status_counts":dict(collections.Counter(x["notice_status"] for x in out)),"identities_with_any_notice":sum(bool(x["notices"]) for x in out),"unique_verified_notice_texts":len(list((p/"notices").iterdir())),"distribution_clearance":False}
+          (p/"obligation-inventory.json").write_text(json.dumps(out,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact notices and unresolved distribution obligations
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r57-license-obligation-inventory-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
