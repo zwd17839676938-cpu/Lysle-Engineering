@@ -1,0 +1,116 @@
+name: R58 exact full publisher file and upstream notice scope review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r58-license-source-scope.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact r57-license-obligation-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-license-obligation-inventory-evidence
+          run-id: 49017542062
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Receive exact r57-upstream-notice-recovery-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-upstream-notice-recovery-evidence
+          run-id: 49017704459
+          github-token: ${{ github.token }}
+          path: source
+      - name: Receive exact r57-upstream-notice-tree-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-upstream-notice-tree-evidence
+          run-id: 49018272076
+          github-token: ${{ github.token }}
+          path: notices
+      - name: Compare all original distributed publisher file bytes to fixed upstream source archive and exact notice candidate
+        run: |
+          set -euo pipefail
+          for p in inventory source notices; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import json,pathlib,tarfile,io,urllib.parse,urllib.request,hashlib,base64,re
+          p=pathlib.Path("evidence")
+          original={tuple(r["identity"]):r for r in json.load(open("inventory/obligation-inventory.json"))}
+          source={tuple(r["identity"]):r for r in json.load(open("source/review.json"))}
+          rows=[r for r in json.load(open("notices/review.json")) if any(c["notice_candidates"] for c in r["candidates"])]
+          assert len(rows)==2
+          def get(url,host,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname==host and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname==host
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          def files(raw):
+              result={};root=set()
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for m in t:
+                      q=pathlib.PurePosixPath(m.name);assert not q.is_absolute() and ".." not in q.parts
+                      if m.isdir():continue
+                      # Preserve evidence that a package contains special entries;
+                      # do not execute or extract any archive members.
+                      assert m.isfile() and len(q.parts)>=2
+                      root.add(q.parts[0]);rel=str(pathlib.PurePosixPath(*q.parts[1:]));assert rel not in result
+                      with t.extractfile(m) as f:result[rel]={"sha256":hashlib.file_digest(f,"sha256").hexdigest(),"size":m.size}
+              assert len(root)==1 and result;return result
+          result=[]
+          for r in rows:
+              k=tuple(r["identity"]);n,v=k;old=original[k];s=source[k];repo=s["upstream_repository"]
+              out={"identity":k,"publisher_reverified":False,"candidates":[]}
+              try:
+                  meta=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,"registry.npmjs.org",4000000))
+                  dist=meta["dist"];raw=get(dist["tarball"],"registry.npmjs.org",128000000)
+                  alg,encoded=dist["integrity"].split("-",1);assert alg in ("sha512","sha1")
+                  assert hashlib.new(alg,raw).digest()==base64.b64decode(encoded,validate=True)
+                  assert hashlib.sha256(raw).hexdigest()==old["publisher_sha256"] and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+                  pub=files(raw);out.update(publisher_reverified=True,publisher_files=len(pub),publisher_sha256=old["publisher_sha256"])
+                  directory=(meta.get("repository") or {}).get("directory","") if isinstance(meta.get("repository"),dict) else ""
+                  q=pathlib.PurePosixPath(directory);assert not q.is_absolute() and ".." not in q.parts
+                  prefix="/".join(q.parts)+"/" if q.parts else ""
+                  assert re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repo)
+                  for c in r["candidates"]:
+                      if not c["notice_candidates"]:continue
+                      sha=c["commit"];assert re.fullmatch(r"[a-f0-9]{40}",sha)
+                      d={"commit":sha,"notice_candidates":[],"complete_publisher_file_equivalence":False}
+                      try:
+                          upstream_raw=get("https://codeload.github.com/"+repo+"/tar.gz/"+sha,"codeload.github.com",128000000)
+                          upstream=files(upstream_raw)
+                          d["source_archive_sha256"]=hashlib.sha256(upstream_raw).hexdigest()
+                          equal=[rel for rel,x in pub.items() if upstream.get(prefix+rel)==x]
+                          changed=[rel for rel,x in pub.items() if prefix+rel in upstream and upstream[prefix+rel]!=x]
+                          absent=[rel for rel in pub if prefix+rel not in upstream]
+                          assert len(equal)+len(changed)+len(absent)==len(pub)
+                          for match in c["matched_source_files"]:
+                              assert match["path"] in equal and pub[match["path"]]["sha256"]==match["sha256"]
+                          d.update(exact_publisher_files=len(equal),changed_source_files=len(changed),absent_source_files=len(absent),exact_paths=equal,changed_paths=changed,absent_paths=absent,complete_publisher_file_equivalence=len(equal)==len(pub))
+                          for a in c["notice_candidates"]:
+                              h=a["sha256"];data=pathlib.Path("notices/notices",h).read_bytes()
+                              assert hashlib.sha256(data).hexdigest()==h and upstream[a["path"]]["sha256"]==h
+                              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()==a["git_blob"]
+                              (p/"notices"/h).write_bytes(data)
+                              d["notice_candidates"].append({"path":a["path"],"scope":a["scope"],"sha256":h,"source_archive_notice_bytes_verified":True})
+                      except Exception as exc:d["blocker"]=type(exc).__name__+":"+str(exc)[:160]
+                      out["candidates"].append(d)
+              except Exception as exc:out["blocker"]=type(exc).__name__+":"+str(exc)[:160]
+              result.append(out)
+          summary={"target_identities":len(result),"publisher_archives_reverified":sum(r["publisher_reverified"] for r in result),"complete_publisher_file_equivalence_identities":sum(any(c["complete_publisher_file_equivalence"] for c in r["candidates"]) for r in result),"identities_with_exact_source_archive_notice":sum(any(c["notice_candidates"] for c in r["candidates"]) for r in result),"unique_notice_texts":len(list((p/"notices").iterdir())),"full_distribution_clearance":False}
+          (p/"review.json").write_text(json.dumps(result,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert len(result)==2
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact notice scope evidence without redistributing source archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r58-license-source-scope-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
