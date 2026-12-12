@@ -1,0 +1,291 @@
+name: R53 historical exposure source coordinate diagnostics and exact nonliteral syntax proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r53-public-exposure-classify.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout every reachable commit and ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compile every embedded Python program before costly scans
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,textwrap
+          f=pathlib.Path(".github/workflows/r53-public-exposure-classify.yml")
+          lines=f.read_text().splitlines();blocks=[];active=None
+          for line in lines:
+              if active is not None:
+                  if line.strip()=="PY":
+                      blocks.append(textwrap.dedent("\n".join(active)));active=None
+                  else:active.append(line)
+              elif line.strip()=="python3 - <<'PY'":active=[]
+          assert active is None and len(blocks)>=2
+          for i,program in enumerate(blocks):compile(program,"embedded-"+str(i),"exec")
+          print("Compiled embedded Python programs:",len(blocks))
+          PY
+      - name: Pull digest-pinned Gitleaks scanner
+        run: |
+          set -euo pipefail
+          docker pull ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+      - name: Scan complete reachable Git history and current tracked tree
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          mkdir -p "$RUNNER_TEMP/r53-audit"
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r53-audit:/out" -w /repo "$image" git --log-opts='--all' --redact=100 --report-format=json --report-path=/out/git-history.json --exit-code=0 .
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r53-audit:/out" "$image" dir --redact=100 --report-format=json --report-path=/out/current-tree.json --exit-code=0 /repo
+      - name: Download every available historical Actions run log without exposing content
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r53-audit/actions-logs"
+          python3 - <<'PY'
+          import io,json,os,pathlib,time,urllib.error,urllib.request,urllib.parse,zipfile,hashlib
+          repo=os.environ["GITHUB_REPOSITORY"];token=os.environ["GH_TOKEN"];current=int(os.environ["GITHUB_RUN_ID"])
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r53-audit"/"actions-logs"
+          headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Lysle-R48-public-exposure-audit"}
+          class SafeRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  dst=super().redirect_request(req,fp,code,msg,headers,newurl)
+                  if dst and urllib.parse.urlsplit(newurl).hostname!=urllib.parse.urlsplit(req.full_url).hostname:
+                      dst.remove_header("Authorization")
+                  return dst
+          opener=urllib.request.build_opener(SafeRedirect())
+          def get(url,limit):
+              req=urllib.request.Request(url,headers=headers)
+              for attempt in range(4):
+                  try:
+                      with opener.open(req,timeout=90) as response:
+                          data=response.read(limit+1)
+                          if len(data)>limit:raise RuntimeError("response exceeded bounded scan size")
+                          return data
+                  except urllib.error.HTTPError as e:
+                      if e.code in (404,410):raise
+                      if e.code==403 and "rate limit" in e.read(2048).decode("utf-8","ignore").lower() and attempt<3:
+                          time.sleep(2**(attempt+1));continue
+                      raise
+              raise RuntimeError("GitHub API retry budget exhausted")
+          runs=[];page=1
+          while True:
+              payload=json.loads(get(f"https://api.github.com/repos/{repo}/actions/runs?per_page=100&page={page}",20_000_000))
+              runs.extend(payload.get("workflow_runs",[]))
+              if len(runs)>=payload.get("total_count",0) or not payload.get("workflow_runs"):break
+              page+=1
+              if page>20:raise RuntimeError("unexpected run pagination")
+          total=0;files=0;missing=[];no_jobs=[];skipped_current=0;not_completed=[]
+          for run in runs:
+              rid=run["id"]
+              if rid==current:skipped_current+=1;continue
+              if rid>current:continue
+              if run.get("status")!="completed":not_completed.append(rid);continue
+              try:data=get(f"https://api.github.com/repos/{repo}/actions/runs/{rid}/logs",300_000_000)
+              except urllib.error.HTTPError as e:
+                  if e.code==404:
+                      jobs=json.loads(get(f"https://api.github.com/repos/{repo}/actions/runs/{rid}/jobs?per_page=100",20_000_000))
+                      if not jobs.get("jobs"):no_jobs.append(rid);continue
+                  missing.append({"run":rid,"status":e.code});continue
+              z=zipfile.ZipFile(io.BytesIO(data))
+              for info in z.infolist():
+                  if info.is_dir() or not info.filename.lower().endswith(".txt"):continue
+                  if info.file_size>100_000_000 or total+info.file_size>2_000_000_000:
+                      raise RuntimeError("bounded log scan size exceeded")
+                  raw=z.read(info);total+=len(raw);files+=1
+                  safe=hashlib.sha256((str(rid)+info.filename).encode()).hexdigest()+".txt"
+                  (root/safe).write_bytes(raw)
+          result={"workflow_runs":len(runs),"current_run_skipped_until_completion":skipped_current,"completed_no_job_runs_without_logs":no_jobs,"not_completed_runs":not_completed,"log_files":files,"uncompressed_bytes":total,"unavailable_runs":missing}
+          (root.parent/"log-coverage.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          if missing or files==0:raise SystemExit("Historical Actions log coverage incomplete; no clean result may be declared.")
+          PY
+      - name: Scan all downloaded historical Actions logs with redacted output
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker run --rm -v "$RUNNER_TEMP/r53-audit:/out" "$image" dir --redact=100 --report-format=json --report-path=/out/actions-logs.json --exit-code=0 /out/actions-logs
+      - name: Retrieve public upstream README at fixed Git blob
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 'https://raw.githubusercontent.com/open-policy-agent/opa-envoy-plugin/8bda54761dbbdca06488ebefc49be98f95e5e4e7/README.md' -o "$RUNNER_TEMP/r53-audit/public-upstream-readme"
+          test "$(git hash-object "$RUNNER_TEMP/r53-audit/public-upstream-readme")" = e5a46358531331d12a5612bef7226b0ba3e67e35
+          touch "$RUNNER_TEMP/r53-audit/upstream-verified"
+      - name: Classify exact source-proven findings without printing any credential or matched text
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,os,collections,subprocess,re
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r53-audit"
+          names=("git-history.json","current-tree.json","actions-logs.json")
+          readme=root/"public-upstream-readme"
+          public_jwts=set(re.findall(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",readme.read_text())) if (root/"upstream-verified").exists() else set()
+          pseudo="v0.0.0-20190623134757-126b35219450"
+          ansi=re.compile(r"\x1b\[[0-9;]*m")
+          def norm(s):
+              return re.sub(r"^\d{4}-\d\d-\d\dT\S+Z\s+","",ansi.sub("",s)).strip()
+          cache={};proven=set();summaries=[];diagnostics=collections.Counter()
+          def source_text(name,row):
+              f=row.get("File","").removeprefix("/repo/")
+              k=(name,row.get("Commit") or "",f)
+              if k in cache:return cache[k]
+              if name=="git-history.json":
+                  rev=row.get("Commit","")
+                  if not re.fullmatch(r"[a-f0-9]{40}",rev):raise ValueError("invalid revision")
+                  data=subprocess.check_output(["git","show",rev+":"+f],stderr=subprocess.DEVNULL).decode("utf-8","replace")
+              elif name=="current-tree.json":
+                  p=pathlib.Path(f).resolve()
+                  if not p.is_relative_to(pathlib.Path.cwd()):raise ValueError("invalid file")
+                  data=p.read_text(errors="replace")
+              else:
+                  p=root/"actions-logs"/pathlib.Path(f).name
+                  data=p.read_text(errors="replace")
+              cache[k]=data
+              return data
+          def classify(name,row):
+              rule=row.get("RuleID","")
+              try:
+                  data=source_text(name,row);lines=data.splitlines();n=int(row["StartLine"])
+                  if not 1<=n<=len(lines):
+                      diagnostics["source_line_out_of_bounds"]+=1;return "unclassified"
+                  line=lines[n-1];start=int(row.get("StartColumn",0));end=int(row.get("EndColumn",0))
+                  if start<1 or end<start:span=""
+                  else:span=line[start-1:end]
+                  # Exact character and UTF-8 byte coordinates, including multiline reports.
+                  # Only record counts; never export match text, line text, location, or digest.
+                  finish=int(row.get("EndLine",n))
+                  if finish!=n:diagnostics["multiline_match"]+=1
+                  if not span:diagnostics["empty_character_span"]+=1
+                  if end>len(line):diagnostics["character_end_beyond_line"]+=1
+                  variants=[span]
+                  if start>=1 and end>=start:
+                      try:variants.append(line.encode("utf-8")[start-1:end].decode("utf-8"))
+                      except UnicodeError:diagnostics["invalid_utf8_byte_span"]+=1
+                  # If the complete reported match is itself a variable reference,
+                  # it is syntax, not the contents of the variable. Require full-span
+                  # equality, a tracked workflow and a single-line report.
+                  variable=r"\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)"
+                  if name!="actions-logs.json" and finish==n:
+                      if rule=="generic-api-key" and any(re.fullmatch(variable,v.strip()) for v in variants):
+                          return "exact_full_match_nonliteral_shell_reference"
+                      if rule=="curl-auth-user" and any(re.fullmatch(variable+":"+variable,v.strip()) for v in variants):
+                          return "exact_full_match_nonliteral_curl_pair"
+                  if rule=="generic-api-key":
+                      if re.search(r"(?i)authorization\s*:",line):diagnostics["source_context_authorization_header"]+=1
+                      if re.search(r"(?i)(?:api[_-]?key|password|token)\s*[:=]",line):diagnostics["source_context_assignment"]+=1
+                      if any(re.search(variable,v) for v in variants):diagnostics["span_contains_shell_reference"]+=1
+                  elif rule=="curl-auth-user":
+                      if re.search(r"(?:-u|--user)\s+",line):diagnostics["source_context_curl_user_argument"]+=1
+                      if "127.0.0.1" in line or "localhost" in line:diagnostics["source_context_loopback"]+=1
+                      if any(re.search(variable,v) for v in variants):diagnostics["span_contains_shell_reference"]+=1
+                  if rule=="jwt":
+                      tokens=re.findall(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",line)
+                      if len(tokens)==1 and tokens[0] in public_jwts and re.fullmatch(r"\s*ALICE_TOKEN:\s*[\x27\x22]?"+re.escape(tokens[0])+r"[\x27\x22]?\s*",line):return "exact_public_upstream_jwt_assignment"
+                  if name=="actions-logs.json":
+                      if (rule,norm(line)) in proven:return "exact_previously_classified_source_line"
+                      return "unclassified"
+                  if rule=="generic-api-key":
+                      # Source-level exact disposable fixture proof; never accept arbitrary
+                      # keys or credentials with a test-like prefix.
+                      filename=row.get("File","").removeprefix("/repo/")
+                      fixture=re.fullmatch(r"\s*(RESTIC_PASSWORD|LYSLE_TEST_LLM_KEY):\s*synthetic-test-only-not-a-real-credential\s*",line)
+                      if fixture and filename.startswith(".github/workflows/") and filename.endswith((".yml",".yaml")):
+                          if 'test "$RUNNER_ENVIRONMENT" = github-hosted' in data and "disposable" in data.lower() and "synthetic" in data.lower():
+                              return "exact_disposable_hosted_fixture_assignment"
+                      # Scanner columns can be UTF-8 byte offsets. Only classify when
+                      # the actual slice is a complete variable reference, not a literal.
+                      ref=re.compile(r"\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])")
+                      spans=[span]
+                      if start>=1 and end>=start:
+                          try:spans.append(line.encode("utf-8")[start-1:end].decode("utf-8"))
+                          except UnicodeError:pass
+                      headers=list(re.finditer(r"Authorization:\s*(?:Bearer|token)\s+(\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN))(?![A-Za-z0-9_])",line))
+                      if len(headers)==1 and any(ref.fullmatch(s.strip()) for s in spans):
+                          if any(s.strip()==headers[0].group(1) for s in spans):
+                              return "exact_literal_variable_reference_byte_or_char_span"
+                      if re.search(r"Authorization:\s*(?:Bearer|token)\s+\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])",line) and re.search(r"\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])",span):
+                          return "literal_shell_variable_reference"
+                      # A complete authorization header with a shell expansion is source
+                      # syntax, not the value of the expanded variable. Require the exact
+                      # quoted header and a single candidate; reject any literal auth header.
+                      quoted=list(re.finditer(r'''(?i)Authorization:\s*(?:Bearer|token)\s+(\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*)(?=["'])''',line))
+                      if len(quoted)==1 and len(re.findall(r"(?i)Authorization\s*:",line))==1:
+                          q=quoted[0]
+                          # Accept only when scanner columns demonstrably intersect the
+                          # specific header and its reference (including whole-header spans).
+                          if start>=1 and end>=start and start<=q.end() and end>=q.start(1)+1:
+                              return "source_quoted_shell_authorization_reference"
+                      if "github.com/mrjones/oauth" in line and pseudo in line and pseudo in span:
+                          return "exact_public_go_module_version"
+                  # Only classify an exact loopback fixture pair created in the
+                  # same source, not a global username/password allowlist.
+                  if rule=="curl-auth-user" and name!="actions-logs.json":
+                      # Require the exact matched pair, a single local curl credential,
+                      # a preceding same-source disposable user creation, and local API.
+                      # A mere test-looking password is never sufficient.
+                      # Classify a literal shell expansion used as the entire curl
+                      # user/password argument only; no actual credential is disclosed.
+                      refs=list(re.finditer(r'''(?:-u|--user)\s+"(\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*):(\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*)"''',line))
+                      if len(refs)==1 and len(re.findall(r"(?:-u|--user)\s+",line))==1:
+                          q=refs[0]
+                          if start>=1 and end>=start and start<=q.end() and end>=q.start(1)+1:
+                              return "source_curl_pair_is_two_shell_references"
+                      pairs=list(re.finditer(r"(?:-u|--user)\s+['\"]?(r13fixture):([^'\"\s]+)",line))
+                      if len(pairs)==1 and "curl " in line:
+                          m=pairs[0];pw=m.group(2);pair=m.group(1)+":"+pw
+                          literal_urls=re.findall(r"https?://[^'\"\s)]+",line)
+                          # A variable target is accepted only with no other literal URLs
+                          # and a preceding exact loopback base declaration.
+                          direct=bool(literal_urls) and all(u.startswith("http://127.0.0.1:") for u in literal_urls)
+                          indirect=not literal_urls and bool(re.search(r'"\$base/users/r13fixture/tokens/[^"]+"',line)) and bool(re.search(r'(?m)^\s*base="http://127\.0\.0\.1:\d+/api/v1"\s*$',"\n".join(lines[:n-1])))
+                          # Verify scanner span contains the credential, or it exactly
+                          # overlaps the only auth argument with the same rule.
+                          if not (pair in span or (start<=m.start()+1 and end>=m.end())):return "unclassified"
+                          earlier="\n".join(lines[:n-1])
+                          created=re.search(r"(?m)^\s*sudo -u lysleproject -- bash -c '[^'\n]*gitea[^'\n]*' -- admin user create --username r13fixture --email fixture@example\.invalid --password ['\"]?"+re.escape(pw)+r"(?:['\"]|\s|$)",earlier)
+                          if (direct or indirect) and created and "synthetic" in pw.lower() and "test" in pw.lower():return "same_source_disposable_loopback_fixture"
+              except Exception as exc:
+                  diagnostics["source_or_classification_error_"+type(exc).__name__]+=1
+                  return "unclassified"
+              return "unclassified"
+          for name in names:
+              file=root/name
+              if not file.exists():
+                  summaries.append({"scan":name,"status":"incomplete"});continue
+              diagnostics.clear()
+              rows=json.loads(file.read_text());counts=collections.Counter();byrule=collections.Counter();unresolved_by_rule=collections.Counter();unresolved_locations=collections.Counter()
+              for row in rows:
+                  label=classify(name,row);counts[label]+=1;byrule[row.get("RuleID","unknown")]+=1
+                  if label=="unclassified":
+                      unresolved_by_rule[row.get("RuleID","unknown")]+=1
+                      # Fixed path categories only, never raw finding values or matched text.
+                      if name=="actions-logs.json":group="historical_actions_log"
+                      else:
+                          filename=row.get("File","").removeprefix("/repo/")
+                          group="workflow" if filename.startswith(".github/workflows/") else "documentation" if filename.startswith("docs/") else "integration" if filename.startswith("integrations/") else "other_source"
+                      unresolved_locations[group]+=1
+                  if name!="actions-logs.json" and label!="unclassified":
+                      try:proven.add((row["RuleID"],norm(source_text(name,row).splitlines()[int(row["StartLine"])-1])))
+                      except Exception:pass
+              assert sum(counts.values())==len(rows)
+              summaries.append({"scan":name,"status":"scanned","findings":len(rows),"classification_counts":dict(counts),"rule_counts":dict(byrule),"unresolved_rule_counts":dict(unresolved_by_rule),"unresolved_scope_counts":dict(unresolved_locations),"sanitized_coordinate_diagnostics":dict(diagnostics)})
+          coverage=root/"log-coverage.json"
+          cov=json.loads(coverage.read_text()) if coverage.exists() else {}
+          verdict={"scans":summaries,"coverage":cov,"public_upstream_blob_verified":(root/"upstream-verified").exists(),"full_publication_clearance":False}
+          print(json.dumps(verdict,ensure_ascii=False,indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:out.write("R53 sanitized classification counts only. Unresolved findings and separate archive distribution review remain blocking.\n\n"+json.dumps(verdict,ensure_ascii=False,indent=2))
+          if any(x.get("status")!="scanned" or x.get("classification_counts",{}).get("unclassified",0) for x in summaries) or not cov or cov.get("unavailable_runs") or cov.get("not_completed_runs") or not (root/"upstream-verified").exists():
+              raise SystemExit("Unclassified findings or incomplete historical coverage; no public clearance.")
+          PY
+      - name: Remove all transient secret scan reports and downloaded logs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/r53-audit"
