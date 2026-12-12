@@ -1,0 +1,131 @@
+name: R56 seven newly screened npm repairs exact publisher and lock compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r56-seven-npm-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact r55-nine-npm-publisher-rescreen-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-nine-npm-publisher-rescreen-evidence
+          run-id: 49010242796
+          github-token: ${{ github.token }}
+          path: new
+      - name: Receive exact r55-next-npm-candidate-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-next-npm-candidate-evidence
+          run-id: 49010018914
+          github-token: ${{ github.token }}
+          path: intelligence
+      - name: Receive exact r55-node-red-minimatch-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r55-node-red-minimatch-evidence
+          run-id: 49010675096
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive exact r54-renovate-minimatch-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - name: Receive exact r46-repair-candidate-screen-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-candidate-screen-evidence
+          run-id: 48685189571
+          github-token: ${{ github.token }}
+          path: screen
+      - name: Verify all seven candidate identities, publisher archives, notices and exact affected frozen lock groups
+        run: |
+          set -euo pipefail
+          for p in new intelligence node-red renovate screen; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p evidence/notices
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,re,csv,subprocess,urllib.parse,urllib.request,base64,hashlib,tarfile,io,collections
+          p=pathlib.Path("evidence")
+          rows=json.load(open("new/review.json"))
+          seven=[x for x in rows if any(c["zero_match"] for c in x["candidates"])]
+          assert len(seven)==7
+          original={(x["name"],x["installed_version"]):x for x in json.load(open("screen/candidate-review.json")) if x["ecosystem"]=="npm"}
+          root=json.load(open("intelligence/package.json"))
+          yarn=[]
+          for b in re.split(r"\n(?=[^\s#])",pathlib.Path("intelligence/after-yarn.lock").read_text()):
+              ls=b.splitlines();v=re.search(r'^  version "([^"]+)"$',b,re.M)
+              if ls and ls[0].endswith(":") and v:yarn.append((next(csv.reader([ls[0][:-1]],skipinitialspace=True)),v[1]))
+          native={k:json.load(open(k+"/after-package-lock.json"))["packages"] for k in ("node-red","renovate")}
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          def pub(n,v):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4000000));d=m["dist"]
+              raw=get(d["tarball"],128000000)
+              alg,encoded=d["integrity"].split("-",1);assert alg in ("sha512","sha1")
+              assert hashlib.new(alg,raw).digest()==base64.b64decode(encoded,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==d["shasum"]
+              candidates=[];notices=[]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for e in t:
+                      q=pathlib.PurePosixPath(e.name);assert not q.is_absolute() and ".." not in q.parts
+                      if not e.isfile() or len(q.parts)!=2:continue
+                      if q.name=="package.json":
+                          f=json.load(t.extractfile(e))
+                          if (f.get("name"),f.get("version"))==(n,v):candidates.append(f)
+                      if re.match(r"^(licen[cs]e|notice|copying|copyright)([._-].*)?$",q.name,re.I) and e.size<=2000000:
+                          data=t.extractfile(e).read();h=hashlib.sha256(data).hexdigest();(p/"notices"/h).write_bytes(data);notices.append(h)
+              assert len(candidates)==1
+              return candidates[0],hashlib.sha256(raw).hexdigest(),notices
+          results=[]
+          for x in seven:
+              e,n,old=x["identity"];assert e=="npm"
+              comp=original[n,old]["components"]
+              versions=[c["version"] for c in x["candidates"] if c["zero_match"]]
+              for v in versions:
+                  row={"name":n,"old":old,"new":v,"components":comp,"same_major":v.split(".")[0]==old.split(".")[0],"status":"blocked"}
+                  try:
+                      a,ah,an=pub(n,old);b,bh,bn=pub(n,v)
+                      fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","scripts","bin","license")
+                      changes=[k for k in fields if a.get(k)!=b.get(k)]
+                      row.update(old_publisher_sha256=ah,new_publisher_sha256=bh,changed_manifest_fields=changes,new_notice_hashes=bn,declared_license=b.get("license"))
+                      selectors=[s for ss,ver in yarn if ver==old for s in ss if s.startswith(n+"@")]
+                      row["intelligence_selectors"]=selectors
+                      row["intelligence_incompatible_selectors"]=[s for s in selectors if not valid(v,s[len(n)+1:])]
+                      row["intelligence_root_incompatible"]=[k for k in ("dependencies","optionalDependencies","devDependencies","peerDependencies") if n in root.get(k,{}) and not valid(v,root[k][n])]
+                      row["native_paths"]={k:sorted(path for path,m in lock.items() if path.endswith("node_modules/"+n) and m.get("version")==old) for k,lock in native.items()}
+                      row["native_incompatible_declarations"]={k:[{"path":path,"field":field,"selector":m[field][n]} for path,m in lock.items() for field in ("dependencies","optionalDependencies","peerDependencies") if n in m.get(field,{}) and not valid(v,m[field][n])] for k,lock in native.items()}
+                      if row["same_major"] and not changes and bn and b.get("license") and selectors and not row["intelligence_incompatible_selectors"] and not row["intelligence_root_incompatible"]:
+                          row["status"]="intelligence_frozen_lock_candidate"
+                      elif row["same_major"] and not changes and bn and b.get("license") and any(row["native_paths"].values()):
+                          row["status"]="native_scope_candidate_requires_exact_parent_review"
+                      else:row["status"]="individual_compatibility_or_license_review_required"
+                  except Exception as exc:row["reason"]=type(exc).__name__+":"+str(exc)[:160]
+                  results.append(row)
+                  print(json.dumps({k:row[k] for k in ("name","old","new","components","same_major","status","changed_manifest_fields") if k in row}))
+          summary={"original_identities":len(seven),"version_combinations":len(results),"exact_publisher_pairs_verified":sum("old_publisher_sha256" in r for r in results),"candidate_status":dict(collections.Counter(r["status"] for r in results)),"runtime_repairs_applied":0}
+          (p/"review.json").write_text(json.dumps(results,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve candidate evidence, not publisher executable archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r56-seven-npm-preflight-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
