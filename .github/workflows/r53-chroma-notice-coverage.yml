@@ -1,0 +1,115 @@
+name: R53 actual installed npm notice coverage and Chroma pinned source obligation inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r53-chroma-notice-coverage.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact r52-next-npm-candidate-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-next-npm-candidate-evidence
+          run-id: 48994762128
+          github-token: ${{ github.token }}
+          path: installed
+      - name: Receive exact r50-chroma-source-license-review-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r50-chroma-source-license-review-evidence
+          run-id: 48988873477
+          github-token: ${{ github.token }}
+          path: publisher
+      - name: Receive exact r52-chroma-source-license-common
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-chroma-source-license-common
+          run-id: 48994670782
+          github-token: ${{ github.token }}
+          path: common
+      - name: Receive exact r52-chroma-source-license-default-a
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-chroma-source-license-default-a
+          run-id: 48994670782
+          github-token: ${{ github.token }}
+          path: default-a
+      - name: Receive exact r52-chroma-source-license-default-b
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-chroma-source-license-default-b
+          run-id: 48994670782
+          github-token: ${{ github.token }}
+          path: default-b
+      - name: Require actual native SPDX and exact rebuilt publisher proof then inventory all root notice coverage
+        run: |
+          set -euo pipefail
+          for p in installed publisher common default-a default-b; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import json,pathlib,hashlib,base64,collections
+          p=pathlib.Path("evidence");root=pathlib.Path("installed")
+          r=json.load(open(root/"installed-license-evidence.json"))
+          spdx=json.load(open(root/"spdx-coverage.json"))
+          graph=json.load(open(root/"graph-verdict.json"))
+          assert graph["paths"]==2128 and graph["selected_identities"]==15
+          assert not spdx["missingInstalledNameVersions"] and spdx["actualInstalledNameVersions"]==902
+          pub=json.load(open("publisher/review.json"))
+          ch={"@chroma-core/ai-embeddings-common":("0.1.11",["common"]),"@chroma-core/default-embed":("0.1.9",["default-a","default-b"])}
+          def save(data):
+              h=hashlib.sha256(data).hexdigest();(p/"notices"/h).write_bytes(data);return h
+          candidate={}
+          for n,(v,dirs) in ch.items():
+              original=next(x for x in pub if x["name"]==n and x["version"]==v)
+              proofs=[]
+              for d in dirs:
+                  base=pathlib.Path(d);s=json.load(open(base/"summary.json"))
+                  assert s["root_license"]=="Apache-2.0" and s["root_license_git_blob"]=="261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+                  assert s["native_pack_equal_files"]==(8 if d=="common" else 11)
+                  source=next(x for x in original["source_candidates"] if x["commit"]==s["candidate"])
+                  lic=(base/"notices/LICENSE").read_bytes()
+                  h=save(lic);assert h==source["root_license_sha256"]
+                  ns=json.load(open(base/"notice-scope.json"))
+                  assert any(x["path"]=="LICENSE" and x["sha256"]==h for x in ns)
+                  proofs.append({"candidate":s["candidate"],"license_sha256":h,"source_files_inventory":s["source_files_inventory"],"native_pack_equal_files":s["native_pack_equal_files"],"source_notice_paths":ns})
+              assert len({x["license_sha256"] for x in proofs})==1
+              candidate[(n,v)]={"publisher_archive_sha256":original["publisher_archive_sha256"],"candidate_root_license":"Apache-2.0","candidate_notices":proofs,"unique_original_publisher_commit_proven":False}
+          identities=collections.defaultdict(list)
+          for x in r["rows"]:
+              assert x["name"] and x["version"]
+              notices=[]
+              for a in x["notices"]:
+                  raw=base64.b64decode(a["base64"],validate=True)
+                  assert len(raw)==a["bytes"]
+                  h=save(raw);assert h==a["sha256"]
+                  notices.append({"name":a["name"],"sha256":h})
+              identities[(x["name"],x["version"])].append({"installed_path":x["path"],"declared_license":x.get("license"),"root_notices":notices})
+          assert len(identities)==902 and set(candidate)<=set(identities)
+          out=[]
+          for k,rows in sorted(identities.items()):
+              all_declared=all(x["declared_license"] for x in rows)
+              all_notice=all(x["root_notices"] for x in rows)
+              status="all_installed_occurrences_have_declared_license_and_root_notice" if all_declared and all_notice else "incomplete_installed_notice_or_declaration"
+              rec={"name":k[0],"version":k[1],"installed_occurrences":rows,"status":status}
+              if k in candidate:
+                  rec["verified_candidate_upstream_notice"]=candidate[k]
+                  rec["status"]="verified_byte_equivalent_source_candidate_root_notice_not_unique_publisher_proven"
+              out.append(rec)
+          counts=collections.Counter(x["status"] for x in out)
+          result={"actual_distinct_installed_identities":len(out),"actual_installed_occurrences":sum(len(v) for v in identities.values()),"status_counts":dict(counts),"chroma_source_candidate_identities":len(candidate),"unique_notice_texts":len(list((p/"notices").iterdir())),"full_transitive_license_review_completed":False,"distribution_clearance":False}
+          (p/"notice-coverage.json").write_text(json.dumps(out,indent=2));(p/"summary.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve public notice text and provenance evidence without publishing runtime
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r53-chroma-installed-notice-coverage
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
