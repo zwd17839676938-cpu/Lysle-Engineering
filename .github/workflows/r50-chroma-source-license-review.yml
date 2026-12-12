@@ -1,0 +1,115 @@
+name: R50 review exact Chroma publisher archives against pinned release source
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r50-chroma-source-license-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact prior publisher integrity evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-current-publisher-review-evidence
+          run-id: 48682681899
+          github-token: ${{ github.token }}
+          path: publisher
+      - name: Compare original npm bytes, pinned Git source and ancestor notice candidates
+        run: |
+          set -euo pipefail
+          (cd publisher; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence
+          python3 - <<'PY'
+          import json,pathlib,hashlib,base64,io,tarfile,urllib.parse,urllib.request,urllib.error,re
+          p=pathlib.Path("evidence")
+          rows=json.loads(pathlib.Path("publisher/current-publisher-review.json").read_text())
+          targets={
+            "@chroma-core/ai-embeddings-common":("0.1.11","common",[("60e55785f72030947a47fb34a85a9acedcf7031c","38bb41fae188b2179e594ab1adb361c9443caad6")]),
+            "@chroma-core/default-embed":("0.1.9","default-embed",[("6cf44b17eaad008e000b1e0b4f8df8025a123138","144e9c31c65b0944f3baecee35fa457d52469f5a"),("526265dc1c472260806e40581c393ff01459212c","144e9c31c65b0944f3baecee35fa457d52469f5a")])
+          }
+          def fetch(url,host,limit=8_000_000,optional=False):
+              assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname==host
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-R50-source-provenance"}),timeout=45) as f:
+                      assert urllib.parse.urlsplit(f.geturl()).hostname==host
+                      b=f.read(limit+1);assert len(b)<=limit
+                      return b
+              except urllib.error.HTTPError as e:
+                  if optional and e.code==404:return None
+                  raise
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def blob(b):return hashlib.sha1(("blob "+str(len(b))+"\0").encode()+b).hexdigest()
+          results=[]
+          for name,(ver,folder,commits) in targets.items():
+              r=next(x for x in rows if x["name"]==name and x["version"]==ver)
+              meta=json.loads(fetch("https://registry.npmjs.org/"+urllib.parse.quote(name,safe="")+"/"+ver,"registry.npmjs.org"))
+              assert (meta["name"],meta["version"])==(name,ver)
+              dist=meta["dist"]
+              assert dist["integrity"]==r["lock_integrity"]
+              raw=fetch(dist["tarball"],"registry.npmjs.org",64_000_000)
+              assert sha(raw)==r["publisher_sha256"]
+              alg,encoded=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+              files={}
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for m in t:
+                      q=pathlib.PurePosixPath(m.name)
+                      assert not q.is_absolute() and ".." not in q.parts
+                      if m.isfile() and q.parts[0]=="package":
+                          assert m.size<=16_000_000
+                          files["/".join(q.parts[1:])]=t.extractfile(m).read()
+              manifest=json.loads(files["package.json"]);assert (manifest["name"],manifest["version"])==(name,ver)
+              base="clients/new-js/packages/ai-embeddings/"+folder
+              proofs=[]
+              for commit,expected_blob in commits:
+                  url="https://raw.githubusercontent.com/chroma-core/chroma/"+commit+"/"
+                  src=fetch(url+base+"/package.json","raw.githubusercontent.com")
+                  assert blob(src)==expected_blob
+                  sm=json.loads(src);assert (sm["name"],sm["version"])==(name,ver)
+                  readme=fetch(url+base+"/README.md","raw.githubusercontent.com",optional=True)
+                  root_license=fetch(url+"LICENSE","raw.githubusercontent.com")
+                  # Root license is evidence of a candidate scope, never an assertion
+                  # that every distributed binary is covered by it.
+                  notice_candidates=[]
+                  for ancestor in [base,"clients/new-js/packages/ai-embeddings","clients/new-js/packages","clients/new-js","clients",""]:
+                      for leaf in ["LICENSE","NOTICE","COPYING"]:
+                          item=(ancestor+"/" if ancestor else "")+leaf
+                          b=fetch(url+item,"raw.githubusercontent.com",optional=True)
+                          if b is not None:
+                              h=sha(b);(p/("notice-"+h)).write_bytes(b)
+                              notice_candidates.append({"path":item,"sha256":h,"git_blob":blob(b)})
+                  map_matches=[];map_unknown=[]
+                  for rel,data in files.items():
+                      if not rel.endswith(".map"):continue
+                      try:m=json.loads(data)
+                      except Exception:continue
+                      contents=m.get("sourcesContent") or []
+                      for i,source in enumerate(m.get("sources",[])):
+                          if i>=len(contents) or not isinstance(contents[i],str):continue
+                          # Only local source paths under this exact package may be matched.
+                          if not isinstance(source,str) or not re.fullmatch(r"(?:\.\./)*src/[A-Za-z0-9_./-]+",source):continue
+                          local=source[source.index("src/"):]
+                          if ".." in pathlib.PurePosixPath(local).parts:continue
+                          upstream=fetch(url+base+"/"+local,"raw.githubusercontent.com",optional=True)
+                          equal=upstream is not None and upstream==contents[i].encode()
+                          record={"map":rel,"source":local,"byte_identical":equal}
+                          (map_matches if equal else map_unknown).append(record)
+                  proofs.append({"commit":commit,"manifest_git_blob":blob(src),"manifest_bytes_equal":src==files["package.json"],"manifest_semantic_equal":sm==manifest,"readme_bytes_equal":readme is not None and readme==files.get("README.md"),"root_license_sha256":sha(root_license),"source_manifest_license":sm.get("license"),"notice_candidates":notice_candidates,"source_map_byte_matches":map_matches,"source_map_unmatched":map_unknown})
+              result={"name":name,"version":ver,"publisher_archive_sha256":sha(raw),"publisher_githead":meta.get("gitHead"),"publisher_license":manifest.get("license"),"source_candidates":proofs,"exact_publisher_commit_proven":False,"full_corresponding_source_proven":False,"distribution_clearance":False}
+              results.append(result)
+              print(json.dumps({"name":name,"version":ver,"publisher_archive_verified":True,"candidates":[{"commit":x["commit"],"manifest_bytes_equal":x["manifest_bytes_equal"],"manifest_semantic_equal":x["manifest_semantic_equal"],"readme_bytes_equal":x["readme_bytes_equal"],"notice_candidates":len(x["notice_candidates"]),"source_map_byte_matches":len(x["source_map_byte_matches"]),"source_map_unmatched":len(x["source_map_unmatched"])} for x in proofs],"distribution_clearance":False}))
+          (p/"review.json").write_text(json.dumps(results,indent=2))
+          print(json.dumps({"targets":len(results),"publisher_archives_verified":len(results),"exact_publisher_commit_proven":0,"distribution_clearance":False}))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve source provenance and notice candidates without publishing binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r50-chroma-source-license-review-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
