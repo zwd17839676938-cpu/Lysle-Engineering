@@ -1,0 +1,122 @@
+name: R49 exact source fixture review with unchanged unresolved gate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r49-source-fixture-exact-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout every reachable commit and ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pull digest-pinned Gitleaks scanner
+        run: |
+          set -euo pipefail
+          docker pull ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+      - name: Scan complete reachable Git history and current tracked tree
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          mkdir -p "$RUNNER_TEMP/r49-source-review"
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r49-source-review:/out" -w /repo "$image" git --log-opts='--all' --redact=100 --report-format=json --report-path=/out/git-history.json --exit-code=0 .
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/r49-source-review:/out" "$image" dir --redact=100 --report-format=json --report-path=/out/current-tree.json --exit-code=0 /repo
+      - name: Retrieve public upstream README at fixed Git blob
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 'https://raw.githubusercontent.com/open-policy-agent/opa-envoy-plugin/8bda54761dbbdca06488ebefc49be98f95e5e4e7/README.md' -o "$RUNNER_TEMP/r49-source-review/public-upstream-readme"
+          test "$(git hash-object "$RUNNER_TEMP/r49-source-review/public-upstream-readme")" = e5a46358531331d12a5612bef7226b0ba3e67e35
+          touch "$RUNNER_TEMP/r49-source-review/upstream-verified"
+      - name: Classify exact source-proven findings without printing any credential or matched text
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,os,collections,subprocess,re
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r49-source-review"
+          names=("git-history.json","current-tree.json")
+          readme=root/"public-upstream-readme"
+          public_jwts=set(re.findall(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",readme.read_text())) if (root/"upstream-verified").exists() else set()
+          pseudo="v0.0.0-20190623134757-126b35219450"
+          ansi=re.compile(r"\x1b\[[0-9;]*m")
+          def norm(s):
+              return re.sub(r"^\d{4}-\d\d-\d\dT\S+Z\s+","",ansi.sub("",s)).strip()
+          cache={};proven=set();summaries=[]
+          def source_text(name,row):
+              f=row.get("File","").removeprefix("/repo/")
+              k=(name,row.get("Commit") or "",f)
+              if k in cache:return cache[k]
+              if name=="git-history.json":
+                  rev=row.get("Commit","")
+                  if not re.fullmatch(r"[a-f0-9]{40}",rev):raise ValueError("invalid revision")
+                  data=subprocess.check_output(["git","show",rev+":"+f],stderr=subprocess.DEVNULL).decode("utf-8","replace")
+              elif name=="current-tree.json":
+                  p=pathlib.Path(f).resolve()
+                  if not p.is_relative_to(pathlib.Path.cwd()):raise ValueError("invalid file")
+                  data=p.read_text(errors="replace")
+              else:
+                  p=root/"actions-logs"/pathlib.Path(f).name
+                  data=p.read_text(errors="replace")
+              cache[k]=data
+              return data
+          def classify(name,row):
+              rule=row.get("RuleID","")
+              try:
+                  data=source_text(name,row);lines=data.splitlines();n=int(row["StartLine"])
+                  if not 1<=n<=len(lines):return "unclassified"
+                  line=lines[n-1];start=int(row.get("StartColumn",0));end=int(row.get("EndColumn",0))
+                  if start<1 or end<start:span=""
+                  else:span=line[start-1:end]
+                  if rule=="jwt":
+                      tokens=re.findall(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",line)
+                      if len(tokens)==1 and tokens[0] in public_jwts and re.fullmatch(r"\s*ALICE_TOKEN:\s*[\x27\x22]?"+re.escape(tokens[0])+r"[\x27\x22]?\s*",line):return "exact_public_upstream_jwt_assignment"
+                  if name=="actions-logs.json":
+                      if (rule,norm(line)) in proven:return "exact_previously_classified_source_line"
+                      return "unclassified"
+                  if rule=="generic-api-key":
+                      if re.search(r"Authorization:\s*(?:Bearer|token)\s+\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])",line) and re.search(r"\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])",span):
+                          return "literal_shell_variable_reference"
+                      if "github.com/mrjones/oauth" in line and pseudo in line and pseudo in span:
+                          return "exact_public_go_module_version"
+                  # Only classify an exact loopback fixture pair created in the
+                  # same source, not a global username/password allowlist.
+                  if rule=="curl-auth-user":
+                      m=re.search(r"(?:-u|--user)\s+['\"]?(r13fixture):([^'\s\"]+)",line)
+                      if m and m.group(0) in span and "127.0.0.1:" in line:
+                          pw=m.group(2)
+                          earlier="\n".join(lines[:n-1])
+                          if re.search(r"--username\s+r13fixture\b[^\n]*--password\s+['\"]?"+re.escape(pw)+r"(?:['\"]|\s|$)",earlier):
+                              return "same_source_disposable_loopback_fixture"
+              except Exception:
+                  return "unclassified"
+              return "unclassified"
+          for name in names:
+              file=root/name
+              if not file.exists():
+                  summaries.append({"scan":name,"status":"incomplete"});continue
+              rows=json.loads(file.read_text());counts=collections.Counter();byrule=collections.Counter()
+              for row in rows:
+                  label=classify(name,row);counts[label]+=1;byrule[row.get("RuleID","unknown")]+=1
+                  if name!="actions-logs.json" and label!="unclassified":
+                      try:proven.add((row["RuleID"],norm(source_text(name,row).splitlines()[int(row["StartLine"])-1])))
+                      except Exception:pass
+              assert sum(counts.values())==len(rows)
+              summaries.append({"scan":name,"status":"scanned","findings":len(rows),"classification_counts":dict(counts),"rule_counts":dict(byrule)})
+          coverage=root/"log-coverage.json"
+          cov=json.loads(coverage.read_text()) if coverage.exists() else {}
+          verdict={"scans":summaries,"historical_actions_logs_not_rescanned":True,"public_upstream_blob_verified":(root/"upstream-verified").exists(),"full_publication_clearance":False}
+          print(json.dumps(verdict,ensure_ascii=False,indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:out.write("R49 sanitized classification counts only. Unresolved findings and separate archive distribution review remain blocking.\n\n"+json.dumps(verdict,ensure_ascii=False,indent=2))
+          if any(x.get("status")!="scanned" or x.get("classification_counts",{}).get("unclassified",0) for x in summaries) or not readme.exists():
+              raise SystemExit("Unclassified findings or incomplete historical coverage; no public clearance.")
+          PY
+      - name: Remove all transient secret scan reports and downloaded logs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/r49-source-review"
