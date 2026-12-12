@@ -1,0 +1,124 @@
+name: R49 actual npm graph divergence and separate ws parent review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r49-npm-graph-diagnosis.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact successful original lock and native graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: original
+      - name: Receive actual rejected second batch graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r49-second-npm-build-evidence
+          run-id: 48978498833
+          github-token: ${{ github.token }}
+          path: rejected
+      - name: Receive actual reviewed candidate evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r49-remaining-npm-candidate-evidence
+          run-id: 48978273929
+          github-token: ${{ github.token }}
+          path: reviewed
+      - name: Compare original and rejected graph, retain every difference
+        run: |
+          set -euo pipefail
+          (cd original/r41-chroma-evidence; sha256sum --strict --check SHA256SUMS)
+          (cd reviewed; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,collections,re,csv,subprocess,urllib.parse,urllib.request,hashlib,base64,io,tarfile
+          p=pathlib.Path("evidence");src=pathlib.Path("original/r41-chroma-evidence")
+          def graph(file):
+              out={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      path=chain+(n,);out[path]=c.get("version");walk(c,path)
+              walk(json.loads(pathlib.Path(file).read_text()));return out
+          a=graph(src/"after-npm.json");b=graph("rejected/actual-npm.json")
+          assert len(a)==2128
+          selected=json.loads(pathlib.Path("rejected/selected-repairs.json").read_text())
+          assert len(selected)==11
+          wanted={(r["name"],r["old"]):r["new"] for r in selected}
+          expected={k:wanted.get((k[-1],v),v) for k,v in a.items()}
+          missing=[{"path":list(k),"expected":expected[k]} for k in sorted(set(expected)-set(b))]
+          added=[{"path":list(k),"actual":b[k]} for k in sorted(set(b)-set(expected))]
+          mismatch=[{"path":list(k),"expected":expected[k],"actual":b[k]} for k in sorted(set(b)&set(expected)) if b[k]!=expected[k]]
+          out={"original_paths":len(a),"actual_rejected_paths":len(b),"missing":missing,"added":added,"mismatched":mismatch,"candidate_accepted":False}
+          (p/"rejected-graph-diff.json").write_text(json.dumps(out,indent=2))
+          print(json.dumps({"original_paths":len(a),"actual_rejected_paths":len(b),"missing":len(missing),"added":len(added),"mismatched":len(mismatch),"affected_terminal_names":dict(collections.Counter(x["path"][-1] for x in missing+added+mismatch))}))
+          for x in missing+added+mismatch:print(json.dumps(x))
+          reviews=json.loads(pathlib.Path("reviewed/all-original-identities-review.json").read_text())
+          blockers=[r for r in reviews if r["status"] in ("publisher_check_blocked_or_incomplete","parent_or_lock_migration_required")]
+          (p/"candidate-blockers.json").write_text(json.dumps(blockers,indent=2))
+          for r in blockers:print(json.dumps({"name":r["name"],"old":r["old"],"attempts":[{"version":x["version"],"status":x["status"],"reason":x.get("reason"),"reasons":x.get("reasons")} for x in r["attempts"]]}))
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-R49-exact-parent-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+                  return data
+          def registry(n,v):return json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+          def tarball(m):
+              dist=m["dist"];u=urllib.parse.urlsplit(dist["tarball"]);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              raw=get(dist["tarball"],32_000_000)
+              alg,encoded=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  manifest=json.loads(t.extractfile("package/package.json").read())
+                  notices=[x.name for x in t if x.isfile() and re.fullmatch(r"package/(?:licen[cs]e|copying|notice|copyright)(?:[._-].*)?",x.name,re.I)]
+              assert (manifest["name"],manifest["version"])==(m["name"],m["version"])
+              return manifest,hashlib.sha256(raw).hexdigest(),notices
+          root=json.loads((src/"after-package.json").read_text())
+          assert root["dependencies"]["ws"]=="8.20.0" and a[("ws",)]=="8.20.0"
+          targets=[k for k,v in a.items() if k[-1]=="ws" and v=="7.5.10"]
+          assert targets and all(len(k)>1 for k in targets)
+          lock=(src/"after-yarn.lock").read_text();selectors=[]
+          for block in re.split(r"\n(?=[^\s#])",lock):
+              lines=block.splitlines()
+              if not lines or not lines[0].endswith(":") or not re.search(r'^  version "7\.5\.10"$',block,re.M):continue
+              group=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+              if any(x.startswith("ws@") for x in group):selectors.extend(group)
+          assert selectors and all(x.startswith("ws@") and valid("7.5.14",x[3:]) for x in selectors)
+          assert not any(k=="ws" or k.endswith("/ws") for k in root.get("resolutions",{}))
+          parents=[];compatible=True
+          for k in targets:
+              parent=k[:-1];n=parent[-1];v=a[parent]
+              m=registry(n,v);manifest,digest,_=tarball(m)
+              ranges={field:manifest.get(field,{}).get("ws") for field in ("dependencies","optionalDependencies","peerDependencies") if "ws" in manifest.get(field,{})}
+              ok=bool(ranges) and all(valid("7.5.10",r) and valid("7.5.14",r) for r in ranges.values())
+              assert all(m.get(field,{}).get("ws")==r for field,r in ranges.items())
+              compatible=compatible and ok
+              parents.append({"path":list(k),"parent_name":n,"parent_version":v,"parent_ranges":ranges,"publisher_sha256":digest,"compatible":ok})
+          old=registry("ws","7.5.10");new=registry("ws","7.5.14");manifest,digest,notices=tarball(new)
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","license")
+          publisher_unchanged=all(old.get(k)==new.get(k) for k in fields) and bool(notices) and all(manifest.get(k)==new.get(k) for k in ("dependencies","optionalDependencies","peerDependencies","engines","license"))
+          verdict={"root_ws_version_unchanged":"8.20.0","transitive_ws_old":"7.5.10","transitive_ws_candidate":"7.5.14","lock_selectors":selectors,"parent_paths":parents,"publisher_metadata_unchanged":publisher_unchanged,"candidate_sha256":digest,"root_notice_names":notices,"candidate_evidence_pass":compatible and publisher_unchanged,"runtime_repair_applied":False}
+          (p/"ws-path-review.json").write_text(json.dumps(verdict,indent=2));print(json.dumps(verdict))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve actual divergence and path-specific candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r49-npm-graph-diagnosis-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
