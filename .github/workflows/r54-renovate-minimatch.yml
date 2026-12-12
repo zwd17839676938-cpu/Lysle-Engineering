@@ -177,15 +177,48 @@ jobs:
           (p/"selected-repairs.json").write_text(json.dumps(selected,indent=2))
           (root/"package-lock.json").write_text(json.dumps(lock,indent=2)+"\n")
           PY
+          # The verified official Renovate source tag pins minimatch exactly.
+          # Adapt only the integration root's native npm override configuration;
+          # do not modify the installed Renovate publisher manifest or application.
+          python3 - <<'PY'
+          import json,pathlib,os,hashlib
+          p=pathlib.Path("evidence");root=pathlib.Path(os.environ["PACKAGE_ROOT"])
+          f=root/"package.json";raw=f.read_bytes();m=json.loads(raw)
+          assert m["dependencies"]=={"renovate":"45.23.1"} and not m.get("overrides")
+          original=json.load(open(p/"before-package-lock.json"))
+          parent=original["packages"]["node_modules/renovate"]
+          actual=json.load(open(root/"node_modules/renovate/package.json"))
+          assert parent["version"]==actual["version"]=="45.23.1"
+          assert parent["dependencies"]["minimatch"]==actual["dependencies"]["minimatch"]=="11.0.9"
+          # The source tag package.json blob 6ad85d602fde1acbe2aea2e8e013831816e37bac
+          # independently declares the same exact pin.
+          (p/"original-root-package.json").write_bytes(raw)
+          m["overrides"]={"renovate@45.23.1":{"minimatch":"11.0.10"}}
+          f.write_text(json.dumps(m,indent=2)+"\n")
+          (p/"candidate-root-package.json").write_bytes(f.read_bytes())
+          (p/"parent-manifest-before.sha256").write_text(hashlib.sha256((root/"node_modules/renovate/package.json").read_bytes()).hexdigest()+"  "+str(root/"node_modules/renovate/package.json")+"\n")
+          (p/"expected-lock.json").write_bytes((root/"package-lock.json").read_bytes())
+          PY
+          # Ask npm itself to materialize the lock from the root configuration,
+          # without running install hooks during lock-only computation.
+          (cd "$PACKAGE_ROOT"; npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+          python3 - <<'PY'
+          import json,pathlib,os
+          p=pathlib.Path("evidence");root=pathlib.Path(os.environ["PACKAGE_ROOT"])
+          expected=json.load(open(p/"expected-lock.json"));actual=json.load(open(root/"package-lock.json"))
+          assert expected==actual,"native resolver changed other lock entries"
+          PY
           cp "$PACKAGE_ROOT/package-lock.json" evidence/after-package-lock.json
           sha256sum "$PACKAGE_ROOT/package-lock.json" > evidence/frozen-candidate-lock.sha256
+          sha256sum "$PACKAGE_ROOT/package.json" > evidence/candidate-root-manifest.sha256
       - name: Install candidate with native npm ci and require exact real graph differences
         run: |
           set -euo pipefail
           (cd "$PACKAGE_ROOT"; npm ci --no-audit --no-fund)
           if test "$COMPONENT" = node-red; then (cd "$PACKAGE_ROOT"; npm run build); fi
           sha256sum --strict --check evidence/frozen-candidate-lock.sha256
-          sha256sum --strict --check evidence/original-manifest.sha256
+          sha256sum --strict --check evidence/candidate-root-manifest.sha256
+          sha256sum --strict --check evidence/parent-manifest-before.sha256
           args=(ls --all --json)
           if test "$COMPONENT" = renovate; then args+=(--omit=dev); fi
           (cd "$PACKAGE_ROOT"; npm "${args[@]}") > evidence/after-native-npm.json
