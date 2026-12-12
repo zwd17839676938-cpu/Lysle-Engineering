@@ -1,0 +1,97 @@
+name: R58 minimatch cross-major parent and ancestor compatibility review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r58-minimatch-major-parent-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact R57 native parent and physical path evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-minimatch-parent-review-evidence
+          run-id: 49017495104
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive latest exact four-repair Node-RED native lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive latest exact Renovate native lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - name: Verify published later major parent versions and exact unchanged ancestor ranges
+        run: |
+          set -euo pipefail
+          for p in prior node-red renovate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,urllib.parse,urllib.request,collections,hashlib
+          p=pathlib.Path("evidence");paths=json.load(open("prior/affected-native-paths.json"));assert len(paths)==17
+          wanted={r["old_minimatch"] for r in paths};assert wanted=={"9.0.9","10.2.5","10.2.6"}
+          parents={(r["parent"],r["parent_version"]) for r in paths};assert len(parents)==13
+          locks={k:json.load(open(k+"/after-package-lock.json"))["packages"] for k in ("node-red","renovate")}
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def registry(n):
+              url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"Accept":"application/vnd.npm.install-v1+json"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(20000001);assert len(raw)<=20000000
+              d=json.loads(raw);assert d["name"]==n;return d,hashlib.sha256(raw).hexdigest()
+          results=[]
+          for n,v in sorted(parents):
+              row={"name":n,"installed_version":v,"compatible_major_parent_candidates":[],"native_ancestor_declarations":[]}
+              try:
+                  comps={x["component"] for x in paths if (x["parent"],x["parent_version"])==(n,v)}
+                  for comp in sorted(comps):
+                      lock=locks[comp]
+                      physical=[k for k,m in lock.items() if k.endswith("node_modules/"+n) and m.get("version")==v]
+                      assert physical
+                      for k,m in lock.items():
+                          for field in ("dependencies","optionalDependencies","devDependencies","peerDependencies"):
+                              if n in m.get(field,{}):
+                                  # Conservative: review all declarations that
+                                  # accept the measured old parent version.
+                                  s=m[field][n]
+                                  if valid(v,s):row["native_ancestor_declarations"].append({"component":comp,"path":k,"field":field,"selector":s})
+                  assert row["native_ancestor_declarations"]
+                  data,h=registry(n);row["registry_metadata_sha256"]=h
+                  assert re.fullmatch(r"\d+\.\d+\.\d+",v)
+                  old=data["versions"][v]
+                  for z,m in sorted(data["versions"].items()):
+                      if not re.fullmatch(r"\d+\.\d+\.\d+",z) or int(z.split(".")[0])<=int(v.split(".")[0]) or m.get("deprecated"):continue
+                      deps={f:m[f]["minimatch"] for f in ("dependencies","optionalDependencies","peerDependencies") if "minimatch" in m.get(f,{})}
+                      if not deps or not all(valid("11.0.10",s) for s in deps.values()):continue
+                      incompatible=[a for a in row["native_ancestor_declarations"] if not valid(z,a["selector"])]
+                      fields=[f for f in ("dependencies","optionalDependencies","peerDependencies","engines","os","cpu","bin","license") if old.get(f)!=m.get(f)]
+                      row["compatible_major_parent_candidates"].append({"version":z,"minimatch_declarations":deps,"incompatible_ancestor_declarations":incompatible,"changed_manifest_fields":fields,"registry_integrity":m.get("dist",{}).get("integrity"),"native_build_verified":False})
+                  row["status"]="candidate_requires_major_ancestor_adaptation" if row["compatible_major_parent_candidates"] else "no_published_major_parent_with_minimatch_11_selector"
+              except Exception as exc:row["blocker"]=type(exc).__name__+":"+str(exc)[:160]
+              results.append(row)
+          summary={"minimatch_original_versions":len(wanted),"native_paths":len(paths),"parent_identities":len(results),"parents_with_compatible_later_major_release":sum(bool(r["compatible_major_parent_candidates"]) for r in results),"major_release_combinations":sum(len(r["compatible_major_parent_candidates"]) for r in results),"combinations_without_conservative_ancestor_range_conflict":sum(not c["incompatible_ancestor_declarations"] for r in results for c in r["compatible_major_parent_candidates"]),"native_repairs_applied":0}
+          (p/"review.json").write_text(json.dumps(results,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact public compatibility review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r58-minimatch-major-parent-review-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
