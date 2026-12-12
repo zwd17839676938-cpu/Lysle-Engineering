@@ -1,0 +1,94 @@
+name: R62 verify exact LGPL native publisher artifacts and fixed upstream provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r62-lgpl-native-license-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact 53-license obligation inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-license-obligation-inventory-evidence
+          run-id: 49017542062
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify native package publisher bytes, notice paths, upstream fixed revision and source obligation evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,base64,tarfile,io,re,subprocess
+          rows=json.load(open("prior/obligation-inventory.json"));assert len(rows)==53
+          targets=[r for r in rows if r["declared_license"]=="LGPL-3.0-or-later"];assert len(targets)==2
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+              return data
+          def api(path):
+              r=subprocess.run(["gh","api","--method","GET",path],capture_output=True,timeout=60)
+              if r.returncode:return None
+              return json.loads(r.stdout)
+          results=[]
+          for x in targets:
+              n,v=x["identity"];r={"identity":x["identity"],"publisher_archive_verified":False,"distribution_obligations_fully_verified":False}
+              assert n in ("@img/sharp-libvips-linux-x64","@img/sharp-libvips-linuxmusl-x64") and v=="1.2.4"
+              try:
+                  meta=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+                  assert (meta["name"],meta["version"])==(n,v)
+                  d=meta["dist"];raw=get(d["tarball"],256_000_000)
+                  alg,h=d["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True)
+                  assert hashlib.sha1(raw).hexdigest()==d["shasum"] and hashlib.sha256(raw).hexdigest()==x["publisher_sha256"]
+                  files=[];notice=[];manifest=None;binary=[];versions=[]
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for m in t:
+                          q=pathlib.PurePosixPath(m.name);assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                          if not m.isfile():continue
+                          files.append(str(q))
+                          if str(q)=="package/package.json":manifest=json.loads(t.extractfile(m).read())
+                          if re.search(r"licen[cs]e|copying|notice|copyright|third.party",q.name,re.I) and m.size<=2_000_000:
+                              b=t.extractfile(m).read();notice.append({"path":str(q),"sha256":hashlib.sha256(b).hexdigest(),"bytes":len(b)})
+                          if ".so" in q.name:
+                              with t.extractfile(m) as f:h=hashlib.file_digest(f,"sha256").hexdigest()
+                              binary.append({"path":str(q),"sha256":h,"bytes":m.size})
+                          if q.name=="versions.json" and m.size<=100000:
+                              b=t.extractfile(m).read();versions.append({"path":str(q),"sha256":hashlib.sha256(b).hexdigest(),"declared_versions":json.loads(b)})
+                  assert manifest and manifest["name"]==n and manifest["version"]==v and manifest["license"]==x["declared_license"]
+                  r.update(publisher_archive_verified=True,publisher_sha256=x["publisher_sha256"],package_license=manifest["license"],file_count=len(files),embedded_notice_candidates=notice,native_binary_identities=binary,component_version_manifests=versions)
+                  head=meta.get("gitHead","");r["publisher_git_head"]=head if re.fullmatch(r"[a-f0-9]{40}",head) else None
+                  if r["publisher_git_head"]:
+                      commit=api("repos/lovell/sharp-libvips/git/commits/"+head)
+                      if commit and commit.get("sha")==head:
+                          tree_sha=commit["tree"]["sha"];tree=api("repos/lovell/sharp-libvips/git/trees/"+tree_sha+"?recursive=1")
+                          if tree and not tree.get("truncated"):
+                              r["fixed_upstream_commit_verified"]=True
+                              r["upstream_notice_paths"]=[{"path":z["path"],"blob_sha":z["sha"]} for z in tree["tree"] if z["type"]=="blob" and re.search(r"licen[cs]e|copying|notice|copyright",z["path"],re.I)]
+                  r["corresponding_source_for_exact_binaries_proven"]=False
+                  r["relinking_and_source_distribution_obligations_proven"]=False
+              except Exception as e:r["blocker"]=type(e).__name__+":"+str(e)[:160]
+              results.append(r)
+          out={"license_inventory_identities":len(rows),"lgpl_native_packages_reviewed":len(results),"exact_publisher_archives_verified":sum(r["publisher_archive_verified"] for r in results),"native_binary_identities":sum(len(r.get("native_binary_identities",[])) for r in results),"embedded_notice_candidates":sum(len(r.get("embedded_notice_candidates",[])) for r in results),"fixed_upstream_commits_verified":sum(bool(r.get("fixed_upstream_commit_verified")) for r in results),"distribution_clearance":False}
+          for n,v in [("review.json",results),("summary.json",out)]:pathlib.Path("evidence",n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(out))
+          assert out["exact_publisher_archives_verified"]==2
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve source provenance and native binary digest evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r62-lgpl-native-license-provenance-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
