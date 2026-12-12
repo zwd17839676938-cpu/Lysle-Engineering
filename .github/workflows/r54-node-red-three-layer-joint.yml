@@ -33,6 +33,10 @@ jobs:
           docker image prune -af
           df -h
           test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 21474836480
+      - name: Set exact previously verified native Node toolchain for Node-RED rebuild
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
       - name: Record available build storage before Gitea compilation
         run: |
           df -h
