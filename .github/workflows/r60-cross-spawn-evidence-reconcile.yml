@@ -1,0 +1,71 @@
+name: R60 reconcile exact cross-spawn failed scan predicates
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r60-cross-spawn-evidence-reconcile.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive r59-intelligence-cross-spawn-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r59-intelligence-cross-spawn-evidence
+          run-id: 49023160915
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Receive r45-offline-vulnerability-review-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-offline-vulnerability-review-evidence
+          run-id: 48682552667
+          github-token: ${{ github.token }}
+          path: original
+      - name: Receive r59-twenty-eight-npm-forty-six-os-joint-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r59-twenty-eight-npm-forty-six-os-joint-evidence
+          run-id: 49023154686
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Independently compute exact predicates and candidate identities without relaxing acceptance
+        run: |
+          set -euo pipefail
+          (cd original; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence")
+          def read(f):return json.loads(pathlib.Path(f).read_text())
+          def parse(f):
+              matches={}
+              for r in read(f)["results"]:
+                  for x in r["packages"]:
+                      q=x["package"];k=(q["ecosystem"],q["name"],q["version"])
+                      matches.setdefault(k,set()).update(a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn"))
+              return matches
+          a=parse("original/osv-result.json");b=parse("candidate/osv-result.json")
+          old={(k,v) for k,vs in a.items() for v in vs};new={(k,v) for k,vs in b.items() for v in vs}
+          expected={tuple(k) for v in read("candidate/new-scope-identities.json").values() for k in v}
+          assert set(b)==expected and len(old)==343
+          selected=read("candidate/selected-repairs.json")
+          assert len(selected)==24 and any(r["name"]=="cross-spawn" and r["old"]=="7.0.6" and r["new"]=="7.1.1" for r in selected)
+          remaining_selected=[{"name":r["name"],"version":r["new"],"advisories":sorted(b.get(("npm",r["name"],r["new"]),set()))} for r in selected if ("npm",r["name"],r["new"]) not in b or b[("npm",r["name"],r["new"])]]
+          removed=old-new;introduced=new-old
+          out={"original_matches":len(old),"candidate_matches":len(new),"removed":len(removed),"introduced":len(introduced),"threshold_less_than_258":len(new)<258,"no_introduced":not introduced,"all_selected_zero":not remaining_selected,"introduced_identities_and_advisories":[[list(k),v] for k,v in sorted(introduced)],"selected_with_remaining":remaining_selected,"cross_spawn_actual_versions":[{"identity":list(k),"matches":sorted(v)} for k,v in sorted(b.items()) if k[1]=="cross-spawn"],"scope_cross_spawn_versions":{scope:[r for r in rows if r[1]=="cross-spawn"] for scope,rows in read("candidate/new-scope-identities.json").items()},"candidate_graph":read("candidate/graph-verdict.json"),"joint_evidence_scan_paths":[str(x.relative_to("joint")) for x in pathlib.Path("joint").rglob("*") if x.is_file() and any(t in x.name for t in ("rescan-summary","scope-identities","osv-result","selected-repairs"))],"accepted":False}
+          (p/"diagnosis.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          PY
+          (cd evidence; sha256sum diagnosis.json > SHA256SUMS)
+      - name: Preserve compact diagnosis
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r60-cross-spawn-evidence-reconciliation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
