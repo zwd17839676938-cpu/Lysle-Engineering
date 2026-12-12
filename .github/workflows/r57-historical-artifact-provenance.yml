@@ -1,0 +1,95 @@
+name: R57 historical finalized artifact provenance inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r57-historical-artifact-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Recover only official historical artifact upload IDs digests and retention metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 - <<'PY'
+          import json,os,pathlib,re,subprocess,tempfile,zipfile,collections
+          repo=os.environ["GITHUB_REPOSITORY"];p=pathlib.Path("evidence")
+          # The last identified R48 rerun ID; this is a bounded historic scope,
+          # not proof that the original 31-item snapshot was fully preserved.
+          cutoff=48815997156
+          def paginated(endpoint,key):
+              rows=[]
+              for page in range(1,21):
+                  r=subprocess.run(["gh","api","--method","GET",endpoint+"?per_page=100&page="+str(page)],capture_output=True,check=True)
+                  data=json.loads(r.stdout)[key];rows.extend(data)
+                  if len(data)<100:return rows
+              raise RuntimeError("pagination coverage incomplete")
+          current=paginated(f"repos/{repo}/actions/artifacts","artifacts")
+          runs=paginated(f"repos/{repo}/actions/runs","workflow_runs")
+          active={r["id"] for r in current if not r["expired"]}
+          selected=[r for r in runs if r["id"]<=cutoff and r["status"]=="completed"]
+          assert len({r["id"] for r in selected})==len(selected)
+          found={};coverage=[]
+          for run in sorted(selected,key=lambda r:r["id"]):
+              rid=run["id"];row={"run_id":rid,"status":"unavailable","upload_records":0}
+              with tempfile.TemporaryFile() as f:
+                  response=subprocess.run(["gh","api","--method","GET",f"repos/{repo}/actions/runs/{rid}/logs"],stdout=f,stderr=subprocess.DEVNULL)
+                  if response.returncode:
+                      jobs=subprocess.run(["gh","api","--method","GET",f"repos/{repo}/actions/runs/{rid}/jobs?per_page=1","--jq",".total_count"],capture_output=True,text=True,check=True)
+                      if jobs.stdout.strip()=="0":row["status"]="no_jobs"
+                      coverage.append(row);continue
+                  f.seek(0)
+                  with zipfile.ZipFile(f) as z:
+                      row["status"]="read"
+                      for info in z.infolist():
+                          if info.is_dir() or not info.filename.lower().endswith(".txt"):continue
+                          if info.file_size>64000000:row["status"]="partial_size_limit";continue
+                          # No historical log text, filenames or matched content
+                          # leave this runner. Only strictly formatted upload
+                          # action metadata is retained.
+                          digest=None;retention=None;upload=False
+                          with z.open(info) as stream:
+                              for raw in stream:
+                                  line=raw.decode("utf-8",errors="replace").rstrip("\r\n")
+                                  line=re.sub(r"\x1b\[[0-9;]*m","",line)
+                                  m=re.fullmatch(r"\S+Z ##\[group\]Run actions/upload-artifact@[A-Za-z0-9_.-]+",line)
+                                  if m:upload=True;retention=None;digest=None;continue
+                                  m=re.fullmatch(r"\S+Z\s+retention-days:\s*([0-9]{1,3})",line)
+                                  if upload and m:retention=int(m[1]);continue
+                                  m=re.fullmatch(r"\S+Z SHA256 digest of uploaded artifact zip is ([a-f0-9]{64})",line)
+                                  if m:digest=m[1];continue
+                                  m=re.fullmatch(r"\S+Z Artifact (r[0-9]+-[A-Za-z0-9_.-]+)\.zip successfully finalized\. Artifact ID ([0-9]+)",line)
+                                  if not m:continue
+                                  if digest is None:continue
+                                  aid=int(m[2]);rec={"id":aid,"name":m[1],"sha256":digest,"run_id":rid,"retention_days_from_upload_log":retention,"currently_available":aid in active,"exact_zip_reconstructed":False}
+                                  if aid in found:
+                                      assert all(found[aid][k]==rec[k] for k in ("name","sha256","run_id"))
+                                      if found[aid]["retention_days_from_upload_log"] is None:found[aid]["retention_days_from_upload_log"]=retention
+                                  else:found[aid]=rec;row["upload_records"]+=1
+                                  digest=None;retention=None;upload=False
+              coverage.append(row)
+          absent=[x for x in found.values() if not x["currently_available"]]
+          prior={16537214394,16538702915,16539235880,16540105310,16538281219,16539901575}
+          seenprior=prior&set(found)
+          assert all(not found[x]["currently_available"] for x in seenprior)
+          summary={"cutoff_run_id":cutoff,"completed_historical_runs":len(selected),"run_coverage_status":dict(collections.Counter(x["status"] for x in coverage)),"official_finalized_uploads_with_digest":len(found),"currently_absent_with_digest":len(absent),"absent_with_explicit_one_day_retention":sum(x["retention_days_from_upload_log"]==1 for x in absent),"prior_six_metadata_identities_confirmed":len(seenprior),"exact_historical_31_membership_proven":False,"exact_missing_zip_bytes_reconstructed":0}
+          (p/"historical-finalized-uploads.json").write_text(json.dumps(sorted(found.values(),key=lambda x:x["id"]),indent=2))
+          (p/"absent-original-artifacts.json").write_text(json.dumps(sorted(absent,key=lambda x:x["id"]),indent=2))
+          (p/"run-coverage.json").write_text(json.dumps(coverage,indent=2))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve only numeric IDs original upload digests and artifact names
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r57-historical-artifact-provenance-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
