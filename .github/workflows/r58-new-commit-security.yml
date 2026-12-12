@@ -26,10 +26,9 @@ jobs:
           mkdir -p evidence
           out="$(mktemp -d "$RUNNER_TEMP/r58-redacted.XXXXXX")"
           trap 'rm -rf "$out"' EXIT
-          chmod 0777 "$out"
           # The raw redacted report stays on the disposable runner. No finding
           # value, excerpt, coordinate or per-finding fingerprint is exported.
-          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -v "$PWD:/repo:ro" -v "$out:/out" -w /repo "$image" git --log-opts="$base..HEAD" --redact=100 --report-format=json --report-path=/out/report.json --exit-code=0 . > "$out/scanner.log" 2>&1
+          docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -v "$PWD:/repo:ro" -v "$out:/out" -w /repo "$image" git --log-opts="$base..HEAD" --redact=100 --report-format=json --report-path=/out/report.json --exit-code=0 . > "$out/scanner.log" 2>&1
           export REPORT="$out/report.json"
           python3 - <<'PY'
           import json,os,pathlib,re,collections,subprocess
