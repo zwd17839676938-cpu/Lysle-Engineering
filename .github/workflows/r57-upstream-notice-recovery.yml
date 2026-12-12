@@ -1,0 +1,141 @@
+name: R57 recover exact upstream notice candidates for unresolved publisher gaps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r57-upstream-notice-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Receive exact r57-license-obligation-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-license-obligation-inventory-evidence
+          run-id: 49017542062
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify publisher archive bytes and bounded public source commit candidates without executing package code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import json,pathlib,hashlib,base64,io,tarfile,urllib.parse,urllib.request,re,collections,subprocess
+          p=pathlib.Path("evidence");rows=json.load(open("prior/obligation-inventory.json"))
+          assert len(rows)==53
+          targets=[r for r in rows if r["notice_status"] in ("no_notice_text_recovered","missing_license_declaration_requires_review")]
+          assert len(targets)==49
+          def get(url,host,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname==host and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=20) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname==host
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          def save(raw):
+              h=hashlib.sha256(raw).hexdigest();(p/"notices"/h).write_bytes(raw);return h
+          def notice(name):return re.match(r"^(licen[cs]e|notice|copying|copyright|mit-license|third.party.licenses|unlicense)([._-].*)?$",name,re.I)
+          def source_file(root,path):
+              assert not pathlib.PurePosixPath(path).is_absolute() and ".." not in pathlib.PurePosixPath(path).parts
+              return get(root+urllib.parse.quote(path,safe="/@._-"),"raw.githubusercontent.com",2000000)
+          def resolve(owner,repo,ref):
+              endpoint="repos/"+owner+"/"+repo+"/commits/"+urllib.parse.quote(ref,safe="")
+              r=subprocess.run(["gh","api","--method","GET",endpoint,"--jq",".sha"],capture_output=True,text=True,timeout=30)
+              sha=r.stdout.strip()
+              return sha if r.returncode==0 and re.fullmatch(r"[a-f0-9]{40}",sha) else None
+          results=[]
+          for x in targets:
+              n,v=x["identity"];r={"identity":x["identity"],"previous_status":x["notice_status"],"source_candidates":[],"publisher_archive_reverified":False}
+              try:
+                  assert x["provenance"]=="registry" and re.fullmatch(r"[a-f0-9]{64}",x["publisher_sha256"])
+                  meta=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,"registry.npmjs.org",4000000))
+                  dist=meta["dist"];raw=get(dist["tarball"],"registry.npmjs.org",256000000)
+                  alg,encoded=dist["integrity"].split("-",1);assert alg in ("sha512","sha1")
+                  assert hashlib.new(alg,raw).digest()==base64.b64decode(encoded,validate=True)
+                  assert hashlib.sha1(raw).hexdigest()==dist["shasum"] and hashlib.sha256(raw).hexdigest()==x["publisher_sha256"]
+                  files={};roots=set()
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for m in t:
+                          q=pathlib.PurePosixPath(m.name);assert not q.is_absolute() and ".." not in q.parts
+                          if not m.isfile() or len(q.parts)<2:continue
+                          roots.add(q.parts[0])
+                          if m.size>2000000:continue
+                          rel=str(pathlib.PurePosixPath(*q.parts[1:]));assert rel not in files
+                          # Save only small manifest, notice and source comparison inputs in memory.
+                          if rel=="package.json" or notice(q.name) or re.search(r"\.(js|ts|mjs|cjs)$",rel):
+                              files[rel]=t.extractfile(m).read()
+                  assert len(roots)==1
+                  manifest=json.loads(files["package.json"]);assert (manifest["name"],manifest["version"])==(n,v)
+                  assert manifest.get("license")==x["declared_license"]
+                  r["publisher_archive_reverified"]=True
+                  r["publisher_notice_candidates"]=[{"path":rel,"sha256":save(data)} for rel,data in files.items() if notice(pathlib.PurePosixPath(rel).name)]
+                  repo=meta.get("repository") or manifest.get("repository")
+                  url=repo.get("url","") if isinstance(repo,dict) else repo or ""
+                  directory=repo.get("directory","") if isinstance(repo,dict) else ""
+                  m=re.fullmatch(r"(?:git\+)?(?:https://github\.com/|git://github\.com/|github:)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?",url)
+                  if not m:raise ValueError("no exact supported public upstream repository")
+                  owner,project=m.groups();parts=pathlib.PurePosixPath(directory).parts
+                  assert not pathlib.PurePosixPath(directory).is_absolute() and ".." not in parts
+                  prefix="/".join(parts)+"/" if parts else ""
+                  r["upstream_repository"]=owner+"/"+project
+                  commits={}
+                  head=meta.get("gitHead","")
+                  if re.fullmatch(r"[a-f0-9]{40}",head):commits[head]="publisher_gitHead"
+                  # Resolve real tags, not mutable branch references. Exact
+                  # publisher/source byte comparison is required even for gitHead.
+                  tags=list(dict.fromkeys(["v"+v,v,n.split("/")[-1]+"@"+v,n+"@"+v]))
+                  for tag in tags:
+                      ref="tags/"+tag
+                      sha=resolve(owner,project,ref)
+                      if sha:commits.setdefault(sha,"release_tag:"+tag)
+                  legacy=next(iter(roots))
+                  match=re.fullmatch(r"[A-Za-z0-9_.-]+-([a-f0-9]{7,12})",legacy)
+                  if match:
+                      sha=resolve(owner,project,match[1])
+                      if sha and sha.startswith(match[1]):commits.setdefault(sha,"publisher_tar_root_commit_prefix")
+                  candidates=sorted((rel,data) for rel,data in files.items() if re.search(r"\.(js|ts|mjs|cjs)$",rel) and len(data)>=32 and not rel.endswith(".min.js"))
+                  candidates.sort(key=lambda x:(len(pathlib.PurePosixPath(x[0]).parts),x[0]))
+                  for commit,origin in list(commits.items())[:5]:
+                      root="https://raw.githubusercontent.com/"+owner+"/"+project+"/"+commit+"/"
+                      c={"commit":commit,"reference_proof":origin,"matching_source_files":[],"notice_candidates":[],"scope_verified":False}
+                      try:
+                          sm=json.loads(source_file(root,prefix+"package.json"));assert (sm.get("name"),sm.get("version"))==(n,v)
+                          c["source_manifest_license"]=sm.get("license")
+                          c["publisher_license_matches_source"]=manifest.get("license")==sm.get("license")
+                          for rel,data in candidates[:12]:
+                              try:
+                                  actual=source_file(root,prefix+rel)
+                                  if actual==data:c["matching_source_files"].append({"path":rel,"sha256":hashlib.sha256(data).hexdigest()})
+                              except Exception:pass
+                              if len(c["matching_source_files"])>=3:break
+                          assert c["matching_source_files"],"no actual publisher-to-source code byte match"
+                          for pre in dict.fromkeys((prefix,"")):
+                              for name in ("LICENSE","LICENSE.md","LICENSE.txt","LICENCE","COPYING","NOTICE","MIT-LICENSE.txt"):
+                                  try:
+                                      data=source_file(root,pre+name)
+                                      if data.strip():c["notice_candidates"].append({"path":pre+name,"sha256":save(data),"scope":"package_directory_candidate" if pre==prefix else "repository_root_scope_review_required"})
+                                  except Exception:pass
+                      except Exception as exc:c["blocker"]=type(exc).__name__+":"+str(exc)[:120]
+                      r["source_candidates"].append(c)
+                  if not commits:r["blocker"]="no fixed public source commit located"
+              except Exception as exc:r["blocker"]=type(exc).__name__+":"+str(exc)[:120]
+              results.append(r)
+              # Emit only high-level public provenance metrics, not package contents.
+              print(json.dumps({"identity":r["identity"],"archive_verified":r["publisher_archive_reverified"],"source_code_match_candidates":sum(bool(c["matching_source_files"]) for c in r["source_candidates"]),"source_notice_candidates":sum(bool(c["notice_candidates"]) for c in r["source_candidates"])}))
+          summary={"target_identities":len(results),"publisher_archives_reverified":sum(r["publisher_archive_reverified"] for r in results),"identities_with_exact_source_code_match":sum(any(c["matching_source_files"] for c in r["source_candidates"]) for r in results),"identities_with_source_notice_candidates":sum(any(c["notice_candidates"] for c in r["source_candidates"]) for r in results),"unique_notice_texts":len(list((p/"notices").iterdir())),"distribution_clearance":False}
+          (p/"review.json").write_text(json.dumps(results,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert len(results)==49
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve only notice and public provenance evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r57-upstream-notice-recovery-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
