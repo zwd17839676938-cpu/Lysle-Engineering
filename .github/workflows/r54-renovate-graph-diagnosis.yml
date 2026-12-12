@@ -1,0 +1,55 @@
+name: R54 exact Renovate native six-path difference diagnosis
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r54-renovate-graph-diagnosis.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact rejected native graph evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008525001
+          github-token: ${{ github.token }}
+          path: graph
+      - name: Compare original and actual native paths without synthesizing dependencies
+        run: |
+          set -euo pipefail
+          (cd graph; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence");src=pathlib.Path("graph")
+          def graph(name):
+              rows={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      k=chain+(n,);rows[k]=c.get("version");walk(c,k)
+              walk(json.load(open(src/name)));return rows
+          a=graph("before-native-npm.json");b=graph("after-native-npm.json")
+          assert len(a)==1208 and len(b)==1202 and len(set(a)-set(b))==6 and not set(b)-set(a)
+          missing=[{"path":list(k),"original_version":a[k]} for k in sorted(set(a)-set(b))]
+          changed=[{"path":list(k),"original_version":a[k],"actual_version":b[k]} for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]
+          # Report actual path differences and distinguish changed versions from missing paths.
+          result={"original_paths":len(a),"actual_paths":len(b),"missing_paths":len(missing),"added_paths":0,"changed_common_paths":len(changed),"unexpected_common_version_changes":sum(not (x["path"][-1]=="minimatch" and x["original_version"]=="11.0.9" and x["actual_version"]=="11.0.10") for x in changed),"physical_layout_cause_proven":False,"candidate_accepted":False}
+          (p/"missing-paths.json").write_text(json.dumps(missing,indent=2))
+          (p/"changed-paths.json").write_text(json.dumps(changed,indent=2))
+          (p/"summary.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result));print(json.dumps({"missing":missing,"changed":changed}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact native graph rejection evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r54-renovate-six-path-diagnosis
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
