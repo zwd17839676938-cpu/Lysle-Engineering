@@ -206,6 +206,17 @@ jobs:
           import json,pathlib,os
           p=pathlib.Path("evidence");root=pathlib.Path(os.environ["PACKAGE_ROOT"])
           expected=json.load(open(p/"expected-lock.json"));actual=json.load(open(root/"package-lock.json"))
+          # Preserve the actual resolver lock and a field-only diff even on failure.
+          (p/"native-resolver-lock.json").write_text(json.dumps(actual,indent=2))
+          changes=[]
+          for key in sorted(set(expected["packages"])|set(actual["packages"])):
+              a=expected["packages"].get(key);b=actual["packages"].get(key)
+              if a==b:continue
+              fields=sorted(k for k in set(a or {})|set(b or {}) if (a or {}).get(k)!=(b or {}).get(k))
+              changes.append({"package_path":key,"changed_fields":fields,"added":a is None,"removed":b is None})
+          top=sorted(k for k in set(expected)|set(actual) if k!="packages" and expected.get(k)!=actual.get(k))
+          (p/"native-lock-difference.json").write_text(json.dumps({"package_changes":changes,"top_level_changes":top},indent=2))
+          print(json.dumps({"package_changes":changes,"top_level_changes":top}))
           assert expected==actual,"native resolver changed other lock entries"
           PY
           cp "$PACKAGE_ROOT/package-lock.json" evidence/after-package-lock.json
