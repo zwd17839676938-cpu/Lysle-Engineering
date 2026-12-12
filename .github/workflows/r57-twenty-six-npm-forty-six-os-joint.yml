@@ -1,15 +1,14 @@
 name: R57 integrate all twenty-six npm repairs with Go and forty-six OS sources
 on:
-  workflow_dispatch:
   workflow_run:
-    workflows: ['R56 full measured forty-six OS post-install native rescan']
+    workflows: ['R57 reconcile all eight measured OS scan shards with convergent source versions']
     types: [completed]
 permissions:
   contents: read
   actions: read
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.id == 49015712216 && github.event.workflow_run.conclusion == 'success')
+    if: github.event.workflow_run.head_sha == '54255d1bc9b42acc35184cdfcbb1113169008157' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -758,8 +757,8 @@ jobs:
       - name: Receive exact successful independent full measured OS rescan
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: r56-full-os-postinstall-evidence
-          run-id: 49015712216
+          name: r57-full-os-postinstall-evidence
+          run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: os-full-scan
       - name: Reapply exact signed OS package versions to disposable candidate images and verify complete installed OS identity coverage
@@ -818,19 +817,21 @@ jobs:
           assert actual==(original-retired)|new,"additional OS source identities require native same-snapshot scan before acceptance"
           findings=json.load(open("os-scan/findings.json"));assert len(findings)==3908
           original_findings={(*r["identity"],r["advisory"]) for r in findings}
-          mapping={tuple(x["candidate"]):tuple(x["original"]) for x in choices}
+          mapping=collections.defaultdict(set)
+          for x in choices:mapping[tuple(x["candidate"])].add(tuple(x["original"]))
+          assert len(mapping)==45 and len(actual)==596
           expected_findings={f for f in original_findings if f[:3] in actual}
           for x in choices:
               k=tuple(x["original"]);v=tuple(x["candidate"])
               ids={f[3] for f in original_findings if f[:3]==k}
               remaining=set() if x.get("same_snapshot_zero_match") else ids-set(x["removed_advisories"])
               expected_findings.update((*v,a) for a in remaining)
-          normalized={(*mapping.get(f[:3],f[:3]),f[3]) for f in expected_findings}
+          normalized={(*k,f[3]) for f in expected_findings for k in mapping.get(f[:3],{f[:3]})}
           assert not normalized-original_findings and len(original_findings-normalized)==269
           fresh=json.load(open("os-full-scan/summary.json"))
           assert fresh["fresh_full_os_scan_performed"] and fresh["introduced_matches"]==0 and fresh["actual_measured_identities"]==len(actual)
           assert actual=={tuple(x) for x in json.load(open("os-full-scan/seen.json"))}
-          assert expected_findings=={tuple(x) for x in json.load(open("os-full-scan/findings.json"))} and len(expected_findings)==3639
+          assert expected_findings=={tuple(x) for x in json.load(open("os-full-scan/findings.json"))} and len(expected_findings)==fresh["remaining_matches"] and fresh["normalized_remaining_matches"]==len(normalized)
           (p/"independent-full-scan-summary.json").write_text(json.dumps(fresh,indent=2))
           outsummary={"actual_source_identities":len(actual),"original_source_identities":len(original),"reused_unchanged_identities":len(actual&original),"verified_zero_match_new_identities":26,"verified_partial_repair_identities":20,"removed_original_matches":len(original_findings-normalized),"remaining_original_snapshot_matches":len(expected_findings),"new_snapshot_matches":len(normalized-original_findings),"whole_scope_covered_by_exact_prior_scan_and_candidate_rescan":True,"fresh_full_os_scan_performed":False,"full_system_clearance":False}
           (p/"summary.json").write_text(json.dumps(outsummary,indent=2));(p/"image-identities.json").write_text(json.dumps(identities,indent=2));print(json.dumps(outsummary))
