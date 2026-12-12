@@ -8,7 +8,7 @@ permissions:
   actions: read
 jobs:
   verify:
-    if: github.event.workflow_run.event == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -819,14 +819,16 @@ jobs:
           original_findings={(*r["identity"],r["advisory"]) for r in findings}
           mapping=collections.defaultdict(set)
           for x in choices:mapping[tuple(x["candidate"])].add(tuple(x["original"]))
-          assert len(mapping)==45 and len(actual)==596
+          unchanged=original-retired
+          for k in unchanged:mapping[k].add(k)
+          assert set(mapping)==actual and len(actual)==596 and sum(map(len,mapping.values()))==597
           expected_findings={f for f in original_findings if f[:3] in actual}
           for x in choices:
               k=tuple(x["original"]);v=tuple(x["candidate"])
               ids={f[3] for f in original_findings if f[:3]==k}
               remaining=set() if x.get("same_snapshot_zero_match") else ids-set(x["removed_advisories"])
               expected_findings.update((*v,a) for a in remaining)
-          normalized={(*k,f[3]) for f in expected_findings for k in mapping.get(f[:3],{f[:3]})}
+          normalized={(*k,f[3]) for f in expected_findings for k in mapping[f[:3]]}
           assert not normalized-original_findings and len(original_findings-normalized)==269
           fresh=json.load(open("os-full-scan/summary.json"))
           assert fresh["fresh_full_os_scan_performed"] and fresh["introduced_matches"]==0 and fresh["actual_measured_identities"]==len(actual)
