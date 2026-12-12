@@ -1,0 +1,62 @@
+name: R58 new commit defensive secret scan and workflow pin gate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r58-new-commit-security.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact repository history without persisting credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan only new commit range using existing pinned scanner in offline container
+        run: |
+          set -euo pipefail
+          base=5d156168cb90fa5ff6eecb8bff98627fa0e24b4e
+          git merge-base --is-ancestor "$base" HEAD
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          mkdir -p evidence
+          out="$(mktemp -d "$RUNNER_TEMP/r58-redacted.XXXXXX")"
+          trap 'rm -rf "$out"' EXIT
+          chmod 0777 "$out"
+          # The raw redacted report stays on the disposable runner. No finding
+          # value, excerpt, coordinate or per-finding fingerprint is exported.
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -v "$PWD:/repo:ro" -v "$out:/out" -w /repo "$image" git --log-opts="$base..HEAD" --redact=100 --report-format=json --report-path=/out/report.json --exit-code=0 . > "$out/scanner.log" 2>&1
+          export REPORT="$out/report.json"
+          python3 - <<'PY'
+          import json,os,pathlib,re,collections,subprocess
+          p=pathlib.Path("evidence");rows=json.load(open(os.environ["REPORT"])) or []
+          assert isinstance(rows,list)
+          rules=collections.Counter()
+          for r in rows:
+              k=r["RuleID"];assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}",k)
+              rules[k]+=1
+          refs=[]
+          for f in sorted(pathlib.Path(".github/workflows").glob("*.y*ml")):
+              for line in f.read_text().splitlines():
+                  m=re.match(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)",line)
+                  if not m:continue
+                  ref=m[1].strip("'\x22")
+                  pinned=ref.startswith("./") or bool(re.search(r"@[a-f0-9]{40}$",ref)) or bool(re.search(r"@sha256:[a-f0-9]{64}$",ref))
+                  refs.append({"workflow":f.name,"pinned":pinned})
+          new=[r for r in refs if r["workflow"].startswith("r58-")]
+          summary={"new_commit_count":int(subprocess.check_output(["git","rev-list","--count","5d156168cb90fa5ff6eecb8bff98627fa0e24b4e..HEAD"],text=True)),"new_range_redacted_matches":len(rows),"rule_counts":dict(rules),"all_workflow_references":len(refs),"all_unpinned_references":sum(not r["pinned"] for r in refs),"r58_references":len(new),"r58_unpinned_references":sum(not r["pinned"] for r in new),"prior_history_and_log_classification_complete":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert not rows and new and all(r["pinned"] for r in new)
+          PY
+      - name: Preserve only aggregate security results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r58-new-commit-security-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
