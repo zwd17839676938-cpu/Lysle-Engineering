@@ -17,6 +17,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Compile every embedded Python program before costly scans
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,textwrap
+          f=pathlib.Path(".github/workflows/r51-public-exposure-classify.yml")
+          lines=f.read_text().splitlines();blocks=[];active=None
+          for line in lines:
+              if active is not None:
+                  if line.strip()=="PY":
+                      blocks.append(textwrap.dedent("\n".join(active)));active=None
+                  else:active.append(line)
+              elif line.strip()=="python3 - <<'PY'":active=[]
+          assert active is None and len(blocks)>=2
+          for i,program in enumerate(blocks):compile(program,"embedded-"+str(i),"exec")
+          print("Compiled embedded Python programs:",len(blocks))
+          PY
       - name: Pull digest-pinned Gitleaks scanner
         run: |
           set -euo pipefail
@@ -149,24 +166,24 @@ jobs:
                       if (rule,norm(line)) in proven:return "exact_previously_classified_source_line"
                       return "unclassified"
                   if rule=="generic-api-key":
-                  # Source-level exact disposable fixture proof; never accept arbitrary
-                  # keys or credentials with a test-like prefix.
-                  filename=row.get("File","").removeprefix("/repo/")
-                  fixture=re.fullmatch(r"\s*(RESTIC_PASSWORD|LYSLE_TEST_LLM_KEY):\s*synthetic-test-only-not-a-real-credential\s*",line)
-                  if fixture and filename.startswith(".github/workflows/") and filename.endswith((".yml",".yaml")):
-                      if 'test "$RUNNER_ENVIRONMENT" = github-hosted' in data and "disposable" in data.lower() and "synthetic" in data.lower():
-                          return "exact_disposable_hosted_fixture_assignment"
-                  # Scanner columns can be UTF-8 byte offsets. Only classify when
-                  # the actual slice is a complete variable reference, not a literal.
-                  ref=re.compile(r"\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])")
-                  spans=[span]
-                  if start>=1 and end>=start:
-                      try:spans.append(line.encode("utf-8")[start-1:end].decode("utf-8"))
-                      except UnicodeError:pass
-                  headers=list(re.finditer(r"Authorization:\s*(?:Bearer|token)\s+(\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN))(?![A-Za-z0-9_])",line))
-                  if len(headers)==1 and any(ref.fullmatch(s.strip()) for s in spans):
-                      if any(s.strip()==headers[0].group(1) for s in spans):
-                          return "exact_literal_variable_reference_byte_or_char_span"
+                      # Source-level exact disposable fixture proof; never accept arbitrary
+                      # keys or credentials with a test-like prefix.
+                      filename=row.get("File","").removeprefix("/repo/")
+                      fixture=re.fullmatch(r"\s*(RESTIC_PASSWORD|LYSLE_TEST_LLM_KEY):\s*synthetic-test-only-not-a-real-credential\s*",line)
+                      if fixture and filename.startswith(".github/workflows/") and filename.endswith((".yml",".yaml")):
+                          if 'test "$RUNNER_ENVIRONMENT" = github-hosted' in data and "disposable" in data.lower() and "synthetic" in data.lower():
+                              return "exact_disposable_hosted_fixture_assignment"
+                      # Scanner columns can be UTF-8 byte offsets. Only classify when
+                      # the actual slice is a complete variable reference, not a literal.
+                      ref=re.compile(r"\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])")
+                      spans=[span]
+                      if start>=1 and end>=start:
+                          try:spans.append(line.encode("utf-8")[start-1:end].decode("utf-8"))
+                          except UnicodeError:pass
+                      headers=list(re.finditer(r"Authorization:\s*(?:Bearer|token)\s+(\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN))(?![A-Za-z0-9_])",line))
+                      if len(headers)==1 and any(ref.fullmatch(s.strip()) for s in spans):
+                          if any(s.strip()==headers[0].group(1) for s in spans):
+                              return "exact_literal_variable_reference_byte_or_char_span"
                       if re.search(r"Authorization:\s*(?:Bearer|token)\s+\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])",line) and re.search(r"\$(?:API_KEY|ALICE_TOKEN|READ_TOKEN|WRITE_TOKEN)(?![A-Za-z0-9_])",span):
                           return "literal_shell_variable_reference"
                       if "github.com/mrjones/oauth" in line and pseudo in line and pseudo in span:
