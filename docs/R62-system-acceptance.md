@@ -20,7 +20,7 @@ All five original ZIPs independently materialized from existing Owner personal p
 | 49037595321 | success, 8 steps | 16644145491, 11 distro mapping blockers / 652 matches, 647 same-name different or missing distro, 5 exact source entries, zero suppressed |
 | 49037721923 | running, lock preflight passed | native build of 25 intelligence identities including js-yaml, require 2128 exact original paths and 241 global matches with zero new advisories |
 | 49037894613 | success, 5 steps | 16643561883, 43 missing digests compared with 408 live artifacts, 0 exact alternative digests; runner sees no drafts |
-| 49037998356 | queued at checkpoint | two LGPL native package source obligations; no distribution clearance |
+| 49037998356 | success | two LGPL native publisher artifacts verified; exact corresponding source and redistribution obligations remain unproven |
 
 Installed source inventory derived independently from both exact signed installation artifacts: 597 original, 596 prior, 596 current source identities, all 10 transitions match prior candidate evidence; no unexplained identity delta. Full 54-source scan has not yet been accepted. Original installed evidence outer SHA256: current ead310643adc01dfee6c40f410471af3192527815e8ce6e297e7dfc615d097ca; prior 178a3a6263d8b8cc42d9cde8dc9a2c5253d2f7d32f3da8e7eb41c0510134cd59. Fixed per-member checksums, not regenerated trust.
 
