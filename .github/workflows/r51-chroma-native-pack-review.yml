@@ -1,0 +1,141 @@
+name: R51 Chroma pinned workspace native build and publisher byte comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r51-chroma-native-pack-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - id: common
+            ref: 60e55785f72030947a47fb34a85a9acedcf7031c
+            package: '@chroma-core/ai-embeddings-common'
+            version: '0.1.11'
+            folder: common
+            lock-blob: af2716ae16ed33386688369e1607945d0e872d6d
+          - id: default-a
+            ref: 6cf44b17eaad008e000b1e0b4f8df8025a123138
+            package: '@chroma-core/default-embed'
+            version: '0.1.9'
+            folder: default-embed
+            lock-blob: 0d855c525d145872a1b744533b8a7d656105921d
+          - id: default-b
+            ref: 526265dc1c472260806e40581c393ff01459212c
+            package: '@chroma-core/default-embed'
+            version: '0.1.9'
+            folder: default-embed
+            lock-blob: af2716ae16ed33386688369e1607945d0e872d6d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Receive exact R50 original publisher and source proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r50-chroma-source-license-review-evidence
+          run-id: 48988873477
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Checkout exact upstream candidate source without persistent credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: chroma-core/chroma
+          ref: ${{ matrix.ref }}
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: clients/new-js
+      - name: Verify fixed source lock and exact public publisher archive
+        env:
+          REF: ${{ matrix.ref }}
+          PACKAGE_NAME: ${{ matrix.package }}
+          PACKAGE_VERSION: ${{ matrix.version }}
+          LOCK_BLOB: ${{ matrix.lock-blob }}
+        run: |
+          set -euo pipefail
+          (cd proof; sha256sum --strict --check SHA256SUMS)
+          test "$(git -C upstream rev-parse HEAD)" = "$REF"
+          test "$(git hash-object upstream/clients/new-js/pnpm-lock.yaml)" = "$LOCK_BLOB"
+          mkdir -p evidence original rebuilt
+          python3 - <<'PY'
+          import json,os,pathlib,urllib.request,urllib.parse,hashlib,base64
+          n=os.environ["PACKAGE_NAME"];v=os.environ["PACKAGE_VERSION"]
+          proof=next(x for x in json.load(open("proof/review.json")) if x["name"]==n and x["version"]==v)
+          assert any(x["commit"]==os.environ["REF"] for x in proof["source_candidates"])
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org"
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  b=f.read(limit+1);assert len(b)<=limit;return b
+          m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+          assert (m["name"],m["version"])==(n,v)
+          d=m["dist"];b=get(d["tarball"],64_000_000)
+          assert hashlib.sha256(b).hexdigest()==proof["publisher_archive_sha256"]
+          alg,s=d["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(b).digest()==base64.b64decode(s,validate=True)
+          pathlib.Path("original/publisher.tgz").write_bytes(b)
+          pathlib.Path("evidence/publisher.json").write_text(json.dumps({"name":n,"version":v,"sha256":hashlib.sha256(b).hexdigest(),"gitHead":m.get("gitHead"),"candidate":os.environ["REF"],"historical_toolchain_proven":False},indent=2))
+          PY
+      - name: Use native pnpm major 9 with a fixed candidate patch toolchain and frozen upstream workspace
+        env:
+          PACKAGE_NAME: ${{ matrix.package }}
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          set -euo pipefail
+          # Upstream lockfile v9. The chosen patch version is a reproducibility candidate,
+          # not proof of the historical publishing toolchain.
+          tool="$RUNNER_TEMP/r51-pnpm"
+          npm install --prefix "$tool" --ignore-scripts --no-audit --no-fund --save-exact pnpm@9.15.9
+          pnpm="$tool/node_modules/.bin/pnpm"
+          test "$("$pnpm" --version)" = 9.15.9
+          node -e 'if(+process.versions.node.split(".")[0]<20)process.exit(1)'
+          node --version > evidence/node-version.txt
+          "$pnpm" --version > evidence/pnpm-version.txt
+          root="$PWD"
+          cd upstream/clients/new-js
+          sha256sum pnpm-lock.yaml package.json pnpm-workspace.yaml > "$root/evidence/frozen-inputs.sha256"
+          # No publisher token, repository credentials, or lifecycle install scripts.
+          clean=(env -i "PATH=$PATH" "HOME=$HOME" CI=true)
+          "${clean[@]}" "$pnpm" --filter @chroma-core/ai-embeddings-common --filter "$PACKAGE_NAME" install --frozen-lockfile --ignore-scripts
+          "${clean[@]}" "$pnpm" --filter @chroma-core/ai-embeddings-common run build
+          if test "$FOLDER" = default-embed; then "${clean[@]}" "$pnpm" --filter "$PACKAGE_NAME" run build; fi
+          (cd "packages/ai-embeddings/$FOLDER"; "${clean[@]}" "$pnpm" pack --pack-destination "$root/rebuilt")
+          sha256sum --strict --check "$root/evidence/frozen-inputs.sha256"
+      - name: Compare original and native packed manifests and every actual distributed file
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,tarfile,hashlib
+          p=pathlib.Path("evidence");rebuilt=list(pathlib.Path("rebuilt").glob("*.tgz"));assert len(rebuilt)==1
+          def contents(path):
+              out={}
+              with tarfile.open(path,"r:gz") as t:
+                  for m in t:
+                      q=pathlib.PurePosixPath(m.name)
+                      assert not q.is_absolute() and ".." not in q.parts
+                      if m.isfile():
+                          assert m.size<=64_000_000 and q.parts[0]=="package"
+                          out["/".join(q.parts[1:])]=t.extractfile(m).read()
+              return out
+          a=contents("original/publisher.tgz");b=contents(rebuilt[0]);ma=json.loads(a["package.json"]);mb=json.loads(b["package.json"])
+          assert (ma["name"],ma["version"])==(mb["name"],mb["version"])
+          shared=set(a)&set(b)
+          same=sorted(k for k in shared if a[k]==b[k])
+          differing=sorted(k for k in shared if a[k]!=b[k])
+          fields=sorted(k for k in set(ma)|set(mb) if ma.get(k)!=mb.get(k))
+          result={"original_files":len(a),"rebuilt_files":len(b),"byte_identical_files":same,"differing_files":differing,"missing_files":sorted(set(a)-set(b)),"additional_files":sorted(set(b)-set(a)),"manifest_semantic_equal":ma==mb,"manifest_differing_fields":fields,"workspace_dependency_equal":ma.get("dependencies")==mb.get("dependencies"),"all_file_bytes_equal":set(a)==set(b) and not differing,"exact_publisher_commit_proven":False,"distribution_clearance":False}
+          (p/"comparison.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve only comparison and provenance evidence, never publish package
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r51-chroma-native-pack-${{ matrix.id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
