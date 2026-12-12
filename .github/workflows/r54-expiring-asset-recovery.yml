@@ -1,0 +1,130 @@
+name: R54 expiring original artifact payload preservation verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r54-expiring-asset-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive original r25-integrated-source-candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: r25-archive
+      - name: Receive original r30-model-asset-candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r30-model-asset-candidate
+          run-id: 48451752923
+          github-token: ${{ github.token }}
+          path: r31-model-archive
+      - name: Receive original r39-native-offline-runtime-package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-offline-runtime-package
+          run-id: 48618865312
+          github-token: ${{ github.token }}
+          path: native-input
+      - name: Receive original r41-security-offline-package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-security-offline-package
+          run-id: 48631834025
+          github-token: ${{ github.token }}
+          path: security
+      - name: Receive original r41-security-offline-install-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-security-offline-install-evidence
+          run-id: 48631834025
+          github-token: ${{ github.token }}
+          path: security-proof
+      - name: Receive original r41-evolution-offline-package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-evolution-offline-package
+          run-id: 48632207323
+          github-token: ${{ github.token }}
+          path: evolution-input
+      - name: Receive original r51-combined-repair-joint-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r51-combined-repair-joint-evidence
+          run-id: 48991469766
+          github-token: ${{ github.token }}
+          path: prior-joint
+      - name: Verify recovered original payloads against independently successful prior manifests and durable tar digests
+        run: |
+          set -euo pipefail
+          mkdir -p r26-source-evidence/r52-recovery
+          for p in r25-archive r31-model-archive native-input security evolution-input; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          # Original draft ZIP wrappers are not claimed to be reconstructed.
+          # Compare exact source and model payload manifests with previous draft-based joint success.
+          python3 - <<'PY'
+          import pathlib,hashlib,json
+          p=pathlib.Path("prior-joint")
+          out=pathlib.Path("r26-source-evidence/r52-recovery")
+          for name,target in [("archive-file-sha256.txt","r25-archive"),("r31-model-archive-sha256.txt","r31-model-archive")]:
+              found=list(p.rglob(name));assert len(found)==1,(name,len(found))
+              data=found[0].read_bytes();assert data==pathlib.Path(target,"SHA256SUMS").read_bytes()
+              (out/(target+".sha256")).write_bytes(data)
+          ids={"r25-archive":16338823107,"r31-model-archive":16356019530,"native-input":16441455871,"security":16447722444,"evolution-input":16449855363}
+          (out/"original-artifact-identities.json").write_text(json.dumps(ids,indent=2))
+          print(json.dumps({"original_payloads":len(ids),"exact_source_model_manifest_matches":2,"original_draft_zip_wrappers_reconstructed":False}))
+          PY
+          cmp security/SHA256SUMS security-proof/original-package-SHA256SUMS
+          echo 'd37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  native-input/native-runtime.tar.gz' | sha256sum --strict --check
+          echo '2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc  evolution-input/evolution-runtime.tar.gz' | sha256sum --strict --check
+          cp security/SHA256SUMS r26-source-evidence/r52-recovery/security.sha256
+          sha256sum native-input/native-runtime.tar.gz evolution-input/evolution-runtime.tar.gz > r26-source-evidence/r52-recovery/tar.sha256
+          (cd r26-source-evidence/r52-recovery; sha256sum * > ../r52-recovered-payload-manifests.sha256)
+      - name: Check reconstructed archive content and preserve compact recovery inventories
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY'
+          import hashlib,json,pathlib,os
+          p=pathlib.Path("evidence")
+          # Existing draft archive metadata was observed independently by the
+          # authorized connector. No draft endpoint is retried by this job.
+          mapping=[
+            ("r25-archive",16338823107,860630732,"source.zip","3e6b840bc362f7fd2eda9bef8b98badcbf67cadd3c2c54c713e50372bba45931"),
+            ("r31-model-archive",16356019530,860630728,"model.zip","3a19727652d4217bf9cfdd7b9c4d1c2ae474459871baaf47aa0daa0933d00365"),
+            ("native-input",16441455871,861870199,"native-runtime.tar.gz","d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535"),
+            ("security",16447722444,862045094,"security-runtime.zip","e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4"),
+            ("evolution-input",16449855363,862050076,"evolution-runtime.tar.gz","2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc")]
+          result=[]
+          for folder,artifact,asset,filename,digest in mapping:
+              root=pathlib.Path(folder);manifest=root/"SHA256SUMS"
+              # Preserve only file count and manifest digest, not raw payload or
+              # file names, and never write new public copies of runtime content.
+              raw=manifest.read_bytes()
+              count=len([x for x in raw.splitlines() if x.strip()])
+              assert count>0
+              direct=root/filename;equal=False
+              if direct.is_file():
+                  with direct.open("rb") as f:actual=hashlib.file_digest(f,"sha256").hexdigest()
+                  assert actual==digest
+                  equal=True
+              result.append({"artifact_id":artifact,"existing_draft_asset_id":asset,"draft_metadata_sha256":digest,"verified_payload_manifest_sha256":hashlib.sha256(raw).hexdigest(),"verified_manifest_entries":count,"local_payload_equals_draft_recorded_digest":equal,"draft_bytes_read_this_run":False,"new_permanent_copy_written":False})
+          assert len(result)==5 and sum(x["local_payload_equals_draft_recorded_digest"] for x in result)==2
+          summary={"verified_original_artifact_payloads":5,"local_tar_payloads_equal_existing_draft_recorded_digest":2,"zip_wrapper_byte_identity_unproven":3,"permanent_asset_access_proven":False,"historical_31_missing_artifacts_reconstructed":False}
+          (p/"recovery-inventory.json").write_text(json.dumps(result,indent=2))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve compact recovery proof without republishing any source model or runtime archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r54-expiring-asset-recovery-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
