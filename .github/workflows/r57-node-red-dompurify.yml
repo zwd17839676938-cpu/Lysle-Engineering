@@ -178,8 +178,22 @@ jobs:
                       for k in ("dependencies","optionalDependencies","peerDependencies","engines"):
                           compare[k]={"registry_old":a.get(k),"registry_new":b.get(k),"publisher_old":old_manifest.get(k),"publisher_new":manifest.get(k),"original_lock":[{"path":path,"value":lock["packages"][path].get(k)} for path in paths]}
                       (p/"dompurify-exact-declaration-delta.json").write_text(json.dumps(compare,indent=2));print(json.dumps({"dompurify_declaration_delta":compare}))
+                  if n=="dompurify":
+                      # Actual R57 run 49018333751 showed this exact historical
+                      # packument normalization in BOTH old and new metadata.
+                      # The tar manifests and original v3 lock agree exactly.
+                      optional={"@types/trusted-types":"^2.0.7"}
+                      assert a.get("dependencies")==b.get("dependencies")==optional
+                      assert a.get("optionalDependencies")==b.get("optionalDependencies")==optional
+                      assert old_manifest.get("dependencies")==manifest.get("dependencies")==None
+                      assert old_manifest.get("optionalDependencies")==manifest.get("optionalDependencies")==optional
+                      assert paths==["node_modules/dompurify"]
+                      assert lock["packages"][paths[0]].get("dependencies")==None
+                      assert lock["packages"][paths[0]].get("optionalDependencies")==optional
+                      normalized=dict(b);normalized["dependencies"]={}
+                  else:normalized=b
                   for k in ("dependencies","optionalDependencies","peerDependencies","engines","scripts","bin"):
-                      assert semantic(k,manifest.get(k))==semantic(k,b.get(k)),k
+                      assert semantic(k,manifest.get(k))==semantic(k,normalized.get(k)),k
                   if n=="dompurify":
                       assert hashlib.sha256(raw).hexdigest()==prior["publisher_sha256"]
                       assert all(old_manifest.get(k)==manifest.get(k) for k in (*fields,"scripts"))
