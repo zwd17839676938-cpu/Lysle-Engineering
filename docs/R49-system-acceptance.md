@@ -1,0 +1,35 @@
+# R49 system engineering and acceptance ledger
+
+Date: 2026-12-12 UTC. Baseline V1.8.0, original public repository, main. R1–R48 retained. This is a point-in-time engineering evidence ledger, not production release authorization.
+
+## R48 final results rechecked
+
+R48 13 runs: 7 successful, 6 historical failures. R47 combined npm/Go joint recovery rerun 48815997077, verify job 150092414794, 77 steps successful, synthetic encrypted recovery snapshot 55688757, evidence artifact 16538603594 SHA256 ad54352f3ba170b314cfa99e7b8de70a8e8aacdc3cb01272d39646eab1e007a0. Same original advisory snapshot: 2294 identities, 83 -> 76 affected, 343 -> 322 matches, 21 removed, 0 new, not full clearance. R46 npm rerun 48815997117 (71 verify steps), Go joint rerun 48815997081 (74 verify steps), three native Go builds 48815997156 (15 steps each), R42 SPDX rerun 48815997061 all successful. R48 historic GHCR failures (no container command, unsupported visibility endpoint 404) resolved by R48 base probe and R49 independent probe. R38 archive failure was existing-archive no-overwrite gate, not license audit failure. Exposure audit initial log coverage failures followed by successful scanning but unresolved finding gate. No credential values recorded here.
+
+## R49 actual runs
+
+| Commit | Run | Observed result |
+|---|---|---|
+| b476c2bbcb68ea89c9ab94cfb52286937dab3431 | 48978260773 | Success: independent fresh runner, empty Docker config, no cached probe, anonymous digest pull and byte comparison. OCI digest sha256:4696adf4552faa698441ca48373fa5c009760d57b825ddf817400320a5ffd0bd. Only non-sensitive probe, not full system image. |
+| 912ac0004e16e3ef7657e820ed9b1e5f6f207367 | 48978273929 | Success: exact original 83-identity review, 5 prior repaired, 6 additional candidate proofs, 2 parent/lock changes, 3 publisher changes, 51 no same-minor zero-match, 16 other component graph. Artifact 16618312241 SHA256 7c2de0558f5d745b85a748fbd190df5d3030d13c0fabd19bf9e624d76bbc9814. |
+| bd9090d050bc5246f32a287845edb20a5b410987 | 48978323599 | In progress: all 8 inputs prepared and transferred. 7 shard scans passed exact original coverage, 510 distinct identities and 731 match records across those disjoint shards; shard 1 (87 identities, 23270 retained records) pending, full aggregate not yet available. Each ecosystem batch at most 1000 complete byte-verified records, original identities and per-batch coverage retained. |
+| 4bcda482fb6272ac0e140aeea24948345a38f131 | 48978498833 | Failure: 11 cumulative patch candidates passed publisher/lock checks; actual image built, native graph gate rejected 2104 vs 2128 paths. Failed-build evidence 16618791845 SHA256 0937d7f05a69bf90bc75bf7c33ee2417a9144281df0ef51b8e511dfeada976b3. No candidate promotion. |
+| 97cc4a6c363f7d261c303e727197b2541cbd4ff2 | 48978561461 | Success: read existing R38 draft, all six original asset digests, original manifests and three ZIP integrity checks, independently verified R48 review. No replacement or publication. Artifact 16618636282 SHA256 67d4ea5a94128904a53c097bf021e445f303139016e223296da4350d47073256. |
+| c9b7a2348b021f689bdddd0c69cdf5e90686bb48 | 48978810115 | Failure by unresolved security gate, scans ran: 212 history, 204 tree, 149 log matches; 591 log files, 48827552 bytes, no unavailable completed-job logs in enumerated snapshot, concurrent unfinished runs excluded. One classified match per scope; further source-only verification below. |
+| 594a809ffaaed98141bf4996c0998e27baf10e4d | 48979135516 | Success: 24 missing paths under protobufjs branches, 0 added, 0 mismatched common paths; independent exact ws7 parent proof. Artifact 16618184803 SHA256 be740742071dbbb62fd7b4d80f18405a0baf3b6d2743ada660905684611501ef. |
+| 8f3edabcf6e4c7454fd4064b8317f0e4ae775ee8 | 48979251944 | Failure by unresolved security gate: pinned public OPA upstream README blob verified; 30 exact public JWT assignments and 1 public Go module version classified in each source scope. Remaining 181 historical and 173 current source matches unclassified. Log classification not rerun by this source-only review. |
+| 56cf3ebf615c599d67af3aaddba3cec8348bbbcb | 48979328182 | In progress: isolate protobufjs upgrade; cumulative five prior + five new compatible candidates and scoped transitive ws7.5.10 -> 7.5.14, root ws8.20.0 fixed. No accepted repair until actual graph, native SPDX and same-snapshot rescan pass. |
+
+At latest queried snapshot: 228 total actual runs, 148 success, 74 failure, 4 skipped, 2 in progress. R49: 9 runs, 4 success, 3 failure, 2 in progress. Counts include historical failed attempts, not open defects.
+
+## Actual npm divergence and constraints
+
+24 missing logical paths were below two protobufjs branches: Chroma default-embed / transformers / onnxruntime-web and weaviate-client / nice-grpc / grpc-js / proto-loader. Do not waive 2128-path gate; investigate deduplication/native resolution and runtime equivalence separately. ws7 exact parent @mintplex-labs/express-ws 5.0.7 declares ^7.5.10; exact publisher bytes, unchanged dependency/platform/license declarations and notice checked. Root ws8.20.0 unchanged. This is candidate evidence, not installed repair. body-parser 1.20.9, jws 3.2.3 and 4.0.1 changed publisher dependency declarations; form-data 4.0.6 conflicts with exact selector/resolution. No blanket acceptance.
+
+## Asset and security boundaries
+
+Original 9 draft releases, 57 assets still listed; 31 prior one-day artifacts absent from current inventory; 19 specifically checked critical artifacts remain available. No complete loss-free reconstruction proof for all expired assets. R49 does not delete assets, alter billing, publish existing drafts, or distribute new full system image. Original R43 403 not resolved. Main remains unprotected, rulesets empty, prior branch protection API returned 403; settings require legitimate administrator action. No global secret allowlist or bypass; full distribution and publication gate remains closed. Preserve all necessary original source, model and runtime provenance, exact digests and independent recovery. Archive evidence and license closure pending.
+
+## Formal acceptance
+
+V1.8.0 unchanged except authorized public repository/storage policy. Unique highest Owner, independent Intelligence/Security/Evolution cores, eight management centers, M1–M5, 20 systems, nine layers, 21 phases, ten intelligence abilities, five reuse levels, five control planes, five device configurations, eight runtime states, twelve evolution activities, A–V appendices, all 78 requirements, Android priority. Reuse and integration only; no original application business logic or new staged manual approval. Stage evidence V01–V08 8/8; formal requirements 0/78, formal system acceptance 0/8; final unified complete source delivery not performed. Actual physical Owner/device, production isolation, full autonomous experience and evolution, Android physical device, offline complete install, license distribution closure, permanent source/runtime archive and formal tests remain outstanding.
