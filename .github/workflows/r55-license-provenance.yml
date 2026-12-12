@@ -1,0 +1,129 @@
+name: R55 exact publisher alias lock and upstream notice provenance review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r55-license-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact r54-npm-notice-gap-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-npm-notice-gap-evidence
+          run-id: 49007933138
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact r53-sixteen-npm-repeat-install-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r53-sixteen-npm-repeat-install-evidence
+          run-id: 49004539670
+          github-token: ${{ github.token }}
+          path: installed
+      - name: Review exact publisher archive integrity and pinned upstream license candidates
+        run: |
+          set -euo pipefail
+          for p in prior installed; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import base64,collections,csv,hashlib,io,json,pathlib,re,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("evidence");rows=json.load(open("prior/gap-review.json"));assert len(rows)==53
+          actual=collections.defaultdict(list)
+          for r in json.load(open("installed/installed-license-evidence.json"))["rows"]:actual[(r["name"],r["version"])].append(r)
+          assert len(actual)==901
+          blocks=[]
+          for b in re.split(r"\n(?=[^\s#])",pathlib.Path("installed/after-yarn.lock").read_text()):
+              ls=b.splitlines()
+              if not ls or not ls[0].endswith(":"):continue
+              v=re.search(r'^  version "([^"]+)"$',b,re.M);res=re.search(r'^  resolved "([^"]+)"$',b,re.M);inte=re.search(r'^  integrity (\S+)$',b,re.M)
+              if v and res and inte:blocks.append((next(csv.reader([ls[0][:-1]],skipinitialspace=True)),v[1],res[1],inte[1]))
+          def get(url,host,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname==host and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=30) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname==host
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          def save(raw):
+              h=hashlib.sha256(raw).hexdigest();(p/"notices"/h).write_bytes(raw);return h
+          def names(s,n):
+              return s.startswith(n+"@") or bool(re.search(r"@npm:"+re.escape(n)+r"@",s))
+          result=[]
+          for row in rows:
+              n,v=row["name"],row["version"];r={"name":n,"version":v,"previous_status":row["status"],"publisher_integrity_verified":False,"upstream_notice_candidates":[]}
+              try:
+                  occurrences=actual.get((n,v),[]);assert occurrences
+                  meta=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,"registry.npmjs.org",4000000))
+                  dist=meta["dist"]
+                  # Match by exact publisher integrity plus a lock selector or
+                  # identical official registry path, allowing the historical
+                  # Yarn registry mirror. Never infer identity from basename alone.
+                  url=dist["tarball"];u=urllib.parse.urlsplit(url);assert u.hostname=="registry.npmjs.org"
+                  exact=[]
+                  for ss,ver,res,inte in blocks:
+                      q=urllib.parse.urlsplit(res)
+                      if ver==v and inte==dist["integrity"] and q.scheme=="https" and q.hostname in ("registry.npmjs.org","registry.yarnpkg.com") and q.path==u.path and not q.query and (any(names(s,n) for s in ss) or q.path==u.path):
+                          assert not q.fragment or q.fragment==dist["shasum"]
+                          exact.append(ss)
+                  assert exact,"exact lock publisher identity unavailable"
+                  raw=get(url,"registry.npmjs.org",64000000);alg,encoded=dist["integrity"].split("-",1)
+                  assert alg in ("sha512","sha1") and hashlib.new(alg,raw).digest()==base64.b64decode(encoded,validate=True)
+                  assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+                  files={};manifest=None
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for m in t:
+                          q=pathlib.PurePosixPath(m.name);assert not q.is_absolute() and ".." not in q.parts
+                          if not m.isfile() or not q.parts or q.parts[0]!="package" or m.size>2000000:continue
+                          rel=str(pathlib.PurePosixPath(*q.parts[1:]));data=t.extractfile(m).read()
+                          assert rel not in files;files[rel]=data
+                  manifest=json.loads(files["package.json"]);assert (manifest["name"],manifest["version"])==(n,v)
+                  assert manifest.get("license")==meta.get("license") and all(x.get("license")==manifest.get("license") for x in occurrences)
+                  r.update(publisher_integrity_verified=True,publisher_sha256=hashlib.sha256(raw).hexdigest(),declared_license=manifest.get("license"),lock_matches=len(exact))
+                  pattern=r"^(licen[cs]e|notice|copying|copyright|mit-license|third.party.licenses|unlicense)([._-].*)?$"
+                  r["publisher_notices"]=[{"path":rel,"sha256":save(data)} for rel,data in files.items() if re.match(pattern,pathlib.PurePosixPath(rel).name,re.I)]
+                  repo=meta.get("repository") or manifest.get("repository")
+                  url=repo.get("url","") if isinstance(repo,dict) else repo or ""
+                  directory=repo.get("directory","") if isinstance(repo,dict) else ""
+                  match=re.fullmatch(r"(?:git\+)?https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?",url)
+                  commit=meta.get("gitHead","")
+                  if not match or not re.fullmatch(r"[a-f0-9]{40}",commit):raise ValueError("fixed publisher upstream Git provenance missing")
+                  parts=pathlib.PurePosixPath(directory).parts
+                  assert not pathlib.PurePosixPath(directory).is_absolute() and ".." not in parts
+                  root="https://raw.githubusercontent.com/"+"/".join(match.groups())+"/"+commit+"/"
+                  prefix="/".join(parts)+"/" if parts else ""
+                  source=get(root+prefix+"package.json","raw.githubusercontent.com",2000000)
+                  sm=json.loads(source);assert sm.get("name")==n and sm.get("version")==v
+                  equal=[]
+                  for rel,data in sorted(files.items()):
+                      if rel=="package.json" or not re.fullmatch(r"[A-Za-z0-9_.@/-]+",rel) or not re.search(r"\.(js|mjs|cjs|ts|md)$",rel,re.I):continue
+                      if len(equal)>=3:break
+                      try:
+                          candidate=get(root+prefix+rel,"raw.githubusercontent.com",2000000)
+                          if candidate==data:equal.append(rel)
+                      except Exception:pass
+                  assert equal,"no exact publisher-to-source file byte identity"
+                  r["upstream_commit"]=commit;r["exact_source_file_matches"]=equal
+                  for prefix2 in dict.fromkeys((prefix,"")):
+                      for name in ("LICENSE","LICENSE.md","LICENSE.txt","LICENCE","COPYING","NOTICE","MIT-LICENSE.txt"):
+                          try:
+                              data=get(root+prefix2+name,"raw.githubusercontent.com",2000000)
+                              if data.strip():r["upstream_notice_candidates"].append({"path":prefix2+name,"sha256":save(data),"scope":"candidate_only"})
+                          except Exception:pass
+              except Exception as exc:r["remaining_blocker"]=type(exc).__name__+":"+str(exc)[:160]
+              result.append(r)
+          summary={"gap_identities":len(result),"publisher_integrity_verified":sum(x["publisher_integrity_verified"] for x in result),"newly_verified_publisher_identities":sum(x["publisher_integrity_verified"] and x["previous_status"]=="unresolved" for x in result),"upstream_source_byte_proven":sum(bool(x.get("exact_source_file_matches")) for x in result),"upstream_notice_candidate_identities":sum(bool(x["upstream_notice_candidates"]) for x in result),"unique_notice_texts":len(list((p/"notices").iterdir())),"full_distribution_clearance":False}
+          (p/"review.json").write_text(json.dumps(result,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert len(result)==53
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact notice evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r55-license-provenance-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
