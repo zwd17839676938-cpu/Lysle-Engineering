@@ -1,0 +1,115 @@
+name: R54 review exact publisher tarballs for installed notice gaps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r54-npm-notice-gaps.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact r53-chroma-installed-notice-coverage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r53-chroma-installed-notice-coverage
+          run-id: 49005109981
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact r53-sixteen-npm-repeat-install-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r53-sixteen-npm-repeat-install-evidence
+          run-id: 49004539670
+          github-token: ${{ github.token }}
+          path: installed
+      - name: Resolve actual remaining identity gaps against exact lock integrity and original publisher notices
+        run: |
+          set -euo pipefail
+          for p in prior installed; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p evidence/notices
+          python3 - <<'PY'
+          import base64,collections,csv,hashlib,io,json,pathlib,re,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("evidence");old=json.load(open("prior/notice-coverage.json"))
+          gaps=[x for x in old if x["status"]=="incomplete_installed_notice_or_declaration"]
+          assert len(gaps)==53
+          actual=json.load(open("installed/installed-license-evidence.json"))["rows"]
+          ids=collections.defaultdict(list)
+          for r in actual:ids[(r["name"],r["version"])].append(r)
+          assert len(ids)==901
+          lock=pathlib.Path("installed/after-yarn.lock").read_text()
+          blocks=[]
+          for b in re.split(r"\n(?=[^\s#])",lock):
+              lines=b.splitlines()
+              if not lines or not lines[0].endswith(":"):continue
+              v=re.search(r'^  version "([^"]+)"$',b,re.M)
+              res=re.search(r'^  resolved "([^"]+)"$',b,re.M)
+              inte=re.search(r'^  integrity (\S+)$',b,re.M)
+              if v and res and inte:
+                  selectors=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+                  blocks.append((selectors,v[1],res[1],inte[1]))
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url)
+              assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          rows=[]
+          for gap in gaps:
+              n,v=gap["name"],gap["version"]
+              result={"name":n,"version":v,"status":"unresolved"}
+              try:
+                  installed=ids.get((n,v),[])
+                  if not installed:
+                      result["status"]="identity_retired_or_changed_in_sixteen_candidate"
+                  else:
+                      exact=[(res,inte) for selectors,ver,res,inte in blocks if ver==v and any(s.startswith(n+"@") for s in selectors)]
+                      assert exact and len(set(exact))==1,"unique exact lock publisher archive not established"
+                      resolved,integrity=exact[0]
+                      meta=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4000000))
+                      dist=meta["dist"]
+                      assert integrity==dist["integrity"] and resolved.split("#")[0]==dist["tarball"]
+                      raw=get(dist["tarball"],64000000)
+                      alg,encoded=integrity.split("-",1)
+                      assert alg in ("sha512","sha1") and hashlib.new(alg,raw).digest()==base64.b64decode(encoded,validate=True)
+                      assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+                      manifest=None;notices=[]
+                      with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                          for m in t:
+                              q=pathlib.PurePosixPath(m.name)
+                              assert not q.is_absolute() and ".." not in q.parts
+                              if not m.isfile():continue
+                              if len(q.parts)==2 and q.name=="package.json":manifest=json.load(t.extractfile(m))
+                              if re.match(r"^(licen[cs]e|notice|copying|copyright|mit-license|third.party.licenses)([._-].*)?$",q.name,re.I) and m.size<=2000000:
+                                  data=t.extractfile(m).read();h=hashlib.sha256(data).hexdigest()
+                                  (p/"notices"/h).write_bytes(data)
+                                  notices.append({"path":str(q),"sha256":h,"root":len(q.parts)==2})
+                      assert manifest and manifest["name"]==n and manifest["version"]==v
+                      assert manifest.get("license")==meta.get("license")
+                      declared=manifest.get("license")
+                      assert all(x.get("license")==declared for x in installed),"installed manifest license differs from publisher"
+                      actual_hashes={a["sha256"] for x in installed for a in x["notices"]}
+                      publisher_hashes={a["sha256"] for a in notices}
+                      result.update(publisher_sha256=hashlib.sha256(raw).hexdigest(),lock_integrity_verified=True,declared_license=declared,notice_candidates=notices,installed_occurrences=len(installed),installed_notice_hashes_matched=len(actual_hashes&publisher_hashes))
+                      if declared and notices:
+                          result["status"]="exact_publisher_notice_and_license_evidence" if any(a["root"] for a in notices) else "exact_publisher_nested_notice_scope_pending"
+                      elif notices:result["status"]="exact_publisher_notice_but_no_license_declaration"
+                      else:result["status"]="exact_publisher_no_recognized_notice"
+              except Exception as e:result["reason"]=str(e)[:200]
+              rows.append(result)
+          counts=collections.Counter(x["status"] for x in rows)
+          out={"original_gap_identities":len(rows),"current_distinct_identities":len(ids),"status_counts":dict(counts),"publisher_integrity_verified":sum(bool(x.get("lock_integrity_verified")) for x in rows),"unique_notice_texts":len(list((p/"notices").iterdir())),"full_distribution_clearance":False}
+          (p/"gap-review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          assert len(rows)==53
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve publisher notice provenance only, not executable packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r54-npm-notice-gap-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
