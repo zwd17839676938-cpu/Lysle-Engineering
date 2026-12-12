@@ -1,0 +1,65 @@
+name: R49 verify and reuse existing R38 license archive without replacement
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r49-existing-license-archive-reuse.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive-read:
+    # Same draft-asset read authorization as the original verified hydrate job.
+    # This isolated job performs GET only and never executes downloaded source.
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify existing draft metadata and exact six original assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir archived evidence
+          gh api "repos/$GITHUB_REPOSITORY/releases/477058382" > release.json
+          jq -e '.draft and .prerelease and .tag_name=="r38-license-review-archive" and (.assets|length)==6' release.json
+          while read -r id file digest; do
+            jq -e --argjson id "$id" --arg name "$file" --arg digest "sha256:$digest" 'any(.assets[];.id==$id and .name==$name and .digest==$digest and .state=="uploaded")' release.json
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "archived/$file"
+            echo "$digest  archived/$file" | sha256sum --strict --check
+          done <<'ASSETS'
+          861538681 alias-notice-followup-SHA256SUMS b8da992b4539264220bbd387d54e71e6747198525b745553c701a4413cbfbc5b
+          861538695 alias-notice-followup.zip c7d6caf2e91e298d247ec94a55ea598b8ea32229eb10109767c88e070f30cfb4
+          861522833 inventory.zip 244dfdb7d484ccf0bac46ef85dda80cddd640e2a8327502a706bf83f99ade5a9
+          861522840 README.txt de0a199bb3994968e6d1a2aeb215010774d00c6501511f2e0c5bc4e53a7668fe
+          861522838 review.zip a41fdbf26f09cd81a8c83c2526cbc3428d6bf76e8206339c5dab76df7cbc3e13
+          861522843 SHA256SUMS 8dc283d4489ac56f78985797b9bf3daf8bd379142d863b79c593952e7a23547d
+          ASSETS
+          (cd archived; sha256sum --strict --check SHA256SUMS; sha256sum --strict --check alias-notice-followup-SHA256SUMS)
+          for f in archived/*.zip; do unzip -tq "$f"; done
+          jq '{id,tag_name,draft,prerelease,assets:[.assets[]|{id,name,size,digest,state}]}' release.json > evidence/release-identity.json
+          printf '%s\n' 'Existing draft reused without replacing assets or promoting publication; all six original asset digests and ZIP integrity verified.' > evidence/reuse.txt
+      - name: Read exact R48 successful new gap review evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r38-license-gap-review-evidence
+          run-id: 48815997074
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Preserve separate review identity and do not claim new archive publication
+        run: |
+          set -euo pipefail
+          (cd fresh; sha256sum --strict --check SHA256SUMS)
+          cp fresh/SHA256SUMS evidence/new-review-SHA256SUMS
+          cp fresh/gap-review-summary.json evidence/
+          jq -e '.complete_license_compliance==false' evidence/gap-review-summary.json
+          (cd evidence; sha256sum * > SHA256SUMS)
+      - name: Preserve minimal reuse verification report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r49-license-archive-reuse-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
