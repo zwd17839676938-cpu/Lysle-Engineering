@@ -16,7 +16,7 @@ Baseline V1.8.0. Inherits R1–R59; no stable asset overwritten, no extra paid r
 |---|---|---|
 | 49031451486 | 29 npm + 3 Go + 46 prior OS source joint runtime and recovery, existing gates | running |
 | 49031561039 | 10 signed OS candidates, 3 zero-match and 7 partial | running |
-| 49031661739 | 53 license obligations, residual 130 OS, 43 missing identities and action pins | running |
+| 49031661739 | 53 license obligations, residual 130 OS, 43 missing identities and action pins | success, 13/13 steps |
 
 R59/R58 source evidence was downloaded and internally SHA256 checked in R60: ten exact OS candidates remove 22 candidate advisory matches (9 across three tar candidates, 13 across seven partial), no introduced matches in candidate scope. This is not a full installed-scope rescan. Remaining 11 exact distro mappings and 109 no-later-fixed-event cases require review. The previous 3535 OS and 130 affected identity counts remain the last complete measured snapshot.
 
@@ -25,3 +25,7 @@ R59/R58 source evidence was downloaded and internally SHA256 checked in R60: ten
 53 license origin mappings and prior 49 publisher reviews retained; distribution scope not cleared. Prior 12 new-range redacted matches and historical credential classification not cleared. 43 missing artifact provenance retained; no further exact historical ZIP recovery established. GHCR migration and draft Release 403 remain open; no publication of uncleared assets. Production Owner/device, Android physical device, complete eight management centers and five memory layers, autonomous evolution and full offline install/recovery require formal proof. V01–V08 stage evidence 8/8; formal functional acceptance 0/78, formal system acceptance 0/8. Final single source delivery not yet complete.
 
 All pending runs must be rechecked from terminal job logs; do not mark running jobs successful. Public record contains only non-secret evidence and identifiers.
+
+## Latest terminal update
+
+Run 49031661739 job 150816859119 succeeded, 13/13 steps; artifact 16641555582. Reconciled all 53 license identities, 49 publisher reviews, 10 fixed Git reviews, 130 OS remaining identities and 22 candidate match reductions with no introduced matches, 11 mapping blockers covering 652 matches, 43 missing historical artifacts with no other identical digest among 266 historical finalized uploads. Current workflow checkout had 1,635 pinned action references, zero unpinned references. Prior 12 redacted matches remain unclassified, full license distribution and credential clearance remain false. R60 joint 49031451486 and ten-candidate OS installation 49031561039 are still running at the last query. Owner private backup includes SHA256SUMS.txt. No production acceptance claimed.
