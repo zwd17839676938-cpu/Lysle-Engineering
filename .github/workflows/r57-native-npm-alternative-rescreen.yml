@@ -1,0 +1,159 @@
+name: R57 exact cross-spawn and DOMPurify publisher alternatives review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r57-native-npm-alternative-rescreen.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact r54-residual-risk-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-residual-risk-inventory-evidence
+          run-id: 49008465960
+          github-token: ${{ github.token }}
+          path: residual
+      - name: Receive exact r45-public-osv-db
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: public
+      - name: Receive exact r46-repair-candidate-screen-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-candidate-screen-evidence
+          run-id: 48685189571
+          github-token: ${{ github.token }}
+          path: original
+      - name: Retrieve official registry version metadata for the exact nine measured identities
+        run: |
+          set -euo pipefail
+          for p in residual public original; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          cmp public/SHA256SUMS original/public-database-SHA256SUMS
+          mkdir -p evidence inputs public/db/osv-scalibr/npm
+          cp public/db/osv-scanner/npm/all.zip public/db/osv-scalibr/npm/all.zip
+          cmp public/db/osv-scanner/npm/all.zip public/db/osv-scalibr/npm/all.zip
+          python3 - <<'PY'
+          import json,pathlib,re,urllib.parse,urllib.request,hashlib
+          p=pathlib.Path("evidence");res=json.load(open("residual/remaining-npm-go.json"))
+          wanted={("npm","cross-spawn","7.0.6"),("npm","dompurify","3.4.17")}
+          nine=[x for x in res if tuple(x["identity"]) in wanted]
+          assert {tuple(x["identity"]) for x in nine}==wanted
+          rows=[];ids=set()
+          for x in nine:
+              e,n,v=x["identity"];ids.add((e,n,v))
+              rec={"identity":[e,n,v],"published_candidates":[]}
+              try:
+                  url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"Accept":"application/vnd.npm.install-v1+json"}),timeout=45) as f:
+                      assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                      raw=f.read(16000001);assert len(raw)<=16000000
+                  data=json.loads(raw);assert data["name"]==n
+                  stable=[z for z in data["versions"] if re.fullmatch(r"\d+\.\d+\.\d+",z) and not data["versions"][z].get("deprecated")]
+                  assert re.fullmatch(r"\d+\.\d+\.\d+",v)
+                  val=lambda s:tuple(map(int,s.split(".")))
+                  later=sorted((z for z in stable if val(z)>val(v)),key=val)
+                  # Review each newest patch/minor and newest stable version for
+                  # every later major; no automatic major-version promotion.
+                  by_major={}
+                  for z in later:by_major[val(z)[0]]=z
+                  candidates=[z for z in later if val(z)[0]==val(v)[0]]
+                  assert len(candidates)<=50
+                  rec["registry_metadata_sha256"]=hashlib.sha256(raw).hexdigest()
+                  rec["published_candidates"]=candidates
+                  rec["later_stable_versions"]=len(later)
+                  rec["metadata_verified"]=True
+                  for z in candidates:ids.add((e,n,z))
+              except Exception as exc:
+                  rec["metadata_verified"]=False;rec["reason"]=type(exc).__name__
+              rows.append(rec)
+          (p/"published-version-input.json").write_text(json.dumps(rows,indent=2))
+          (p/"input-identities.json").write_text(json.dumps(sorted(ids)))
+          pathlib.Path("inputs/osv.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(ids)]}]}))
+          assert len(rows)==2
+          PY
+      - name: Scan official published version candidates in isolated namespace against exact prior database
+        run: |
+          set -euo pipefail
+          chmod 0555 public/osv-scanner
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/public/db" "$PWD/public/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/inputs/osv.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence")
+          expected={tuple(x) for x in json.load(open(p/"input-identities.json"))}
+          seen={}
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.setdefault(k,set()).update(a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn"))
+          assert set(seen)==expected
+          base={(x["ecosystem"],x["name"],x["installed_version"]):set(x["baseline_advisories"]) for x in json.load(open("original/candidate-review.json"))}
+          rows=json.load(open(p/"published-version-input.json"))
+          for x in rows:
+              k=tuple(x["identity"]);assert seen[k]==base[k]
+              x["candidates"]=[{"version":v,"remaining_advisories":sorted(seen[(*k[:2],v)]),"removed_advisories":sorted(seen[k]-seen[(*k[:2],v)]),"introduced_advisories":sorted(seen[(*k[:2],v)]-seen[k]),"same_major":v.split(".")[0]==k[2].split(".")[0],"zero_match":not seen[(*k[:2],v)]} for v in x["published_candidates"]]
+          summary={"original_identities":len(rows),"registry_metadata_verified":sum(x["metadata_verified"] for x in rows),"scanner_identities":len(seen),"identities_with_published_zero_match_candidate":sum(any(c["zero_match"] for c in x["candidates"]) for x in rows),"identities_with_same_major_zero_match_candidate":sum(any(c["zero_match"] and c["same_major"] for c in x["candidates"]) for x in rows),"identities_with_partial_candidate":sum(any(c["removed_advisories"] and not c["introduced_advisories"] for c in x["candidates"]) for x in rows),"fresh_advisory_snapshot":False,"runtime_repairs_applied":0}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Verify unchanged publisher declarations and original native package lock selectors for every same-major zero-match alternative
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,urllib.parse,urllib.request,hashlib,base64,io,tarfile,re,collections
+          p=pathlib.Path("evidence");rows=json.load(open(p/"review.json"))
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          def pub(n,v):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4000000))
+              d=m["dist"];raw=get(d["tarball"],64000000);alg,encoded=d["integrity"].split("-",1)
+              assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==d["shasum"]
+              manifest=None;notices=[]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for e in t:
+                      q=pathlib.PurePosixPath(e.name);assert not q.is_absolute() and ".." not in q.parts
+                      if not e.isfile() or len(q.parts)!=2:continue
+                      if q.name=="package.json":manifest=json.load(t.extractfile(e))
+                      if re.match(r"^(licen[cs]e|notice|copying|copyright)([._-].*)?$",q.name,re.I) and e.size<=2000000:
+                          data=t.extractfile(e).read();notices.append(hashlib.sha256(data).hexdigest())
+              assert manifest and (manifest["name"],manifest["version"])==(n,v)
+              return manifest,hashlib.sha256(raw).hexdigest(),notices
+          results=[]
+          for x in rows:
+              e,n,old=x["identity"]
+              a,ah,an=pub(n,old)
+              for c in x["candidates"]:
+                  v=c["version"];r={"name":n,"old":old,"new":v,"zero_match":c["zero_match"],"remaining_matches":len(c["remaining_advisories"]),"eligible_for_native_build":False}
+                  try:
+                      b,bh,bn=pub(n,v)
+                      fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","scripts","bin","license")
+                      changes=[k for k in fields if a.get(k)!=b.get(k)]
+                      r.update(publisher_sha256=bh,old_publisher_sha256=ah,changed_fields=changes,notices=bn,eligible_for_native_build=bool(c["zero_match"] and not changes and bn and b.get("license")))
+                  except Exception as exc:r["blocker"]=type(exc).__name__+":"+str(exc)[:160]
+                  results.append(r);print(json.dumps(r))
+          summary={"original_identities":len(rows),"published_versions_reviewed":len(results),"eligible_for_native_build":sum(x["eligible_for_native_build"] for x in results),"runtime_repairs_applied":0}
+          (p/"publisher-review.json").write_text(json.dumps(results,indent=2));(p/"publisher-summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact candidate review without publisher runtime files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r57-native-npm-alternative-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
