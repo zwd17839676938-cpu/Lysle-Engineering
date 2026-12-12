@@ -1,0 +1,98 @@
+name: R62 refreshed database rescan of exact twenty-nine-repair joint scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r62-fresh-joint-npm-go.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact newly retrieved complete relevant public database records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-fresh-advisory-npm-go-evidence
+          run-id: 49019612710
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive exact pinned original scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Receive successful R58 exact joint scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r61-twenty-nine-npm-forty-six-os-joint-evidence
+          run-id: 49032620452
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Independently reverify new database record bytes and latest joint measured identity set
+        run: |
+          set -euo pipefail
+          for p in fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence inputs
+          cp scanner/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          cmp <(sha256sum osv-scanner) fresh/scanner.sha256
+          python3 - <<'PY'
+          import json,pathlib,zipfile,hashlib
+          p=pathlib.Path("evidence");d=list(pathlib.Path("joint").rglob("combined-identity-input.json"));assert len(d)==1
+          d=d[0].parent
+          expected={tuple(k) for rows in json.load(open(d/"combined-identity-input.json")).values() for k in rows}
+          prior={tuple(k) for k in json.load(open("fresh/expected.json"))}
+          assert len(expected)==len(prior)==2285
+          assert {(e,n) for e,n,v in expected}=={(e,n) for e,n,v in prior}
+          changed=(prior-expected)|(expected-prior)
+          assert changed and {n for e,n,v in changed}<={"dompurify","cross-spawn"} and all(e=="npm" for e,n,v in changed)
+          assert ("npm","dompurify","3.5.1") in expected and ("npm","cross-spawn","7.1.1") in expected and ("npm","cross-spawn","7.0.6") not in expected
+          (p/"version-scope-delta.json").write_text(json.dumps({"removed":sorted(prior-expected),"added":sorted(expected-prior)}))
+          for eco in ("npm","Go"):
+              manifest=json.load(open("fresh/"+eco+"-retained-record-digests.json"))
+              with zipfile.ZipFile("fresh/db/osv-scalibr/"+eco+"/all.zip") as z:
+                  assert set(z.namelist())=={r["file"] for r in manifest}
+                  assert all(hashlib.sha256(z.read(r["file"])).hexdigest()==r["sha256"] for r in manifest)
+          old={(*k,a) for k,a in json.load(open(d/"remaining-matches.json"))};assert len(old)==246 and len({f[:3] for f in old})==53
+          (p/"expected.json").write_text(json.dumps(sorted(expected)))
+          (p/"original-snapshot-matches.json").write_text(json.dumps(sorted(old)))
+          pathlib.Path("inputs/identities.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(expected)]}]}))
+          PY
+      - name: Scan exact latest joint identities offline against fresh database
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/inputs/identities.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"expected.json"))};old={tuple(k) for k in json.load(open(p/"original-snapshot-matches.json"))}
+          seen=set();new=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected
+          summary={"input_identities":len(expected),"scanned_identities":len(seen),"original_snapshot_matches":len(old),"fresh_snapshot_matches":len(new),"new_database_match_records":len(new-old),"removed_database_match_records":len(old-new),"fresh_affected_identities":len({f[:3] for f in new}),"dompurify_new_version_matches":sum(f[:3]==("npm","dompurify","3.5.1") for f in new),"full_system_clearance":False}
+          for n,d in [("summary.json",summary),("findings.json",sorted(new)),("new-database-matches.json",sorted(new-old)),("removed-database-matches.json",sorted(old-new))]:
+              (p/n).write_text(json.dumps(d,indent=2))
+          print(json.dumps(summary))
+          PY
+          cp fresh/fresh-original-archive-sha256.txt fresh/retrieval-finished-utc.txt fresh/database-filter-proof.json evidence/
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve compact exact fresh joint scan results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r62-fresh-joint-npm-go-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
