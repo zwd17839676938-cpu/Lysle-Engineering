@@ -1,0 +1,37 @@
+name: R55 owner backup helper deterministic validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r55-owner-backup-validation.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate manifest and verify helper against a synthetic local archive without downloading any real asset
+        run: |
+          set -euo pipefail
+          python3 scripts/r55-owner-original-backup.py . --manifest-only
+          python3 - <<'PY'
+          import hashlib,importlib.util,pathlib,tempfile,zipfile
+          spec=importlib.util.spec_from_file_location("backup","scripts/r55-owner-original-backup.py")
+          mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+          with tempfile.TemporaryDirectory() as d:
+              p=pathlib.Path(d)/"synthetic.zip"
+              with zipfile.ZipFile(p,"w") as z:z.writestr("synthetic.txt","synthetic fixture")
+              item={"bytes":p.stat().st_size,"sha256":hashlib.sha256(p.read_bytes()).hexdigest()}
+              mod.verify(p,item)
+              try:mod.verify(p,{**item,"sha256":"0"*64})
+              except RuntimeError:pass
+              else:raise AssertionError("digest mismatch accepted")
+              try:mod.verify(p,{**item,"bytes":item["bytes"]+1})
+              except RuntimeError:pass
+              else:raise AssertionError("size mismatch accepted")
+          print("Local exact-archive validator: valid, wrong digest, wrong length gates passed. No actual assets transferred.")
+          PY
