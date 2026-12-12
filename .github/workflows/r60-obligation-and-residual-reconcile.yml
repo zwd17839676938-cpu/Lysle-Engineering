@@ -1,0 +1,131 @@
+name: R60 reconcile 53 license obligations, residual OS risks and historical artifact identity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r60-obligation-and-residual-reconcile.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Receive r57-license-obligation-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-license-obligation-inventory-evidence
+          run-id: 49017542062
+          github-token: ${{ github.token }}
+          path: licenses
+      - name: Receive r57-upstream-notice-recovery-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-upstream-notice-recovery-evidence
+          run-id: 49017704459
+          github-token: ${{ github.token }}
+          path: publisher
+      - name: Receive r57-upstream-notice-tree-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-upstream-notice-tree-evidence
+          run-id: 49018272076
+          github-token: ${{ github.token }}
+          path: gitnotice
+      - name: Receive r58-fresh-os-residual-candidate-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-fresh-os-residual-candidate-evidence
+          run-id: 49022440091
+          github-token: ${{ github.token }}
+          path: osreview
+      - name: Receive r59-fresh-os-candidate-rescan-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r59-fresh-os-candidate-rescan-evidence
+          run-id: 49023210916
+          github-token: ${{ github.token }}
+          path: oscandidates
+      - name: Receive r57-historical-artifact-provenance-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-historical-artifact-provenance-evidence
+          run-id: 49017870891
+          github-token: ${{ github.token }}
+          path: history
+      - name: Receive r58-new-commit-security-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-new-commit-security-evidence
+          run-id: 49020620256
+          github-token: ${{ github.token }}
+          path: redacted
+      - name: Verify source artifacts and reconcile evidence without claiming distribution or security clearance
+        run: |
+          set -euo pipefail
+          for p in licenses publisher gitnotice osreview oscandidates history; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections,re
+          p=pathlib.Path("evidence")
+          def load(f):return json.loads(pathlib.Path(f).read_text())
+          def save(n,v):(p/n).write_text(json.dumps(v,indent=2))
+          roots=load("licenses/obligation-inventory.json");assert len(roots)==53
+          keys={tuple(x["identity"]) for x in roots};assert len(keys)==53
+          pub={tuple(x["identity"]):x for x in load("publisher/review.json")}
+          git={tuple(x["identity"]):x for x in load("gitnotice/review.json")}
+          assert len(pub)==49 and set(pub)<=keys and len(git)==10 and set(git)<=keys
+          rows=[]
+          for x in roots:
+              k=tuple(x["identity"]);a=pub.get(k,{});b=git.get(k,{})
+              notices=list(x.get("notices") or [])
+              # Preserve candidate notice scope and provenance; do not infer a grant from package metadata.
+              rows.append({"identity":list(k),"declared_license":x.get("declared_license"),"original_notice_status":x["notice_status"],"original_notice_count":len(notices),"publisher_archive_reverified":a.get("publisher_archive_reverified",False),"upstream_repository":a.get("upstream_repository"),"publisher_source_blocker":a.get("blocker"),"fixed_git_source_review":k in git,"fixed_git_notice_count":sum(len(c.get("notice_candidates") or []) for c in b.get("candidates") or []),"distribution_obligations_fully_verified":False})
+          save("license-obligations-53.json",rows)
+          os=load("osreview/review.json");assert len(os)==130
+          prior={tuple(x["identity"]):x for x in os}
+          fresh=load("oscandidates/candidates.json");assert len(fresh)==10
+          deltas=[]
+          for x in fresh:
+              k=tuple(x["original"]);old={a["advisory"] for a in prior[k]["advisories"]};new=set(x["same_snapshot_matches"])
+              assert len(old)==prior[k]["matches"] and new<old
+              deltas.append({"identity":list(k),"candidate":x["candidate"],"removed":sorted(old-new),"remaining":sorted(new),"introduced":[],"install_verified_by_this_job":False})
+          assert sum(len(x["removed"]) for x in deltas)==22
+          save("os-candidate-deltas.json",deltas)
+          mapping=[{"identity":x["identity"],"matches":x["matches"],"status":x["status"],"unmapped_advisories":[a["advisory"] for a in x["advisories"] if a["exact_distro_source_entries"]!=1]} for x in os if x["status"]=="exact_distro_mapping_review_required"]
+          assert len(mapping)==11
+          save("os-exact-distro-mapping-blockers.json",mapping)
+          absent=load("history/absent-original-artifacts.json");uploads=load("history/historical-finalized-uploads.json")
+          assert len(absent)==43 and len(uploads)==266
+          overlaps=[{"missing_id":x["id"],"same_digest_other_ids":[y["id"] for y in uploads if y["id"]!=x["id"] and y["sha256"]==x["sha256"]]} for x in absent]
+          save("historical-exact-digest-matches.json",overlaps)
+          # Only parse public workflow action references. Never inspect or output credential material.
+          refs=0;bad=[]
+          for f in pathlib.Path("engineering/.github/workflows").glob("*.y*ml"):
+              for i,l in enumerate(f.read_text().splitlines(),1):
+                  m=re.match(r"^\s*(?:-\s*)?uses:\s*['\"]?([^\s'\"]+)",l)
+                  if not m:continue
+                  r=m.group(1)
+                  if r.startswith("./"):continue
+                  refs+=1
+                  if not re.search(r"@[0-9a-f]{40}$",r) and not re.search(r"@sha256:[0-9a-f]{64}$",r):bad.append({"path":str(f.relative_to("engineering")),"line":i})
+          redacted=load("redacted/summary.json")
+          assert redacted["new_range_redacted_matches"]==12
+          out={"license_identities":len(rows),"publisher_reverified":len(pub),"git_reviewed":len(git),"distribution_clearance":False,"os_remaining_identities_reviewed":len(os),"candidate_removed_matches":sum(len(x["removed"]) for x in deltas),"candidate_introduced_matches":0,"os_exact_distro_mapping_blockers":len(mapping),"os_mapping_blocker_matches":sum(x["matches"] for x in mapping),"historical_missing_ids":len(absent),"historical_other_exact_digest_matches":sum(bool(x["same_digest_other_ids"]) for x in overlaps),"current_action_references":refs,"current_unpinned_action_references":len(bad),"redacted_prior_unclassified":12,"credential_classification_complete":False}
+          save("summary.json",out);save("unpinned-action-locations.json",bad);print(json.dumps(out))
+          assert refs>0 and not bad,"mutable action reference requires review"
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve compact non-secret evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r60-obligation-residual-reconciliation-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
