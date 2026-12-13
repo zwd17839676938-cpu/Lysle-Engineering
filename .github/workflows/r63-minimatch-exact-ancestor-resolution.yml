@@ -1,0 +1,120 @@
+name: R63 minimatch physical ancestor resolution for all 45 later parent combinations
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r63-minimatch-exact-ancestor-resolution.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact r62-minimatch-all-later-parent-review-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-minimatch-all-later-parent-review-evidence
+          run-id: 49037447894
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact r57-minimatch-parent-review-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-minimatch-parent-review-evidence
+          run-id: 49017495104
+          github-token: ${{ github.token }}
+          path: physical
+      - name: Receive exact r58-node-red-cross-spawn-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive exact r54-renovate-minimatch-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - name: Resolve physical npm lock ancestry before judging any parent candidate
+        run: |
+          set -euo pipefail
+          for p in prior physical node-red renovate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,subprocess,collections,functools
+          def load(p):return json.load(open(p))
+          old=load("prior/review.json");paths=load("physical/affected-native-paths.json")
+          assert len(old)==13 and len(paths)==17 and sum(len(r["compatible_later_parent_candidates"]) for r in old)==45
+          locks={k:load(k+"/after-package-lock.json")["packages"] for k in ("node-red","renovate")}
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def scopes(k):
+              # Walk the package's own node_modules and ancestor node_modules
+              # directories. Never guess a resolution from name alone.
+              if not k:return [""]
+              parts=k.split("/")
+              result=[k]
+              for i in range(len(parts)-1,-1,-1):
+                  if parts[i]=="node_modules":result.append("/".join(parts[:i]))
+              return list(dict.fromkeys(result))
+          def resolve(lock,k,n,peer=False):
+              bases=scopes(k)
+              if peer and k:bases=bases[1:]
+              for base in bases:
+                  q=(base+"/" if base else "")+"node_modules/"+n
+                  if q in lock:return q
+              return None
+          results=[]
+          for r in old:
+              n=r["name"];v=r["installed_version"]
+              comps={x["component"] for x in paths if (x["parent"],x["parent_version"])==(n,v)}
+              physical=[]
+              for comp in sorted(comps):
+                  lock=locks[comp]
+                  targets={k for k,m in lock.items() if k.endswith("node_modules/"+n) and m.get("version")==v}
+                  assert targets
+                  for target in sorted(targets):
+                      edges=[]
+                      for k,m in lock.items():
+                          for field in ("dependencies","optionalDependencies","devDependencies","peerDependencies"):
+                              s=m.get(field,{}).get(n)
+                              if not isinstance(s,str):continue
+                              resolved=resolve(lock,k,n,field=="peerDependencies")
+                              if resolved==target:edges.append({"path":k,"field":field,"selector":s,"old_version_satisfies":valid(v,s)})
+                      physical.append({"component":comp,"target":target,"actual_incoming_declarations":edges,"all_old_constraints_satisfied":bool(edges) and all(e["old_version_satisfies"] for e in edges)})
+              assert physical
+              for c in r["compatible_later_parent_candidates"]:
+                  z=c["version"];conflicts=[]
+                  for loc in physical:
+                      for e in loc["actual_incoming_declarations"]:
+                          if not valid(z,e["selector"]):conflicts.append({"component":loc["component"],"target":loc["target"],**e})
+                  conservative=c["incompatible_ancestor_declarations"]
+                  complete=all(loc["all_old_constraints_satisfied"] for loc in physical)
+                  results.append({"name":n,"old":v,"candidate":z,"target_minimatch_versions":c["eligible_target_versions"],"physical_locations":physical,"exact_ancestor_conflicts":conflicts,"conservative_conflicts":len(conservative),"complete_old_resolution":complete,"candidate_without_exact_ancestor_conflict":complete and not conflicts,"native_build_verified":False})
+          assert len(results)==45
+          blockers=collections.Counter()
+          for r in results:
+              for e in r["exact_ancestor_conflicts"]:
+                  blockers[(e["component"],e["path"],e["field"],e["selector"])]+=1
+          out={"reviewed_parent_combinations":len(results),"physical_ancestry_fully_resolved_combinations":sum(r["complete_old_resolution"] for r in results),"no_exact_ancestor_conflict_combinations":sum(r["candidate_without_exact_ancestor_conflict"] for r in results),"distinct_blocking_ancestor_declarations":len(blockers),"native_repairs_applied":0}
+          p=pathlib.Path("evidence")
+          for n,v in [("review.json",results),("blocking-ancestors.json",[{"component":k[0],"path":k[1],"field":k[2],"selector":k[3],"blocked_combinations":v} for k,v in sorted(blockers.items())]),("summary.json",out)]:
+              (p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(out))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact physical ancestry without forcing dependency overrides
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r63-minimatch-exact-ancestor-resolution-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
