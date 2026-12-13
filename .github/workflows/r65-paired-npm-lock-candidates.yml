@@ -1,0 +1,248 @@
+name: R65 exact paired upstream npm dependency and lock candidate screening
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r65-paired-npm-lock-candidates.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact successful R64 native graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-intelligence-root-ws-evidence
+          run-id: 49124839556
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact R65 child range proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r65-native-child-compatibility-evidence
+          run-id: 49131893129
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact prior publisher identities
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-exact-native-pin-preflight-evidence
+          run-id: 49124603969
+          github-token: ${{ github.token }}
+          path: publishers
+      - name: Receive exact latest measured scope and full retained fresh records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r65-fresh-advisory-npm-go-evidence
+          run-id: 49131656572
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive original immutable scanner and original advisory database
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: original
+      - name: Propose only exact package pairs whose full upstream declarations and real child graph agree
+        run: |
+          set -euo pipefail
+          for p in native prior publishers scan original; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          cp original/osv-scanner ./osv-scanner; chmod 0555 osv-scanner
+          cmp <(sha256sum osv-scanner) scan/scanner.sha256
+          mkdir -p original/db/osv-scalibr
+          for eco in npm Go; do mkdir -p "original/db/osv-scalibr/$eco"; cp "original/db/osv-scanner/$eco/all.zip" "original/db/osv-scalibr/$eco/all.zip"; done
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,urllib.request,urllib.parse,functools,tarfile,io,base64,csv,collections
+          def load(p):return json.load(open(p))
+          graph=[]
+          def walk(x,chain=()):
+              assert not x.get("problems")
+              for n,c in (x.get("dependencies") or {}).items():
+                  path=chain+(n,);graph.append((path,c));walk(c,path)
+          walk(load("native/actual-npm.json"));assert len(graph)==2128
+          root=load("native/package.json");assert root["dependencies"]["ws"]=="8.23.0"
+          baseline=(pathlib.Path("native/after-yarn.lock")).read_text()
+          original_groups=re.split(r"\n(?=[^\s#])",baseline)
+          prior={tuple(r["identity"]):r for r in load("prior/review.json")}
+          pub={tuple(r["identity"]):r for r in load("publishers/review.json")}
+          scope={k:{tuple(t) for t in v} for k,v in load("native/new-scope-identities.json").items()}
+          ids=set().union(*scope.values());assert len(ids)==2283
+          old_matches={tuple(t) for t in load("scan/findings.json")};assert len(old_matches)==238 and len({f[:3] for f in old_matches})==51
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+                  return data
+          def pkg(n,v):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+              d=m["dist"];raw=get(d["tarball"],32_000_000)
+              assert hashlib.sha1(raw).hexdigest()==d["shasum"]
+              alg,h=d["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True)
+              notices=[]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  p=json.loads(t.extractfile("package/package.json").read())
+                  for f in t:
+                      q=pathlib.PurePosixPath(f.name);assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                      if f.isfile() and len(q.parts)==2 and re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2000000:
+                          notices.append({"name":q.name,"sha256":hashlib.sha256(t.extractfile(f).read()).hexdigest()})
+              assert (p["name"],p["version"])==(n,v) and notices and p.get("license")
+              return m,p,hashlib.sha256(raw).hexdigest(),notices
+          def selectors(block):
+              ls=block.splitlines()
+              return next(csv.reader([ls[0][:-1]],skipinitialspace=True)) if ls and ls[0].endswith(":") else []
+          def version(block):
+              m=re.search(r'^  version "([^"]+)"$',block,re.M)
+              return m[1] if m else None
+          def selector_groups(blocks,s):
+              return [i for i,b in enumerate(blocks) if s in selectors(b)]
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          specs=[(("form-data","4.0.4","4.0.6"),("hasown","2.0.2","2.0.4")),(("jws","3.2.2","3.2.3"),("jwa","1.4.1","1.4.2")),(("jws","4.0.0","4.0.1"),("jwa","2.0.0","2.0.1"))]
+          results=[]
+          for index,(parent,child) in enumerate(specs):
+              row={"parent":parent,"child":child,"eligible":False};label="pair-"+str(index)
+              try:
+                  changes={t[:2]:t[2] for t in (parent,child)}
+                  assert all(("npm",n,v) in scope["merged-intelligence"] for n,v in changes)
+                  assert not set(changes)&{(x["name"],x["old"]) for x in load("native/selected-repairs.json")}
+                  groups=original_groups.copy();proof=[];extra=[];actual_paths=[]
+                  for n,old,new in (parent,child):
+                      a,am,ah,an=pkg(n,old);b,bm,bh,bn=pkg(n,new)
+                      assert not b.get("deprecated")
+                      if (n,old,new)==parent:
+                          previous=pub[("npm",n,old)]
+                          assert previous["old_publisher_sha256"]==ah and previous["new_publisher_sha256"]==bh
+                      assert all(a.get(f)==am.get(f) and b.get(f)==bm.get(f) for f in (*fields,"scripts"))
+                      changed={f for f in fields if am.get(f)!=bm.get(f)}
+                      assert changed<={"dependencies"} and not set(bm.get("scripts") or {})&lifecycle
+                      assert all((am.get("scripts") or {}).get(k)==(bm.get("scripts") or {}).get(k) for k in lifecycle)
+                      adeps=am.get("dependencies") or {};bdeps=bm.get("dependencies") or {}
+                      assert set(adeps)==set(bdeps)
+                      loc=[(path,c) for path,c in graph if path[-1]==n and c["version"]==old];assert loc
+                      for path,c in loc:
+                          kids=c.get("dependencies") or {}
+                          assert all(k in kids and valid(changes.get((k,kids[k]["version"]),kids[k]["version"]),s) for k,s in bdeps.items()),"actual required child range not satisfied"
+                          actual_paths.append({"path":path,"old":old,"new":new})
+                      for field in ("dependencies","optionalDependencies","devDependencies","peerDependencies","resolutions"):
+                          for key,s in root.get(field,{}).items():
+                              if key==n or (field=="resolutions" and key.endswith("/"+n)):
+                                  if valid(old,s):assert valid(new,s),"root pin requires separate adaptation"
+                      found=[i for i,block in enumerate(groups) if version(block)==old and any(s.startswith(n+"@") for s in selectors(block))]
+                      assert found
+                      for i in found:
+                          block=groups[i];sels=selectors(block)
+                          assert all(s.startswith(n+"@") and valid(new,s[len(n)+1:]) for s in sels),"existing parent lock selector incompatible"
+                          assert re.search(r'^  integrity '+re.escape(a["dist"]["integrity"])+r'$',block,re.M),"original lock integrity mismatch"
+                          for k,s in bdeps.items():
+                              if adeps[k]==s:continue
+                              oldline="    "+k+" "+'"'+adeps[k]+'"'
+                              pattern=r'^    '+re.escape(k)+r' (?:"'+re.escape(adeps[k])+r'"|'+re.escape(adeps[k])+r')$'
+                              block,num=re.subn(pattern,"    "+k+" "+'"'+s+'"',block,flags=re.M);assert num==1
+                              expected_versions={changes.get((k,c["dependencies"][k]["version"]),c["dependencies"][k]["version"]) for _,c in loc}
+                              assert len(expected_versions)==1
+                              extra.append((k,s,expected_versions.pop(),adeps[k]))
+                          block,num=re.subn(r'^  version "[^"]+"$',f'  version "{new}"',block,flags=re.M);assert num==1
+                          block,num=re.subn(r'^  resolved "[^"]+"$',f'  resolved "{b["dist"]["tarball"]}#{b["dist"]["shasum"]}"',block,flags=re.M);assert num==1
+                          block,num=re.subn(r'^  integrity \S+$',f'  integrity {b["dist"]["integrity"]}',block,flags=re.M);assert num==1
+                          groups[i]=block
+                      proof.append({"name":n,"old":old,"new":new,"publisher_sha256":bh,"old_publisher_sha256":ah,"integrity":b["dist"]["integrity"],"license":bm["license"],"notices":bn,"blocks":len(found),"status":"selected","changed_child_ranges":{k:{"old":adeps[k],"new":s} for k,s in bdeps.items() if adeps[k]!=s}})
+                  for k,s,v,old_s in extra:
+                      selector=k+"@"+s;found=selector_groups(groups,selector)
+                      if found:
+                          assert len(found)==1 and version(groups[found[0]])==v
+                          continue
+                      same=selector_groups(groups,k+"@"+old_s)
+                      assert len(same)==1 and version(groups[same[0]])==v
+                      i=same[0];lines=groups[i].splitlines()
+                      sels=selectors(groups[i]);assert all(t.startswith(k+"@") and valid(v,t[len(k)+1:]) for t in sels+[selector])
+                      lines[0]=', '.join(json.dumps(t) if any(c in t for c in (' ',',')) else t for t in sorted(sels+[selector]))+":"
+                      groups[i]="\n".join(lines)
+                  candidate="\n".join(groups)
+                  # Check original block count and every unaffected block are preserved.
+                  assert len(groups)==len(original_groups)
+                  out=pathlib.Path("evidence",label);out.mkdir()
+                  (out/"after-yarn.lock").write_text(candidate)
+                  # The successful earlier base lock deliberately excludes only
+                  # the approved protobuf physical-topology patch.
+                  base=re.split(r"\n(?=[^\s#])",pathlib.Path("native/base-with-additional.lock").read_text())
+                  assert len(base)==len(groups)
+                  changed=[i for i in range(len(groups)) if groups[i]!=original_groups[i]]
+                  for i in changed:
+                      assert base[i]==original_groups[i]
+                      base[i]=groups[i]
+                  (out/"base-with-additional.lock").write_text("\n".join(base))
+                  (out/"package.json").write_bytes(pathlib.Path("native/package.json").read_bytes())
+                  (out/"selected-pair.json").write_text(json.dumps(proof,indent=2))
+                  (out/"graph-projected-changes.json").write_text(json.dumps(actual_paths,indent=2))
+                  projected={k:set(v) for k,v in scope.items()}
+                  projected["merged-intelligence"]={(e,n,changes.get((n,v),v)) for e,n,v in projected["merged-intelligence"]}
+                  expected=set().union(*projected.values())
+                  (out/"projected-scope.json").write_text(json.dumps({k:sorted(v) for k,v in projected.items()},indent=2))
+                  (out/"scan-input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(expected)]}]}))
+                  row.update(lock_candidate_prepared=True,projected_identities=len(expected),projected_changed_paths=len(actual_paths),changed_lock_blocks=len(changed),evidence_dir=label)
+              except Exception as e:row["blocker"]=type(e).__name__+":"+str(e)[:160]
+              results.append(row)
+          p=pathlib.Path("evidence");(p/"review.json").write_text(json.dumps(results,indent=2))
+          print(json.dumps(results))
+          PY
+      - name: Independently scan every projected candidate against original and fresh databases without network
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for d in evidence/pair-*; do
+            test -s "$d/scan-input.json" || continue
+            for db in original scan; do
+              set +e
+              sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/$db/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/$d/scan-input.json" > "$d/$db-osv.json" 2> "$d/$db-stderr.txt"
+              rc=$?
+              set -e
+              test "$rc" = 0 || test "$rc" = 1
+              if grep -Ei 'could not load db|Error during extraction|failed to load' "$d/$db-stderr.txt"; then exit 1; fi
+            done
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");rows=json.load(open(p/"review.json"))
+          old={tuple(x) for x in json.load(open("scan/findings.json"))}
+          assert len(old)==238
+          for r in rows:
+              if not r.get("lock_candidate_prepared"):continue
+              d=p/r["evidence_dir"]
+              expected={tuple(k) for v in json.load(open(d/"projected-scope.json")).values() for k in v}
+              results={}
+              for db in ("original","scan"):
+                  seen=set();new=set()
+                  for z in json.load(open(d/(db+"-osv.json")))["results"]:
+                      for x in z["packages"]:
+                          q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                          for a in x.get("vulnerabilities") or []:
+                              if not a.get("withdrawn"):new.add((*k,a["id"]))
+                  assert seen==expected
+                  results[db]=new
+              selected=json.load(open(d/"selected-pair.json"))
+              introduced=results["original"]-old
+              r.update(original_matches=len(results["original"]),fresh_matches=len(results["scan"]),introduced_original=len(introduced),introduced_fresh=len(results["scan"]-old),all_selected_new_identities_zero=all(not any(f[:3]==("npm",x["name"],x["new"]) for f in results["original"]|results["scan"]) for x in selected))
+              r["eligible"]=bool(results["original"]==results["scan"] and results["original"]<old and not introduced and r["all_selected_new_identities_zero"])
+          (p/"review.json").write_text(json.dumps(rows,indent=2))
+          summary={"pairs_reviewed":len(rows),"lock_candidates_prepared":sum(r.get("lock_candidate_prepared",False) for r in rows),"eligible_native_build_pairs":sum(r["eligible"] for r in rows),"runtime_repairs_applied":0}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary));print(json.dumps(rows))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact pair candidate locks, publisher and scan evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r65-paired-npm-lock-candidates-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
