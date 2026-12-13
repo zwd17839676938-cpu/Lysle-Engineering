@@ -1,0 +1,130 @@
+name: R72 restore exact Node-RED workspace manifests and resolve eight root candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r72-minimatch-root-native-locks-restored.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Receive exact root adaptation evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-minimatch-root-adaptation-evidence
+          run-id: 49160208750
+          github-token: ${{ github.token }}
+          path: root-review
+      - name: Receive actual Node-RED lock and root
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive actual Renovate lock and root
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - name: Receive exact original Node-RED workspace source and native archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-offline-runtime-package
+          run-id: 48618865312
+          github-token: ${{ github.token }}
+          path: original
+      - name: Construct isolated lock resolution cases using only exact root pin changes
+        run: |
+          set -euo pipefail
+          for p in root-review node-red renovate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          (cd original; sha256sum --strict --check SHA256SUMS)
+          echo 'd37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  original/native-runtime.tar.gz' | sha256sum --strict --check
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,shutil,tarfile,hashlib
+          rows=json.load(open("root-review/root-adaptation.json"));assert len(rows)==8 and len({(x["component"],x["root_child"],x["root_field"]) for x in rows})==1
+          assert all(r["component"]=="node-red" for r in rows)
+          edits=json.load(open("node-red/manifest-pin-edits.json"))
+          manifests={}
+          with tarfile.open("original/native-runtime.tar.gz") as t:
+              for m in t:
+                  q=pathlib.PurePosixPath(m.name)
+                  if not m.isfile() or q.parts[:2]!=("native","node-red") or q.name!="package.json":continue
+                  rel=pathlib.PurePosixPath(*q.parts[2:])
+                  if rel==pathlib.PurePosixPath("package.json") or str(rel).startswith("packages/node_modules/"):
+                      # Only workspace manifests explicitly in the accepted physical lock are used below.
+                      manifests[str(rel)]=t.extractfile(m).read()
+          lock=json.load(open("node-red/after-package-lock.json"));before=json.load(open("node-red/before-package-lock.json"))
+          links={x["resolved"] for x in lock["packages"].values() if x.get("link") and x.get("resolved","").startswith("packages/")}
+          wanted={"package.json"}|{x+"/package.json" for x in links}
+          assert wanted<=manifests.keys(),sorted(wanted-manifests.keys())
+          for rel in wanted:
+              raw=manifests[rel];k=str(pathlib.PurePosixPath(rel).parent);k="" if k=="." else k
+              old,new=before["packages"][k],lock["packages"][k]
+              for f in ("dependencies","devDependencies","optionalDependencies","peerDependencies"):
+                  for n,v in new.get(f,{}).items():
+                      prior=old.get(f,{}).get(n)
+                      if prior!=v:
+                          a=json.dumps(n)+": "+json.dumps(prior);b=json.dumps(n)+": "+json.dumps(v)
+                          assert raw.count(a.encode())==1,(rel,f,n);raw=raw.replace(a.encode(),b.encode(),1)
+              manifest=json.loads(raw)
+              assert all(manifest.get(f,{})==new.get(f,{}) for f in ("dependencies","devDependencies","optionalDependencies","peerDependencies")),(rel,"declarations")
+              e=next((x for x in edits if x["path"]==rel),None)
+              if e:assert hashlib.sha256(raw).hexdigest()==e["after_sha256"],rel
+              manifests[rel]=raw
+          for i,r in enumerate(rows):
+              d=pathlib.Path("cases",str(i));d.mkdir(parents=True)
+              for rel in wanted:
+                  q=d/rel;q.parent.mkdir(parents=True,exist_ok=True);q.write_bytes(manifests[rel])
+              manifest=json.loads(manifests["package.json"]);k=r["root_field"];n=r["root_child"]
+              assert manifest[k][n]==r["old_selector"];manifest[k][n]=r["target_version"]
+              (d/"package.json").write_text(json.dumps(manifest,indent=2))
+              shutil.copyfile("node-red/after-package-lock.json",d/"package-lock.json")
+              (d/"case.json").write_text(json.dumps(r))
+          print(json.dumps({"root_candidates":len(rows),"independent_native_install_proven":False}))
+          PY
+      - name: Resolve each exact publisher candidate without executing lifecycle scripts
+        run: |
+          set -euo pipefail
+          for p in cases/*; do
+            label="$(basename "$p")"
+            if (cd "$p"; timeout 180 npm install --package-lock-only --ignore-scripts --no-audit --no-fund > "../../evidence/$label-resolve.log" 2>&1); then
+              echo 0 > "evidence/$label-status.txt"
+              cp "$p/package-lock.json" "evidence/$label-lock.json"
+            else
+              echo 1 > "evidence/$label-status.txt"
+            fi
+          done
+          python3 - <<'PY'
+          import pathlib,json
+          p=pathlib.Path("evidence");result=[]
+          for d in sorted(pathlib.Path("cases").iterdir()):
+              r=json.load(open(d/"case.json"));i=d.name;old=json.load(open(pathlib.Path(r["component"],"after-package-lock.json")))["packages"]
+              rc=int((p/(i+"-status.txt")).read_text());row={**r,"lock_resolved":rc==0}
+              if rc==0:
+                  new=json.load(open(p/(i+"-lock.json")))["packages"];n=r["root_child"]
+                  assert new[""][""+r["root_field"]][n]==r["target_version"]
+                  row.update(added_paths=len(new.keys()-old.keys()),removed_paths=len(old.keys()-new.keys()),changed_versions=sum(old[k].get("version")!=new[k].get("version") for k in old.keys()&new.keys()),remaining_minimatch_versions=sorted({v.get("version") for k,v in new.items() if k.endswith("/minimatch") and v.get("version")}))
+              result.append(row)
+          summary={"root_cases":len(result),"resolved_cases":sum(x["lock_resolved"] for x in result),"native_build_verified":False,"advisory_reduction_verified":False,"promoted_repairs":0}
+          (p/"review.json").write_text(json.dumps(result,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary));print(json.dumps(result))
+          PY
+          rm -f evidence/*-resolve.log
+          (cd evidence; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve exact candidate graph resolution evidence without promoting root change
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r72-minimatch-root-native-locks-restored-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
