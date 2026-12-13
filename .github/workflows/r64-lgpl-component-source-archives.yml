@@ -1,0 +1,104 @@
+name: R64 verify exact LGPL component source archives and publisher ELF linkage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r64-lgpl-component-source-archives.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Receive exact R63 source tree and native package provenance
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-lgpl-fixed-source-tree-evidence
+          run-id: 49121395622
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify fixed source tree version declarations and retrieve upstream sources without executing them
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence upstream
+          git -C upstream init -q
+          git -C upstream remote add origin https://github.com/lovell/sharp-libvips.git
+          git -C upstream -c protocol.file.allow=never fetch --depth=1 origin 20b5e899954907a3039d6e3d4c200aaa0ec52c4c
+          test "$(git -C upstream rev-parse FETCH_HEAD)" = 20b5e899954907a3039d6e3d4c200aaa0ec52c4c
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,urllib.request,urllib.parse,tarfile,io,base64,os
+          p=pathlib.Path("evidence");rev="20b5e899954907a3039d6e3d4c200aaa0ec52c4c"
+          tree=json.load(open("prior/source-trees.json"))[rev]
+          known={x["path"]:x for x in tree["files"]}
+          def blob(name):
+              raw=subprocess.check_output(["git","-C","upstream","show",rev+":"+name])
+              assert hashlib.sha256(raw).hexdigest()==known[name]["sha256"]
+              return raw
+          versions=dict(re.findall(r"^VERSION_([A-Z0-9_]+)=([A-Za-z0-9.]+)$",blob("versions.properties").decode(),re.M));assert len(versions)==28
+          build=blob("build/posix.sh").decode()
+          specs=[
+            ("VIPS","https://github.com/libvips/libvips/releases/download/v8.17.3/vips-8.17.3.tar.xz","https://github.com/libvips/libvips/releases/download/v${VERSION_VIPS}/vips-${VERSION_VIPS}.tar.xz","8.17.3"),
+            ("GLIB","https://download.gnome.org/sources/glib/2.86/glib-2.86.1.tar.xz","https://download.gnome.org/sources/glib/$(without_patch $VERSION_GLIB)/glib-${VERSION_GLIB}.tar.xz","2.86.1"),
+            ("EXIF","https://github.com/libexif/libexif/releases/download/v0.6.25/libexif-0.6.25.tar.xz","https://github.com/libexif/libexif/releases/download/v${VERSION_EXIF}/libexif-${VERSION_EXIF}.tar.xz","0.6.25"),
+            ("HEIF","https://github.com/strukturag/libheif/releases/download/v1.20.2/libheif-1.20.2.tar.gz","https://github.com/strukturag/libheif/releases/download/v${VERSION_HEIF}/libheif-${VERSION_HEIF}.tar.gz","1.20.2")]
+          def get(url,limit,hosts):
+              assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname in hosts
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=90) as f:
+                  u=urllib.parse.urlsplit(f.geturl());assert u.scheme=="https" and u.hostname in hosts
+                  raw=f.read(limit+1);assert len(raw)<=limit
+              return raw
+          public_hosts={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","download.gnome.org","registry.npmjs.org","download.gnome.org"}
+          sources=[]
+          for key,url,decl,v in specs:
+              assert versions[key]==v and decl in build
+              row={"component":key,"version":v,"source_url":url,"fixed_build_declaration_verified":True,"archive_verified":False}
+              try:
+                  raw=get(url,128_000_000,public_hosts)
+                  files=0;notices=[];roots=set()
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:*") as t:
+                      for m in t:
+                          q=pathlib.PurePosixPath(m.name)
+                          assert q.parts and not q.is_absolute() and ".." not in q.parts
+                          roots.add(q.parts[0])
+                          if not m.isfile():continue
+                          files+=1
+                          if len(q.parts)<=3 and re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and m.size<=2000000:
+                              notices.append({"path":str(q),"sha256":hashlib.sha256(t.extractfile(m).read()).hexdigest(),"bytes":m.size})
+                  assert files and len(roots)==1 and notices
+                  row.update(archive_verified=True,archive_sha256=hashlib.sha256(raw).hexdigest(),archive_bytes=len(raw),source_files=files,license_notice_files=notices)
+              except Exception as e:row["blocker"]=type(e).__name__
+              sources.append(row)
+          bins=[]
+          for r in json.load(open("prior/package-source-provenance.json")):
+              n,v=r["identity"];meta=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000,public_hosts))
+              dist=meta["dist"];raw=get(dist["tarball"],128_000_000,public_hosts)
+              assert hashlib.sha256(raw).hexdigest()==r["publisher_sha256"] and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              alg,h=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True)
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for b in r["publisher_native_binary_identities"]:
+                      member=t.getmember(b["path"]);assert member.isfile() and member.size==b["bytes"]
+                      data=t.extractfile(member).read();assert hashlib.sha256(data).hexdigest()==b["sha256"]
+                      f=pathlib.Path("native-elf");f.write_bytes(data)
+                      out=subprocess.check_output(["readelf","-d",str(f)],text=True)
+                      needed=re.findall(r"\(NEEDED\).*?\[([^\]]+)\]",out)
+                      soname=re.findall(r"\(SONAME\).*?\[([^\]]+)\]",out)
+                      assert needed and soname
+                      bins.append({"identity":r["identity"],"sha256":b["sha256"],"dynamic_needed":needed,"soname":soname,"exact_publisher_binary_verified":True})
+                      f.unlink()
+          summary={"fixed_source_component_versions":len(versions),"priority_component_source_archives":len(sources),"source_archives_verified":sum(r["archive_verified"] for r in sources),"exact_publisher_elfs_verified":len(bins),"upstream_static_link_declaration_present":"Link libvips.so statically into libvips-cpp.so" in build,"exact_binary_reproduction_proven":False,"all_corresponding_sources_and_relinking_proven":False,"distribution_clearance":False}
+          for n,v in [("component-versions.json",versions),("source-archives.json",sources),("elf-linkage.json",bins),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          assert len(bins)==2 and summary["source_archives_verified"]==4
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve source provenance and linkage evidence without publishing native binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-lgpl-component-source-archives-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
