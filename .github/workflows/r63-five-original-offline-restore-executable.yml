@@ -1,0 +1,109 @@
+name: R63 original ZIP offline restoration with exact native executable staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r63-five-original-offline-restore-executable.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout only the fixed original archive manifest without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 47afa15feac67c5dd3c354203c6f8fbb8b0ffeed
+          persist-credentials: false
+          sparse-checkout: manifests/r55-owner-original-artifacts.json
+          sparse-checkout-cone-mode: false
+      - name: Acquire exact authorized Actions originals, not draft Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir originals restored evidence
+          python3 - <<'PY'
+          import json,pathlib,subprocess,hashlib,zipfile,stat
+          m=json.load(open("manifests/r55-owner-original-artifacts.json"));assert m["repository"]=="zwd17839676938-cpu/Lysle-Engineering" and len(m["assets"])==5
+          result=[]
+          for x in m["assets"]:
+              name=x["name"];path=pathlib.Path("originals",str(x["id"])+".zip")
+              with path.open("wb") as f:
+                  subprocess.run(["gh","api","--method","GET","repos/zwd17839676938-cpu/Lysle-Engineering/actions/artifacts/"+str(x["id"])+"/zip"],stdout=f,check=True)
+              assert path.stat().st_size==x["bytes"]
+              with path.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==x["sha256"]
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  for entry in z.infolist():
+                      q=pathlib.PurePosixPath(entry.filename);assert q.parts and not q.is_absolute() and ".." not in q.parts and not stat.S_ISLNK(entry.external_attr>>16)
+                  z.extractall(pathlib.Path("restored",name))
+                  result.append({"artifact_id":x["id"],"bytes":path.stat().st_size,"sha256":x["sha256"],"entries":len(z.infolist()),"zip_crc_passed":True})
+          assert sum(x["bytes"] for x in result)==1123113036
+          pathlib.Path("evidence/original-zip-proof.json").write_text(json.dumps(result,indent=2));print(json.dumps({"original_zip_count":len(result),"verified_bytes":sum(x["bytes"] for x in result)}))
+          PY
+      - name: Restore native source and runtime payloads with acquisition disabled for every extraction and binary probe
+        run: |
+          set -euo pipefail
+          for p in restored/*; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p staged/source staged/native staged/evolution staged/home
+          export W="$PWD"
+          host_ns="$(readlink /proc/self/ns/net)"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$W/staged/home" W="$W" HOST_NETNS="$host_ns" /bin/bash -euo pipefail -c '
+            trap "echo offline-probe-failed-at-line=\$LINENO >&2" ERR
+            cd "$W"
+            test "$(readlink /proc/self/ns/net)" != "$HOST_NETNS"
+            test "$(awk -F: "NR>2 {gsub(/ /,\"\",\$1); print \$1}" /proc/net/dev)" = lo
+            printf "%s\n" "distinct network namespace; only loopback in /proc/net/dev" > evidence/network-isolation.txt
+            r=restored/r25-integrated-source-candidate
+            tar -xzf "$r/sources/anythingllm-with-pinned-submodules.tar.gz" -C staged/source --no-same-owner --no-same-permissions
+            tar -xzf "$r/sources/llamacpp.tar.gz" -C staged/source --no-same-owner --no-same-permissions
+            test -s staged/source/anythingllm/docker/Dockerfile
+            test -s staged/source/llamacpp/.devops/cpu.Dockerfile
+            test -s staged/source/anythingllm/browser-extension/LICENSE
+            test -s staged/source/anythingllm/embed/LICENSE
+            tar -xzf restored/r39-native-offline-runtime-package/native-runtime.tar.gz -C staged/native --no-same-owner --no-same-permissions
+            (cd staged/native/native; sha256sum --strict --check evidence/native-files.sha256)
+            tar -xzf restored/r41-evolution-offline-package/evolution-runtime.tar.gz -C staged/evolution --no-same-owner --no-same-permissions
+            (cd staged/evolution/runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+            mkdir -p staged/model
+            cp restored/r30-model-asset-candidate/models/Qwen3-0.6B-Q4_0.gguf staged/model/
+            cmp restored/r30-model-asset-candidate/models/Qwen3-0.6B-Q4_0.gguf staged/model/Qwen3-0.6B-Q4_0.gguf
+            cp restored/r30-model-asset-candidate/embedding/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx staged/model/
+            cmp restored/r30-model-asset-candidate/embedding/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx staged/model/model_quantized.onnx
+            staged/native/native/bin/restic version > evidence/restic-version.txt
+            staged/native/native/bin/gitea --version > evidence/gitea-version.txt
+            staged/native/native/bin/authelia --version > evidence/authelia-version.txt
+            staged/native/native/bin/node --version > evidence/native-node-version.txt
+            staged/evolution/runtime/bin/node --version > evidence/evolution-node-version.txt
+            install -m 0555 restored/r41-security-offline-package/nginx staged/native/native/bin/nginx
+            cmp restored/r41-security-offline-package/nginx staged/native/native/bin/nginx
+            staged/native/native/bin/nginx -v > evidence/nginx-version.txt 2>&1
+          '
+          for f in evidence/*-version.txt; do test -s "$f"; done
+          gzip -dc restored/r41-security-offline-package/security-images.tar.gz | docker load
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > evidence/security-image-identities.txt
+          cmp restored/r41-security-offline-package/image-identities.txt evidence/security-image-identities.txt
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges lysle-r41/envoy:offline --version > evidence/envoy-version.txt 2>&1
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges lysle-r41/opa:offline version > evidence/opa-version.txt 2>&1
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          assert len(json.load(open(p/"original-zip-proof.json")))==5
+          assert all((p/(x+"-version.txt")).stat().st_size for x in ("restic","gitea","authelia","native-node","evolution-node","nginx","envoy","opa"))
+          summary={"original_actions_zips":5,"verified_bytes":1123113036,"native_source_trees_restored":2,"model_payloads_staged":2,"native_binary_version_probes":8,"security_image_identity_matches":2,"acquisition_disabled_during_native_probes":True,"all_application_dependencies_offline_proven":False,"host_libraries_preexisting":True,"production_deployment_proven":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve only compact offline restore evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r63-five-original-offline-restore-executable-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
