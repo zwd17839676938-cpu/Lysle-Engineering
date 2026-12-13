@@ -1,0 +1,136 @@
+name: R73 calibrate physical lock identity projection against two measured native scopes and screen eight root targets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r73-minimatch-eight-lock-scope-scan.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact eight root candidate lock resolutions
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-minimatch-root-native-locks-restored-evidence
+          run-id: 49175415080
+          github-token: ${{ github.token }}
+          path: locks
+      - name: Receive exact original accepted Node-RED lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive exact actual physical native inventories and full scan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r73-node-red-npm12-classification-reconciled-evidence
+          run-id: 49177187749
+          github-token: ${{ github.token }}
+          path: actual
+      - name: Receive accepted 36-risk scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Receive exact retained fresh advisory database
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive original pinned scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Calibrate lock projection against measured physical manifests with explicit optional and workspace differences
+        run: |
+          set -euo pipefail
+          for p in locks node-red actual accepted fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          jq -e '.native_offline_build_passed and .identities_scanned==2283 and .remaining_matches==215 and .removed_matches==0 and .introduced_matches==0' actual/summary.json
+          mkdir evidence
+          cp scanner/osv-scanner ./osv-scanner;chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");scope=json.load(open("accepted/combined-identity-input.json"));key="Node-RED native archive"
+          baseline={tuple(x) for x in scope[key]}
+          def actual(file):return {("npm",r["name"],r["version"]) for r in json.load(open(file))["rows"]}
+          a=actual("actual/prior-physical-inventory.json");b=actual("actual/candidate-physical-inventory.json")
+          assert a==baseline and len(a)==900 and len(b)==901
+          def projection(file):
+              out=set();gaps=[]
+              for k,v in json.load(open(file))["packages"].items():
+                  if v.get("link"):continue
+                  version=v.get("version")
+                  name=v.get("name") or (k.split("node_modules/")[-1] if k else None)
+                  if not isinstance(name,str) or not isinstance(version,str):gaps.append(k);continue
+                  out.add(("npm",name,version))
+              return out,gaps
+          review=json.load(open("locks/review.json"));assert len(review)==8 and all(x["lock_resolved"] for x in review)
+          idx=next(i for i,r in enumerate(review) if r["target_version"]=="12.2.3")
+          x,g1=projection("node-red/after-package-lock.json");y,g2=projection("locks/"+str(idx)+"-lock.json")
+          diag={"prior_projection":len(x),"prior_physical":len(a),"candidate_projection":len(y),"candidate_physical":len(b),"prior_missing":sorted(a-x),"prior_extra":sorted(x-a),"candidate_missing":sorted(b-y),"candidate_extra":sorted(y-b),"prior_unresolved_lock_entries":g1,"candidate_unresolved_lock_entries":g2,"calibration_exact":a==x and b==y and not g1 and not g2}
+          (p/"calibration.json").write_text(json.dumps(diag,indent=2));print(json.dumps({"prior_projection":len(x),"prior_missing":len(a-x),"prior_extra":len(x-a),"candidate_projection":len(y),"candidate_missing":len(b-y),"candidate_extra":len(y-b),"calibration_exact":diag["calibration_exact"]}))
+          # If the two measured native scopes do not calibrate exactly, stop.
+          # No assumed lock identity substitutions and no promotion.
+          assert diag["calibration_exact"]
+          for i,r in enumerate(review):
+              ids,gaps=projection("locks/"+str(i)+"-lock.json");assert not gaps
+              total={tuple(x) for k,rows in scope.items() if k!=key for x in rows}|ids
+              d=p/str(i);d.mkdir()
+              (d/"expected.json").write_text(json.dumps(sorted(total)))
+              (d/"input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(total)]}]}))
+          (p/"root-review.json").write_text(json.dumps(review))
+          PY
+      - name: Scan each exact calibrated lock projection offline with unchanged database
+        run: |
+          set -euo pipefail
+          for d in evidence/[0-7]; do
+            set +e
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/$d/input.json" > "$d/result.json" 2> "$d/stderr.txt"
+            rc=$?
+            set -e
+            test "$rc" = 0 || test "$rc" = 1
+            if grep -Ei 'could not load db|Error during extraction|failed to load' "$d/stderr.txt"; then exit 1; fi
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");old={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(old)==215
+          rows=[]
+          for i,r in enumerate(json.load(open(p/"root-review.json"))):
+              d=p/str(i);expected={tuple(x) for x in json.load(open(d/"expected.json"))};seen=set();new=set()
+              for z in json.load(open(d/"result.json"))["results"]:
+                  for x in z["packages"]:
+                      q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                      for a in x.get("vulnerabilities") or []:
+                          if not a.get("withdrawn"):new.add((*k,a["id"]))
+              assert seen==expected
+              rows.append({"root_target":r["target_version"],"identities":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"native_install_verified":r["target_version"]=="12.2.3","eligible_projection_only":bool(old-new) and not new-old})
+          s={"lock_projections_scanned":len(rows),"projected_positive_reduction_no_new":sum(x["eligible_projection_only"] for x in rows),"accepted_repairs_added":0}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(s));print(json.dumps(s));print(json.dumps(rows))
+          PY
+      - name: Preserve exact calibration and scan evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r73-minimatch-eight-lock-scope-scan-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
