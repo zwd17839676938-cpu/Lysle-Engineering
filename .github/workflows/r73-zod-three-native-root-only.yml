@@ -1,0 +1,104 @@
+name: R73 preserve actual root declaration topology and resolve Zod3 and OpenAI native graph
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r73-zod-three-native-root-only.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Receive exact successful native Zod4 candidate manifest and lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-four-native-evidence
+          run-id: 49157907042
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive actual isolated compatible publisher combinations
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-zod-three-compatibility-matrix-evidence
+          run-id: 49175290833
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify accepted exact inputs and construct two isolated root declaration candidates
+        run: |
+          set -euo pipefail
+          for p in native prior; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          yarn --version
+          test "$(yarn --version | cut -d. -f1)" = 1
+          python3 - <<'PY'
+          import json,pathlib,shutil
+          p=pathlib.Path("native/r69-zod-four");base=json.load(open(p/"package.json"))
+          root=base["dependencies"]
+          print(json.dumps({"actual_root_declarations":{k:root.get(k) for k in ("zod","openai","zod-to-json-schema")}}))
+          assert root["zod"]=="3.23.8" and root["openai"]=="4.95.1" and "zod-to-json-schema" not in root
+          # Converter is transitive, not a root declaration. Preserve original root manifest structure.
+          choices=json.load(open("prior/choices.json"))
+          passing=[x for x in choices if x[0] in ("legacy-compat","latest-six-legacy") and json.load(open("prior/"+x[0]+"-probe.json"))["original_surface_passed"]]
+          assert len(passing)==2
+          cases=[("minimal-zod3","4.95.1","3.25.76","3.23.0"),*passing]
+          for label,o,z,c in cases:
+              d=pathlib.Path("cases",label);d.mkdir(parents=True)
+              m=json.loads(json.dumps(base));m["dependencies"].update({"zod":z,"openai":o})
+              assert set(m["dependencies"])==set(base["dependencies"])
+              (d/"package.json").write_text(json.dumps(m,indent=2))
+              shutil.copyfile(p/"after-yarn.lock",d/"yarn.lock")
+          pathlib.Path("evidence/choices.json").write_text(json.dumps(cases,indent=2))
+          PY
+      - name: Resolve full existing package manifest with original Yarn lock, without running installation scripts
+        run: |
+          set -euo pipefail
+          for d in cases/*; do
+            label="$(basename "$d")"
+            if (cd "$d"; timeout 420 yarn install --production --ignore-scripts --non-interactive --network-timeout 60000) > "$RUNNER_TEMP/$label-yarn.log" 2>&1; then
+              echo 0 > "evidence/$label-install-status.txt"
+              cp "$d/yarn.lock" "evidence/$label-yarn.lock"
+              set +e
+              (cd "$d"; npm ls --all --omit=dev --json) > "evidence/$label-npm.json" 2> "$RUNNER_TEMP/$label-npm.log"
+              rc=$?
+              set -e
+              echo "$rc" > "evidence/$label-npm-status.txt"
+            else
+              echo 1 > "evidence/$label-install-status.txt"
+            fi
+          done
+          python3 - <<'PY'
+          import pathlib,json
+          p=pathlib.Path("evidence")
+          def graph(file):
+              out={};problems=[]
+              def walk(x,chain=()):
+                  if x.get("invalid") or x.get("problems"):problems.append({"path":chain,"invalid":bool(x.get("invalid")),"problems":x.get("problems",[])})
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(json.load(open(file)));return out,problems
+          old,issues=graph("native/r69-zod-four/actual-npm.json");assert len(old)==2128 and not issues
+          result=[]
+          for label,o,z,c in json.load(open(p/"choices.json")):
+              row={"label":label,"root_versions":{"openai":o,"zod":z},"isolated_converter_reference":c,"install_succeeded":(p/(label+"-install-status.txt")).read_text().strip()=="0","native_application_build_verified":False}
+              if row["install_succeeded"]:
+                  g,issues=graph(p/(label+"-npm.json"))
+                  row.update(actual_graph_paths=len(g),native_npm_exit=int((p/(label+"-npm-status.txt")).read_text()),graph_problems=len(issues),added_paths=len(g.keys()-old.keys()),removed_paths=len(old.keys()-g.keys()),changed_versions=sum(old[k]!=g[k] for k in old.keys()&g.keys()),zod4_retained=any(k[-1]=="zod" and v=="4.6.6" for k,v in g.items()),actual_converter_versions=sorted({v for k,v in g.items() if k[-1]=="zod-to-json-schema" and isinstance(v,str)}))
+              result.append(row)
+          summary={"full_manifest_candidates":len(result),"install_successes":sum(x["install_succeeded"] for x in result),"strict_native_graph_candidates":sum(x.get("native_npm_exit")==0 and x.get("graph_problems")==0 and x.get("zod4_retained") for x in result),"full_application_build_verified":False,"advisory_reduction_verified":False}
+          (p/"review.json").write_text(json.dumps(result,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary));print(json.dumps(result))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve exact candidate graph and frozen lock evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r73-zod-three-native-root-only-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
