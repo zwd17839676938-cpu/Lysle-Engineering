@@ -1,0 +1,28 @@
+# R68 system acceptance ledger
+V1.8.0, inherits R1–R67. No original application business logic introduced, stable assets not replaced, no extra paid resources or weakened final acceptance. No new manual phase approval.
+## R67 terminal reconciliation
+All 16 R67 runs were re-read from actual jobs: 15 successes, one fail-closed credential gate failure, zero unfinished. Previously pending five runs succeeded.
+- 49144216147: 34-risk native preflight/package 4+38 successful steps.
+- 49144280662 / 151176155339: 34-risk joint run 95 successful executed steps, one failure-only diagnostic skip. Original joint safety and recovery gates succeeded.
+- 49144347476: 35-risk native preflight/package 4+40 successful steps.
+- 49144406220 / 151176560821, artifact 16689682623: 35-risk joint run 95 successful executed steps, one diagnostic skip. 2279 npm/Go identities, 216 remaining matches, 47 affected, no new matches, exact source-backed answers before and after independent encrypted recovery.
+- 49144734461 / 151177668838, artifact 16689886653: offline frozen native rebuild 4+35 successful steps. 63157 acquired cache files, 2128 exact native logical paths, frozen input hashes identical, network disabled for reinstall and patch replay. Original image and pre-acquired cache still required. Full system self-contained install unproven.
+- 49144502846: raw credential gate remains failed; no clearance.
+## R68 actual run checkpoint
+| Run | Status at last inspection | Scope |
+|---|---|---|
+| 49149619029 | success, 9 steps | Fresh complete npm/Go scan: 2279/2279 identities; 216 matches, 47 affected; zero additions/removals from database change. |
+| 49149636022 | running | 35-risk native offline rebuild; lock preflight completed; package restoring verified base. |
+| 49149692777 | running | Integrate network-disabled intelligence rebuild and patch into original strict full joint test. |
+| 49149725331 | success, 7 steps | Fourth ancestor review of 45 combinations, 15 blocker declarations, 656 third candidate records, 130 queries/14 registry packages, 0 independently eligible, no Cartesian proof. |
+| 49149752427 | security gate failed | 47 redacted logs acquired (13 R64, 18 R66, 16 R67); unresolved counts 5/10/20; 350 history,342 current,18 R67 range,6 R68 range, 2386 pinned references, zero unpinned; no raw values or locations exported. |
+| 49149856436 | running | Fresh complete 596-identity OS scope, eight bounded shards; plan and seven shard jobs succeeded at last inspection, one shard running, final aggregate not yet recorded. |
+| 49149970917 | running | Revised offline joint candidate with per-run distinct generated masked synthetic test credentials; removes two fixed fixture declarations from new candidate, no historical rewrite or real credential rotation claimed. |
+| 49150047530 | success, 8 steps | Fresh snapshot residual screen: 47 affected npm, 0 affected Go in measured scope; 161 comparison identities, 162 candidate version records, 45 identities with zero-match candidates. Publisher availability not proven by this job. |
+| 49150095428 | security gate failed | Source-only provenance: 350 history,342 current,6 new range unclassified; 2407 action references, 0 unpinned; raw gate remains unchanged. |
+| 49150181727 | success, 7 steps | Native publisher and lock preflight: 45 reviewed, 2 unselected, 34 exact native lock candidate records, 2 eligible, 1 exact root pin adaptation, no build/promotion yet. |
+| 49150427062 | workflow definition failure, zero jobs | New two-candidate workflow source assembly expanded four regex anchors into suffix text. |
+| 49150511466 | running | Corrected source assembly at 24afbec2337650b7ed3056bfb99802ce37a3ce0d; native lock preflight actually started. Strict 2128-path and no-new-advisory gates preserved. |
+## Remaining gates
+Accepted scope: 35 npm risk repairs plus three supporting dependencies, 3 Go, 54 OS sources/120 binaries; 216 npm/Go matches, 47 affected; last accepted OS scope 3513 matches,127 affected,280 mapped targets. 418 cumulative observed removals (127 npm/Go + 291 OS), not unique CVEs. Two newly eligible candidates not counted. Current raw source and log credential gate remains closed; no real credential revoked/rotated or secret exported. No exact binary reconstruction for LGPL: original base digests remain absent; upstream fixed sharp-libvips commit had no returned push/release/workflow_dispatch runs in connector query. Original 53 license origins, 28 extracted archives and five replayed patches retained; complete corresponding-source and relinking/distribution obligations not proven. Original five assets and four functional offline probes retained; 43 missing originals not recovered. Library title search yielded historical planning/status files, no identified missing original ZIP; not an exhaustive digest search. Prior draft release 403/GHCR migration remain unresolved; no publication, rule bypass or deletion attempted. No production device access or formal Owner trusted device verification this round. Three-core test stage evidence retained; independent complete repaired system installation, full eight centers/five memories, production isolation, autonomous evolution and Android physical device acceptance remain open. V01–V08 stage evidence 8/8; formal functional acceptance 0/78, formal end-to-end 0/8. No final unified source delivery. All current conclusions are CI/connector-derived; no independent local binary or target-device test in this turn.
+Checkpoint: 12 actual R68 runs, 4 successes, 3 failures (two deliberate security gate failures, one workflow definition failure corrected and retry started), 5 running. Twelve workflow commits, plus this separate ledger commit. No run completion predicted.
