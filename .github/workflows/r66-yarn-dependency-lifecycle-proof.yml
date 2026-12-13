@@ -1,0 +1,78 @@
+name: R66 independently verify Yarn 1.22.19 dependency prepublish lifecycle isolation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r66-yarn-dependency-lifecycle-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact accepted native tool version evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-intelligence-root-ws-evidence
+          run-id: 49124839556
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact form-data and hasown publisher review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r66-form-data-dompurify-publisher-reconcile-evidence
+          run-id: 49135873127
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify publisher Yarn bytes and use only synthetic test fixtures with network disabled
+        run: |
+          set -euo pipefail
+          for p in native prior; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence tool fixtures project
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,tarfile,io,base64
+          assert pathlib.Path("native/native-tool-versions.txt").read_text().splitlines()[-1]=="1.22.19"
+          rows=json.load(open("prior/review.json"));selected=[r for r in rows if r["identity"][1] in ("form-data","hasown")]
+          assert len(selected)==2 and all(r["verified"] and not r["changed_install_lifecycle"] and r["candidate_install_lifecycle"]==["prepublish"] for r in selected)
+          with urllib.request.urlopen("https://registry.npmjs.org/yarn/1.22.19",timeout=60) as f:m=json.load(f)
+          assert (m["name"],m["version"])==("yarn","1.22.19")
+          d=m["dist"];assert urllib.parse.urlsplit(d["tarball"]).hostname=="registry.npmjs.org"
+          with urllib.request.urlopen(d["tarball"],timeout=60) as f:
+              assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org";raw=f.read(16_000_001)
+          alg,h=d["integrity"].split("-",1);assert len(raw)<=16_000_000 and alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True) and hashlib.sha1(raw).hexdigest()==d["shasum"]
+          with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:t.extractall("tool",filter="data")
+          pathlib.Path("evidence/yarn-publisher.json").write_text(json.dumps({"version":"1.22.19","sha256":hashlib.sha256(raw).hexdigest(),"integrity":d["integrity"]},indent=2))
+          # A synthetic dependency has a failing prepublish hook, while
+          # actual installation hooks produce a marker. This does not execute
+          # any form-data or hasown candidate code or alter their manifests.
+          fixture={"name":"lysle-lifecycle-probe","version":"1.0.0","scripts":{"prepublish":"node -e \"process.exit(73)\"","postinstall":"node -e \"require('fs').writeFileSync('postinstall-probe','ran')\""}}
+          with tarfile.open("fixtures/probe.tgz","w:gz") as t:
+              data=json.dumps(fixture).encode();info=tarfile.TarInfo("package/package.json");info.size=len(data);t.addfile(info,io.BytesIO(data))
+          pathlib.Path("project/package.json").write_text(json.dumps({"name":"lysle-lifecycle-root","version":"1.0.0","private":True,"dependencies":{"lysle-lifecycle-probe":"file:../fixtures/probe.tgz"}}))
+          PY
+          export W="$PWD"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" W="$W" /bin/bash -euo pipefail -c '
+            cd "$W/project"
+            test "$(awk -F: "NR>2 {gsub(/ /,\"\",\$1); print \$1}" /proc/net/dev)" = lo
+            test "$(node "$W/tool/package/bin/yarn.js" --version)" = 1.22.19
+            node "$W/tool/package/bin/yarn.js" install --offline --production --non-interactive --cache-folder "$W/fixtures/cache"
+            test "$(cat node_modules/lysle-lifecycle-probe/postinstall-probe)" = ran
+            sha256sum yarn.lock > "$W/evidence/fixture-lock.sha256"
+            node "$W/tool/package/bin/yarn.js" install --offline --production --frozen-lockfile --non-interactive --cache-folder "$W/fixtures/cache"
+            sha256sum --strict --check "$W/evidence/fixture-lock.sha256"
+          '
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");s={"publisher_yarn_version":"1.22.19","synthetic_dependency_prepublish_not_executed":True,"postinstall_positive_control_passed":True,"frozen_lock_reinstall_passed":True,"network_disabled":True,"form_data_hasown_prepublish_unchanged":True,"actual_candidate_native_build_verified":False,"production_clearance":False}
+          (p/"summary.json").write_text(json.dumps(s,indent=2));print(json.dumps(s))
+          PY
+          (cd evidence; sha256sum *.json *.sha256 > SHA256SUMS)
+      - name: Preserve only test fixture and tool provenance verdict
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r66-yarn-dependency-lifecycle-proof-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
