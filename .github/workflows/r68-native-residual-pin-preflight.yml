@@ -1,0 +1,130 @@
+name: R68 native publisher proof and exact lock compatibility for remaining accepted 35-risk scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r68-native-residual-pin-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Receive exact r67-intelligence-form-data-dompurify-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact r68-fresh-advisory-npm-go-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact r68-residual-npm-go-screen-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-residual-npm-go-screen-evidence
+          run-id: 49150047530
+          github-token: ${{ github.token }}
+          path: risk
+      - name: Verify native exact root-pin changes separately from transitive range and publisher changes
+        run: |
+          set -euo pipefail
+          for p in native scan risk; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,collections,csv,re,hashlib,urllib.request,urllib.parse,subprocess,functools,base64,tarfile,io
+          def load(p):return json.load(open(p))
+          findings={tuple(x) for x in load("scan/findings.json")};assert len(findings)==216 and len({f[:3] for f in findings})==47
+          risk={tuple(x["identity"]):x for x in load("risk/review.json")};assert set(risk)=={f[:3] for f in findings}
+          root=load("native/package.json")
+          blocks=re.split(r"\n(?=[^\s#])",pathlib.Path("native/after-yarn.lock").read_text())
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+              return data
+          def publisher(n,v):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+              assert (m["name"],m["version"])==(n,v)
+              dist=m["dist"];raw=get(dist["tarball"],32_000_000)
+              alg,h=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True) and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              manifest=None;notices=[]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for f in t:
+                      q=pathlib.PurePosixPath(f.name);assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                      if not f.isfile() or len(q.parts)!=2:continue
+                      if q.name=="package.json":manifest=json.loads(t.extractfile(f).read())
+                      elif re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2000000:notices.append({"name":q.name,"sha256":hashlib.sha256(t.extractfile(f).read()).hexdigest()})
+              assert manifest and (manifest["name"],manifest["version"])==(n,v) and notices
+              return m,manifest,hashlib.sha256(raw).hexdigest(),notices
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          # Screen minimum stable zero-match candidate per affected identity.
+          # Cross-component or non-stable cases remain explicitly unverified.
+          def stable(v):return tuple(map(int,v.split("."))) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) else None
+          targets=[];unselected=[]
+          for k,r in sorted(risk.items()):
+              e,n,old=k
+              candidates=[x["version"] for x in r["review"] if x["zero_match"] and stable(x["version"])]
+              if e!="npm" or not stable(old) or not candidates:
+                  unselected.append({"identity":k,"reason":"no stable npm zero-match candidate in measured scope"});continue
+              new=min(candidates,key=stable)
+              targets.append((n,old,new))
+          results=[]
+          for n,old,new in targets:
+              k=("npm",n,old);assert k in risk and any(x["version"]==new and x["zero_match"] for x in risk[k]["review"]) and any(f[:3]==k for f in findings)
+              groups=[]
+              for b in blocks:
+                  lines=b.splitlines()
+                  if not lines or not lines[0].endswith(":") or not re.search(r'^  version "'+re.escape(old)+r'"$',b,re.M):continue
+                  s=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+                  if any(x.startswith(n+"@") for x in s):
+                      assert all(x.startswith(n+"@") for x in s)
+                      i=re.search(r'^  integrity (\S+)$',b,re.M);assert i
+                      groups.append({"selectors":s,"integrity":i[1]})
+              if not groups:
+                  results.append({"identity":k,"candidate":new,"eligible":False,"blocker":"no_exact_intelligence_native_lock_group"});continue
+              root_edits=[];other_root=[]
+              for field in ("dependencies","optionalDependencies","devDependencies","peerDependencies","resolutions"):
+                  for name,v in root.get(field,{}).items():
+                      if name==n:
+                          if v==old:root_edits.append({"field":field,"name":name,"old":old,"new":new})
+                          elif not valid(new,v) and valid(old,v):other_root.append({"field":field,"selector":v})
+                      elif field=="resolutions" and name.endswith("/"+n) and valid(old,v) and not valid(new,v):other_root.append({"field":field,"selector":v})
+              bad=[s for g in groups for s in g["selectors"] if not valid(new,s[len(n)+1:]) and not (s==n+"@"+old and root_edits)]
+              row={"identity":k,"candidate":new,"matches":sum(f[:3]==k for f in findings),"root_exact_pin_edits":root_edits,"incompatible_other_root_declarations":other_root,"incompatible_transitive_selectors":bad,"eligible":False}
+              try:
+                  a,am,ah,an=publisher(n,old);b,bm,bh,bn=publisher(n,new)
+                  changed=[f for f in fields if a.get(f)!=b.get(f) or am.get(f)!=bm.get(f)]
+                  disagreement=[f for f in (*fields,"scripts") if a.get(f)!=am.get(f) or b.get(f)!=bm.get(f)]
+                  scripts_a=am.get("scripts") or {};scripts_b=bm.get("scripts") or {}
+                  changes=sorted(x for x in set(scripts_a)|set(scripts_b) if scripts_a.get(x)!=scripts_b.get(x))
+                  row.update(old_publisher_sha256=ah,new_publisher_sha256=bh,old_lock_integrity_matches=all(g["integrity"]==a["dist"]["integrity"] for g in groups),changed_manifest_fields=changed,registry_manifest_disagreement=disagreement,changed_script_names=changes,changed_install_lifecycle=sorted(set(changes)&lifecycle),old_notices=an,new_notices=bn,lock_groups=groups)
+                  row["eligible"]=bool(row["old_lock_integrity_matches"] and not b.get("deprecated") and not bad and not other_root and not changed and not disagreement and not row["changed_install_lifecycle"] and not set(scripts_b)&lifecycle and bm.get("license"))
+              except Exception as e:row["blocker"]=type(e).__name__
+              results.append(row)
+          p=pathlib.Path("evidence");summary={"reviewed_candidates":len(results),"unselected_identities":len(unselected),"all_residual_identities":len(risk),"exact_intelligence_lock_candidate_records":sum("lock_groups" in r for r in results),"eligible_candidates":sum(r["eligible"] for r in results),"eligible_exact_root_pin_adaptations":sum(r["eligible"] and bool(r["root_exact_pin_edits"]) for r in results),"native_repairs_applied":0,"formal_clearance":False}
+          for n,v in [("review.json",results),("unselected.json",unselected),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve publisher provenance and exact lock compatibility evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r68-native-residual-pin-preflight-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
