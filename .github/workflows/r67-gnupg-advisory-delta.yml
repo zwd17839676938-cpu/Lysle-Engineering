@@ -1,0 +1,65 @@
+name: R67 compare actual signed candidate advisory identities without counting version changes as fixes
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r67-gnupg-advisory-delta.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact successful full OS scan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-fresh-os-full-evidence
+          run-id: 49124055695
+          github-token: ${{ github.token }}
+          path: old
+      - name: Receive exact successful signed candidate rescan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-gnupg-signed-candidate-rescan-evidence
+          run-id: 49143671289
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Receive signed candidate availability proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r66-signed-os-original-lineage-evidence
+          run-id: 49136385934
+          github-token: ${{ github.token }}
+          path: signed
+      - name: Compare exact advisory IDs across the two native source versions
+        run: |
+          set -euo pipefail
+          for p in old candidate signed; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          cmp old/original-db-sha256.txt candidate/fresh-original-db-sha256.txt
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          findings={tuple(x) for x in load("old/findings.json")}
+          assert len(findings)==3513
+          available={tuple(x["identity"]):set(x["versions"]) for x in load("signed/common-source-versions.json") if x["versions"]}
+          assert len(available)==2
+          rows=[]
+          for r in load("candidate/candidates.json"):
+              k=tuple(r["original"]);v=tuple(r["candidate"]);assert k[:2]==v[:2] and v[2] in available[k]
+              prior={a for e,n,z,a in findings if (e,n,z)==k};new=set(r["same_snapshot_matches"]);assert prior
+              rows.append({"original":k,"candidate":v,"previous_matches":len(prior),"candidate_matches":len(new),"removed_advisories":sorted(prior-new),"introduced_advisories":sorted(new-prior),"eligible_partial_risk_repair":bool(prior-new and not new-prior),"signed_available":True,"runtime_repair_applied":False})
+          assert len(rows)==2
+          summary={"signed_candidates":len(rows),"eligible_partial_risk_repairs":sum(r["eligible_partial_risk_repair"] for r in rows),"projected_removed_matches":sum(len(r["removed_advisories"]) for r in rows),"projected_introduced_matches":sum(len(r["introduced_advisories"]) for r in rows),"runtime_repairs_applied":0}
+          p=pathlib.Path("evidence");(p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary));print(json.dumps(rows))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact same-snapshot advisory difference
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r67-gnupg-advisory-delta-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
