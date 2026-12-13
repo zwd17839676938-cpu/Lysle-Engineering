@@ -1176,72 +1176,16 @@ jobs:
                   selectors=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
                   for r in prepared:
                       n,old,new=r["name"],r["old"],r["new"]
-                      if not re.search(r'^  version "'+re.escape(old)+r'"
-        run: |
-          set -euo pipefail
-          docker image inspect lysle-r58-cross/anything-llm:repair-sixteen --format '{{.Id}} {{.Os}}/{{.Architecture}}' > package/image-identity.txt
-          printf '%s\n' 'Actual frozen candidate build and native dependency graph scan. Full runtime image is not published by this job; public distribution authorization and independent joint recovery remain separate.' > package/SCOPE.txt
-          (cd package; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-      - name: Preserve small candidate build evidence and lock only
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: r68-intelligence-two-residual-candidates-evidence
-          path: package/
-          if-no-files-found: error
-          retention-days: 30
-,block,re.M):continue
+                      if not re.search(r'^  version "'+re.escape(old)+r'"$',block,re.M):continue
                       if not any(z.startswith(n+"@") for z in selectors):continue
                       assert all(z.startswith(n+"@") for z in selectors)
                       g=[x for x in r["groups"] if x["selectors"]==selectors];assert len(g)==1 and g[0]["integrity"]==r["old_integrity"]
                       key=(n,old,tuple(selectors));assert key not in seen;seen.add(key)
                       changed=[n+"@"+new if z==n+"@"+old and r["root_edits"] else z for z in selectors]
                       assert len(set(changed))==len(changed)
-                      b=re.sub(r'^  version "'+re.escape(old)+r'"
-        run: |
-          set -euo pipefail
-          docker image inspect lysle-r58-cross/anything-llm:repair-sixteen --format '{{.Id}} {{.Os}}/{{.Architecture}}' > package/image-identity.txt
-          printf '%s\n' 'Actual frozen candidate build and native dependency graph scan. Full runtime image is not published by this job; public distribution authorization and independent joint recovery remain separate.' > package/SCOPE.txt
-          (cd package; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-      - name: Preserve small candidate build evidence and lock only
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: r67-intelligence-form-data-dompurify-evidence
-          path: package/
-          if-no-files-found: error
-          retention-days: 30
-,lambda _: '  version '+json.dumps(new),block,count=1,flags=re.M)
-                      b,c=re.subn(r'^  resolved "[^"\n]+"
-        run: |
-          set -euo pipefail
-          docker image inspect lysle-r58-cross/anything-llm:repair-sixteen --format '{{.Id}} {{.Os}}/{{.Architecture}}' > package/image-identity.txt
-          printf '%s\n' 'Actual frozen candidate build and native dependency graph scan. Full runtime image is not published by this job; public distribution authorization and independent joint recovery remain separate.' > package/SCOPE.txt
-          (cd package; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-      - name: Preserve small candidate build evidence and lock only
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: r67-intelligence-form-data-dompurify-evidence
-          path: package/
-          if-no-files-found: error
-          retention-days: 30
-,lambda _: '  resolved '+json.dumps(r["new_resolved"]),b,flags=re.M);assert c==1
-                      b,c=re.subn(r'^  integrity '+re.escape(r["old_integrity"])+r'
-        run: |
-          set -euo pipefail
-          docker image inspect lysle-r58-cross/anything-llm:repair-sixteen --format '{{.Id}} {{.Os}}/{{.Architecture}}' > package/image-identity.txt
-          printf '%s\n' 'Actual frozen candidate build and native dependency graph scan. Full runtime image is not published by this job; public distribution authorization and independent joint recovery remain separate.' > package/SCOPE.txt
-          (cd package; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-      - name: Preserve small candidate build evidence and lock only
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: r67-intelligence-form-data-dompurify-evidence
-          path: package/
-          if-no-files-found: error
-          retention-days: 30
-,lambda _: '  integrity '+r["new_integrity"],b,flags=re.M);assert c==1
+                      b=re.sub(r'^  version "'+re.escape(old)+r'"$',lambda _: '  version '+json.dumps(new),block,count=1,flags=re.M)
+                      b,c=re.subn(r'^  resolved "[^"\n]+"$',lambda _: '  resolved '+json.dumps(r["new_resolved"]),b,flags=re.M);assert c==1
+                      b,c=re.subn(r'^  integrity '+re.escape(r["old_integrity"])+r'$',lambda _: '  integrity '+r["new_integrity"],b,flags=re.M);assert c==1
                       if changed!=selectors:b=", ".join(json.dumps(z) for z in changed)+":"+b[b.index("\n"):]
                       parts[i]=b
               wanted={(r["name"],r["old"],tuple(g["selectors"])) for r in prepared for g in r["groups"]}
@@ -1327,7 +1271,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: r67-intelligence-form-data-dompurify-evidence
+          name: r68-intelligence-two-residual-candidates-evidence
           path: package/
           if-no-files-found: error
           retention-days: 30
