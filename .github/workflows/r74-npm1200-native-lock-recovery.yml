@@ -243,7 +243,7 @@ jobs:
           mkdir -m 0700 "$RUNNER_TEMP/r72-npm-cache" "$RUNNER_TEMP/r72-npm-home"
           # Only expose bounded npm error identifiers; never publish raw logs or configuration.
           diagnose() {
-            python3 -c 'import re,sys,pathlib,json; p=pathlib.Path(sys.argv[1]); print(json.dumps({"stage":sys.argv[2],"npm_error_codes":sorted(set(re.findall(r"(?im)^npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{1,39})\\s*$",p.read_text(errors="replace"))))}))' "$1" "$2" | tee -a evidence/acquisition-diagnostics.jsonl
+            python3 -c 'import re,sys,pathlib,json; p=pathlib.Path(sys.argv[1]); print(json.dumps({"stage":sys.argv[2],"npm_error_codes":sorted(set(re.findall(r"(?im)^npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{1,39})\s*$",p.read_text(errors="replace"))))}))' "$1" "$2" | tee -a evidence/acquisition-diagnostics.jsonl
           }
           if (cd "$root"; npm ci --cache "$RUNNER_TEMP/r72-npm-cache" --no-audit --no-fund) > "$RUNNER_TEMP/r72-acquisition.log" 2>&1; then
             echo original-lock > evidence/lock-recovery-mode.txt
@@ -265,10 +265,17 @@ jobs:
           fi
           cmp "$root/package.json" evidence/original-candidate-package.json
           sha256sum "$root/package.json" "$root/package-lock.json" > evidence/frozen-inputs.sha256
-          if ! sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r72-npm-home" CI=true LANG=C.UTF-8 npm_config_cache="$RUNNER_TEMP/r72-npm-cache" bash -c 'set -euo pipefail; cd "$1"; npm ci --offline --no-audit --no-fund; npm run build; npm ls --all --json' _ "$root" > "$RUNNER_TEMP/r72-native-build.log" 2>&1; then
-            diagnose "$RUNNER_TEMP/r72-native-build.log" native-offline-build
-            exit 1
-          fi
+          # Clean the acquisition installation; separate the three native stages.
+          rm -rf -- "$root/node_modules"
+          for stage in install build graph; do
+            log="$RUNNER_TEMP/r74-offline-$stage.log"
+            if ! sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r72-npm-home" CI=true LANG=C.UTF-8 npm_config_cache="$RUNNER_TEMP/r72-npm-cache" bash -c 'set -euo pipefail; cd "$1"; case "$2" in install) npm ci --offline --no-audit --no-fund;; build) npm run build;; graph) npm ls --all --json;; *) exit 2;; esac' _ "$root" "$stage" > "$log" 2>&1; then
+              diagnose "$log" "native-offline-$stage"
+              python3 -c 'import json,pathlib,sys; s=pathlib.Path(sys.argv[1]).read_text(errors="replace").lower(); terms={"cache_miss":"enotcached","lock_mismatch":"in sync","network_error":"enotfound","dependency_invalid":"elsp problems","engine_mismatch":"ebadengine","missing_module":"cannot find module","permission_error":"eacces","disk_full":"enospc"}; print(json.dumps({k:v in s for k,v in terms.items()}))' "$log" | tee evidence/offline-failure-class.json
+              exit 1
+            fi
+            printf '%s\n' "$stage" >> evidence/offline-passed-stages.txt
+          done
           sha256sum --strict --check evidence/frozen-inputs.sha256
           (cd "$root"; npm ls --all --json) > evidence/actual-native-npm.json
           (cd "$root"; sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" node packages/node_modules/node-red/red.js --help) > evidence/component-help.txt
