@@ -78,13 +78,15 @@ jobs:
           def stable(v):return tuple(map(int,v.split("."))) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) else None
           # Review every retained same-major stable zero-match candidate, not merely the
           # smallest zero-match version across majors. Record actual logical incoming edges.
-          native_graph=load("native/actual-npm.json");parents=collections.defaultdict(list);path_count=0
+          native_graph=load("native/actual-npm.json");parents=collections.defaultdict(list);path_count=0;versionless=[]
           def walk(x,chain=(),name=None):
               global path_count
               assert not x.get("problems")
               for n,c in (x.get("dependencies") or {}).items():
                   path_count+=1
-                  parents[(n,c["version"])].append({"path":chain+(n,),"parent_name":name,"parent_version":x.get("version")})
+                  version=c.get("version")
+                  if version is None:versionless.append({"path":chain+(n,),"optional_or_unresolved_record":True})
+                  else:parents[(n,version)].append({"path":chain+(n,),"parent_name":name,"parent_version":x.get("version")})
                   walk(c,chain+(n,),n)
           walk(native_graph);assert path_count==2128
           @functools.lru_cache(maxsize=None)
@@ -148,8 +150,8 @@ jobs:
                   row["eligible"]=bool(row["old_lock_integrity_matches"] and not b.get("deprecated") and not bad and not other_root and not changed and not disagreement and not row["changed_install_lifecycle"] and not set(scripts_b)&lifecycle and bm.get("license") and row["incoming_compatible"])
               except Exception as e:row["blocker"]=type(e).__name__
               results.append(row)
-          p=pathlib.Path("evidence");summary={"reviewed_candidates":len(results),"distinct_reviewed_identities":len({tuple(r["identity"]) for r in results}),"same_major_only":True,"actual_logical_paths":path_count,"all_physical_peer_edges_proven":False,"unselected_identities":len(unselected),"all_residual_identities":len(risk),"exact_intelligence_lock_candidate_records":sum("lock_groups" in r for r in results),"eligible_candidates":sum(r["eligible"] for r in results),"eligible_exact_root_pin_adaptations":sum(r["eligible"] and bool(r["root_exact_pin_edits"]) for r in results),"native_repairs_applied":0,"formal_clearance":False}
-          for n,v in [("review.json",results),("unselected.json",unselected),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          p=pathlib.Path("evidence");summary={"reviewed_candidates":len(results),"distinct_reviewed_identities":len({tuple(r["identity"]) for r in results}),"same_major_only":True,"actual_logical_paths":path_count,"versionless_graph_records":len(versionless),"all_physical_peer_edges_proven":False,"unselected_identities":len(unselected),"all_residual_identities":len(risk),"exact_intelligence_lock_candidate_records":sum("lock_groups" in r for r in results),"eligible_candidates":sum(r["eligible"] for r in results),"eligible_exact_root_pin_adaptations":sum(r["eligible"] and bool(r["root_exact_pin_edits"]) for r in results),"native_repairs_applied":0,"formal_clearance":False}
+          for n,v in [("review.json",results),("unselected.json",unselected),("versionless-graph-records.json",versionless),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
           print(json.dumps(summary))
           PY
           (cd evidence; sha256sum *.json > SHA256SUMS)
