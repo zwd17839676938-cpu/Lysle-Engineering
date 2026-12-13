@@ -1,0 +1,60 @@
+name: R70 diagnose exact Renovate offline graph difference from failed joint run
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r70-renovate-offline-difference.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact successful native graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: expected
+      - name: Receive exact failed joint evidence without promoting it
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r69-three-npm-offline-joint-evidence
+          run-id: 49154279577
+          github-token: ${{ github.token }}
+          path: failed
+      - name: Compare exact native paths, retain all differences
+        run: |
+          set -euo pipefail
+          (cd expected; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence")
+          files=list(pathlib.Path("failed").rglob("r55-renovate/actual-native-npm.json"))
+          assert len(files)==1
+          def graph(file):
+              rows={}
+              def walk(x,chain=()):
+                  assert not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);rows[k]=c.get("version");walk(c,k)
+              walk(json.load(open(file)));return rows
+          a=graph("expected/after-native-npm.json");b=graph(files[0])
+          assert len(a)==1208 and a!=b
+          rows=[{"path":k,"expected":a.get(k),"actual":b.get(k),"expected_present":k in a,"actual_present":k in b} for k in sorted(a.keys()|b.keys()) if (k in a)!=(k in b) or a.get(k)!=b.get(k)]
+          summary={"expected_paths":len(a),"actual_paths":len(b),"differing_paths":len(rows),"missing_paths":len(a.keys()-b.keys()),"added_paths":len(b.keys()-a.keys()),"changed_versions":sum(k in a and k in b and a[k]!=b[k] for k in a.keys()|b.keys()),"actual_graph_sha256":hashlib.sha256(files[0].read_bytes()).hexdigest(),"offline_joint_passed":False}
+          (p/"diff.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary));print(json.dumps(rows))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Retain exact diagnostic evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r70-renovate-offline-difference-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
