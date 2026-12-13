@@ -1,0 +1,155 @@
+name: R68 fresh public advisory rescan of accepted 35-repair scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r68-fresh-npm-go-35.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        domain: [npm-go]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DOMAIN: ${{ matrix.domain }}
+    steps:
+      - name: Receive exact verified scanner from original snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: original-db
+      - name: Receive exact latest successful joint npm Go scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-thirty-five-npm-fifty-four-os-joint-evidence
+          run-id: 49144406220
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Receive exact complete measured OS identity and advisory scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-fifty-four-full-evidence
+          run-id: 49037109287
+          github-token: ${{ github.token }}
+          path: os
+      - name: Build exact measured scanner inputs and previous advisory tuple sets
+        run: |
+          set -euo pipefail
+          (cd original-db; sha256sum --strict --check SHA256SUMS)
+          (cd os; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence inputs
+          cp original-db/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          sha256sum osv-scanner > evidence/scanner.sha256
+          ./osv-scanner --version > evidence/scanner-version.txt
+          python3 - <<'PY'
+          import json,os,pathlib,urllib.parse
+          p=pathlib.Path("evidence");domain=os.environ["DOMAIN"]
+          def one(root,name):
+              paths=list(pathlib.Path(root).rglob(name));assert len(paths)==1,(root,name,len(paths));return paths[0]
+          if domain=="npm-go":
+              d=one("joint","combined-identity-input.json").parent
+              scopes=json.load(open(d/"combined-identity-input.json"))
+              expected={tuple(k) for rows in scopes.values() for k in rows}
+              old={(*k,a) for k,a in json.load(open(d/"remaining-matches.json"))}
+              assert len(expected)==2279 and len(old)==216
+              assert {e for e,n,v in expected}=={"npm","Go"}
+              data={"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(expected)]}]}
+              pathlib.Path("inputs/identities.json").write_text(json.dumps(data))
+          else:
+              assert domain=="os"
+              expected={tuple(k) for k in json.load(open("os/seen.json"))}
+              old={tuple(k) for k in json.load(open("os/findings.json"))}
+              assert len(expected)==596 and len(old)==3513
+              def purl(e,n,v):
+                  n=urllib.parse.quote(n,safe="");v=urllib.parse.quote(v,safe="")
+                  if e=="Wolfi":return "pkg:apk/wolfi/"+n+"@"+v
+                  assert e.startswith("Ubuntu:") and e.endswith(":LTS")
+                  return "pkg:deb/ubuntu/"+n+"@"+v+"?distro=ubuntu-"+e.split(":")[1]
+              data={"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[{"type":"library","name":n,"version":v,"purl":purl(e,n,v),"bom-ref":purl(e,n,v)} for e,n,v in sorted(expected)]}
+              pathlib.Path("inputs/sbom.cdx.json").write_text(json.dumps(data))
+          assert {f[:3] for f in old}<=expected
+          (p/"expected.json").write_text(json.dumps(sorted(expected)))
+          (p/"prior-findings.json").write_text(json.dumps(sorted(old)))
+          PY
+      - name: Retrieve complete fresh public databases without transmitting measured inventory
+        run: |
+          set -euo pipefail
+          mkdir -p transport evidence/db/osv-scalibr
+          date -u +%FT%TZ > evidence/retrieval-started-utc.txt
+          if test "$DOMAIN" = npm-go; then ecosystems=(npm Go); else ecosystems=(Ubuntu Wolfi); fi
+          for eco in "${ecosystems[@]}"; do
+            curl -fsSL --retry 2 --max-time 600 "https://osv-vulnerabilities.storage.googleapis.com/$eco/all.zip" -o "transport/$eco.zip"
+            unzip -tq "transport/$eco.zip"
+            sha256sum "transport/$eco.zip" >> evidence/fresh-original-archive-sha256.txt
+          done
+          date -u +%FT%TZ > evidence/retrieval-finished-utc.txt
+          python3 - <<'PY'
+          import collections,json,pathlib,hashlib,zipfile
+          p=pathlib.Path("evidence");names=collections.defaultdict(set)
+          for eco,n,v in json.load(open(p/"expected.json")):names[eco.split(":")[0]].add(n)
+          def norm(s):
+              for prefix in ("https://","http://","git://"):
+                  if s.startswith(prefix):s=s[len(prefix):]
+              return s.removesuffix(".git")
+          proof=[]
+          for eco,wanted in sorted(names.items()):
+              target=p/"db/osv-scalibr"/eco/"all.zip";target.parent.mkdir(parents=True)
+              entries=[];count=0;repos={norm(n) for n in wanted}
+              with zipfile.ZipFile("transport/"+eco+".zip") as src,zipfile.ZipFile(target,"w",compression=zipfile.ZIP_DEFLATED) as dst:
+                  for e in src.infolist():
+                      if e.is_dir() or not e.filename.endswith(".json"):continue
+                      data=src.read(e);v=json.loads(data);count+=1
+                      keep=any(a.get("package",{}).get("name") in wanted or any(norm(r.get("repo","")) in repos for r in a.get("ranges",[])) for a in v.get("affected",[]))
+                      if keep:
+                          dst.writestr(e.filename,data);entries.append({"file":e.filename,"sha256":hashlib.sha256(data).hexdigest()})
+              assert count>0 and entries
+              assert len({x["file"] for x in entries})==len(entries)
+              with zipfile.ZipFile(target) as dst:assert dst.testzip() is None and len(dst.namelist())==len(entries)
+              (p/(eco+"-retained-record-digests.json")).write_text(json.dumps(entries,indent=2))
+              proof.append({"ecosystem":eco,"original_records_examined":count,"retained_full_original_records":len(entries),"exact_input_names":len(wanted),"derived_archive_sha256":hashlib.sha256(target.read_bytes()).hexdigest()})
+          (p/"database-filter-proof.json").write_text(json.dumps(proof,indent=2));print(json.dumps(proof))
+          PY
+      - name: Native offline scan of every identity and compare same measured scope to previous database
+        run: |
+          set -euo pipefail
+          if test "$DOMAIN" = npm-go; then input="osv-scanner:$PWD/inputs/identities.json"; else input="$PWD/inputs/sbom.cdx.json"; fi
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/evidence/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "$input" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > evidence/osv-exit.txt
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei "could not load db|Error during extraction|failed to load" evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib,os
+          p=pathlib.Path("evidence")
+          expected={tuple(k) for k in json.load(open(p/"expected.json"))}
+          old={tuple(k) for k in json.load(open(p/"prior-findings.json"))}
+          seen=set();new=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected,(len(seen),len(expected),len(expected-seen),len(seen-expected))
+          summary={"domain":os.environ["DOMAIN"],"input_identities":len(expected),"scanned_identities":len(seen),"prior_snapshot_matches":len(old),"fresh_snapshot_matches":len(new),"new_database_match_records":len(new-old),"removed_database_match_records":len(old-new),"fresh_affected_identities":len({f[:3] for f in new}),"same_package_identity_scope":True,"fresh_public_database":True,"runtime_repairs_applied":0,"full_system_clearance":False}
+          for n,d in [("summary.json",summary),("findings.json",sorted(new)),("new-database-matches.json",sorted(new-old)),("removed-database-matches.json",sorted(old-new))]:
+              (p/n).write_text(json.dumps(d,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Retain exact derived public database and measured scan evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r68-fresh-advisory-${{ matrix.domain }}-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
