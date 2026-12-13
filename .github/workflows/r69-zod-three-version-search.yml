@@ -1,0 +1,99 @@
+name: R69 scan published later stable Zod 3 versions satisfying actual incoming constraints
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r69-zod-three-version-search.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact R68 fresh accepted scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive exact R69 physical incoming dependency proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r69-zod-physical-peer-preflight-evidence
+          run-id: 49153863845
+          github-token: ${{ github.token }}
+          path: peer
+      - name: Receive original pinned scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Enumerate actual stable publisher versions preserving Zod 3 constraints
+        run: |
+          set -euo pipefail
+          for p in fresh peer scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          cp scanner/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,subprocess,re
+          p=pathlib.Path("evidence")
+          assert json.load(open("peer/summary.json"))["metadata_or_resolution_gaps"]==0
+          row=next(x for x in json.load(open("peer/review.json")) if x["identity"]==["npm","zod","3.23.8"])
+          selectors={e["selector"] for edges in row["incoming"].values() for e in edges if not (e["parent_path"] in ("",".") and e["field"]=="dependencies" and e["selector"]=="3.23.8")}
+          assert selectors and "^3.23.8" in selectors and "^3.23.3" in selectors
+          req=urllib.request.Request("https://registry.npmjs.org/zod",headers={"Accept":"application/vnd.npm.install-v1+json","User-Agent":"Lysle-private-provenance-review"})
+          with urllib.request.urlopen(req,timeout=60) as f:
+              assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+              raw=f.read(64_000_001);assert len(raw)<=64_000_000
+          meta=json.loads(raw);assert meta["name"]=="zod"
+          def ver(v):return tuple(map(int,v.split("."))) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) else None
+          later=[v for v,x in meta["versions"].items() if ver(v) and ver(v)[0]==3 and ver(v)>ver("3.23.8") and not x.get("deprecated")]
+          args=json.dumps({"versions":later,"selectors":sorted(selectors)})
+          eligible=json.loads(subprocess.check_output(["node","-e","const s=require(process.env.SEMVER_MODULE),x=JSON.parse(process.argv[1]);console.log(JSON.stringify(x.versions.filter(v=>x.selectors.every(r=>s.validRange(r)&&s.satisfies(v,r)))))",args],text=True))
+          assert len(eligible)<=1000 and set(eligible)<=set(later)
+          versions=sorted(set(eligible)|{"3.23.8"},key=ver)
+          (p/"plan.json").write_text(json.dumps({"registry_sha256":hashlib.sha256(raw).hexdigest(),"later_stable_versions":len(later),"compatible_versions":eligible,"incoming_selectors":sorted(selectors),"root_pin_adaptation_required":True},indent=2))
+          (p/"input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":"npm","name":"zod","version":v}} for v in versions]}]}))
+          print(json.dumps({"later_stable_zod3_versions":len(later),"incoming_compatible_versions":len(eligible)}))
+          PY
+      - name: Scan actual candidate versions against exact fresh retained database offline
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/input.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei "could not load db|Error during extraction|failed to load" evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");plan=json.load(open(p/"plan.json"))
+          expected=set(plan["compatible_versions"])|{"3.23.8"};actual={}
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];assert q["ecosystem"]=="npm" and q["name"]=="zod"
+                  actual[q["version"]]={a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn")}
+          assert set(actual)==expected
+          old={a for e,n,v,a in json.load(open("fresh/findings.json")) if (e,n,v)==("npm","zod","3.23.8")}
+          assert old and old==actual["3.23.8"]
+          rows=[{"version":v,"matches":len(actual[v]),"removed":len(old-actual[v]),"introduced":len(actual[v]-old),"zero_match":not actual[v],"native_build_verified":False} for v in plan["compatible_versions"]]
+          summary={"published_later_stable_zod3_versions":plan["later_stable_versions"],"incoming_compatible_versions":len(rows),"scanned_identities":len(actual),"baseline_matches":len(old),"zero_match_candidates":sum(r["zero_match"] for r in rows),"partial_nonintroducing_candidates":sum(r["removed"]>0 and r["introduced"]==0 for r in rows),"native_repairs_applied":0,"full_system_clearance":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          print(json.dumps({"best_candidates":[x for x in rows if x["zero_match"] or (x["removed"] and not x["introduced"])]}))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Retain same-major candidate evidence without forcing upgrades
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r69-zod-three-version-search-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
