@@ -1,0 +1,122 @@
+name: R68 revalidate all residual npm and Go candidate identities against fresh retained advisory database
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r68-residual-npm-go-screen.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact R68 fresh accepted scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive original measured candidate inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-residual-risk-inventory-evidence
+          run-id: 49018503113
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive original pinned native scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Construct candidate scope from prior proven candidate identities and actual fixed events
+        run: |
+          set -euo pipefail
+          for p in fresh prior scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          cp scanner/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,collections,pathlib,zipfile,functools,subprocess
+          p=pathlib.Path("evidence")
+          findings={tuple(x) for x in json.load(open("fresh/findings.json"))}
+          actual={x[:3] for x in findings}
+          assert len(findings)==216 and len(actual)==47
+          by_identity=collections.defaultdict(set)
+          for e,n,v,a in findings:by_identity[e,n,v].add(a)
+          prior={tuple(x["identity"]):x for x in json.load(open("prior/remaining-npm-go.json"))}
+          @functools.lru_cache(maxsize=None)
+          def later(old,new):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.valid(process.argv[1])&&s.valid(process.argv[2])&&s.gt(process.argv[2],process.argv[1])?0:1)",old,new],capture_output=True).returncode==0
+          indexed={}
+          for e in ("npm","Go"):
+              with zipfile.ZipFile("fresh/db/osv-scalibr/"+e+"/all.zip") as z:
+                  for f in z.namelist():
+                      a=json.loads(z.read(f))
+                      indexed[(e,a["id"])]=a
+          rows=[]
+          for k,advisories in sorted(by_identity.items()):
+              e,n,v=k
+              old=set(prior.get(k,{}).get("screened_zero_match_versions",[]))
+              fixed=set()
+              for id in advisories:
+                  a=indexed.get((e,id))
+                  assert a is not None
+                  for x in a.get("affected",[]):
+                      if x.get("package",{}).get("name")!=n:continue
+                      for r in x.get("ranges",[]):
+                          for event in r.get("events",[]):
+                              if isinstance(event.get("fixed"),str):fixed.add(event["fixed"])
+              candidates=sorted(c for c in old|fixed if isinstance(c,str) and later(v,c))
+              rows.append({"identity":k,"baseline_matches":len(advisories),"prior_candidates":sorted(old),"fresh_fixed_events":sorted(fixed),"tested_later_versions":candidates})
+          expected=actual|{(r["identity"][0],r["identity"][1],v) for r in rows for v in r["tested_later_versions"]}
+          assert len(expected)<=10000
+          (p/"plan.json").write_text(json.dumps(rows,indent=2))
+          (p/"expected.json").write_text(json.dumps(sorted(expected)))
+          (p/"identities.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(expected)]}]}))
+          print(json.dumps({"measured_affected_identities":len(actual),"comparison_identities":len(expected),"candidate_version_records":sum(len(r["tested_later_versions"]) for r in rows)}))
+          PY
+      - name: Scan native candidate identities without transmitting inventory
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/identities.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei "could not load db|Error during extraction|failed to load" evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence")
+          expected={tuple(k) for k in json.load(open(p/"expected.json"))}
+          baseline={tuple(x) for x in json.load(open("fresh/findings.json"))}
+          actual=collections.defaultdict(set)
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"])
+                  actual[k].update(a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn"))
+          assert set(actual)==expected
+          rows=json.load(open(p/"plan.json"))
+          for r in rows:
+              k=tuple(r["identity"]);old={a for e,n,v,a in baseline if (e,n,v)==k}
+              assert actual[k]==old
+              r["review"]=[{"version":v,"remaining_matches":len(actual[(k[0],k[1],v)]),"removed_matches":len(old-actual[(k[0],k[1],v)]),"introduced_matches":len(actual[(k[0],k[1],v)]-old),"zero_match":not actual[(k[0],k[1],v)]} for v in r["tested_later_versions"]]
+              r["native_compatibility_verified"]=False
+          summary={"measured_remaining_identities":len(rows),"remaining_matches":216,"comparison_identities":len(expected),"npm_affected":sum(r["identity"][0]=="npm" for r in rows),"go_affected":sum(r["identity"][0]=="Go" for r in rows),"identities_with_zero_match_candidates":sum(any(x["zero_match"] for x in r["review"]) for r in rows),"identities_with_partial_nonintroducing_candidates":sum(any(x["removed_matches"] and not x["introduced_matches"] for x in r["review"]) for r in rows),"runtime_repairs_applied":0,"publisher_availability_verified":False,"full_system_clearance":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve candidate evidence without promoting unbuilt versions
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r68-residual-npm-go-screen-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
