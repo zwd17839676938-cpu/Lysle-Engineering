@@ -1,0 +1,99 @@
+name: R64 resolve 30 USN records using documented upstream CVE linkage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r64-ubuntu-usn-upstream.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact r63-ubuntu-authoritative-mapping-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-ubuntu-authoritative-mapping-evidence
+          run-id: 49120954621
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact r62-os-fifty-four-full-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-fifty-four-full-evidence
+          run-id: 49037109287
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive original fixed database shards
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: r58-fresh-os-input-*
+          run-id: 49020359167
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Resolve only authoritative advisory aliases and verify the exact same public tracker commit
+        run: |
+          set -euo pipefail
+          for p in prior scan inputs/*; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          for p in inputs/*; do cmp "$p/original-db-sha256.txt" scan/original-db-sha256.txt; done
+          mkdir evidence tracker
+          git -C tracker init -q
+          git -C tracker remote add origin https://git.launchpad.net/ubuntu-cve-tracker
+          rev="$(cat prior/tracker-commit.txt)"
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
+          git -C tracker -c protocol.file.allow=never fetch --depth=1 origin "$rev"
+          git -C tracker checkout --detach "$rev"
+          test "$(git -C tracker rev-parse HEAD)" = "$rev"
+          cp prior/tracker-commit.txt evidence/
+          python3 - <<'PY'
+          import json,pathlib,zipfile,hashlib,collections,re,subprocess
+          def load(p):return json.load(open(p))
+          rows=load("prior/review.json")
+          wanted=[r for r in rows if r["status"]=="unmapped_advisory_identifier"];assert len(wanted)==30
+          findings={tuple(x) for x in load("scan/findings.json")}
+          assert all((*r["identity"],r["advisory"]) in findings for r in wanted)
+          def bucket(n):return int(hashlib.sha256(n.encode()).hexdigest()[:8],16)%8
+          records={}
+          for i in sorted({bucket(x["identity"][1]) for x in wanted}):
+              d=pathlib.Path("inputs","r58-fresh-os-input-"+str(i))
+              needed={x["advisory"] for x in wanted if bucket(x["identity"][1])==i}
+              manifest={r["file"]:r["sha256"] for r in load(d/"Ubuntu-retained-record-digests.json")}
+              with zipfile.ZipFile(d/"db/osv-scalibr/Ubuntu/all.zip") as z:
+                  assert set(z.namelist())==set(manifest)
+                  for name in z.namelist():
+                      raw=z.read(name);assert hashlib.sha256(raw).hexdigest()==manifest[name]
+                      r=json.loads(raw)
+                      if r.get("id") in needed:
+                          if r["id"] in records:assert records[r["id"]]==r
+                          records[r["id"]]=r
+          assert {x["advisory"] for x in wanted}<=set(records)
+          root=pathlib.Path("tracker");releases={"Ubuntu:22.04:LTS":"jammy","Ubuntu:24.04:LTS":"noble","Ubuntu:26.04:LTS":"resolute"}
+          result=[]
+          for x in wanted:
+              e,n,v=x["identity"];a=x["advisory"];rec=records[a]
+              assert re.fullmatch(r"USN-[0-9]+-[0-9]+",a)
+              aliases=sorted({y.removeprefix("UBUNTU-") for y in rec.get("upstream",[]) if re.fullmatch(r"(?:UBUNTU-)?CVE-[0-9]{4}-[0-9]{4,}",y)})
+              row={"identity":[e,n,v],"advisory":a,"upstream_cve_ids":aliases,"exact_alias_statuses":[],"suppressed":False,"repair_applied":False}
+              for c in aliases:
+                  paths=[root/area/c for area in ("active","retired","ignored") if (root/area/c).is_file() and not (root/area/c).is_symlink()]
+                  if len(paths)!=1:continue
+                  f=paths[0];raw=f.read_bytes();lines=re.findall(r"^"+re.escape(releases[e]+"_"+n)+r":\s*(.*?)\s*$",raw.decode("utf-8"),re.M)
+                  if len(lines)!=1:continue
+                  row["exact_alias_statuses"].append({"cve":c,"value":lines[0],"tracker_path":str(f.relative_to(root)),"sha256":hashlib.sha256(raw).hexdigest()})
+              row["all_upstream_cves_exactly_mapped"]=bool(aliases) and len(aliases)==len(row["exact_alias_statuses"])
+              result.append(row)
+          p=pathlib.Path("evidence")
+          summary={"reviewed_matches":len(result),"with_upstream_cve_ids":sum(bool(r["upstream_cve_ids"]) for r in result),"all_upstream_cves_exactly_mapped":sum(r["all_upstream_cves_exactly_mapped"] for r in result),"exact_cve_source_status_records":sum(len(r["exact_alias_statuses"]) for r in result),"suppressed_matches":0,"runtime_repairs_applied":0}
+          for n,v in [("review.json",result),("summary.json",summary)]: (p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve exact alias mapping evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-ubuntu-usn-upstream-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
