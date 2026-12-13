@@ -1,0 +1,112 @@
+name: R63 remaining 127 OS source identities after all 54 accepted repairs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r63-os-residual-54-sources.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact successful fresh full measured OS scan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-fifty-four-full-evidence
+          run-id: 49037109287
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive all eight exact fresh public database record shards
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: r58-fresh-os-input-*
+          run-id: 49020359167
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Receive prior complete residual OS lineage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-residual-risk-inventory-evidence
+          run-id: 49018503113
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Review every fresh matched advisory exact distro source and later fixed version
+        run: |
+          set -euo pipefail
+          for p in fresh prior inputs/*; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          for p in inputs/*; do cmp "$p/original-db-sha256.txt" fresh/original-db-sha256.txt; done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,zipfile,collections,subprocess,functools,hashlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open("fresh/seen.json"))};findings={tuple(k) for k in json.load(open("fresh/findings.json"))}
+          assert len(expected)==596 and len(findings)==3513 and len({f[:3] for f in findings})==127 and {f[:3] for f in findings}<=expected
+          mapping=json.load(open("fresh/mapping.json"));assert len(mapping)==597
+          prior_by_current=collections.defaultdict(set)
+          for m in mapping:prior_by_current[tuple(m["current"])].add(tuple(m["previous"]))
+          assert set(prior_by_current)==expected
+          old={tuple(x["identity"]):x for x in json.load(open("prior/remaining-os.json"))};assert len(old)==130
+          by=collections.defaultdict(set)
+          for f in findings:by[f[:3]].add(f[3])
+          def bucket(e,n):return 0 if e=="Wolfi" else int(hashlib.sha256(n.encode()).hexdigest()[:8],16)%8
+          records={}
+          for i in range(8):
+              d=pathlib.Path("inputs","r58-fresh-os-input-"+str(i))
+              ids={tuple(k) for k in json.load(open(d/"expected.json"))}
+              current={k for k in expected if bucket(k[0],k[1])==i}
+              assert {(e,n) for e,n,v in ids}=={(e,n) for e,n,v in current}
+              assert ids=={v for k in current for v in prior_by_current[k]}
+              needed={(k[0].split(":")[0],a) for k in current for a in by[k]}
+              for zpath in sorted((d/"db/osv-scalibr").glob("*/all.zip")):
+                  eco=zpath.parent.name;manifest={r["file"]:r["sha256"] for r in json.load(open(d/(eco+"-retained-record-digests.json")))}
+                  with zipfile.ZipFile(zpath) as z:
+                      assert set(z.namelist())==set(manifest)
+                      for name in z.namelist():
+                          raw=z.read(name);assert hashlib.sha256(raw).hexdigest()==manifest[name]
+                          rec=json.loads(raw);key=(eco,rec.get("id"))
+                          if key not in needed:continue
+                          if key in records:assert records[key]==rec
+                          records[key]=rec
+          assert {(k[0].split(":")[0],a) for k,advisories in by.items() for a in advisories}<=set(records)
+          @functools.lru_cache(maxsize=None)
+          def greater(a,b):
+              r=subprocess.run(["dpkg","--compare-versions",a,"gt",b],capture_output=True)
+              if r.returncode not in (0,1):raise ValueError("invalid native Debian version")
+              return r.returncode==0
+          rows=[]
+          for k,advisories in sorted(by.items()):
+              if not advisories:continue
+              e,n,v=k;base=e.split(":")[0];detail=[];fixed=set()
+              for a in sorted(advisories):
+                  r=records[base,a]
+                  exact=[x for x in r.get("affected",[]) if x.get("package",{}).get("ecosystem")==e and x.get("package",{}).get("name")==n]
+                  events=sorted({ev["fixed"] for x in exact for rg in x.get("ranges",[]) if rg.get("type")=="ECOSYSTEM" for ev in rg.get("events",[]) if "fixed" in ev})
+                  later=[]
+                  if base=="Ubuntu":
+                      for z in events:
+                          try:
+                              if greater(z,v):later.append(z)
+                          except ValueError:pass
+                  fixed.update(later)
+                  detail.append({"advisory":a,"exact_distro_source_entries":len(exact),"fixed_events":events,"later_native_fixed_events":later})
+              if base!="Ubuntu":status="wolfi_exact_native_comparator_required"
+              elif any(not x["exact_distro_source_entries"] for x in detail):status="exact_distro_mapping_review_required"
+              elif all(x["later_native_fixed_events"] for x in detail):status="all_matches_have_later_fixed_event_requires_candidate_rescan"
+              elif fixed:status="partial_later_fixed_events_require_candidate_rescan"
+              else:status="no_later_fixed_event_in_fresh_database"
+              ordered=sorted(fixed,key=functools.cmp_to_key(lambda a,b:1 if greater(a,b) else -1 if greater(b,a) else 0))
+              rows.append({"identity":k,"matches":len(advisories),"prior_residual_identity":k in old,"prior_lineage":[{"identity":v,"lineage":old[v]["lineage"]} for v in sorted(prior_by_current[k]) if v in old],"status":status,"later_fixed_versions":ordered,"advisories":detail,"runtime_repair_applied":False})
+          assert len(rows)==len({f[:3] for f in findings}) and sum(r["matches"] for r in rows)==len(findings)
+          summary={"previous_residual_identities":len(old),"fresh_affected_identities":len(rows),"fresh_matches":len(findings),"status_counts":dict(collections.Counter(r["status"] for r in rows)),"identities_with_later_candidate_versions":sum(bool(r["later_fixed_versions"]) for r in rows),"runtime_repairs_applied":0,"full_system_clearance":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact fresh OS remaining fix candidates
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r63-os-residual-54-sources-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
