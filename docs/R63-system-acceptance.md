@@ -25,7 +25,7 @@ All 10 specialist runs terminal: 9 successes, 1 superseded failure (missing lega
 | 49121808681 | success | 16679078692; five remaining blocked npm identities and five screened alternate versions reviewed, 0 eligible candidates |
 | 49121863777 | failure | exact 5 ZIPs and NGINX staged as 0555 with byte equality, 2 original security images loaded; Envoy probe requires explicit R41 entrypoint |
 | 49122029761 | running at checkpoint | repeat exact original ZIP and no-network restore using R41 proven explicit Envoy entrypoint |
-| 49122065827 | running at checkpoint | repeat 43 missing original digests against live authorized Actions metadata |
+| 49122065827 | success | 16679456610; 420 live Actions artifacts checked against all 43 missing original digests, zero exact alternate matches, no original ZIP restored |
 
 ## Accepted joint scope and count conventions
 30 npm identities, 3 Go components, 54 OS source repairs, 120 binary targets. npm/Go original snapshot 343 -> 241, 102 original matches removed, 52 affected, zero introduced. OS initial snapshot 269 original matches removed by 46 repairs (6 dedup not installation fixes), then updated fixed R58 snapshot 22 more normalized matches removed by 54 repairs, zero introduced. Cumulative 393 observed match removals across these controlled comparisons, not unique vulnerabilities or one unchanged database across the entire history. Current OS 3513 matches, 127 affected. No candidate-only reductions counted. 94-step joint runtime succeeds in hosted test environment, not production.
