@@ -1,0 +1,126 @@
+name: R73 independently diagnose actual npm12 scan scope mismatch and re-scan exact identities
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r73-npm12-exact-rescan-diagnostics.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact actual R72 native candidate evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-node-red-npm12-native-candidate-evidence
+          run-id: 49175625507
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Receive exact accepted 36-risk measured scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Receive exact retained fresh advisory database
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive original pinned scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Verify actual native candidate graph and isolate the precise scanner coverage discrepancy
+        run: |
+          set -euo pipefail
+          for p in candidate accepted fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          cp scanner/osv-scanner ./osv-scanner;chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          p=pathlib.Path("evidence")
+          scope=load("candidate/combined-identity-input.json")
+          expected={tuple(k) for k in load("candidate/expected.json")}
+          assert expected=={tuple(k) for rows in scope.values() for k in rows}
+          baseline=load("accepted/combined-identity-input.json")
+          assert all(scope[k]==baseline[k] for k in scope if k!="Node-RED native archive")
+          graph=load("candidate/actual-native-npm.json");paths={}
+          def walk(x,chain=()):
+              assert not x.get("problems")
+              for n,c in (x.get("dependencies") or {}).items():
+                  k=chain+(n,);paths[k]=c.get("version");walk(c,k)
+          walk(graph)
+          assert any(k[-1]=="npm" and v=="12.2.3" for k,v in paths.items())
+          assert {("npm",k[-1],v) for k,v in paths.items() if isinstance(v,str)}<={tuple(x) for x in scope["Node-RED native archive"]}
+          seen=set()
+          for r in load("candidate/osv-result.json")["results"]:
+              for x in r["packages"]:
+                  q=x["package"];seen.add((q["ecosystem"],q["name"],q["version"]))
+          missing=sorted(expected-seen);unexpected=sorted(seen-expected)
+          assert missing or unexpected
+          result={"expected":len(expected),"seen":len(seen),"missing":missing,"unexpected":unexpected,"native_graph_paths":len(paths)}
+          (p/"original-coverage-difference.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          (p/"expected.json").write_text(json.dumps(sorted(expected)))
+          # Scan each identity separately in input records, grouped by ecosystem for diagnostics.
+          # No identity is excluded or substituted.
+          by=collections.defaultdict(list)
+          for e,n,v in sorted(expected):by[e].append({"package":{"ecosystem":e,"name":n,"version":v}})
+          for i,(eco,rows) in enumerate(sorted(by.items())):
+              (p/("input-"+str(i)+".json")).write_text(json.dumps({"results":[{"packages":rows}]}))
+          PY
+      - name: Independently scan every exact identity by ecosystem without network
+        run: |
+          set -euo pipefail
+          for f in evidence/input-*.json; do
+            n="$(basename "$f" .json)"
+            set +e
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/$f" > "evidence/$n-result.json" 2> "evidence/$n-stderr.txt"
+            rc=$?
+            set -e
+            test "$rc" = 0 || test "$rc" = 1
+            if grep -Ei 'could not load db|Error during extraction|failed to load' "evidence/$n-stderr.txt"; then exit 1; fi
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          expected={tuple(x) for x in json.load(open(p/"expected.json"))}
+          old={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(old)==215
+          seen=set();new=set()
+          for f in p.glob("input-*-result.json"):
+              for r in json.load(open(f))["results"]:
+                  for x in r["packages"]:
+                      q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                      for a in x.get("vulnerabilities") or []:
+                          if not a.get("withdrawn"):new.add((*k,a["id"]))
+          summary={"expected_identities":len(expected),"seen_identities":len(seen),"missing_identities":len(expected-seen),"unexpected_identities":len(seen-expected),"full_exact_coverage":seen==expected,"observed_matches":len(new),"observed_removed_matches":len(old-new),"observed_introduced_matches":len(new-old),"same_snapshot":True,"joint_runtime_passed":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          (p/"coverage-difference.json").write_text(json.dumps({"missing":sorted(expected-seen),"unexpected":sorted(seen-expected)},indent=2))
+          (p/"findings.json").write_text(json.dumps(sorted(new)))
+          PY
+      - name: Preserve all exact scan differences even on a failed acceptance gate
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload exact scanner evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r73-npm12-exact-rescan-diagnostics-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Require exact coverage and positive reduction with no introduced match
+        run: jq -e '.full_exact_coverage and .observed_removed_matches>0 and .observed_introduced_matches==0' evidence/summary.json
