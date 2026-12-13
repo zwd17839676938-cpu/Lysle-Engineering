@@ -1,0 +1,93 @@
+name: R67 verify exact original native ELF build metadata and fixed upstream toolchain reproducibility constraints
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r67-lgpl-binary-toolchain-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Receive exact R63 source tree and native package provenance
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-lgpl-fixed-source-tree-evidence
+          run-id: 49121395622
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Verify fixed source tree version declarations and retrieve upstream sources without executing them
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence upstream
+          git -C upstream init -q
+          git -C upstream remote add origin https://github.com/lovell/sharp-libvips.git
+          git -C upstream -c protocol.file.allow=never fetch --depth=1 origin 20b5e899954907a3039d6e3d4c200aaa0ec52c4c
+          test "$(git -C upstream rev-parse FETCH_HEAD)" = 20b5e899954907a3039d6e3d4c200aaa0ec52c4c
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,urllib.request,urllib.parse,tarfile,io,base64,os
+          p=pathlib.Path("evidence");rev="20b5e899954907a3039d6e3d4c200aaa0ec52c4c"
+          tree=json.load(open("prior/source-trees.json"))[rev]
+          known={x["path"]:x for x in tree["files"]}
+          def blob(name):
+              raw=subprocess.check_output(["git","-C","upstream","show",rev+":"+name])
+              assert hashlib.sha256(raw).hexdigest()==known[name]["sha256"]
+              return raw
+          versions=dict(re.findall(r"^VERSION_([A-Z0-9_]+)=([A-Za-z0-9.]+)$",blob("versions.properties").decode(),re.M));assert len(versions)==28
+          build=blob("build/posix.sh").decode()
+          def get(url,limit,hosts):
+              assert urllib.parse.urlsplit(url).scheme=="https" and urllib.parse.urlsplit(url).hostname in hosts
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=90) as f:
+                  u=urllib.parse.urlsplit(f.geturl());assert u.scheme=="https" and u.hostname in hosts
+                  raw=f.read(limit+1);assert len(raw)<=limit
+              return raw
+          public_hosts={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","download.gnome.org","registry.npmjs.org","download.gnome.org"}
+          bins=[]
+          for r in json.load(open("prior/package-source-provenance.json")):
+              n,v=r["identity"];meta=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000,public_hosts))
+              dist=meta["dist"];raw=get(dist["tarball"],128_000_000,public_hosts)
+              assert hashlib.sha256(raw).hexdigest()==r["publisher_sha256"] and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              alg,h=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True)
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for b in r["publisher_native_binary_identities"]:
+                      member=t.getmember(b["path"]);assert member.isfile() and member.size==b["bytes"]
+                      data=t.extractfile(member).read();assert hashlib.sha256(data).hexdigest()==b["sha256"]
+                      f=pathlib.Path("native-elf");f.write_bytes(data)
+                      out=subprocess.check_output(["readelf","-d",str(f)],text=True)
+                      needed=re.findall(r"\(NEEDED\).*?\[([^\]]+)\]",out)
+                      soname=re.findall(r"\(SONAME\).*?\[([^\]]+)\]",out)
+                      assert needed and soname
+                      notes=subprocess.run(["readelf","-n",str(f)],text=True,capture_output=True,check=True).stdout
+                      comments=subprocess.run(["readelf","-p",".comment",str(f)],text=True,capture_output=True,check=True).stdout
+                      versions_out=subprocess.run(["readelf","--version-info",str(f)],text=True,capture_output=True,check=True).stdout
+                      toolchains=[x.strip() for x in comments.splitlines() if re.search(r"GCC:|clang version|rustc",x,re.I)]
+                      build_ids=re.findall(r"Build ID:\s*([a-f0-9]+)",notes)
+                      abi=sorted(set(re.findall(r"\b(?:GLIBC|GLIBCXX|CXXABI|GCC)_[0-9.]+\b",versions_out)))
+                      bins.append({"identity":r["identity"],"sha256":b["sha256"],"dynamic_needed":needed,"soname":soname,"exact_publisher_binary_verified":True,"build_ids":build_ids,"embedded_compiler_strings":toolchains,"symbol_abi_versions":abi})
+                      f.unlink()
+          toolchains=[]
+          for platform in ("linux-x64","linuxmusl-x64"):
+              files=["platforms/"+platform+"/"+n for n in ("Dockerfile","Toolchain.cmake","meson.ini")]
+              raw={n:blob(n) for n in files}
+              dockerfile=raw[files[0]].decode()
+              base=re.findall(r"(?m)^FROM\s+([^\s]+)",dockerfile);assert len(base)==1
+              toolchains.append({"platform":platform,"fixed_source_files":[{"path":n,"sha256":hashlib.sha256(v).hexdigest()} for n,v in raw.items()],"declared_base_image":base[0],"base_digest_pinned_in_original":bool(re.search(r"@sha256:[a-f0-9]{64}$",base[0])),"mutable_package_update":bool(re.search(r"\b(?:yum|apk)\s+(?:update|upgrade)",dockerfile)),"mutable_rust_nightly":bool(re.search(r"nightly",dockerfile)),"unpinned_python_build_tools":bool(re.search(r"pip3? install (?:meson|ninja)",dockerfile))})
+          assert len(bins)==2 and len(toolchains)==2
+          summary={"exact_publisher_elfs_verified":len(bins),"elfs_with_compiler_metadata":sum(bool(r["embedded_compiler_strings"]) for r in bins),"elfs_with_build_id":sum(bool(r["build_ids"]) for r in bins),"fixed_toolchain_declarations_verified":len(toolchains),"original_base_digests_pinned":sum(r["base_digest_pinned_in_original"] for r in toolchains),"original_compiler_environment_recovered":False,"exact_binary_reproduction_proven":False,"distribution_clearance":False}
+          for n,v in [("elf-build-provenance.json",bins),("toolchain-declarations.json",toolchains),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary));print(json.dumps({"toolchains":toolchains,"binary_metadata":bins}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+          jq -e '.exact_publisher_elfs_verified==2 and .fixed_toolchain_declarations_verified==2' evidence/summary.json
+      - name: Preserve source provenance and linkage evidence without publishing native binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r67-lgpl-binary-toolchain-provenance-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
