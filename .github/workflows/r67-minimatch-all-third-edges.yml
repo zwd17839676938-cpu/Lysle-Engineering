@@ -1,0 +1,123 @@
+name: R67 evaluate every previously screened second-ancestor candidate with all physical third-level incoming edges
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r67-minimatch-all-third-edges.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Receive exact R64 second ancestor evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-minimatch-second-ancestor-evidence
+          run-id: 49124676123
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact Node-RED physical lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive exact Renovate physical lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - name: Screen least-change actual ancestor candidates and resolve exact higher parent constraints
+        run: |
+          set -euo pipefail
+          for p in prior node-red renovate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,functools,urllib.request,urllib.parse,hashlib
+          def load(p):return json.load(open(p))
+          rows=load("prior/review.json");assert len(rows)==45
+          oldsummary=load("prior/summary.json");assert oldsummary["unique_second_ancestor_queries"]==145 and oldsummary["distinct_previous_blocker_declarations"]==15
+          locks={k:load(k+"/after-package-lock.json")["packages"] for k in ("node-red","renovate")}
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def scopes(k):
+              if not k:return [""]
+              parts=k.split("/");out=[k]
+              for i in range(len(parts)-1,-1,-1):
+                  if parts[i]=="node_modules":out.append("/".join(parts[:i]))
+              return list(dict.fromkeys(out))
+          def resolve(lock,k,n,peer=False):
+              bases=scopes(k)
+              if peer and k:bases=bases[1:]
+              for base in bases:
+                  q=(base+"/" if base else "")+"node_modules/"+n
+                  if q in lock:return q
+              return None
+          @functools.lru_cache(maxsize=None)
+          def registry(n):
+              with urllib.request.urlopen(urllib.request.Request("https://registry.npmjs.org/"+urllib.parse.quote(n,safe=""),headers={"Accept":"application/vnd.npm.install-v1+json","User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(64_000_001);assert len(raw)<=64_000_000
+              d=json.loads(raw);assert d["name"]==n;return d["versions"],hashlib.sha256(raw).hexdigest()
+          fields=("dependencies","optionalDependencies","devDependencies","peerDependencies","peerDependenciesMeta","engines","os","cpu","bin","license")
+          def ver(v):return tuple(map(int,v.split("."))) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) else None
+          @functools.lru_cache(maxsize=None)
+          def third(comp,loc,field,child,target):
+              lock=locks[comp];s=lock[loc][field][child]
+              if not loc:return {"root_exact_pin":bool(ver(s)),"root_declaration":s,"requires_explicit_adaptation":True,"candidates":[]}
+              n=loc.split("node_modules/")[-1];old=lock[loc]["version"]
+              assert resolve(lock,loc,child,field=="peerDependencies")
+              incoming=[]
+              for k,m in lock.items():
+                  for f in ("dependencies","optionalDependencies","devDependencies","peerDependencies"):
+                      r=m.get(f,{}).get(n)
+                      if isinstance(r,str) and resolve(lock,k,n,f=="peerDependencies")==loc:incoming.append({"path":k,"field":f,"selector":r})
+              assert incoming and all(valid(old,e["selector"]) for e in incoming)
+              versions,digest=registry(n);assert old in versions
+              a=versions[old];candidates=[]
+              if a.get(field,{}).get(child)!=s:return {"metadata_disagreement":True,"name":n,"old":old,"candidates":[]}
+              for v,b in versions.items():
+                  if not ver(v) or not ver(old) or ver(v)<=ver(old) or b.get("deprecated"):continue
+                  selector=b.get(field,{}).get(child)
+                  if not isinstance(selector,str) or not valid(target,selector):continue
+                  changed=[]
+                  for f in fields:
+                      x=a.get(f);y=b.get(f)
+                      if f==field:
+                          x={k:r for k,r in (x or {}).items() if k!=child};y={k:r for k,r in (y or {}).items() if k!=child}
+                      if x!=y:changed.append(f)
+                  conflicts=[e for e in incoming if not valid(v,e["selector"])]
+                  candidates.append({"version":v,"compatible_target_range":selector,"other_manifest_changes":changed,"incoming_conflicts":conflicts,"declaration_only_eligible":not changed and not conflicts})
+              return {"name":n,"old":old,"registry_metadata_sha256":digest,"candidates":candidates}
+          result=[]
+          for r in rows:
+              edges=[]
+              for e in r["ancestor_edges"]:
+                  if not e["candidates"]:
+                      edges.append({"no_later_ancestor_candidate":True,"component":e.get("component"),"name":e.get("name"),"requires_root_source_change":e.get("root_declaration_requires_explicit_source_pin",False)});continue
+                  checked=[]
+                  for c in e["candidates"]:
+                      details=[third(e["component"],x["path"],x["field"],e["name"],c["version"]) for x in c["incoming_conflicts"]]
+                      checked.append({"candidate":c["version"],"remaining_manifest_changes":c["other_manifest_changes"],"third_level":details,"declaration_only_eligible":not c["other_manifest_changes"] and all(any(y["declaration_only_eligible"] for y in z["candidates"]) for z in details)})
+                  edges.append({"component":e["component"],"name":e["name"],"old":e["installed_version"],"candidates":checked,"declaration_only_eligible":any(c["declaration_only_eligible"] for c in checked)})
+              result.append({"name":r["name"],"old":r["old"],"candidate":r["candidate"],"all_second_ancestor_edges":edges,"all_edges_have_independent_declaration_only_candidate":bool(edges) and all(e.get("declaration_only_eligible",False) for e in edges),"native_build_verified":False})
+          summary={"reviewed_original_combinations":len(result),"previous_distinct_blocker_declarations":15,"previous_second_ancestor_queries":145,"third_ancestor_queries":third.cache_info().currsize,"third_ancestor_registry_packages":registry.cache_info().currsize,"second_ancestor_candidates_examined":sum(len(e.get("candidates",[])) for r in result for e in r["all_second_ancestor_edges"]),"combinations_with_independent_edge_candidates":sum(r["all_edges_have_independent_declaration_only_candidate"] for r in result),"all_previously_screened_second_ancestor_candidates_examined":True,"joint_cartesian_compatibility_proven":False,"native_repairs_applied":0}
+          p=pathlib.Path("evidence");(p/"review.json").write_text(json.dumps(result,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact next-ancestor candidate scope without forcing overrides
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r67-minimatch-all-third-edges-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
