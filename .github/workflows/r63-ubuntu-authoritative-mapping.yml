@@ -1,0 +1,89 @@
+name: R63 reconcile distro mapping against authoritative Ubuntu CVE Tracker
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r63-ubuntu-authoritative-mapping.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact R62 652 mapping records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-distro-provenance-review-evidence
+          run-id: 49037595321
+          github-token: ${{ github.token }}
+          path: mapping
+      - name: Receive complete accepted post-install scan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-fifty-four-full-evidence
+          run-id: 49037109287
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Obtain official public tracker read-only and preserve exact commit
+        run: |
+          set -euo pipefail
+          for p in mapping scan; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          git -c protocol.file.allow=never clone --depth=1 --single-branch --branch master https://git.launchpad.net/ubuntu-cve-tracker tracker
+          git -C tracker rev-parse HEAD > evidence/tracker-commit.txt
+          git -C tracker remote get-url origin > evidence/tracker-source.txt
+          git -C tracker status --porcelain | tee evidence/tracker-status.txt
+          test ! -s evidence/tracker-status.txt
+      - name: Compare exact CVE and source-package release status without suppressing any scan match
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib,collections,subprocess
+          p=pathlib.Path("evidence");root=pathlib.Path("tracker")
+          rows=json.load(open("mapping/review.json"));assert len(rows)==652
+          wanted=[r for r in rows if r["classification"]=="same_name_different_or_missing_distro"];assert len(wanted)==647
+          findings={tuple(x) for x in json.load(open("scan/findings.json"))};assert len(findings)==3513
+          assert all((*r["identity"],r["advisory"]) in findings for r in wanted)
+          releases={"Ubuntu:22.04:LTS":"jammy","Ubuntu:24.04:LTS":"noble","Ubuntu:26.04:LTS":"resolute"}
+          result=[]
+          for x in wanted:
+              eco,n,v=x["identity"];a=x["advisory"];assert eco in releases
+              c=re.fullmatch(r"(?:UBUNTU-)?(CVE-[0-9]{4}-[0-9]{4,})",a)
+              row={"identity":[eco,n,v],"advisory":a,"status":"unmapped_advisory_identifier","suppressed":False,"repair_applied":False}
+              if c:
+                  cve=c[1];row["cve"]=cve
+                  paths=[root/area/cve for area in ("active","retired","ignored") if (root/area/cve).is_file() and not (root/area/cve).is_symlink()]
+                  row["status"]="official_tracker_record_missing_or_ambiguous"
+                  if len(paths)==1:
+                      f=paths[0];raw=f.read_bytes();row["tracker_path"]=str(f.relative_to(root));row["tracker_sha256"]=hashlib.sha256(raw).hexdigest()
+                      body=raw.decode("utf-8",errors="strict")
+                      row["status"]="tracker_exact_release_source_line_missing"
+                      pattern=r"^"+re.escape(releases[eco]+"_"+n)+r":\s*(.*?)\s*$"
+                      lines=re.findall(pattern,body,re.M)
+                      if len(lines)==1:
+                          value=lines[0];parts=value.split(None,1);state=parts[0] if parts else ""
+                          row.update(tracker_status=state,tracker_release_source_value=value,status="exact_release_source_status_found")
+                          if state=="released" and len(parts)==2:
+                              fixed=parts[1].strip()
+                              if re.fullmatch(r"[A-Za-z0-9.+:~_-]+",fixed):
+                                  row["fixed_version"]=fixed
+                                  cmp=subprocess.run(["dpkg","--compare-versions",v,"ge",fixed],capture_output=True)
+                                  if cmp.returncode in (0,1):row["installed_at_or_above_tracker_fixed_version"]=cmp.returncode==0
+                      elif lines:row["status"]="tracker_exact_release_source_line_ambiguous"
+              result.append(row)
+          counts=collections.Counter(r["status"] for r in result);states=collections.Counter(r["tracker_status"] for r in result if "tracker_status" in r)
+          out={"reviewed_matches":len(result),"exact_tracker_status_matches":counts["exact_release_source_status_found"],"status_counts":dict(counts),"official_status_counts":dict(states),"released_at_or_above_fixed_version":sum(r.get("installed_at_or_above_tracker_fixed_version") is True for r in result),"released_below_fixed_version":sum(r.get("installed_at_or_above_tracker_fixed_version") is False for r in result),"suppressed_matches":0,"runtime_repairs_applied":0,"full_system_clearance":False}
+          for n,v in [("review.json",result),("summary.json",out)]: (p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(out))
+          assert len(result)==647
+          PY
+          (cd evidence; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve exact independent distribution tracker evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r63-ubuntu-authoritative-mapping-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
