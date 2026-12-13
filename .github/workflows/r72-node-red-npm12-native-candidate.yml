@@ -1,0 +1,207 @@
+name: R72 build least-total-change Node-RED npm12 candidate offline and scan full scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r72-node-red-npm12-native-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Receive exact root adaptation evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-minimatch-root-adaptation-evidence
+          run-id: 49160208750
+          github-token: ${{ github.token }}
+          path: root-review
+      - name: Receive actual Node-RED lock and root
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive actual Renovate lock and root
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - name: Receive exact original Node-RED workspace source and native archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-offline-runtime-package
+          run-id: 48618865312
+          github-token: ${{ github.token }}
+          path: original
+      - name: Receive exact successful eight candidate lock results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-minimatch-root-native-locks-restored-evidence
+          run-id: 49175415080
+          github-token: ${{ github.token }}
+          path: resolved
+      - name: Receive accepted 36 risk measured scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Receive exact fresh advisory snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive exact original scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Construct isolated lock resolution cases using only exact root pin changes
+        run: |
+          set -euo pipefail
+          for p in root-review node-red renovate resolved accepted fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          (cd original; sha256sum --strict --check SHA256SUMS)
+          echo 'd37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  original/native-runtime.tar.gz' | sha256sum --strict --check
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,shutil,tarfile,hashlib
+          rows=json.load(open("root-review/root-adaptation.json"));assert len(rows)==8 and len({(x["component"],x["root_child"],x["root_field"]) for x in rows})==1
+          assert all(r["component"]=="node-red" for r in rows)
+          edits=json.load(open("node-red/manifest-pin-edits.json"))
+          manifests={}
+          with tarfile.open("original/native-runtime.tar.gz") as t:
+              for m in t:
+                  q=pathlib.PurePosixPath(m.name)
+                  if not m.isfile() or q.parts[:2]!=("native","node-red") or q.name!="package.json":continue
+                  rel=pathlib.PurePosixPath(*q.parts[2:])
+                  if rel==pathlib.PurePosixPath("package.json") or str(rel).startswith("packages/node_modules/"):
+                      # Only workspace manifests explicitly in the accepted physical lock are used below.
+                      manifests[str(rel)]=t.extractfile(m).read()
+          lock=json.load(open("node-red/after-package-lock.json"));before=json.load(open("node-red/before-package-lock.json"))
+          links={x["resolved"] for x in lock["packages"].values() if x.get("link") and x.get("resolved","").startswith("packages/")}
+          wanted={"package.json"}|{x+"/package.json" for x in links}
+          assert wanted<=manifests.keys(),sorted(wanted-manifests.keys())
+          for rel in wanted:
+              raw=manifests[rel];k=str(pathlib.PurePosixPath(rel).parent);k="" if k=="." else k
+              old,new=before["packages"][k],lock["packages"][k]
+              for f in ("dependencies","devDependencies","optionalDependencies","peerDependencies"):
+                  for n,v in new.get(f,{}).items():
+                      prior=old.get(f,{}).get(n)
+                      if prior!=v:
+                          a=json.dumps(n)+": "+json.dumps(prior);b=json.dumps(n)+": "+json.dumps(v)
+                          assert raw.count(a.encode())==1,(rel,f,n);raw=raw.replace(a.encode(),b.encode(),1)
+              manifest=json.loads(raw)
+              assert all(manifest.get(f,{})==new.get(f,{}) for f in ("dependencies","devDependencies","optionalDependencies","peerDependencies")),(rel,"declarations")
+              e=next((x for x in edits if x["path"]==rel),None)
+              if e:assert hashlib.sha256(raw).hexdigest()==e["after_sha256"],rel
+              manifests[rel]=raw
+          review=json.load(open("resolved/review.json"));assert len(review)==8 and all(x["lock_resolved"] for x in review)
+          rank=lambda x:(x["added_paths"]+x["removed_paths"]+x["changed_versions"],tuple(-int(y) for y in x["target_version"].split(".")))
+          chosen=min(review,key=rank)
+          assert chosen["target_version"]=="12.2.3"
+          i=next(i for i,r in enumerate(rows) if r["target_version"]==chosen["target_version"])
+          d=pathlib.Path("native/node-red")
+          # Extract the exact known source and runtime archive, then replace only
+          # verified workspace manifests and the selected published lock.
+          import subprocess
+          subprocess.run(["tar","-xzf","original/native-runtime.tar.gz","--no-same-owner","--no-same-permissions"],check=True)
+          subprocess.run(["sha256sum","--strict","--check","evidence/native-files.sha256"],cwd="native",check=True,stdout=subprocess.DEVNULL)
+          for rel in wanted:
+              q=d/rel;q.write_bytes(manifests[rel])
+          manifest=json.loads(manifests["package.json"]);k=chosen["root_field"];n=chosen["root_child"]
+          assert manifest[k][n]==chosen["old_selector"];manifest[k][n]=chosen["target_version"]
+          (d/"package.json").write_text(json.dumps(manifest,indent=2))
+          shutil.copyfile(pathlib.Path("resolved",str(i)+"-lock.json"),d/"package-lock.json")
+          pathlib.Path("evidence/selected-root-candidate.json").write_text(json.dumps(chosen,indent=2))
+          print(json.dumps({"selected_version":chosen["target_version"],"lock_only_delta_records":rank(chosen)[0]}))
+          PY
+      - name: Acquire frozen packages and independently reinstall and build without network
+        run: |
+          set -euo pipefail
+          root="$PWD/native/node-red"
+          sha256sum "$root/package.json" "$root/package-lock.json" > evidence/frozen-inputs.sha256
+          mkdir -m 0700 "$RUNNER_TEMP/r72-npm-cache" "$RUNNER_TEMP/r72-npm-home"
+          (cd "$root"; npm ci --cache "$RUNNER_TEMP/r72-npm-cache" --no-audit --no-fund) > "$RUNNER_TEMP/r72-acquisition.log" 2>&1
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r72-npm-home" CI=true LANG=C.UTF-8 npm_config_cache="$RUNNER_TEMP/r72-npm-cache" bash -c 'set -euo pipefail; cd "$1"; npm ci --offline --no-audit --no-fund; npm run build; npm ls --all --json' _ "$root" > "$RUNNER_TEMP/r72-native-build.log" 2>&1
+          sha256sum --strict --check evidence/frozen-inputs.sha256
+          (cd "$root"; npm ls --all --json) > evidence/actual-native-npm.json
+          (cd "$root"; sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" node packages/node_modules/node-red/red.js --help) > evidence/component-help.txt
+          (cd "$root"; node node_modules/npm/bin/npm-cli.js --version) | grep -Fx 12.2.3
+      - name: Scan actual full candidate scope with identical retained database
+        run: |
+          set -euo pipefail
+          cp scanner/osv-scanner ./osv-scanner;chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(json.load(open(file)));return out
+          a=graph("node-red/after-native-npm.json");b=graph(p/"actual-native-npm.json")
+          assert len(a)==1715 and b!=a and any(k[-1]=="npm" and v=="12.2.3" for k,v in b.items())
+          ids=lambda x:{("npm",k[-1],v) for k,v in x.items() if isinstance(v,str)}
+          old,new=ids(a),ids(b)
+          scope=json.load(open("accepted/combined-identity-input.json"));key="Node-RED native archive"
+          prior={tuple(x) for x in scope[key]};assert old<=prior
+          scope[key]=[list(x) for x in sorted((prior-old)|new)]
+          total={tuple(x) for rows in scope.values() for x in rows}
+          (p/"combined-identity-input.json").write_text(json.dumps(scope,indent=2))
+          (p/"expected.json").write_text(json.dumps(sorted(total)))
+          (p/"input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(total)]}]}))
+          (p/"graph-summary.json").write_text(json.dumps({"prior_paths":len(a),"actual_paths":len(b),"removed_paths":len(a.keys()-b.keys()),"added_paths":len(b.keys()-a.keys()),"changed_versions":sum(a[k]!=b[k] for k in a.keys()&b.keys())}))
+          PY
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/input.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"expected.json"))}
+          old={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(old)==215
+          seen=set();new=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected
+          summary={"native_offline_build_passed":True,"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"joint_runtime_passed":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          (p/"findings.json").write_text(json.dumps(sorted(new)))
+          PY
+          jq -e '.introduced_matches==0 and .removed_matches>0' evidence/summary.json
+      - name: Preserve exact candidate evidence even if blocked
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r72-node-red-npm12-native-candidate-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
