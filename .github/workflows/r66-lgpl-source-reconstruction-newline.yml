@@ -1,0 +1,117 @@
+name: R66 strict source patch replay with independently proven terminal newline normalization
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r66-lgpl-source-reconstruction-newline.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Receive exact successful R65 archive and patch identities
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r65-lgpl-all-component-sources-evidence
+          run-id: 49131822273
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Reacquire only exact source bytes, safely extract and apply fixed upstream patches locally
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence sources transport
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,urllib.parse,tarfile,concurrent.futures,os,stat
+          p=pathlib.Path("evidence");rows=json.load(open("prior/sources.json"));patches=json.load(open("prior/patches.json"))
+          assert len(rows)==28 and all(x["archive_verified"] for x in rows) and len(patches)==5 and all(x["retrieved"] for x in patches)
+          allowed={"github.com","download.gnome.org","storage.googleapis.com","download.osgeo.org","gitlab.freedesktop.org","cairographics.org","gist.github.com","gist.githubusercontent.com"}
+          def fetch(url,file,limit,digest):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname in allowed and not u.username and not u.password
+              subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https","--max-time","150","--retry","1","--max-filesize",str(limit),"-o",str(file),url],check=True)
+              assert 0<file.stat().st_size<=limit
+              with file.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==digest
+          def source(row):
+              key=row["component"];assert re.fullmatch(r"[A-Z0-9_]+",key)
+              f=pathlib.Path("transport",key+".tar");dest=pathlib.Path("sources",key);dest.mkdir()
+              out={"component":key,"version":row["version"],"archive_sha256":row["archive_sha256"],"extracted":False}
+              try:
+                  fetch(row["source_url"],f,220_000_000,row["archive_sha256"])
+                  assert f.stat().st_size==row["archive_bytes"]
+                  with tarfile.open(f,mode="r:*") as t:
+                      entries=t.getmembers();assert sum(m.size for m in entries if m.isfile())<=1_500_000_000
+                      for m in entries:
+                          q=pathlib.PurePosixPath(m.name);assert q.parts and not q.is_absolute() and ".." not in q.parts and (m.isfile() or m.isdir() or m.issym() or m.islnk())
+                      t.extractall(dest,filter="data")
+                  roots=list(dest.iterdir());assert len(roots)==1 and roots[0].is_dir() and not roots[0].is_symlink()
+                  count=sum(x.is_file() and not x.is_symlink() for x in roots[0].rglob("*"))
+                  assert count>0
+                  for notice in row["license_notice_files"]:
+                      n=dest/notice["path"];assert n.is_file() and not n.is_symlink() and hashlib.sha256(n.read_bytes()).hexdigest()==notice["sha256"]
+                  out.update(extracted=True,root=str(roots[0]),regular_files=count,verified_notice_count=len(row["license_notice_files"]))
+              except Exception as e:out["blocker"]=type(e).__name__+":"+str(e)[:160]
+              return out
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:extracted=list(pool.map(source,rows))
+          roots={r["component"]:pathlib.Path(r["root"]) for r in extracted if r["extracted"]}
+          targets=["GLIB","AOM","HWY","VIPS","VIPS"];applied=[]
+          for i,(r,key) in enumerate(zip(patches,targets)):
+              out={"index":i,"component":key,"sha256":r["sha256"],"applied":False}
+              try:
+                  assert key in roots
+                  f=pathlib.Path("transport","patch-"+str(i)).resolve();fetch(r["source_url"],f,4_000_000,r["sha256"])
+                  root=roots[key]
+                  # Replay the fixed upstream AOM CMake pre-patch modification.
+                  if key=="AOM":
+                      changes=0
+                      for q in root.rglob("*"):
+                          if q.is_file() and not q.is_symlink() and (q.name=="CMakeLists.txt" or q.suffix==".cmake"):
+                              raw=q.read_bytes();new=re.sub(rb"(?m)^(cmake_minimum_required[^\n]*)3\.16",rb"\g<1>3.13",raw)
+                              if new!=raw:q.write_bytes(new);changes+=1
+                      out["upstream_cmake_prepatch_files"]=changes
+                  if i==3:
+                      # The original fixed public patch has no final newline.
+                      # Independently pin both the pre-patch file and exact
+                      # desired post-patch bytes; normalize only the final LF.
+                      assert r["sha256"]=="256b7d6f8c973bb53b20cff5171c7117d6b35d3aa4e72d22cb906f4fe1e2c890"
+                      raw=f.read_bytes();assert not raw.endswith(b"\n") and raw.endswith(b" )")
+                      dest=root/"cplusplus/meson.build"
+                      assert hashlib.sha256(dest.read_bytes()).hexdigest()=="bfd0a6fa1acf5e6933f2fb1cac2a46cf067519068511d228cb22c2c520cfb3c4"
+                      before=dest.read_bytes()
+                      old=b"    version: library_version,\n    darwin_versions: darwin_versions,"
+                      new=b"    version: meson.project_version(),\n    soversion: meson.project_version(),"
+                      assert before.count(old)==1
+                      expected=before.replace(old,new,1)
+                      assert hashlib.sha256(expected).hexdigest()=="ff7e1653ad78a115d31100da7d69d81d406ef7856c5842bc26cfbd7199844621"
+                      normalized=raw+b"\n"
+                      assert hashlib.sha256(normalized).hexdigest()=="d26f2a82d6d71604684baa4e7523ca146ca43ce4b8f5bc74766b66fd961a2d19"
+                      f=f.with_name("patch-3-normalized");f.write_bytes(normalized)
+                      out["terminal_newline_only_normalized"]=True
+                  for mode in ("dry-run","apply"):
+                      args=["patch","--batch","--forward","--fuzz=0","-p1","-i",str(f)]
+                      if mode=="dry-run":args.insert(1,"--dry-run")
+                      result=subprocess.run(args,cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=120)
+                      assert result.returncode==0,mode+" patch failed"
+                  if i==3:
+                      assert dest.read_bytes()==expected
+                      out["post_patch_target_sha256"]=hashlib.sha256(dest.read_bytes()).hexdigest()
+                  out["applied"]=True
+              except Exception as e:out["blocker"]=type(e).__name__+":"+str(e)[:160]
+              applied.append(out)
+          summary={"source_archives_byte_verified_and_extracted":len(roots),"source_archives_expected":28,"patches_replayed":sum(r["applied"] for r in applied),"patches_expected":5,"all_source_notice_bytes_verified":len(roots)==28,"exact_binary_reproduction":False,"distribution_clearance":False}
+          for n,v in [("sources.json",extracted),("patches.json",applied),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary));print(json.dumps({"source_blockers":[{"component":r["component"],"reason":r.get("blocker")} for r in extracted if not r["extracted"]],"patch_blockers":[r for r in applied if not r["applied"]]}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve only source reconstruction evidence, not source binaries or unreviewed distribution payload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r66-lgpl-source-reconstruction-newline-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Require actual byte-verified extraction and patch replay
+        run: jq -e '.source_archives_byte_verified_and_extracted==28 and .patches_replayed==5 and .all_source_notice_bytes_verified' evidence/summary.json
