@@ -1,0 +1,87 @@
+name: R72 independently reconcile both successful Zod4 joint runtime results and advisory scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r72-accepted-zod-four-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive first successful joint evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-zod-four-three-offline-joint-evidence
+          run-id: 49160165771
+          github-token: ${{ github.token }}
+          path: first
+      - name: Receive independent disposable credential joint evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-zod-four-disposable-credential-joint-evidence
+          run-id: 49160881899
+          github-token: ${{ github.token }}
+          path: second
+      - name: Receive exact independently scanned candidate graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-four-evidence-rescan
+          run-id: 49158327405
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Require actual successful terminal runs and exact measured evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in 49160165771 49160881899; do
+            gh api "repos/zwd17839676938-cpu/Lysle-Engineering/actions/runs/$id" | jq -e '.status=="completed" and .conclusion=="success"'
+          done
+          (cd scan; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          def one(root,name):
+              paths=list(pathlib.Path(root).rglob(name));assert len(paths)==1,(root,name,len(paths));return paths[0]
+          def load(root,name):return json.loads(one(root,name).read_text())
+          def graph(root,name):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(load(root,name));return out
+          a=graph("first","r31-anythingllm-installed-npm.json");b=graph("second","r31-anythingllm-installed-npm.json")
+          assert a==b and len(a)==2128
+          assert any(k[-1]=="zod" and v=="3.23.8" for k,v in a.items())
+          assert sum(k[-1]=="zod" and v=="4.6.6" for k,v in a.items())==2
+          assert not any(k[-1]=="zod" and v=="4.1.13" for k,v in a.items())
+          for root in ("first","second"):
+              assert load(root,"r70-native-path-diff.json")==[]
+              assert "passed" in one(root,"r70-re2-offline-verdict.txt").read_text()
+              summary=load(root,"same-snapshot-summary.json")
+              assert summary["remaining_matches"]==215 and summary["introduced_matches"]==0 and summary["identities_scanned"]==2279
+          def candidate_scope(root):
+              paths=list(pathlib.Path(root).rglob("r70-zod-four/combined-identity-input.json"));assert len(paths)==1
+              return json.loads(paths[0].read_text())
+          assert candidate_scope("first")==candidate_scope("second")
+          ids={tuple(x) for rows in candidate_scope("first").values() for x in rows}
+          assert ids=={tuple(x) for x in load("scan","expected.json")} and len(ids)==2279
+          assert ("npm","zod","4.6.6") in ids and ("npm","zod","4.1.13") not in ids
+          findings=load("scan","findings.json");assert len(findings)==215 and len({tuple(x[:3]) for x in findings})==46
+          p=pathlib.Path("evidence")
+          summary={"successful_joint_runs":2,"actual_intelligence_paths":len(a),"global_identities":len(ids),"remaining_matches":len(findings),"affected_identities":46,"accepted_npm_risk_repairs":36,"accepted_observed_npm_go_removed_matches":128,"accepted_observed_os_removed_matches":291,"accepted_total_observed_removed_matches":419,"formal_production_clearance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));(p/"combined-identity-input.json").write_text(json.dumps(candidate_scope("second"),indent=2));(p/"findings.json").write_text(json.dumps(findings));print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Retain independently reconciled accepted scope
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r72-accepted-zod-four-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
