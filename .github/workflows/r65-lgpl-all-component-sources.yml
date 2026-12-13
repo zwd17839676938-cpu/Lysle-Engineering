@@ -1,0 +1,123 @@
+name: R65 verify all fixed native component source archives and upstream patches
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r65-lgpl-all-component-sources.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Receive exact R64 verified source and linkage evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-lgpl-component-source-spdx-evidence
+          run-id: 49125383049
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact fixed upstream build tree identities
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-lgpl-fixed-source-tree-evidence
+          run-id: 49121395622
+          github-token: ${{ github.token }}
+          path: treeproof
+      - name: Fetch fixed upstream declarations and verify every declared archive and patch without executing upstream code
+        run: |
+          set -euo pipefail
+          for p in prior treeproof; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence upstream
+          git -C upstream init -q
+          git -C upstream remote add origin https://github.com/lovell/sharp-libvips.git
+          git -C upstream -c protocol.file.allow=never fetch --depth=1 origin 20b5e899954907a3039d6e3d4c200aaa0ec52c4c
+          test "$(git -C upstream rev-parse FETCH_HEAD)" = 20b5e899954907a3039d6e3d4c200aaa0ec52c4c
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,urllib.parse,tarfile,concurrent.futures,tempfile
+          p=pathlib.Path("evidence");rev="20b5e899954907a3039d6e3d4c200aaa0ec52c4c"
+          tree=json.load(open("treeproof/source-trees.json"))[rev]
+          known={x["path"]:x for x in tree["files"]}
+          def blob(name):
+              raw=subprocess.check_output(["git","-C","upstream","show",rev+":"+name])
+              assert hashlib.sha256(raw).hexdigest()==known[name]["sha256"]
+              return raw
+          versions=dict(re.findall(r"^VERSION_([A-Z0-9_]+)=([A-Za-z0-9.]+)$",blob("versions.properties").decode(),re.M));assert len(versions)==28
+          assert versions==json.load(open("prior/component-versions.json"))
+          build=blob("build/posix.sh").decode()
+          specs={}
+          for line in build.splitlines():
+              m=re.match(r"^\s*[$]CURL (https://.+?) \| tar ",line)
+              if not m:continue
+              template=m[1];keys=set(re.findall(r"VERSION_([A-Z0-9_]+)",template));assert len(keys)==1
+              key=keys.pop();v=versions[key]
+              url=template.replace("$(without_patch $VERSION_"+key+")",".".join(v.split(".")[:-1]))
+              for modifier,value in [("//./-",v.replace(".","-")),("//./_",v.replace(".","_")),("",v)]:
+                  url=url.replace("$"+"{VERSION_"+key+modifier+"}",value)
+              assert "$" not in url and key not in specs
+              specs[key]=(url,v)
+          assert set(specs)==set(versions)
+          patch_urls=[m[1] for l in build.splitlines() if (m:=re.match(r"^\s*[$]CURL (https://\S+) \| patch -p1",l))]
+          patch_urls=[u.replace("$"+"{VERSION_VIPS}",versions["VIPS"]) for u in patch_urls]
+          assert len(patch_urls)==5 and all("$" not in u for u in patch_urls)
+          allowed={"github.com","download.gnome.org","storage.googleapis.com","download.osgeo.org","gitlab.freedesktop.org","cairographics.org","gist.github.com","gist.githubusercontent.com"}
+          def fetch(url,file,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname in allowed and not u.username and not u.password
+              subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https","--max-time","150","--retry","1","--max-filesize",str(limit),"-o",str(file),url],check=True)
+              assert 0<file.stat().st_size<=limit
+          def source(item):
+              key,(url,version)=item
+              row={"component":key,"version":version,"source_url":url,"fixed_build_declaration_verified":True,"archive_verified":False}
+              try:
+                  with tempfile.TemporaryDirectory() as tmp:
+                      f=pathlib.Path(tmp,"source");fetch(url,f,220_000_000)
+                      count=0;notices=[];roots=set()
+                      with tarfile.open(f,mode="r:*") as t:
+                          for m in t:
+                              q=pathlib.PurePosixPath(m.name);assert q.parts and not q.is_absolute() and ".." not in q.parts
+                              roots.add(q.parts[0])
+                              if not m.isfile():continue
+                              count+=1
+                              is_notice=re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) or "LICENSES" in q.parts
+                              if len(q.parts)<=4 and is_notice and m.size<=2_000_000:
+                                  notices.append({"path":str(q),"sha256":hashlib.sha256(t.extractfile(m).read()).hexdigest(),"bytes":m.size})
+                      assert count and len(roots)==1
+                      with f.open("rb") as stream:digest=hashlib.file_digest(stream,"sha256").hexdigest()
+                      row.update(archive_verified=True,archive_sha256=digest,archive_bytes=f.stat().st_size,source_files=count,license_notice_files=notices)
+              except Exception as e:row["blocker"]=type(e).__name__
+              return row
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:rows=list(pool.map(source,sorted(specs.items())))
+          prev={x["component"]:x for x in json.load(open("prior/source-archives.json"))}
+          assert len(prev)==4 and all(x["archive_verified"] for x in prev.values())
+          for r in rows:
+              if r["component"] in prev:
+                  r["same_prior_verified_archive"]=r.get("archive_sha256")==prev[r["component"]]["archive_sha256"]
+          patches=[]
+          for url in patch_urls:
+              row={"source_url":url,"retrieved":False}
+              try:
+                  with tempfile.TemporaryDirectory() as tmp:
+                      f=pathlib.Path(tmp,"patch");fetch(url,f,4_000_000);raw=f.read_bytes()
+                      assert b"diff --git " in raw or (b"--- " in raw and b"+++ " in raw)
+                      row.update(retrieved=True,sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
+              except Exception as e:row["blocker"]=type(e).__name__
+              patches.append(row)
+          summary={"fixed_component_versions":len(versions),"archives_retrieved_and_parsed":sum(r["archive_verified"] for r in rows),"archives_with_notice_text":sum(bool(r.get("license_notice_files")) for r in rows),"prior_archive_byte_matches":sum(r.get("same_prior_verified_archive",False) for r in rows),"patches_retrieved":sum(r["retrieved"] for r in patches),"patches_declared":len(patches),"exact_binary_reproduction":False,"all_corresponding_sources_and_relinking_proven":False,"distribution_clearance":False}
+          for n,v in [("sources.json",rows),("patches.json",patches),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          print(json.dumps({"archive_blockers":[{"component":r["component"],"reason":r.get("blocker","notice_missing")} for r in rows if not r["archive_verified"] or not r.get("license_notice_files")],"patch_blocker_count":sum(not r["retrieved"] for r in patches)}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Retain provenance only, do not distribute unreviewed sources or binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r65-lgpl-all-component-sources-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Require all declared archive bytes, notices and patches before claiming source coverage
+        run: |
+          jq -e '.archives_retrieved_and_parsed==28 and .archives_with_notice_text==28 and .prior_archive_byte_matches==4 and .patches_retrieved==.patches_declared' evidence/summary.json
