@@ -1,0 +1,95 @@
+name: R72 test publisher native Zod compatibility combinations without source replacement
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r72-zod-three-compatibility-matrix.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Receive exact earlier failed candidate and source import proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-zod-parent-native-api-probe-evidence
+          run-id: 49160286128
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Acquire isolated candidate package locks using publisher versions
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,re
+          with urllib.request.urlopen("https://registry.npmjs.org/openai",timeout=60) as f:m=json.load(f)
+          versions=m["versions"]
+          stable=lambda x:bool(re.fullmatch(r"\d+\.\d+\.\d+",x))
+          ver=lambda x:tuple(map(int,x.split(".")))
+          six=max((v for v in versions if stable(v) and ver(v)[0]==6 and not versions[v].get("deprecated")),key=ver)
+          five=min((v for v in versions if stable(v) and ver(v)[0]==5 and "4" in (versions[v].get("peerDependencies") or {}).get("zod","") and not versions[v].get("deprecated")),key=ver,default=None)
+          choices=[("baseline","4.95.1","3.23.8","3.23.0"),("legacy-compat","6.0.0","3.25.76","3.25.2"),("latest-six-legacy",six,"3.25.76","3.25.2"),("latest-six-v4",six,"4.6.6","3.25.2")]
+          if five:choices.extend([("five-legacy",five,"3.25.76","3.25.2"),("five-v4",five,"4.6.6","3.25.2")])
+          for label,o,z,c in choices:
+              p=pathlib.Path("cases",label);p.mkdir(parents=True)
+              (p/"package.json").write_text(json.dumps({"name":"lysle-isolated-schema-probe","version":"1.0.0","private":True,"dependencies":{"openai":o,"zod":z,"zod-to-json-schema":c}}))
+          pathlib.Path("evidence/choices.json").write_text(json.dumps(choices,indent=2))
+          PY
+          for p in cases/*; do
+            label="$(basename "$p")"
+            if (cd "$p"; npm install --package-lock-only --ignore-scripts --no-audit --no-fund && npm ci --ignore-scripts --no-audit --no-fund && npm ls --all --json > "../../evidence/$label-graph.json"); then
+              cp "$p/package-lock.json" "evidence/$label-package-lock.json"
+              echo 0 > "evidence/$label-install-status.txt"
+            else
+              echo 1 > "evidence/$label-install-status.txt"
+            fi
+          done
+      - name: Execute original module surface and semantic schema tests offline
+        run: |
+          set -euo pipefail
+          cat > probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+          const base=process.argv[2],r=createRequire(path.resolve(base,'package.json')),report={label:path.basename(base),checks:{},errors:{}};
+          const test=(n,f)=>{try{report.checks[n]=Boolean(f())}catch(e){report.checks[n]=false;report.errors[n]=e.name}};
+          const z=r('zod'),c=r('zod-to-json-schema').zodToJsonSchema;
+          const correct=s=>s?.type==='object'&&s?.properties?.answer?.type==='string'&&s?.required?.includes('answer');
+          const schema=z.object({answer:z.string()});
+          test('imports',()=>['openai','openai/streaming'].every(n=>r.resolve(n)));
+          test('openai_api',()=>{const O=r('openai'),C=O.default||O.OpenAI||O,o=new C({apiKey:'local-probe',baseURL:'http://127.0.0.1:9'});return ['chat.completions.create','embeddings.create','models.list'].every(k=>typeof k.split('.').reduce((x,n)=>x?.[n],o)==='function')});
+          test('parse',()=>schema.safeParse({answer:'probe'}).success&&!schema.safeParse({answer:123}).success);
+          test('legacy_converter',()=>correct(c(schema)));
+          test('publisher_helper',()=>correct(r('openai/helpers/zod').zodResponseFormat(schema,'probe').json_schema.schema));
+          test('native_v4_schema',()=>typeof z.toJSONSchema==='function'&&correct(z.toJSONSchema(schema)));
+          report.original_surface_passed=['imports','openai_api','parse','legacy_converter','publisher_helper'].every(k=>report.checks[k]);
+          console.log(JSON.stringify(report));
+          JS
+          for p in cases/*; do
+            label="$(basename "$p")"
+            if test "$(cat "evidence/$label-install-status.txt")" = 0; then
+              sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" LANG=C.UTF-8 node probe.cjs "$p" > "evidence/$label-probe.json"
+              cat "evidence/$label-probe.json"
+            fi
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");rows=[json.loads(f.read_text()) for f in p.glob("*-probe.json")]
+          assert next(x for x in rows if x["label"]=="baseline")["original_surface_passed"]
+          s={"native_combinations_tested":len(rows),"nonbaseline_original_surface_passed":sum(x["original_surface_passed"] and x["label"]!="baseline" for x in rows),"v4_native_schema_passed":sum(x["checks"]["native_v4_schema"] for x in rows),"full_application_migration_verified":False,"advisory_reduction_verified":False}
+          (p/"summary.json").write_text(json.dumps(s,indent=2));print(json.dumps(s))
+          PY
+          (cd evidence; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve all successful and failed isolated native candidate tests
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r72-zod-three-compatibility-matrix-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
