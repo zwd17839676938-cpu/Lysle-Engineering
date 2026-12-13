@@ -1,0 +1,115 @@
+name: R72 screen remaining 46 affected identities against actual Node-RED and Renovate locks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r72-residual-native-lock-screen.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive accepted 36-risk measured scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Receive retained candidate advisory screening
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-residual-npm-go-screen-evidence
+          run-id: 49150047530
+          github-token: ${{ github.token }}
+          path: risk
+      - name: Receive exact Node-RED physical lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Receive exact Renovate physical lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - name: Evaluate actual incoming selectors for every same-major zero-match candidate
+        run: |
+          set -euo pipefail
+          for p in accepted risk node-red renovate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,re,subprocess,functools,urllib.request,urllib.parse,hashlib
+          def load(p):return json.load(open(p))
+          findings={tuple(x) for x in load("accepted/findings.json")};ids={x[:3] for x in findings};assert len(findings)==215 and len(ids)==46
+          risks={tuple(x["identity"]):x for x in load("risk/review.json")}
+          assert set(risks)-ids=={("npm","zod","4.1.13")} and ids<=risks.keys()
+          locks={k:load(k+"/after-package-lock.json")["packages"] for k in ("node-red","renovate")}
+          def ver(v):return tuple(map(int,v.split("."))) if isinstance(v,str) and re.fullmatch(r"\d+\.\d+\.\d+",v) else None
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def resolve(lock,k,n,peer=False):
+              if not k:bases=[""]
+              else:
+                  parts=k.split("/");bases=[k]
+                  for i in range(len(parts)-1,-1,-1):
+                      if parts[i]=="node_modules":bases.append("/".join(parts[:i]))
+                  if peer:bases=bases[1:]
+              for b in dict.fromkeys(bases+[""]):
+                  p=(b+"/" if b else "")+"node_modules/"+n
+                  if p in lock:return p
+              return None
+          @functools.lru_cache(maxsize=None)
+          def manifest(n,v):
+              url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v
+              with urllib.request.urlopen(url,timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(4_000_001);assert len(raw)<=4_000_000
+              m=json.loads(raw);assert (m["name"],m["version"])==(n,v)
+              return m,hashlib.sha256(raw).hexdigest()
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          rows=[]
+          for comp,lock in locks.items():
+              for k in sorted(ids):
+                  eco,n,old=k
+                  if eco!="npm":continue
+                  paths=[p for p,x in lock.items() if p.endswith("node_modules/"+n) and x.get("version")==old]
+                  if not paths:continue
+                  for new in sorted({x["version"] for x in risks[k]["review"] if x["zero_match"] and ver(x["version"]) and ver(old) and ver(x["version"])[0]==ver(old)[0]},key=ver):
+                      incoming=[];gaps=[]
+                      for target in paths:
+                          found=[]
+                          for p,m in lock.items():
+                              for f in ("dependencies","optionalDependencies","devDependencies","peerDependencies"):
+                                  selector=m.get(f,{}).get(n)
+                                  if isinstance(selector,str) and resolve(lock,p,n,f=="peerDependencies")==target:
+                                      found.append({"parent":p,"field":f,"selector":selector,"old_compatible":valid(old,selector),"new_compatible":valid(new,selector)})
+                          if not found:gaps.append(target)
+                          incoming.extend(found)
+                      a,ah=manifest(n,old);b,bh=manifest(n,new)
+                      changed=[f for f in fields if a.get(f)!=b.get(f)]
+                      new_lifecycle=sorted(set(b.get("scripts",{}))&lifecycle)
+                      row={"component":comp,"identity":k,"candidate":new,"physical_paths":paths,"incoming":incoming,"missing_incoming_paths":gaps,"changed_manifest_fields":changed,"new_lifecycle":new_lifecycle,"old_metadata_sha256":ah,"new_metadata_sha256":bh,"eligible_metadata_only":bool(incoming) and not gaps and all(e["old_compatible"] and e["new_compatible"] for e in incoming) and not changed and not new_lifecycle and not b.get("deprecated"),"actual_build_verified":False}
+                      rows.append(row)
+          p=pathlib.Path("evidence");summary={"remaining_global_affected_identities":len(ids),"remaining_global_matches":len(findings),"reviewed_cross_component_candidate_records":len(rows),"distinct_component_affected_identities":len({(r["component"],tuple(r["identity"])) for r in rows}),"eligible_metadata_only":sum(r["eligible_metadata_only"] for r in rows),"native_repairs_applied":0}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary));print(json.dumps([{"component":r["component"],"identity":r["identity"],"candidate":r["candidate"]} for r in rows if r["eligible_metadata_only"]]))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact residual lock candidate evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r72-residual-native-lock-screen-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
