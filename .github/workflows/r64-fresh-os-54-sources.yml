@@ -1,0 +1,324 @@
+name: R64 fresh measured 54-source OS advisory scan in eight bounded shards
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r64-fresh-os-54-sources.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact successful measured OS scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-fifty-four-full-evidence
+          run-id: 49037109287
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact pinned original scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Retrieve complete fresh public OS databases and partition every matching original record
+        run: |
+          set -euo pipefail
+          for p in prior scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p transport shards
+          date -u +%FT%TZ > transport/retrieved-start.txt
+          for eco in Ubuntu Wolfi; do
+            curl -fsSL --retry 2 --max-time 600 "https://osv-vulnerabilities.storage.googleapis.com/$eco/all.zip" -o "transport/$eco.zip"
+            unzip -tq "transport/$eco.zip"
+          done
+          date -u +%FT%TZ > transport/retrieved-finished.txt
+          (cd transport; sha256sum *.zip > original-db-sha256.txt)
+          python3 - <<'PY'
+          import json,pathlib,zipfile,hashlib,collections,shutil,urllib.parse,contextlib
+          actual={tuple(k) for k in json.load(open("prior/seen.json"))};assert len(actual)==596
+          def bucket(e,n):return 0 if e=="Wolfi" else int(hashlib.sha256(n.encode()).hexdigest()[:8],16)%8
+          def norm(s):
+              for prefix in ("https://","http://","git://"):
+                  if s.startswith(prefix):s=s[len(prefix):]
+              return s.removesuffix(".git")
+          def purl(e,n,v):
+              n=urllib.parse.quote(n,safe="");v=urllib.parse.quote(v,safe="")
+              return "pkg:apk/wolfi/"+n+"@"+v if e=="Wolfi" else "pkg:deb/ubuntu/"+n+"@"+v+"?distro=ubuntu-"+e.split(":")[1]
+          expected={i:{k for k in actual if bucket(k[0],k[1])==i} for i in range(8)}
+          names=collections.defaultdict(set)
+          for i,ids in expected.items():
+              assert ids
+              d=pathlib.Path("shards",str(i));d.mkdir()
+              for file in ("original-db-sha256.txt","retrieved-start.txt","retrieved-finished.txt"):shutil.copyfile(pathlib.Path("transport",file),d/file)
+              shutil.copyfile("scanner/osv-scanner",d/"osv-scanner")
+              (d/"expected.json").write_text(json.dumps(sorted(ids)))
+              comps=[{"type":"library","name":n,"version":v,"purl":purl(e,n,v),"bom-ref":purl(e,n,v)} for e,n,v in sorted(ids)]
+              (d/"sbom.cdx.json").write_text(json.dumps({"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":comps}))
+              for e,n,v in ids:names[i,e.split(":")[0]].add(n)
+          full_counts={}
+          for eco in ("Ubuntu","Wolfi"):
+              targets={i:names[i,eco] for i in range(8) if names[i,eco]}
+              count=0;selected=collections.defaultdict(list)
+              with contextlib.ExitStack() as stack:
+                  src=stack.enter_context(zipfile.ZipFile("transport/"+eco+".zip"))
+                  dst={}
+                  for i,ns in targets.items():
+                      d=pathlib.Path("shards",str(i),"db/osv-scalibr",eco);d.mkdir(parents=True)
+                      dst[i]=stack.enter_context(zipfile.ZipFile(d/"all.zip","w",compression=zipfile.ZIP_DEFLATED,compresslevel=1))
+                  normalized={i:{norm(n) for n in ns} for i,ns in targets.items()}
+                  for entry in src.infolist():
+                      if entry.is_dir() or not entry.filename.endswith(".json"):continue
+                      data=src.read(entry);v=json.loads(data);count+=1
+                      package_names={a.get("package",{}).get("name") for a in v.get("affected",[])}
+                      repos={norm(r.get("repo","")) for a in v.get("affected",[]) for r in a.get("ranges",[])}
+                      for i,ns in targets.items():
+                          if package_names&ns or repos&normalized[i]:
+                              dst[i].writestr(entry.filename,data);selected[i].append({"file":entry.filename,"sha256":hashlib.sha256(data).hexdigest()})
+              assert count>0
+              full_counts[eco]=count
+              for i,ns in targets.items():
+                  assert selected[i] and len({r["file"] for r in selected[i]})==len(selected[i])
+                  d=pathlib.Path("shards",str(i));zpath=d/"db/osv-scalibr"/eco/"all.zip"
+                  with zipfile.ZipFile(zpath) as z:assert z.testzip() is None and len(z.namelist())==len(selected[i])
+                  (d/(eco+"-retained-record-digests.json")).write_text(json.dumps(selected[i]))
+          for i,ids in expected.items():
+              d=pathlib.Path("shards",str(i))
+              (d/"database-status.tsv").write_text("".join(e+"\tavailable\n" for e in sorted({k[0] for k in ids})))
+              (d/"filter-proof.json").write_text(json.dumps({"shard":i,"identities":len(ids),"complete_public_record_counts":full_counts,"retained":{eco:len(json.load(open(d/(eco+"-retained-record-digests.json")))) for eco in ("Ubuntu","Wolfi") if (d/(eco+"-retained-record-digests.json")).exists()}}))
+          print(json.dumps({"full_database_record_counts":full_counts,"shards":8,"identities":sum(map(len,expected.values()))}))
+          PY
+          for i in {0..7}; do (cd "shards/$i"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS); done
+      - name: Transfer exact fresh advisory shard 0
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-0
+          path: shards/0/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Transfer exact fresh advisory shard 1
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-1
+          path: shards/1/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Transfer exact fresh advisory shard 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-2
+          path: shards/2/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Transfer exact fresh advisory shard 3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-3
+          path: shards/3/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Transfer exact fresh advisory shard 4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-4
+          path: shards/4/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Transfer exact fresh advisory shard 5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-5
+          path: shards/5/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Transfer exact fresh advisory shard 6
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-6
+          path: shards/6/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Transfer exact fresh advisory shard 7
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-input-7
+          path: shards/7/
+          if-no-files-found: error
+          retention-days: 30
+  audit:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0,1,2,3,4,5,6,7]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Receive exact fresh public database shard
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-fresh-os-input-${{ matrix.shard }}
+          path: input
+      - name: Verify complete retained public record archive and exact scanner input
+        run: |
+          set -euo pipefail
+          (cd input; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          cp input/expected.json input/original-db-sha256.txt input/database-status.tsv evidence/
+          cp input/filter-proof.json evidence/mapping.json
+          chmod 0555 input/osv-scanner
+          python3 - <<'PY'
+          import pathlib,json,hashlib,zipfile
+          p=pathlib.Path("input")
+          for zpath in sorted((p/"db/osv-scalibr").glob("*/all.zip")):
+              eco=zpath.parent.name;rows=json.load(open(p/(eco+"-retained-record-digests.json")))
+              with zipfile.ZipFile(zpath) as z:
+                  assert set(z.namelist())=={r["file"] for r in rows}
+                  assert all(hashlib.sha256(z.read(r["file"])).hexdigest()==r["sha256"] for r in rows)
+          PY
+      - name: Native offline scan against all retained fresh public records
+        run: |
+          set -euo pipefail
+          # Complete original advisory records are partitioned into bounded batches.
+          # Each batch scans the same SBOM, and findings are unioned only after
+          # exact per-batch identity coverage and byte-identical record coverage.
+          python3 - <<'PY'
+          import pathlib,zipfile,hashlib,json,shutil,collections
+          root=pathlib.Path("input/db/osv-scalibr");out=pathlib.Path("batches")
+          sources=sorted(root.glob("*/all.zip"));assert sources
+          manifests={}
+          for src in sources:
+              eco=src.parent.name
+              with zipfile.ZipFile(src) as z:
+                  entries=sorted(i.filename for i in z.infolist() if not i.is_dir())
+                  assert entries and len(entries)==len(set(entries))
+                  manifests[eco]=[{"file":n,"sha256":hashlib.sha256(z.read(n)).hexdigest()} for n in entries]
+          count=max((len(v)+999)//1000 for v in manifests.values())
+          assert count>=1
+          seen=collections.defaultdict(list)
+          for i in range(count):
+              for src in sources:
+                  eco=src.parent.name;rows=manifests[eco]
+                  # Reuse the final small ecosystem batch when another ecosystem
+                  # has more records; union deduplicates repeated records.
+                  k=min(i,(len(rows)-1)//1000)
+                  selected=rows[k*1000:(k+1)*1000]
+                  dst=out/str(i)/"osv-scalibr"/eco/"all.zip";dst.parent.mkdir(parents=True,exist_ok=True)
+                  with zipfile.ZipFile(src) as z,zipfile.ZipFile(dst,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=1) as w:
+                      for row in selected:
+                          data=z.read(row["file"]);assert hashlib.sha256(data).hexdigest()==row["sha256"]
+                          w.writestr(row["file"],data);seen[eco].append((row["file"],row["sha256"]))
+                  with zipfile.ZipFile(dst) as z:
+                      assert z.testzip() is None and len(z.namelist())<=1000
+          for eco,rows in manifests.items():
+              assert set(seen[eco])=={(r["file"],r["sha256"]) for r in rows}
+          proof={"batches":count,"record_limit_per_ecosystem":1000,"original_retained_records":{k:len(v) for k,v in manifests.items()},"byte_coverage_complete":True}
+          pathlib.Path("evidence/batch-plan.json").write_text(json.dumps(proof,indent=2));print(json.dumps(proof))
+          PY
+          count="$(jq -er .batches evidence/batch-plan.json)"
+          for ((i=0;i<count;i++)); do
+            mkdir -p "$RUNNER_TEMP/r52-scan-$i" "evidence/batch-$i"
+            set +e
+            timeout 240s sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP/r52-scan-$i" GOMEMLIMIT=2GiB GOGC=50 GOMAXPROCS=2 OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/batches/$i" "$PWD/input/osv-scanner" scan source --offline --all-packages --format=json -L "$PWD/input/sbom.cdx.json" > "evidence/batch-$i/osv-result.json" 2> "evidence/batch-$i/osv-stderr.txt"
+            rc=$?
+            set -e
+            printf '%s\n' "$rc" > "evidence/batch-$i/exit.txt"
+            test "$rc" = 0 || test "$rc" = 1
+            if grep -Ei 'could not load db|Error during extraction|failed to load' "evidence/batch-$i/osv-stderr.txt"; then exit 1; fi
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          expected={tuple(k) for k in json.loads((p/"expected.json").read_text())}
+          findings=set();counts=[]
+          plan=json.loads((p/"batch-plan.json").read_text())
+          for i in range(plan["batches"]):
+              part=p/("batch-"+str(i))
+              assert (part/"exit.txt").read_text().strip() in ("0","1")
+              seen=set()
+              for r in json.loads((part/"osv-result.json").read_text())["results"]:
+                  for x in r["packages"]:
+                      q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                      for a in x.get("vulnerabilities") or []:
+                          if not a.get("withdrawn"):findings.add((*k,a["id"]))
+              assert seen==expected, {"batch":i,"missing":sorted(expected-seen),"unexpected":sorted(seen-expected)}
+              counts.append(len(seen))
+          out={"expected":len(expected),"seen":len(expected),"missing":[],"unexpected":[],"findings":len(findings),"batches":plan["batches"],"per_batch_identity_counts":counts}
+          (p/"summary.json").write_text(json.dumps(out,indent=2))
+          (p/"seen.json").write_text(json.dumps(sorted(expected)))
+          (p/"findings.json").write_text(json.dumps(sorted(findings)))
+          (p/"osv-exit.txt").write_text(("1" if findings else "0")+"\n")
+          print(json.dumps(out))
+          PY
+      - name: Preserve compact shard result only
+        run: |
+          set -euo pipefail
+          (cd evidence; sha256sum mapping.json expected.json seen.json findings.json summary.json batch-plan.json original-db-sha256.txt > candidate-SHA256SUMS)
+      - name: Upload small exact candidate result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-shard-${{ matrix.shard }}
+          path: |
+            evidence/mapping.json
+            evidence/expected.json
+            evidence/seen.json
+            evidence/findings.json
+            evidence/summary.json
+            evidence/batch-plan.json
+            evidence/original-db-sha256.txt
+            evidence/candidate-SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+  aggregate:
+    needs: audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Receive all eight successful fresh advisory scan shards
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: r64-fresh-os-shard-*
+          path: results
+      - name: Receive exact prior accepted OS identity scope and advisory tuples
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-fifty-four-full-evidence
+          run-id: 49037109287
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Reconcile every fresh advisory record against identical measured package identity scope
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          for d in results/*; do (cd "$d"; sha256sum --strict --check candidate-SHA256SUMS); cmp "$d/original-db-sha256.txt" results/r64-fresh-os-shard-0/original-db-sha256.txt; done
+          mkdir final
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("final");expected={tuple(k) for k in json.load(open("prior/seen.json"))};old={tuple(k) for k in json.load(open("prior/findings.json"))}
+          assert len(expected)==596 and len(old)==3513
+          seen=set();new=set()
+          for i in range(8):
+              d=pathlib.Path("results","r64-fresh-os-shard-"+str(i))
+              ids={tuple(k) for k in json.load(open(d/"seen.json"))}
+              assert ids=={tuple(k) for k in json.load(open(d/"expected.json"))} and not seen&ids
+              seen.update(ids)
+              for f in json.load(open(d/"findings.json")):assert tuple(f[:3]) in ids;new.add(tuple(f))
+          assert seen==expected
+          summary={"domain":"os","input_identities":len(expected),"scanned_identities":len(seen),"prior_snapshot_matches":len(old),"fresh_snapshot_matches":len(new),"new_database_match_records":len(new-old),"removed_database_match_records":len(old-new),"fresh_affected_identities":len({f[:3] for f in new}),"same_package_identity_scope":True,"fresh_public_database":True,"runtime_repairs_applied":0,"full_system_clearance":False}
+          for n,d in [("summary.json",summary),("findings.json",sorted(new)),("seen.json",sorted(seen)),("new-database-matches.json",sorted(new-old)),("removed-database-matches.json",sorted(old-new))]:
+              (p/n).write_text(json.dumps(d,indent=2))
+          print(json.dumps(summary))
+          PY
+          cp results/r64-fresh-os-shard-0/original-db-sha256.txt final/
+          (cd final; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve complete measured fresh database comparison
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r64-fresh-os-full-evidence
+          path: final/
+          if-no-files-found: error
+          retention-days: 30
