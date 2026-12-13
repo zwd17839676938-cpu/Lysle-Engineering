@@ -287,19 +287,19 @@ jobs:
               diagnose "$log.stderr" "native-offline-$stage"
               if test "$stage" = graph; then
                 python3 - "$log" <<'PY'
-                import json,pathlib,re,sys
-                p=pathlib.Path("evidence");data=json.load(open(sys.argv[1]));rows=[]
-                safe=lambda v: isinstance(v,str) and bool(re.fullmatch(r"(?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+",v))
-                def walk(x,chain=()):
-                    for n,c in (x.get("dependencies") or {}).items():
-                        k=chain+(n,)
-                        if not all(safe(t) for t in k):continue
-                        flags=[f for f in ("invalid","missing","extraneous","peerMissing") if c.get(f)]
-                        if flags or c.get("problems"):
-                            v=c.get("version");rows.append({"path":k,"version":v if isinstance(v,str) and re.fullmatch(r"[0-9A-Za-z.+-]{1,100}",v) else None,"flags":flags,"problem_count":len(c.get("problems") or [])})
-                        walk(c,k)
-                walk(data);out={"root_problem_count":len(data.get("problems") or []),"affected_paths":rows};(p/"strict-graph-failure.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
-                PY
+          import json,pathlib,re,sys
+          p=pathlib.Path("evidence");data=json.load(open(sys.argv[1]));rows=[]
+          safe=lambda v: isinstance(v,str) and bool(re.fullmatch(r"(?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+",v))
+          def walk(x,chain=()):
+              for n,c in (x.get("dependencies") or {}).items():
+                  k=chain+(n,)
+                  if not all(safe(t) for t in k):continue
+                  flags=[f for f in ("invalid","missing","extraneous","peerMissing") if c.get(f)]
+                  if flags or c.get("problems"):
+                      v=c.get("version");rows.append({"path":k,"version":v if isinstance(v,str) and re.fullmatch(r"[0-9A-Za-z.+-]{1,100}",v) else None,"flags":flags,"problem_count":len(c.get("problems") or [])})
+                  walk(c,k)
+          walk(data);out={"root_problem_count":len(data.get("problems") or []),"affected_paths":rows};(p/"strict-graph-failure.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          PY
               fi
               python3 -c 'import json,pathlib,sys; s=pathlib.Path(sys.argv[1]).read_text(errors="replace").lower(); terms={"cache_miss":"enotcached","lock_mismatch":"in sync","network_error":"enotfound","dependency_invalid":"elsproblems","engine_mismatch":"ebadengine","missing_module":"cannot find module","permission_error":"eacces","disk_full":"enospc"}; print(json.dumps({k:v in s for k,v in terms.items()}))' "$log.stderr" | tee evidence/offline-failure-class.json
               exit 1
