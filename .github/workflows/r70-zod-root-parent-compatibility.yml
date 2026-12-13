@@ -1,0 +1,120 @@
+name: R70 screen actual Zod 3 root parent upgrades for Zod 4 compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r70-zod-root-parent-compatibility.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact installed native package paths and root declaration
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact physical Zod incoming proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r69-zod-physical-peer-preflight-evidence
+          run-id: 49153863845
+          github-token: ${{ github.token }}
+          path: peer
+      - name: Review every later stable publisher version of the two actual incompatible parents
+        run: |
+          set -euo pipefail
+          for p in native peer; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,urllib.request,urllib.parse,hashlib,functools,collections
+          def load(p):return json.load(open(p))
+          p=pathlib.Path("evidence");root=load("native/package.json")
+          loc={x["path"]:x for x in load("native/installed-license-evidence.json")["rows"] if x.get("name") and x.get("version")}
+          assert len(loc)==1017
+          row=next(x for x in load("peer/review.json") if x["identity"]==["npm","zod","3.23.8"])
+          target=next(c for c in row["candidates"] if c["version"]=="4.6.6")
+          blockers=target["incoming_conflicts"]
+          assert {(e["parent_name"],e["parent_version"]) for e in blockers}=={("openai","4.95.1"),("zod-to-json-schema","3.23.0")}
+          @functools.lru_cache(maxsize=None)
+          def fetch(n,v=None):
+              url="https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+("/"+v if v else "")
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"Accept":"application/vnd.npm.install-v1+json" if not v else "application/json","User-Agent":"Lysle-private-provenance-review"}),timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(64_000_001);assert len(raw)<=64_000_000
+              m=json.loads(raw);assert m["name"]==n and (not v or m["version"]==v)
+              return m,hashlib.sha256(raw).hexdigest()
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def resolve(k,n,peer=False):
+              bases=[k] if k else [""]
+              parts=k.split("/")
+              for i in range(len(parts)-1,-1,-1):
+                  if parts[i]=="node_modules":bases.append("/".join(parts[:i]))
+              if peer and k:bases=bases[1:]
+              for b in dict.fromkeys(bases+[""]):
+                  q=(b+"/" if b else "")+"node_modules/"+n
+                  if q in loc:return q
+              return None
+          def ver(v):return tuple(map(int,v.split("."))) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) else None
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license","exports","main","module","type")
+          names={e["parent_name"] for e in blockers};incoming=collections.defaultdict(list);errors=[]
+          for k,x in loc.items():
+              try:
+                  m=root if k in ("",".") else fetch(x["name"],x["version"])[0]
+                  for name in names:
+                      for f in ("dependencies","optionalDependencies","peerDependencies"):
+                          selector=(m.get(f) or {}).get(name)
+                          if not isinstance(selector,str):continue
+                          q=resolve(k,name,f=="peerDependencies")
+                          if q:
+                              incoming[q].append({"parent_path":k,"parent_name":x["name"],"parent_version":x["version"],"field":f,"selector":selector})
+                          else:errors.append({"name":name,"parent_name":x["name"],"parent_version":x["version"],"reason":"physical_resolution_not_proven"})
+              except Exception as e:errors.append({"parent_name":x["name"],"parent_version":x["version"],"reason":type(e).__name__})
+          result=[]
+          for edge in blockers:
+              n,old,k=edge["parent_name"],edge["parent_version"],edge["parent_path"]
+              m,digest=fetch(n);before=fetch(n,old)[0]
+              versions=m["versions"];assert old in versions
+              choices=[]
+              for v in sorted((v for v in versions if ver(v) and ver(v)>ver(old) and not versions[v].get("deprecated")),key=ver):
+                  b=versions[v];z=(b.get("peerDependencies") or {}).get("zod")
+                  if not isinstance(z,str) or not valid("4.6.6",z):continue
+                  # Re-fetch complete version manifest before assessing all fields.
+                  b=fetch(n,v)[0]
+                  if (b.get("peerDependencies") or {}).get("zod")!=z:continue
+                  conflicts=[];edits=[]
+                  for e in incoming[k]:
+                      if valid(v,e["selector"]):continue
+                      if e["parent_path"] in ("",".") and e["selector"]==old and e["field"]=="dependencies":edits.append(e)
+                      else:conflicts.append(e)
+                  changes=[]
+                  for f in fields:
+                      x,y=before.get(f),b.get(f)
+                      if f=="peerDependencies":
+                          x={k:v for k,v in (x or {}).items() if k!="zod"};y={k:v for k,v in (y or {}).items() if k!="zod"}
+                      if x!=y:changes.append(f)
+                  scripts=set((b.get("scripts") or {}))&{"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+                  choices.append({"candidate":v,"zod_peer_selector":z,"same_major":ver(v)[0]==ver(old)[0],"other_manifest_changes":changes,"incoming_conflicts":conflicts,"root_exact_pin_edits":edits,"install_lifecycle":sorted(scripts),"declaration_only_eligible":bool(incoming[k]) and not conflicts and not changes and not scripts and not errors and ver(v)[0]==ver(old)[0]})
+              result.append({"name":n,"old":old,"registry_sha256":digest,"physical_parent_path":k,"actual_incoming_edges":incoming[k],"candidates":choices})
+          summary={"actual_parent_blockers":len(result),"metadata_or_resolution_gaps":len(errors),"later_zod4_compatible_parent_versions":sum(len(r["candidates"]) for r in result),"same_major_zod4_compatible_parent_versions":sum(c["same_major"] for r in result for c in r["candidates"]),"declaration_only_eligible":sum(c["declaration_only_eligible"] for r in result for c in r["candidates"]),"both_parent_adaptations_independently_eligible":all(any(c["declaration_only_eligible"] for c in r["candidates"]) for r in result),"joint_native_compatibility_verified":False,"runtime_repairs_applied":0}
+          for n,v in [("review.json",result),("gaps.json",errors),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          print(json.dumps([{"name":r["name"],"old":r["old"],"candidate_count":len(r["candidates"]),"least_change_examples":sorted(r["candidates"],key=lambda c:(len(c["incoming_conflicts"]),len(c["other_manifest_changes"]),not c["same_major"],ver(c["candidate"])))[:3]} for r in result]))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact root and incoming compatibility candidate review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r70-zod-root-parent-compatibility-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
