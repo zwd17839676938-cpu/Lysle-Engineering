@@ -1,0 +1,61 @@
+name: R66 diagnose exact upstream libvips SONAME patch without relaxing source replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r66-lgpl-soname-patch-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact successful R65 upstream archive and patch evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r65-lgpl-all-component-sources-evidence
+          run-id: 49131822273
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Reproduce zero-fuzz failure and examine only verified public upstream source context
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence source
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,tarfile,shutil
+          p=pathlib.Path("evidence");row=next(x for x in json.load(open("prior/sources.json")) if x["component"]=="VIPS")
+          patch=json.load(open("prior/patches.json"))[3]
+          assert row["version"]=="8.17.3" and patch["sha256"]=="256b7d6f8c973bb53b20cff5171c7117d6b35d3aa4e72d22cb906f4fe1e2c890"
+          for x,url,digest,maxsize in [("source.tar",row["source_url"],row["archive_sha256"],220000000),("patch.diff",patch["source_url"],patch["sha256"],4000000)]:
+              subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https","--max-time","120","--max-filesize",str(maxsize),"-o",x,url],check=True)
+              with open(x,"rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==digest
+          with tarfile.open("source.tar","r:*") as t:
+              t.extractall("source",filter="data")
+          root=next(pathlib.Path("source").iterdir());assert root.is_dir()
+          diff=pathlib.Path("patch.diff").read_text()
+          targets=[]
+          for line in diff.splitlines():
+              if line.startswith("+++ "):
+                  q=pathlib.PurePosixPath(line[4:].split("\t")[0])
+                  assert q.parts[0]=="b" and ".." not in q.parts
+                  targets.append(str(pathlib.PurePosixPath(*q.parts[1:])))
+          assert targets and len(set(targets))==len(targets) and all(t.endswith("meson.build") for t in targets)
+          # Capture public source and patch context, not project data.
+          out={"patch_sha256":patch["sha256"],"targets":targets,"patch":diff,"original_target_text":{t:(root/t).read_text() for t in targets}}
+          strict=subprocess.run(["patch","--dry-run","--batch","--forward","--fuzz=0","-p1","-i",str(pathlib.Path("patch.diff").resolve())],cwd=root,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+          original=subprocess.run(["patch","--dry-run","--batch","--forward","-p1","-i",str(pathlib.Path("patch.diff").resolve())],cwd=root,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+          out.update(zero_fuzz_exit=strict.returncode,zero_fuzz_output=strict.stdout,upstream_default_dry_run_exit=original.returncode,upstream_default_dry_run_output=original.stdout)
+          (p/"diagnostic.json").write_text(json.dumps(out,indent=2))
+          print(json.dumps({"target_count":len(targets),"zero_fuzz_exit":strict.returncode,"upstream_default_dry_run_exit":original.returncode,"patch_applied":False,"distribution_clearance":False}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact public upstream patch and source context for strict adaptation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r66-lgpl-soname-patch-diagnostic-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
