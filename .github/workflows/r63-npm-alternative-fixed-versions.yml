@@ -1,0 +1,134 @@
+name: R63 review alternate screened fixed versions for remaining native npm blockers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r63-npm-alternative-fixed-versions.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact r62-intelligence-js-yaml-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-intelligence-js-yaml-evidence
+          run-id: 49037721923
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact r63-js-yaml-fresh-rescan-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-js-yaml-fresh-rescan-evidence
+          run-id: 49120975882
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact r57-residual-risk-inventory-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-residual-risk-inventory-evidence
+          run-id: 49018503113
+          github-token: ${{ github.token }}
+          path: risk
+      - name: Receive exact r62-npm-residual-publisher-review-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-npm-residual-publisher-review-evidence
+          run-id: 49037515218
+          github-token: ${{ github.token }}
+          path: review
+      - name: Receive exact r43-merged-license-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: source
+      - name: Compare all previously screened same-major candidates for the five remaining declaration blockers
+        run: |
+          set -euo pipefail
+          for p in native scan risk review source/r41-chroma-evidence; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,collections,csv,re,hashlib,urllib.request,urllib.parse,subprocess,functools,base64,tarfile,io
+          def load(p):return json.load(open(p))
+          findings={tuple(x) for x in load("scan/findings.json")};assert len(findings)==241 and len({f[:3] for f in findings})==52
+          risk={tuple(x["identity"]):x for x in load("risk/remaining-npm-go.json")}
+          reviewed=[r for r in load("review/publisher-review.json") if not r["eligible_for_isolated_native_build"]];assert len(reviewed)==5
+          root=load("source/r41-chroma-evidence/after-package.json")
+          blocks=re.split(r"\n(?=[^\s#])",pathlib.Path("native/after-yarn.lock").read_text())
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+              return data
+          def registry(n):
+              raw=get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe=""),40_000_000);m=json.loads(raw);assert m["name"]==n;return m
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          result=[]
+          for r in reviewed:
+              n,old=r["name"],r["old"];key=("npm",n,old);assert key in risk and any(f[:3]==key for f in findings)
+              groups=[]
+              for b in blocks:
+                  lines=b.splitlines()
+                  if not lines or not lines[0].endswith(":") or not re.search(r'^  version "'+re.escape(old)+r'"$',b,re.M):continue
+                  s=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+                  if any(x.startswith(n+"@") for x in s):
+                      assert all(x.startswith(n+"@") for x in s)
+                      i=re.search(r'^  integrity (\S+)$',b,re.M);assert i
+                      groups.append({"selectors":s,"integrity":i[1]})
+              assert groups
+              root_ranges=[root[f][n] for f in ("dependencies","optionalDependencies","devDependencies","peerDependencies") if n in root.get(f,{})]
+              root_ranges.extend(v for k,v in root.get("resolutions",{}).items() if k==n or k.endswith("/"+n))
+              d=registry(n);versions=d["versions"];a=versions[old];assert all(g["integrity"]==a["dist"]["integrity"] for g in groups)
+              candidates=[v for v in risk[key]["screened_zero_match_versions"] if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) and v.split(".")[0]==old.split(".")[0] and tuple(map(int,v.split(".")))>tuple(map(int,old.split(".")))]
+              rows=[]
+              for v in sorted(set(candidates),key=lambda v:tuple(map(int,v.split(".")))):
+                  b=versions.get(v);x={"candidate":v,"previous_snapshot_zero_match_screen":True,"eligible_for_independent_native_build":False}
+                  if not b or b.get("deprecated"):
+                      x["blocker"]="unavailable_or_deprecated";rows.append(x);continue
+                  bad=[s for g in groups for s in g["selectors"] if not valid(v,s[len(n)+1:])]
+                  bad_root=[s for s in root_ranges if not valid(v,s)]
+                  changed=[f for f in fields if a.get(f)!=b.get(f)]
+                  sa=a.get("scripts") or {};sb=b.get("scripts") or {}
+                  changed_scripts=sorted(k for k in set(sa)|set(sb) if sa.get(k)!=sb.get(k))
+                  x.update(incompatible_lock_selectors=bad,incompatible_root_selectors=bad_root,changed_manifest_fields=changed,changed_script_names=changed_scripts,changed_install_lifecycle=sorted(set(changed_scripts)&lifecycle))
+                  if not bad and not bad_root and not changed and not x["changed_install_lifecycle"] and not set(sb)&lifecycle and b.get("license"):
+                      try:
+                          dist=b["dist"];raw=get(dist["tarball"],32_000_000);alg,h=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True) and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+                          manifest=None;notices=[]
+                          with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                              for f in t:
+                                  q=pathlib.PurePosixPath(f.name);assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                                  if not f.isfile() or len(q.parts)!=2:continue
+                                  if q.name=="package.json":manifest=json.loads(t.extractfile(f).read())
+                                  elif re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2000000:notices.append({"name":q.name,"sha256":hashlib.sha256(t.extractfile(f).read()).hexdigest()})
+                          assert manifest and manifest["name"]==n and manifest["version"]==v and notices and all(manifest.get(f)==b.get(f) for f in (*fields,"scripts"))
+                          x.update(eligible_for_independent_native_build=True,publisher_sha256=hashlib.sha256(raw).hexdigest(),notices=notices)
+                      except Exception as e:x["blocker"]=type(e).__name__
+                  rows.append(x)
+              result.append({"identity":key,"remaining_matches":sum(f[:3]==key for f in findings),"screened_same_major_versions":len(rows),"candidate_reviews":rows})
+          assert len(result)==5
+          out={"remaining_risk_identities":52,"remaining_matches":241,"targeted_blocker_identities":len(result),"alternate_versions_reviewed":sum(len(r["candidate_reviews"]) for r in result),"eligible_native_build_candidates":sum(x["eligible_for_independent_native_build"] for r in result for x in r["candidate_reviews"]),"runtime_repairs_applied":0}
+          p=pathlib.Path("evidence")
+          for n,v in [("review.json",result),("summary.json",out)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(out))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve exact candidate review without changing original runtime
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r63-npm-alternative-fixed-versions-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
