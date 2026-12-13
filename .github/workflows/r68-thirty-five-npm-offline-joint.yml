@@ -11,10 +11,18 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    env:
-      RESTIC_PASSWORD: synthetic-test-only-not-a-real-credential
-      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
     steps:
+      - name: Generate distinct disposable test credentials and mask before use
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in RESTIC_PASSWORD LYSLE_TEST_LLM_KEY; do
+            value="$(openssl rand -hex 32)"
+            test "${#value}" -eq 64
+            printf '::add-mask::%s\n' "$value"
+            printf '%s=%s\n' "$role" "$value" >> "$GITHUB_ENV"
+            unset value
+          done
       - name: Require terminal success of exact R65 paired native candidate before any joint build
         env:
           GH_TOKEN: ${{ github.token }}
