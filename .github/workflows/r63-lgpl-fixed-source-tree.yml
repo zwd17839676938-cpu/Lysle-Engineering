@@ -1,0 +1,77 @@
+name: R63 recover fixed LGPL upstream source and build provenance without binary publication
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r63-lgpl-fixed-source-tree.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact independently verified native publisher evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-lgpl-native-license-provenance-evidence
+          run-id: 49037998356
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Retrieve exact upstream commit trees, verify Git objects and inspect source and build declarations without executing code
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,collections
+          def out(args):return subprocess.check_output(args,stderr=subprocess.DEVNULL)
+          prior=json.load(open("prior/review.json"));assert len(prior)==2
+          assert all(r["publisher_archive_verified"] and r["fixed_upstream_commit_verified"] for r in prior)
+          p=pathlib.Path("evidence");commits={r["publisher_git_head"] for r in prior};trees={}
+          for rev in sorted(commits):
+              assert re.fullmatch(r"[a-f0-9]{40}",rev)
+              folder=pathlib.Path("source-"+rev);folder.mkdir()
+              out(["git","-C",str(folder),"init","-q"])
+              out(["git","-C",str(folder),"remote","add","origin","https://github.com/lovell/sharp-libvips.git"])
+              out(["git","-C",str(folder),"-c","protocol.file.allow=never","fetch","--depth=1","origin",rev])
+              assert out(["git","-C",str(folder),"rev-parse","FETCH_HEAD"]).decode().strip()==rev
+              raw=out(["git","-C",str(folder),"cat-file","commit",rev])
+              assert hashlib.sha1(b"commit "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==rev
+              tree=out(["git","-C",str(folder),"ls-tree","-rz",rev])
+              files=[];notices=[];builds=[];versions=[]
+              for line in tree.split(b"\x00"):
+                  if not line:continue
+                  m,name=line.split(b"\t",1);mode,kind,oid=m.decode().split();name=name.decode()
+                  q=pathlib.PurePosixPath(name);assert not q.is_absolute() and ".." not in q.parts
+                  if kind!="blob" or mode not in ("100644","100755"):continue
+                  data=out(["git","-C",str(folder),"cat-file","blob",oid]);assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()==oid
+                  row={"path":name,"git_blob":oid,"sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)}
+                  files.append(row)
+                  if re.search(r"licen[cs]e|copying|notice|copyright",q.name,re.I):notices.append(row)
+                  if re.search(r"(^|/)(build[^/]*|Dockerfile[^/]*|CMakeLists.txt|meson.build|Makefile|package.json|.*\.sh|.*\.ya?ml)$",name,re.I):builds.append(row)
+                  if q.name=="versions.json" and len(data)<=100000:
+                      try:versions.append({**row,"declared_versions":json.loads(data)})
+                      except ValueError:pass
+              assert files and builds
+              trees[rev]={"fixed_commit":rev,"source_repository":"https://github.com/lovell/sharp-libvips.git","git_objects_verified":True,"files":files,"license_notice_files":notices,"build_declaration_files":builds,"component_version_files":versions}
+          results=[]
+          for r in prior:
+              t=trees[r["publisher_git_head"]]
+              expected={(x["path"],x["blob_sha"]) for x in r.get("upstream_notice_paths",[])}
+              recovered={(x["path"],x["git_blob"]) for x in t["license_notice_files"]}
+              assert expected<=recovered or expected<={(x["path"],x["git_blob"]) for x in t["files"]}
+              results.append({"identity":r["identity"],"publisher_sha256":r["publisher_sha256"],"fixed_upstream_commit":r["publisher_git_head"],"fixed_source_files_verified":len(t["files"]),"license_notice_candidates":len(t["license_notice_files"]),"build_declaration_files":len(t["build_declaration_files"]),"publisher_native_binary_identities":r["native_binary_identities"],"fixed_build_source_tree_verified":True,"exact_binary_reproduction_proven":False,"all_corresponding_component_sources_verified":False,"relinking_and_source_distribution_obligations_proven":False})
+          summary={"publisher_native_packages":len(results),"distinct_upstream_commits":len(trees),"fixed_source_trees_verified":len(trees),"source_file_identities":sum(len(t["files"]) for t in trees.values()),"license_notice_candidates":sum(len(t["license_notice_files"]) for t in trees.values()),"build_declaration_files":sum(len(t["build_declaration_files"]) for t in trees.values()),"exact_native_binary_reproduction":0,"distribution_clearance":False}
+          for n,v in [("source-trees.json",trees),("package-source-provenance.json",results),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve source identity evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r63-lgpl-fixed-source-tree-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
