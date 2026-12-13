@@ -24,7 +24,7 @@ All 10 specialist runs terminal: 9 successes, 1 superseded failure (missing lega
 | 49121665673 | failure | network namespace proof and source/model staging plus 5 native version probes passed; NGINX executable permission failed, line 28 |
 | 49121808681 | success | 16679078692; five remaining blocked npm identities and five screened alternate versions reviewed, 0 eligible candidates |
 | 49121863777 | failure | exact 5 ZIPs and NGINX staged as 0555 with byte equality, 2 original security images loaded; Envoy probe requires explicit R41 entrypoint |
-| 49122029761 | running at checkpoint | repeat exact original ZIP and no-network restore using R41 proven explicit Envoy entrypoint |
+| 49122029761 | success | 16678559830; 7/7 steps, 5 exact ZIPs, 1123113036 bytes, 2 source trees, 2 model payloads, 8 native version probes, 2 security image identities; network disabled during probes, host libraries preexisting, full application offline install and production deployment unproven |
 | 49122065827 | success | 16679456610; 420 live Actions artifacts checked against all 43 missing original digests, zero exact alternate matches, no original ZIP restored |
 
 ## Accepted joint scope and count conventions
