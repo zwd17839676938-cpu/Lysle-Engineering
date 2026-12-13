@@ -1,0 +1,137 @@
+name: R69 diagnose Zod physical peer edges and same-major candidate compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r69-zod-physical-peer-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Receive exact r67-intelligence-form-data-dompurify-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact r68-fresh-advisory-npm-go-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact r68-residual-npm-go-screen-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-residual-npm-go-screen-evidence
+          run-id: 49150047530
+          github-token: ${{ github.token }}
+          path: risk
+      - name: Verify native exact root-pin changes separately from transitive range and publisher changes
+        run: |
+          set -euo pipefail
+          for p in native scan risk; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,collections,csv,re,hashlib,urllib.request,urllib.parse,subprocess,functools,base64,tarfile,io
+          def load(p):return json.load(open(p))
+          findings={tuple(x) for x in load("scan/findings.json")};assert len(findings)==216 and len({f[:3] for f in findings})==47
+          risk={tuple(x["identity"]):x for x in load("risk/review.json")};assert set(risk)=={f[:3] for f in findings}
+          root=load("native/package.json")
+          blocks=re.split(r"\n(?=[^\s#])",pathlib.Path("native/after-yarn.lock").read_text())
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+              return data
+          def publisher(n,v):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+              assert (m["name"],m["version"])==(n,v)
+              dist=m["dist"];raw=get(dist["tarball"],32_000_000)
+              alg,h=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True) and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              manifest=None;notices=[]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for f in t:
+                      q=pathlib.PurePosixPath(f.name);assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                      if not f.isfile() or len(q.parts)!=2:continue
+                      if q.name=="package.json":manifest=json.loads(t.extractfile(f).read())
+                      elif re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2000000:notices.append({"name":q.name,"sha256":hashlib.sha256(t.extractfile(f).read()).hexdigest()})
+              assert manifest and (manifest["name"],manifest["version"])==(n,v) and notices
+              return m,manifest,hashlib.sha256(raw).hexdigest(),notices
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          # Screen minimum stable zero-match candidate per affected identity.
+          # Cross-component or non-stable cases remain explicitly unverified.
+          def stable(v):return tuple(map(int,v.split("."))) if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v) else None
+          # Recover physical package paths and native incoming peer declarations.
+          rows=load("native/installed-license-evidence.json")["rows"]
+          locations={x["path"]:x for x in rows if x.get("name") and x.get("version")}
+          assert len(locations)>100
+          zod={k:x for k,x in locations.items() if x["name"]=="zod"}
+          assert {x["version"] for x in zod.values()}>={"3.23.8","4.1.13"}
+          def resolve(loc,n,peer=False):
+              parts=loc.split("/")
+              bases=[loc] if loc not in ("",".") else [""]
+              for i in range(len(parts)-1,-1,-1):
+                  if parts[i]=="node_modules":bases.append("/".join(parts[:i]))
+              if peer and loc not in ("","."):bases=bases[1:]
+              for b in dict.fromkeys(bases+[""]):
+                  p=(b+"/" if b else "")+"node_modules/"+n
+                  if p in locations:return p
+              return None
+          @functools.lru_cache(maxsize=None)
+          def metadata(n,v):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+              assert (m["name"],m["version"])==(n,v)
+              return m
+          incoming=collections.defaultdict(list);errors=[]
+          for loc,x in locations.items():
+              try:
+                  m=root if loc in ("",".") else metadata(x["name"],x["version"])
+                  for f in ("dependencies","optionalDependencies","peerDependencies"):
+                      selector=(m.get(f) or {}).get("zod")
+                      if not isinstance(selector,str):continue
+                      q=resolve(loc,"zod",f=="peerDependencies")
+                      if q in zod:incoming[q].append({"parent_path":loc,"parent_name":x["name"],"parent_version":x["version"],"field":f,"selector":selector,"old_satisfies":valid(zod[q]["version"],selector)})
+                      else:errors.append({"parent":x["name"],"version":x["version"],"field":f,"reason":"physical_resolution_not_proven"})
+              except Exception as e:errors.append({"parent":x["name"],"version":x["version"],"reason":type(e).__name__})
+          result=[]
+          for v in ("3.23.8","4.1.13"):
+              k=("npm","zod",v);r=risk[k];paths=[q for q,x in zod.items() if x["version"]==v]
+              candidates=[]
+              for c in r["review"]:
+                  new=c["version"]
+                  if not stable(new) or not c["zero_match"]:continue
+                  conflicts=[]
+                  for q in paths:
+                      for edge in incoming[q]:
+                          exact_root=edge["parent_path"] in ("",".") and edge["selector"]==v and edge["field"]=="dependencies"
+                          if not valid(new,edge["selector"]) and not exact_root:conflicts.append({"path":q,**edge})
+                  candidates.append({"version":new,"same_major":stable(new)[0]==stable(v)[0],"incoming_conflicts":conflicts,"physical_peer_eligible":not conflicts and stable(new)[0]==stable(v)[0] and not errors})
+              result.append({"identity":k,"physical_paths":paths,"incoming":{q:incoming[q] for q in paths},"candidates":candidates})
+          p=pathlib.Path("evidence")
+          summary={"zod_physical_locations":len(zod),"reviewed_installed_package_locations":len(locations),"metadata_or_resolution_gaps":len(errors),"incoming_zod_edges":sum(len(x) for x in incoming.values()),"same_major_eligible":sum(c["physical_peer_eligible"] for r in result for c in r["candidates"]),"native_repairs_applied":0}
+          for n,v in [("review.json",result),("gaps.json",errors),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          print(json.dumps(result))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve publisher provenance and exact lock compatibility evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r69-zod-physical-peer-preflight-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
