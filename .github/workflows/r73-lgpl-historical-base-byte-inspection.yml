@@ -1,0 +1,85 @@
+name: R73 acquire exact historical official base image candidate bytes and inspect package environment
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r73-lgpl-historical-base-byte-inspection.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Receive exact historical base candidate evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-lgpl-toolchain-candidate-provenance-evidence
+          run-id: 49160715378
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive actual restored historical Rust compiler evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-lgpl-historical-rust-native-evidence
+          run-id: 49175447403
+          github-token: ${{ github.token }}
+          path: rust
+      - name: Retrieve candidate base images by immutable digest and inspect offline without running their entrypoints
+        run: |
+          set -euo pipefail
+          for p in prior rust; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          jq -e '.exact_historical_compiler_archive_verified and .actual_compiler_executed_offline' rust/summary.json
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,collections
+          p=pathlib.Path("evidence");data=json.load(open("prior/base-candidate-manifests.json"))
+          allrows=[(r["official_repository"],x) for r in data for x in r["candidates"]]
+          assert len(allrows)==14 and all(x["registry_timestamp_not_after_source_commit"] for _,x in allrows)
+          groups=collections.defaultdict(list)
+          for repo,x in allrows:
+              assert repo in ("library/amazonlinux","library/alpine") and re.fullmatch(r"sha256:[a-f0-9]{64}",x["amd64_manifest_digest"])
+              groups[(repo,x["amd64_manifest_digest"])].append(x["tag"])
+          result=[]
+          for i,((repo,digest),tags) in enumerate(sorted(groups.items())):
+              ref="docker.io/"+repo+"@"+digest
+              row={"repository":repo,"manifest_digest":digest,"historical_tags":tags,"actual_image_pulled":False,"original_base_identity_proven":False}
+              name="r73-lgpl-base-"+str(i)
+              try:
+                  subprocess.run(["docker","pull","--platform","linux/amd64",ref],check=True,capture_output=True,timeout=240)
+                  image=json.loads(subprocess.check_output(["docker","image","inspect",ref]))[0]
+                  assert image["Os"]=="linux" and image["Architecture"]=="amd64"
+                  assert any(x.endswith("@"+digest) for x in image.get("RepoDigests",[]))
+                  subprocess.run(["docker","create","--pull=never","--network","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--name",name,"--entrypoint","/bin/true",ref],check=True,capture_output=True)
+                  d=p/("candidate-"+str(i));d.mkdir()
+                  inventory=[]
+                  for src,dst in (("/etc/os-release","os-release.txt"),("/etc/alpine-release","alpine-release.txt"),("/etc/system-release","system-release.txt"),("/lib/apk/db/installed","apk-installed.txt"),("/var/lib/rpm/Packages","rpm-packages.db")):
+                      target=d/dst
+                      rc=subprocess.run(["docker","cp",name+":"+src,str(target)],capture_output=True,timeout=45).returncode
+                      if rc==0 and target.is_file():
+                          inventory.append({"path":src,"sha256":hashlib.sha256(target.read_bytes()).hexdigest(),"size":target.stat().st_size})
+                  assert any(x["path"]=="/etc/os-release" for x in inventory)
+                  row.update(actual_image_pulled=True,config_id=image["Id"],created=image.get("Created"),layers=image["RootFS"]["Layers"],package_database_evidence=inventory)
+              except Exception as e:row["blocker"]=type(e).__name__
+              finally:
+                  subprocess.run(["docker","rm","-f",name],capture_output=True)
+                  subprocess.run(["docker","image","rm",ref],capture_output=True)
+              result.append(row)
+          summary={"historical_tag_records":len(allrows),"unique_candidate_manifests":len(groups),"actual_base_images_verified":sum(r["actual_image_pulled"] for r in result),"original_base_digests_proven":0,"full_original_compiler_environment_recovered":False,"exact_binary_reproduction":False,"relinking_verified":False}
+          (p/"review.json").write_text(json.dumps(result,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert all(r["actual_image_pulled"] for r in result)
+          PY
+      - name: Preserve exact candidate image and package database evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload candidate base provenance
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r73-lgpl-historical-base-byte-inspection-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
