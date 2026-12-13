@@ -1,0 +1,105 @@
+name: R65 reconcile all exact Ubuntu tracker mappings against currently released native versions
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r65-ubuntu-tracker-fixed-candidates.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact r63-ubuntu-authoritative-mapping-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-ubuntu-authoritative-mapping-evidence
+          run-id: 49120954621
+          github-token: ${{ github.token }}
+          path: direct
+      - name: Receive exact r64-ubuntu-usn-upstream-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-ubuntu-usn-upstream-evidence
+          run-id: 49124450438
+          github-token: ${{ github.token }}
+          path: usn
+      - name: Receive exact r64-fresh-os-full-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-fresh-os-full-evidence
+          run-id: 49124055695
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact r63-os-residual-54-sources-evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-os-residual-54-sources-evidence
+          run-id: 49120708007
+          github-token: ${{ github.token }}
+          path: residual
+      - name: Verify the full existing mapping and fetch current authoritative tracker without executing upstream code
+        run: |
+          set -euo pipefail
+          for p in direct usn scan residual; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          cmp direct/tracker-commit.txt usn/tracker-commit.txt
+          mkdir evidence
+          git -c protocol.file.allow=never clone --depth=1 --single-branch --branch master https://git.launchpad.net/ubuntu-cve-tracker tracker
+          git -C tracker rev-parse HEAD > evidence/tracker-commit.txt
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib,collections,subprocess,functools
+          def load(p):return json.load(open(p))
+          findings={tuple(x) for x in load("scan/findings.json")}
+          assert len(findings)==3513 and len({f[:3] for f in findings})==127
+          direct=[r for r in load("direct/review.json") if r["status"]=="exact_release_source_status_found"]
+          usn=load("usn/review.json")
+          assert len(direct)==617 and len(usn)==30 and all(r["all_upstream_cves_exactly_mapped"] for r in usn)
+          old={}
+          for r in direct:old[(*r["identity"],r["advisory"])]=[(r["cve"],r["tracker_release_source_value"])]
+          for r in usn:old[(*r["identity"],r["advisory"])]=[(x["cve"],x["value"]) for x in r["exact_alias_statuses"]]
+          assert len(old)==647 and set(old)<=findings
+          assert len(load("residual/review.json"))==127
+          releases={"Ubuntu:22.04:LTS":"jammy","Ubuntu:24.04:LTS":"noble","Ubuntu:26.04:LTS":"resolute"}
+          root=pathlib.Path("tracker")
+          @functools.lru_cache(maxsize=None)
+          def current(e,n,cve):
+              paths=[root/area/cve for area in ("active","retired","ignored") if (root/area/cve).is_file() and not (root/area/cve).is_symlink()]
+              if len(paths)!=1:return None
+              f=paths[0];raw=f.read_bytes()
+              values=re.findall(r"^"+re.escape(releases[e]+"_"+n)+r":\s*(.*?)\s*$",raw.decode(),re.M)
+              if len(values)!=1:return None
+              return {"cve":cve,"value":values[0],"sha256":hashlib.sha256(raw).hexdigest(),"path":str(f.relative_to(root))}
+          def greater(a,b):
+              p=subprocess.run(["dpkg","--compare-versions",a,"gt",b],capture_output=True)
+              assert p.returncode in (0,1)
+              return p.returncode==0
+          candidates=collections.defaultdict(set);rows=[]
+          for key,prior in sorted(old.items()):
+              e,n,v,a=key;records=[]
+              for c,before in prior:
+                  r=current(e,n,c)
+                  if r is None:records.append({"cve":c,"old":before,"status":"unmapped"});continue
+                  r["old"]=before;r["status"]=r["value"].split()[0]
+                  m=re.fullmatch(r"released\s+\(?([A-Za-z0-9.+:~_-]+)\)?",r["value"])
+                  if m:
+                      r["fixed_version"]=m[1];r["later_than_installed"]=greater(m[1],v)
+                      if r["later_than_installed"]:candidates[key[:3]].add(m[1])
+                  records.append(r)
+              rows.append({"identity":key[:3],"advisory":a,"records":records,"all_records_mapped":all("value" in r for r in records),"suppressed":False})
+          assert len(rows)==647
+          summary={"original_mapping_records":647,"all_current_records_mapped":sum(r["all_records_mapped"] for r in rows),"underlying_cve_status_records":sum(len(r["records"]) for r in rows),"changed_status_records":sum("value" in x and x["value"]!=x["old"] for r in rows for x in r["records"]),"released_later_source_candidates":len(candidates),"suppressed_matches":0,"runtime_repairs_applied":0}
+          p=pathlib.Path("evidence");(p/"review.json").write_text(json.dumps(rows,indent=2));(p/"later-candidates.json").write_text(json.dumps([{"identity":k,"versions":sorted(v)} for k,v in sorted(candidates.items())],indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          print(json.dumps({"candidate_versions":[{"identity":k,"versions":sorted(v)} for k,v in sorted(candidates.items())]}))
+          assert summary["all_current_records_mapped"]==647
+          PY
+          (cd evidence; sha256sum *.json *.txt > SHA256SUMS)
+      - name: Preserve exact candidates and all findings without suppressing any match
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r65-ubuntu-tracker-fixed-candidates-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
