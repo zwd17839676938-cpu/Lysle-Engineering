@@ -1,0 +1,105 @@
+name: R71 compare actual source imports and native Zod parent API compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r71-zod-parent-native-api-probe.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Set accepted Node toolchain
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Receive exact native parent compatibility evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-root-parent-compatibility-evidence
+          run-id: 49158117378
+          github-token: ${{ github.token }}
+          path: parents
+      - name: Receive exact original source archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verify source provenance and map actual import use sites
+        run: |
+          set -euo pipefail
+          for p in parents original; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' original/provenance/parents/source-pins.tsv
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,tarfile,re,hashlib
+          p=pathlib.Path("evidence");rows=json.load(open("parents/review.json"))
+          a=next(x for x in rows if x["name"]=="openai");b=next(x for x in rows if x["name"]=="zod-to-json-schema")
+          assert a["old"]=="4.95.1" and b["old"]=="3.23.0"
+          assert any(x["candidate"]=="6.0.0" for x in a["candidates"])
+          assert any(x["candidate"]=="3.25.2" and x["declaration_only_eligible"] for x in b["candidates"])
+          hits=[];count=0
+          with tarfile.open("original/sources/anythingllm-with-pinned-submodules.tar.gz") as t:
+              for f in t:
+                  q=pathlib.PurePosixPath(f.name)
+                  if not f.isfile() or not q.parts or q.parts[0]!="anythingllm" or q.parts[1:2]!=("server",) or q.suffix not in (".js",".cjs",".mjs",".ts",".tsx") or "node_modules" in q.parts or f.size>4_000_000:continue
+                  raw=t.extractfile(f).read();src=raw.decode("utf-8",errors="replace");count+=1
+                  modules=sorted(set(re.findall(r'''(?:require\s*\(\s*|from\s+|import\s*\(\s*)["']((?:openai|zod-to-json-schema|zod)(?:/[^"']*)?)["']''',src)))
+                  if modules:hits.append({"file":str(q),"modules":modules,"sha256":hashlib.sha256(raw).hexdigest()})
+          assert any("openai" in x["modules"] for x in hits)
+          (p/"source-imports.json").write_text(json.dumps(hits,indent=2))
+          print(json.dumps({"source_files_reviewed":count,"source_files_using_target_packages":len(hits),"distinct_import_specifiers":len({m for x in hits for m in x["modules"]})}))
+          PY
+      - name: Acquire exact isolated publisher packages and lock both API probe environments
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib
+          for label,versions in [("prior",{"openai":"4.95.1","zod":"3.23.8","zod-to-json-schema":"3.23.0"}),("candidate",{"openai":"6.0.0","zod":"4.6.6","zod-to-json-schema":"3.25.2"})]:
+              d=pathlib.Path(label);d.mkdir()
+              (d/"package.json").write_text(json.dumps({"name":"lysle-isolated-api-probe","version":"1.0.0","private":True,"dependencies":versions}))
+          PY
+          for p in prior candidate; do
+            (cd "$p"; npm install --package-lock-only --ignore-scripts --no-audit --no-fund; npm ci --ignore-scripts --no-audit --no-fund; npm ls --all --json > ../evidence/"$p"-native.json; cp package-lock.json ../evidence/"$p"-package-lock.json)
+          done
+      - name: Execute native package API probes without network, credentials or application changes
+        run: |
+          set -euo pipefail
+          cat > probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+          const base=process.argv[2],r=createRequire(path.resolve(base,'package.json')),report={label:base,imports:[],checks:{}};
+          const specifiers=[...new Set(JSON.parse(fs.readFileSync('evidence/source-imports.json')).flatMap(x=>x.modules))].sort();
+          for(const specifier of specifiers){try{r.resolve(specifier);report.imports.push({specifier,resolves:true})}catch(e){report.imports.push({specifier,resolves:false,error:e.code||e.name})}}
+          try{const sdk=r('openai'),OpenAI=sdk.default||sdk.OpenAI||sdk;
+            const c=new OpenAI({apiKey:'local-disposable-probe',baseURL:'http://127.0.0.1:9'});
+            report.checks.openaiNativeSurface=['chat.completions.create','embeddings.create','models.list'].every(k=>typeof k.split('.').reduce((x,n)=>x?.[n],c)==='function');
+          }catch(e){report.checks.openaiNativeSurface=false;report.openaiError=e.name}
+          try{const z=r('zod'),f=r('zod-to-json-schema'),convert=f.zodToJsonSchema||f.default||f;
+            const schema=z.object({answer:z.string()});const converted=convert(schema);
+            report.checks.zodParse=schema.safeParse({answer:'probe'}).success&&!schema.safeParse({answer:123}).success;
+            report.checks.nonemptyObjectSchema=converted.type==='object'&&converted.properties?.answer?.type==='string'&&converted.required?.includes('answer');
+          }catch(e){report.checks.zodParse=false;report.checks.nonemptyObjectSchema=false;report.schemaError=e.name}
+          report.allProbesPassed=Object.values(report.checks).every(Boolean)&&report.imports.every(x=>x.resolves);
+          console.log(JSON.stringify(report));
+          JS
+          for p in prior candidate; do
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" LANG=C.UTF-8 node probe.cjs "$p" > evidence/"$p"-api.json
+            cat evidence/"$p"-api.json
+          done
+          jq -e '.allProbesPassed' evidence/prior-api.json
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Retain isolated compatibility evidence including failed candidate probes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r71-zod-parent-native-api-probe-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Block candidate on any failed native API or schema assertion
+        run: jq -e '.allProbesPassed' evidence/candidate-api.json
