@@ -1,0 +1,1018 @@
+name: R67 verify offline frozen native dependency rebuild of accepted 33-risk intelligence scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r67-intelligence-offline-frozen-rebuild.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lock-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact original source lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Parse exact root and transitive lock selector groups before large image downloads
+        run: |
+          set -euo pipefail
+          (cd proof/r41-chroma-evidence; sha256sum --strict --check SHA256SUMS)
+          python3 - <<'PY'
+          import json,pathlib,re,csv,hashlib
+          p=pathlib.Path("proof/r41-chroma-evidence")
+          assert json.loads((p/"after-package.json").read_text())["dependencies"]["ws"]=="8.20.0"
+          groups=[]
+          for b in re.split(r"\n(?=[^\s#])",(p/"after-yarn.lock").read_text()):
+              ls=b.splitlines()
+              if not ls or not ls[0].endswith(":"):continue
+              selectors=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+              if not any(z.startswith("ws@") for z in selectors):continue
+              v=re.search(r'^  version "([^"]+)"$',b,re.M)
+              assert v and all(z.startswith("ws@") for z in selectors)
+              groups.append({"selectors":selectors,"version":v[1],"block_sha256":hashlib.sha256(b.encode()).hexdigest()})
+          root=[g for g in groups if "ws@8.20.0" in g["selectors"]]
+          trans=[g for g in groups if "ws@^7.5.10" in g["selectors"]]
+          assert len(root)==len(trans)==1 and root[0]["version"]=="8.20.0" and trans[0]["version"]=="7.5.10" and root[0]!=trans[0]
+          print(json.dumps({"root":root[0],"transitive":trans[0],"all_ws_lock_groups":groups}))
+          PY
+  package:
+    needs: lock-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - name: Prepare disposable hosted runner storage
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          docker builder prune -af
+          docker image prune -af
+      - name: Receive exact previously successful merged runtime images
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-merged-intelligence-image-package
+          run-id: 48653844523
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Receive exact merged source lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r43-merged-license-evidence
+          run-id: 48640695637
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Receive exact same-snapshot candidate screening
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-repair-candidate-screen-evidence
+          run-id: 48685189571
+          github-token: ${{ github.token }}
+          path: screen
+      - name: Receive original measured vulnerability inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-offline-vulnerability-review-evidence
+          run-id: 48682552667
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact original public advisory database snapshot
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: public
+      - name: Receive exact successful path-specific ws evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r49-npm-graph-diagnosis-evidence
+          run-id: 48979135516
+          github-token: ${{ github.token }}
+          path: ws-proof
+      - name: Receive exact previously successful fifteen-repair graph and lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-next-npm-candidate-evidence
+          run-id: 48994762128
+          github-token: ${{ github.token }}
+          path: r52-accepted
+      - name: Receive exact R53 sixteen-repair baseline graph and lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r53-sixteen-npm-repeat-install-evidence
+          run-id: 49004539670
+          github-token: ${{ github.token }}
+          path: r53-accepted
+      - name: Receive remaining measured identity review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-residual-risk-inventory-evidence
+          run-id: 49008465960
+          github-token: ${{ github.token }}
+          path: residual
+      - name: Receive exact R55 nineteen-repair baseline
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r56-newly-screened-npm-evidence
+          run-id: 49014728499
+          github-token: ${{ github.token }}
+          path: r55-accepted
+      - name: Receive exact newly screened candidate publisher and lock evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-residual-risk-inventory-evidence
+          run-id: 49018503113
+          github-token: ${{ github.token }}
+          path: new-proof
+      - name: Receive exact independently verified cross-spawn publisher and native lifecycle candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: cross-proof
+      - name: Receive exact R62 js-yaml publisher and lifecycle preflight
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-npm-residual-publisher-review-evidence
+          run-id: 49037515218
+          github-token: ${{ github.token }}
+          path: yaml-proof
+      - name: Receive exact previously successful R60 24-repair native evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r60-intelligence-cross-spawn-evidence
+          run-id: 49030415499
+          github-token: ${{ github.token }}
+          path: accepted24
+      - name: Receive exact successful R64 root pin publisher preflight
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-exact-native-pin-preflight-evidence
+          run-id: 49124603969
+          github-token: ${{ github.token }}
+          path: root-ws-proof
+      - name: Receive exact previously successful 25-repair candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-intelligence-js-yaml-evidence
+          run-id: 49037721923
+          github-token: ${{ github.token }}
+          path: accepted25
+      - name: Receive exact successful R64 26-repair candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-intelligence-root-ws-evidence
+          run-id: 49124839556
+          github-token: ${{ github.token }}
+          path: accepted26
+      - name: Receive independently scanned exact paired candidate lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r65-paired-npm-lock-candidates-evidence
+          run-id: 49132154684
+          github-token: ${{ github.token }}
+          path: paired
+      - name: Receive exact second pair measured physical graph and scanned lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r66-physical-paired-candidates-root-alias-evidence
+          run-id: 49135368325
+          github-token: ${{ github.token }}
+          path: paired2
+      - name: Independently reverify baseline and load without pulling
+        run: |
+          set -euo pipefail
+          for d in prior proof/r41-chroma-evidence screen scan public ws-proof r52-accepted r53-accepted residual r55-accepted new-proof cross-proof yaml-proof accepted24 root-ws-proof accepted25 accepted26 paired paired2; do (cd "$d"; sha256sum --strict --check SHA256SUMS); done
+          cmp public/SHA256SUMS scan/public-database-SHA256SUMS
+          cmp public/SHA256SUMS screen/public-database-SHA256SUMS
+          jq -e '.identical and .paths==2128 and (.voyageai|not)' prior/graph-verdict.json
+          jq -e '.baseline_identities==83 and .baseline_advisory_records==343' screen/summary.json
+          mkdir -p package/notices build/cache
+          root="$(docker info --format '{{.DockerRootDir}}')"
+          required="$(awk '{s+=$2} END {printf "%.0f",s*2+6442450944}' prior/export-image-sizes.txt)"
+          available="$(df -PB1 "$root" | awk 'NR==2 {print $4}')"
+          printf 'required=%s available=%s\n' "$required" "$available" | tee package/load-budget.txt
+          test "$available" -ge "$required"
+          cat prior/intelligence-images.tar.gz.part-* | gzip -dc | docker load
+          for image in lysle-r44/anything-llm:merged-candidate lysle-r38/llama-server:frozen-candidate; do docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'; done > package/base-image-identities.txt
+          cmp prior/image-identities.txt package/base-image-identities.txt
+          rm prior/intelligence-images.tar.gz.part-*
+          cp proof/r41-chroma-evidence/after-package.json build/package.json
+          cp proof/r41-chroma-evidence/after-yarn.lock build/yarn.lock
+          cp build/yarn.lock package/before-yarn.lock
+          cp prior/used-source-archives.sha256 prior/r31-model-provenance.json prior/engineering-commit.txt package/
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh lysle-r44/anything-llm:merged-candidate -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js utils/vectorDbProviders/chroma/index.js node_modules/combine-errors/License.md' > package/baseline-frozen.sha256
+          cmp prior/installed-frozen.sha256 package/baseline-frozen.sha256
+          (cd build; head -n 2 ../package/baseline-frozen.sha256 | sha256sum --strict --check)
+      - name: Verify actual installed Yarn implementation for ordinary registry install lifecycle stages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET 'repos/yarnpkg/yarn/git/blobs/885ecf669c95e7af1c7acb9a938ce7679271d920' > "$RUNNER_TEMP/yarn-source-blob.json"
+          python3 - <<'PY'
+          import json,base64,hashlib,pathlib,os
+          d=json.load(open(pathlib.Path(os.environ["RUNNER_TEMP"])/"yarn-source-blob.json"))
+          raw=base64.b64decode(d["content"]);assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()=="885ecf669c95e7af1c7acb9a938ce7679271d920"
+          assert b"const INSTALL_STAGES = ['preinstall', 'install', 'postinstall'];" in raw and b"for (const stage of INSTALL_STAGES)" in raw
+          PY
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint node -i lysle-r44/anything-llm:merged-candidate - <<'JS' > package/yarn-actual-lifecycle.txt
+          const fs=require('fs'),path=require('path'),cp=require('child_process'),crypto=require('crypto'),assert=require('assert');
+          assert.equal(cp.execFileSync('yarn',['--version'],{encoding:'utf8'}).trim(),'1.22.19');
+          const entry=fs.realpathSync(cp.execFileSync('sh',['-c','command -v yarn'],{encoding:'utf8'}).trim());
+          const file=path.resolve(path.dirname(entry),'../lib/cli.js'),data=fs.readFileSync(file),src=data.toString('utf8');
+          const stages=src.match(/INSTALL_STAGES\s*=\s*\[\s*['"]preinstall['"]\s*,\s*['"]install['"]\s*,\s*['"]postinstall['"]\s*\]/);
+          assert(stages&&/INSTALL_STAGES/.test(src));
+          console.log(crypto.createHash('sha256').update(data).digest('hex'));
+          console.log(stages[0].replace(/\s+/g,' '));
+          JS
+          test "$(wc -l < package/yarn-actual-lifecycle.txt)" = 2
+          jq -e '.prepare_only_link_nodes_in_actual_code and .registry_dependency_not_link' cross-proof/cross-spawn-lifecycle-proof.json
+      - name: Compose only exact patch candidates satisfying all existing lock selectors and unchanged dependency declarations
+        run: |
+          set -euo pipefail
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import base64,csv,hashlib,io,json,pathlib,re,subprocess,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("package");lock=pathlib.Path("build/yarn.lock");text=lock.read_text()
+          m=json.loads(pathlib.Path("build/package.json").read_text())
+          screen=json.loads(pathlib.Path("screen/candidate-review.json").read_text())
+          prior=json.load(open("r55-accepted/selected-repairs.json"))
+          candidates=[(x["name"],x["old"],x["new"]) for x in prior];assert len(candidates)==23
+          inherited_proof={(x["name"],x["old"],x["new"]):x for x in prior}
+          inherited=set(candidates)
+          additional=[("cross-spawn","7.0.6","7.1.1"),("js-yaml","4.1.0","4.3.2"),("ws","8.20.0","8.23.0")]
+          wp=[x for x in json.load(open("root-ws-proof/review.json")) if x["eligible"]];assert len(wp)==1
+          wp=wp[0];assert tuple(wp["identity"])==("npm","ws","8.20.0") and wp["candidate"]=="8.23.0" and wp["new_publisher_sha256"]=="b8bd105a274ae9ca114f8c6ce4d9dbb0c764fe5118ba633c557e1703e297c587"
+          assert wp["root_exact_pin_edits"]==[{"field":"dependencies","name":"ws","old":"8.20.0","new":"8.23.0"}] and not wp["changed_manifest_fields"] and not wp["changed_install_lifecycle"] and not wp["incompatible_transitive_selectors"]
+          prev25={(x["name"],x["old"],x["new"]):x for x in json.load(open("accepted25/selected-repairs.json"))};assert set(prev25)==inherited|set(additional[:2])
+          yp=[x for x in json.load(open("yaml-proof/publisher-review.json")) if x["eligible_for_isolated_native_build"]];assert len(yp)==1
+          yp=yp[0];assert (yp["name"],yp["old"],yp["new"])==additional[1] and yp["new_publisher_sha256"]=="c7b241d2224cf9253ff53854aa4cee87da91bd889c4d0fa3a3ffd1041ecee5b1"
+          assert not yp["changed_manifest_fields"] and not yp["changed_install_lifecycle"] and not yp["incompatible_lock_selectors"] and not yp["incompatible_root_selectors"]
+          prev24={(x["name"],x["old"],x["new"]):x for x in json.load(open("accepted24/selected-repairs.json"))};assert set(prev24)==inherited|{additional[0]}
+          cross=next(x for x in json.load(open("cross-proof/selected-repairs.json")) if x["name"]=="cross-spawn")
+          assert (cross["name"],cross["old"],cross["new"])==additional[0]
+          assert cross["publisher_sha256"]=="362828f7bf26b4140738209c146c9ba65aa9e1ffa9005a289ac9e24b26fc7c05"
+          assert not inherited&set(additional)
+          candidates.extend(additional)
+          (p/"additional-candidate-input.json").write_text(json.dumps(additional,indent=2))
+          blocks=re.split(r"\n(?=[^\s#])",text);results=[]
+          ws=json.loads(pathlib.Path("ws-proof/ws-path-review.json").read_text())
+          assert ws["candidate_evidence_pass"] and ws["root_ws_version_unchanged"]=="8.20.0" and ws["transitive_ws_old"]=="7.5.10" and ws["transitive_ws_candidate"]=="7.5.14"
+          assert ws["lock_selectors"]==["ws@^7.5.10"] and len(ws["parent_paths"])==1
+          assert ws["parent_paths"][0]["path"]==["@mintplex-labs/express-ws","ws"] and ws["parent_paths"][0]["parent_version"]=="5.0.7" and ws["parent_paths"][0]["compatible"]
+          def get(url,limit):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  b=f.read(limit+1);assert len(b)<=limit
+                  return b
+          def registry(n,v):return json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+          def valid_range(version,selector):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",version,selector],capture_output=True).returncode==0
+          def lock_group(block):
+              ls=block.splitlines()
+              return next(csv.reader([ls[0][:-1]],skipinitialspace=True)) if ls and ls[0].endswith(":") else []
+          root_groups=[i for i,b in enumerate(blocks) if "ws@8.20.0" in lock_group(b)]
+          assert len(root_groups)==1,"one exact root selector group required"
+          root_i=root_groups[0]
+          root_block=blocks[root_i]
+          assert re.search(r'^  version "8\.20\.0"$',root_block,re.M)
+          assert "ws@^7.5.10" not in lock_group(root_block)
+          assert all(z.startswith("ws@") and valid_range("8.20.0",z[3:]) for z in lock_group(root_block))
+          print(json.dumps({"root_ws_lock_selectors":lock_group(root_block),"root_ws_version":"8.20.0","transitive_ws_selector":"ws@^7.5.10"}))
+          for name,old,new in candidates:
+              m=json.loads(pathlib.Path("build/package.json").read_text())
+              row={"name":name,"old":old,"new":new,"status":"blocked"}
+              try:
+                  s=next(x for x in screen if x["ecosystem"]=="npm" and x["name"]==name and x["installed_version"]==old)
+                  assert "merged-intelligence" in s["components"] and ((name,old,new) in inherited or new in s["zero_match_candidates"] or (name,old,new) in additional[1:])
+                  assert old.split(".")[:2]==new.split(".")[:2] or (old.split(".")[0]==new.split(".")[0] and int(old.split(".")[0])>0)
+                  found=[]
+                  for i,b in enumerate(blocks):
+                      lines=b.splitlines()
+                      if not lines or not lines[0].endswith(":"):continue
+                      if not re.search(r'^  version "'+re.escape(old)+r'"$',b,re.M):continue
+                      selectors=next(csv.reader([lines[0][:-1]],skipinitialspace=True))
+                      if not any(z.startswith(name+"@") for z in selectors):continue
+                      assert all(z.startswith(name+"@") and (valid_range(new,z[len(name)+1:]) or ((name,old,new)==additional[2] and i==root_i and z=="ws@8.20.0")) for z in selectors),"existing non-root lock selector incompatible"
+                      found.append(i)
+                  assert found,"no original lock block"
+                  for field in ("dependencies","optionalDependencies","devDependencies","peerDependencies"):
+                      if name not in m.get(field,{}):continue
+                      if name=="ws" and field=="dependencies":
+                          assert m[field][name]=="8.20.0" and ws["candidate_evidence_pass"]
+                          if (old,new)==("7.5.10","7.5.14"):assert root_i not in found
+                          else:assert (name,old,new)==additional[2] and found==[root_i] and wp["eligible"]
+                      else:assert valid_range(new,m[field][name]),"root direct range incompatible"
+                  for k,v in m.get("resolutions",{}).items():
+                      if k==name or k.endswith("/"+name):assert valid_range(new,v),"original resolution incompatible"
+                  a=registry(name,old);b=registry(name,new)
+                  if (name,old,new) not in inherited:
+                      if name=="cross-spawn":
+                          assert (a.get("scripts") or {})|{"prepare":"husky"}==(b.get("scripts") or {}) and "prepare" not in (a.get("scripts") or {})
+                      else:
+                          assert (name,old,new) in additional[1:]
+                          proofrow=yp if name=="js-yaml" else wp
+                          sa=a.get("scripts") or {};sb=b.get("scripts") or {}
+                          assert sorted(k for k in set(sa)|set(sb) if sa.get(k)!=sb.get(k))==proofrow["changed_script_names"]
+                          assert all(a.get(k)==b.get(k) for k in ("bin","license"))
+                      assert not any(k in (b.get("scripts") or {}) for k in ("preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"))
+                      original=a["dist"]
+                      assert all(re.search(r'^  integrity '+re.escape(original["integrity"])+r'$',blocks[i],re.M) for i in found),"old lock integrity mismatch"
+                  for k in ("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu"):
+                      assert a.get(k)==b.get(k),"publisher dependency/platform declaration changed: "+k
+                  assert a.get("license")==b.get("license") and b.get("license"),"publisher license changed or absent"
+                  dist=b["dist"];url=dist["tarball"];u=urllib.parse.urlsplit(url)
+                  assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+                  raw=get(url,32_000_000)
+                  alg,encoded=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+                  assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+                  if (name,old,new) in inherited:assert hashlib.sha256(raw).hexdigest()==inherited_proof[(name,old,new)]["publisher_sha256"]
+                  elif name=="cross-spawn":assert hashlib.sha256(raw).hexdigest()==cross["publisher_sha256"]
+                  elif name=="js-yaml":assert hashlib.sha256(raw).hexdigest()==yp["new_publisher_sha256"]
+                  else:assert (name,old,new)==additional[2] and hashlib.sha256(raw).hexdigest()==wp["new_publisher_sha256"]
+                  if name=="protobufjs":
+                      # Both original publisher tarballs are retrieved from the same
+                      # registry and independently verified before any isolated patch.
+                      assert old=="7.6.4" and new=="7.6.6"
+                      ad=a["dist"];oldraw=get(ad["tarball"],32_000_000)
+                      alg,encoded=ad["integrity"].split("-",1)
+                      assert alg=="sha512" and hashlib.sha512(oldraw).digest()==base64.b64decode(encoded,validate=True)
+                      assert hashlib.sha1(oldraw).hexdigest()==ad["shasum"]
+                      patch=pathlib.Path("build/patch");patch.mkdir(exist_ok=True)
+                      for label,data,version in [("old",oldraw,old),("new",raw,new)]:
+                          out=patch/label;out.mkdir()
+                          with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:
+                              for member in t:
+                                  q=pathlib.PurePosixPath(member.name)
+                                  assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                                  if member.isdir():continue
+                                  assert member.isfile() and len(q.parts)>1
+                                  rel=pathlib.Path(*q.parts[1:])
+                                  assert rel.parts[0]!="node_modules"
+                                  target=out/rel;assert not target.exists()
+                                  target.parent.mkdir(parents=True,exist_ok=True)
+                                  target.write_bytes(t.extractfile(member).read());target.chmod(member.mode & 0o777)
+                          m=json.loads((out/"package.json").read_text());assert (m["name"],m["version"])==(name,version)
+                      oldm=json.loads((patch/"old/package.json").read_text());newm=json.loads((patch/"new/package.json").read_text())
+                      assert oldm.get("scripts")==newm.get("scripts"),"publisher install hooks changed"
+                      (p/"protobuf-publisher-pair.json").write_text(json.dumps({"old_sha256":hashlib.sha256(oldraw).hexdigest(),"new_sha256":hashlib.sha256(raw).hexdigest(),"same_publisher_install_hooks":True},indent=2))
+
+                  if name=="ws" and old=="7.5.10":assert hashlib.sha256(raw).hexdigest()==ws["candidate_sha256"]
+                  notices=[];manifest=None
+                  with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                      for f in t:
+                          q=pathlib.PurePosixPath(f.name)
+                          assert not q.is_absolute() and ".." not in q.parts
+                          if not f.isfile() or len(q.parts)!=2:continue
+                          if q.name=="package.json":manifest=json.loads(t.extractfile(f).read())
+                          if re.match(r"^(licen[cs]e|copying|notice|copyright)([._-].*)?$",q.name,re.I) and f.size<=2_000_000:
+                              data=t.extractfile(f).read();digest=hashlib.sha256(data).hexdigest()
+                              (p/"notices"/digest).write_bytes(data);notices.append({"name":q.name,"sha256":digest})
+                  assert manifest and manifest["name"]==name and manifest["version"]==new and manifest.get("license")==b["license"] and notices,"original publisher license text or identity missing"
+                  for k in ("dependencies","optionalDependencies","peerDependencies","engines"):
+                      assert manifest.get(k)==b.get(k)
+                  if name=="cross-spawn":assert manifest["scripts"]==b["scripts"] and set(x["sha256"] for x in notices)==set(cross["notices"])
+                  if name=="js-yaml":assert manifest["scripts"]==b["scripts"] and manifest.get("bin")==b.get("bin") and set(x["sha256"] for x in notices)=={x["sha256"] for x in yp["new_notices"]}
+                  if (name,old,new)==additional[2]:assert manifest["scripts"]==b["scripts"] and set(x["sha256"] for x in notices)=={x["sha256"] for x in wp["new_notices"]}
+                  for i in found:
+                      block=blocks[i]
+                      if (name,old,new)==additional[2]:
+                          assert i==root_i and lock_group(block)==["ws@8.20.0","ws@^8.18.0"]
+                          block=block.replace("ws@8.20.0, ws@^8.18.0:","ws@8.23.0, ws@^8.18.0:",1)
+                      block,n1=re.subn(r'^  version "[^"]+"$',f'  version "{new}"',block,flags=re.M)
+                      block,n2=re.subn(r'^  resolved "[^"]+"$',f'  resolved "{url}#{dist["shasum"]}"',block,flags=re.M)
+                      block,n3=re.subn(r'^  integrity \S+$',f'  integrity {dist["integrity"]}',block,flags=re.M)
+                      assert (n1,n2,n3)==(1,1,1)
+                      blocks[i]=block
+                  row.update(status="selected",blocks=len(found),publisher_sha256=hashlib.sha256(raw).hexdigest(),integrity=dist["integrity"],license=b["license"],notices=notices)
+              except Exception as e:row["reason"]=str(e)[:350]
+              results.append(row)
+              print(json.dumps(row))
+          selected=[x for x in results if x["status"]=="selected"]
+          (p/"batch-candidate-review.json").write_text(json.dumps(results,indent=2))
+          (p/"selected-repairs.json").write_text(json.dumps(selected,indent=2))
+          actual={(x["name"],x["old"],x["new"]) for x in selected}
+          assert inherited<=actual and actual-inherited==set(additional) and len(actual)==26,"all 25 accepted repairs and exact root ws candidate required"
+          assert all(next(x for x in selected if (x["name"],x["old"],x["new"])==k)["publisher_sha256"]==v["publisher_sha256"] for k,v in prev24.items())
+          assert all(next(x for x in selected if (x["name"],x["old"],x["new"])==k)["publisher_sha256"]==v["publisher_sha256"] for k,v in prev25.items())
+          assert lock_group(blocks[root_i])==["ws@8.23.0","ws@^8.18.0"]
+          previous_root=pathlib.Path("build/package.json").read_bytes();assert previous_root==pathlib.Path("accepted25/package.json").read_bytes()
+          root_manifest=json.loads(previous_root);assert root_manifest["dependencies"]["ws"]=="8.20.0"
+          assert previous_root.count(b'"ws": "8.20.0"')==1
+          updated=previous_root.replace(b'"ws": "8.20.0"',b'"ws": "8.23.0"',1)
+          root_manifest["dependencies"]["ws"]="8.23.0";assert json.loads(updated)==root_manifest
+          (p/"original-root-package.json").write_bytes(previous_root);(p/"candidate-root-package.json").write_bytes(updated);pathlib.Path("build/package.json").write_bytes(updated)
+          (p/"root-pin-proof.json").write_text(json.dumps({"only_changed_declaration":"dependencies.ws","old":"8.20.0","new":"8.23.0","original_sha256":hashlib.sha256(previous_root).hexdigest(),"candidate_sha256":hashlib.sha256(updated).hexdigest()}))
+          oldblocks=re.split(r"\n(?=[^\s#])",pathlib.Path("r55-accepted/after-yarn.lock").read_text())
+          assert len(oldblocks)==len(blocks)
+          differing=[i for i in range(len(blocks)) if blocks[i]!=oldblocks[i]]
+          assert differing
+          wanted={(n,v):new for n,v,new in actual-inherited}
+          for i in differing:
+              selectors=lock_group(blocks[i]);assert selectors
+              assert selectors==lock_group(oldblocks[i]) or (i==root_i and selectors==["ws@8.23.0","ws@^8.18.0"] and lock_group(oldblocks[i])==["ws@8.20.0","ws@^8.18.0"])
+              old=re.search(r'^  version "([^"]+)"$',oldblocks[i],re.M)[1]
+              new=re.search(r'^  version "([^"]+)"$',blocks[i],re.M)[1]
+              assert any(wanted.get((n,old))==new and all(z.startswith(n+"@") for z in selectors) for n,v in wanted if v==old)
+              strip=lambda b:re.sub(r'^  (version|resolved|integrity) .+$','',b,flags=re.M)
+              assert strip(blocks[i]).replace("ws@8.23.0, ws@^8.18.0:","ws@8.20.0, ws@^8.18.0:",1)==strip(oldblocks[i])
+          # Freeze new non-protobuf repair base; retain the exact approved
+          # protobuf-only physical-topology patch as the final offline layer.
+          base=list(blocks)
+          prior15=re.split(r"\n(?=[^\s#])",pathlib.Path("r52-accepted/after-yarn.lock").read_text())
+          for i in range(len(base)):
+              if lock_group(base[i]) and all(z.startswith("protobufjs@") for z in lock_group(base[i])):
+                  assert base[i]==oldblocks[i]
+                  base[i]=prior15[i]
+          pathlib.Path("build/base-with-additional.lock").write_text("\n".join(base))
+          (p/"base-with-additional.lock").write_text("\n".join(base))
+          lock.write_text("\n".join(blocks))
+          (p/"after-yarn.lock").write_bytes(lock.read_bytes())
+          print(json.dumps({"selected":len(selected),"blocked":len(results)-len(selected)}))
+          PY
+          diff -u package/before-yarn.lock build/yarn.lock > package/lock-only.patch || test "$?" = 1
+          test -s package/lock-only.patch
+          cp build/package.json package/package.json
+      - name: Independently reverify exact jws and jwa publisher bytes and apply only the proven three lock blocks
+        run: |
+          set -euo pipefail
+          cmp package/after-yarn.lock accepted26/after-yarn.lock
+          cmp package/base-with-additional.lock accepted26/base-with-additional.lock
+          cmp package/package.json accepted26/package.json
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib,urllib.request,urllib.parse,tarfile,io,base64,csv
+          p=pathlib.Path("package");d=pathlib.Path("paired/pair-1")
+          rows=json.load(open("paired/review.json"));eligible=[x for x in rows if x["eligible"]]
+          assert len(eligible)==1
+          r=eligible[0];assert r["parent"]==["jws","3.2.2","3.2.3"] and r["child"]==["jwa","1.4.1","1.4.2"] and r["original_matches"]==r["fresh_matches"]==237 and r["introduced_original"]==r["introduced_fresh"]==0 and r["changed_lock_blocks"]==3 and r["projected_changed_paths"]==2
+          selected=json.load(open(p/"selected-repairs.json"));previous=json.load(open("accepted26/selected-repairs.json"))
+          key=lambda x:(x["name"],x["old"],x["new"])
+          assert len(selected)==len(previous)==26 and {key(x):x["publisher_sha256"] for x in selected}=={key(x):x["publisher_sha256"] for x in previous}
+          new=json.load(open(d/"selected-pair.json"));assert {key(x) for x in new}=={("jws","3.2.2","3.2.3"),("jwa","1.4.1","1.4.2")} and len(new)==2
+          for x in new:
+              n,old,v=key(x);assert x["status"]=="selected"
+              with urllib.request.urlopen("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org";m=json.load(f)
+              dist=m["dist"];u=urllib.parse.urlsplit(dist["tarball"]);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(dist["tarball"],timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org";raw=f.read(32_000_001)
+              assert len(raw)<=32_000_000 and hashlib.sha256(raw).hexdigest()==x["publisher_sha256"] and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              alg,h=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True) and dist["integrity"]==x["integrity"]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  manifest=json.loads(t.extractfile("package/package.json").read());assert (manifest["name"],manifest["version"])==(n,v) and manifest["license"]==x["license"]
+                  assert not set(manifest.get("scripts") or {})&{"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+                  for notice in x["notices"]:
+                      member=t.getmember("package/"+notice["name"]);assert member.isfile() and member.size<=2_000_000
+                      raw_notice=t.extractfile(member).read();assert hashlib.sha256(raw_notice).hexdigest()==notice["sha256"]
+                      f=p/"notices"/notice["sha256"]
+                      if f.exists():assert f.read_bytes()==raw_notice
+                      else:f.write_bytes(raw_notice)
+          changes=json.load(open(d/"graph-projected-changes.json"));assert len(changes)==2 and {(x["path"][-1],x["old"],x["new"]) for x in changes}=={key(x) for x in new}
+          before=re.split(r"\n(?=[^\s#])",(p/"after-yarn.lock").read_text());after=re.split(r"\n(?=[^\s#])",(d/"after-yarn.lock").read_text())
+          assert len(before)==len(after)
+          diff=[i for i in range(len(before)) if before[i]!=after[i]];assert len(diff)==3
+          # Exact three block byte identities independently checked from both
+          # verified artifacts; the third block adds a compatible selector
+          # for the same buffer-equal-constant-time 1.0.1 bytes, not a version change.
+          pins={
+              311:("7ecd8361000e386a5c50eec047b581965a1bf65c82860f3761f64e5f16b2eb56","5c52710015d3d66031698d75f8b972592860bc56d9b70ee4f78990ad8bc4b628"),
+              670:("ce5b541cc4c6f935cefd302cf93c04d5a6f5a24975bce4e9eebd5ab546843a79","7d6347dab9989eebf823ceb2beed94e2545d393a6b2a430e372b4247ce2fc984"),
+              672:("e549750c2da832c37d2ea6dad241515d578f60a985d574056fd15b1e6b2803ec","be800a1e059e24cd4dfcd7fcc9ad8133e624c3f2c6dbdfcace87de5b663c93bb")}
+          assert set(diff)==set(pins)
+          for name in ("after-yarn.lock","base-with-additional.lock"):
+              a=re.split(r"\n(?=[^\s#])",(p/name).read_text());b=re.split(r"\n(?=[^\s#])",(d/name).read_text())
+              assert len(a)==len(b)==1116 and {i for i in range(len(a)) if a[i]!=b[i]}==set(pins)
+              for i,(oldhash,newhash) in pins.items():
+                  assert hashlib.sha256(a[i].encode()).hexdigest()==oldhash and hashlib.sha256(b[i].encode()).hexdigest()==newhash
+          assert before[311].splitlines()[0]=="buffer-equal-constant-time@1.0.1:"
+          assert after[311].splitlines()[0]=="buffer-equal-constant-time@1.0.1, buffer-equal-constant-time@^1.0.1:"
+          assert before[311].splitlines()[1:]==after[311].splitlines()[1:]
+          assert '  version "1.0.1"' in before[311]
+          assert next(x for x in new if x["name"]=="jwa")["changed_child_ranges"]=={"buffer-equal-constant-time":{"old":"1.0.1","new":"^1.0.1"}}
+          (p/"paired-exact-lock-blocks.json").write_text(json.dumps({"blocks":pins,"supporting_selector_only":"buffer-equal-constant-time@^1.0.1","unchanged_child_version":"1.0.1"},indent=2))
+          assert (d/"package.json").read_bytes()==(p/"package.json").read_bytes()
+          for name in ("after-yarn.lock","base-with-additional.lock"):
+              (p/name).write_bytes((d/name).read_bytes())
+          pathlib.Path("build/yarn.lock").write_bytes((d/"after-yarn.lock").read_bytes())
+          pathlib.Path("build/base-with-additional.lock").write_bytes((d/"base-with-additional.lock").read_bytes())
+          (p/"selected-repairs.json").write_text(json.dumps(selected+new,indent=2))
+          (p/"paired-upgrade-proof.json").write_text(json.dumps({"risk_identity":"jws@3.2.2","supporting_dependency":"jwa@1.4.1","target_versions":{"jws":"3.2.3","jwa":"1.4.2"},"prior_accepted_identities":26,"new_changed_identity_count":2,"projected_changed_paths":2,"independently_scanned_projected_matches":237},indent=2))
+          PY
+          diff -u package/before-yarn.lock build/yarn.lock > package/lock-only.patch || test "$?" = 1
+      - name: Verify and merge the independent second pair without modifying previously proven first pair or shared child bytes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib,urllib.request,urllib.parse,tarfile,io,base64
+          p=pathlib.Path("package");d=pathlib.Path("paired2/pair-1")
+          rows=json.load(open("paired2/review.json"));eligible=[x for x in rows if x["eligible"]];assert len(eligible)==1
+          r=eligible[0];assert r["parent"]==["jws","4.0.0","4.0.1"] and r["child"]==["jwa","2.0.0","2.0.1"] and r["original_matches"]==r["fresh_matches"]==237 and r["introduced_original"]==r["introduced_fresh"]==0 and r["projected_changed_paths"]==3 and r["changed_lock_blocks"]==3
+          selected=json.load(open(p/"selected-repairs.json"));assert len(selected)==28
+          key=lambda x:(x["name"],x["old"],x["new"])
+          new=json.load(open(d/"selected-pair.json"));assert {key(x) for x in new}=={("jws","4.0.0","4.0.1"),("jwa","2.0.0","2.0.1")} and len(new)==2
+          for x in new:
+              n,old,v=key(x);assert x["status"]=="selected"
+              with urllib.request.urlopen("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org";m=json.load(f)
+              dist=m["dist"];u=urllib.parse.urlsplit(dist["tarball"]);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(dist["tarball"],timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org";raw=f.read(32_000_001)
+              assert len(raw)<=32_000_000 and hashlib.sha256(raw).hexdigest()==x["publisher_sha256"] and hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              alg,h=dist["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True) and dist["integrity"]==x["integrity"]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  manifest=json.loads(t.extractfile("package/package.json").read());assert (manifest["name"],manifest["version"])==(n,v) and manifest["license"]==x["license"]
+                  assert not set(manifest.get("scripts") or {})&{"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+                  for notice in x["notices"]:
+                      member=t.getmember("package/"+notice["name"]);assert member.isfile() and member.size<=2_000_000
+                      raw_notice=t.extractfile(member).read();assert hashlib.sha256(raw_notice).hexdigest()==notice["sha256"]
+                      f=p/"notices"/notice["sha256"]
+                      if f.exists():assert f.read_bytes()==raw_notice
+                      else:f.write_bytes(raw_notice)
+          pins={
+              311:("7ecd8361000e386a5c50eec047b581965a1bf65c82860f3761f64e5f16b2eb56","5c52710015d3d66031698d75f8b972592860bc56d9b70ee4f78990ad8bc4b628"),
+              671:("cb2e3ab1f486eb56ac4856417971c6ea9167f984a367ba79ea0992bc16141ee9","5c695b31c54badee582499840be50393b8c7f9e638c3b795e85b5116931c1513"),
+              673:("363b41a92ed8103a1ddf5064ead40744bea41ea106fabd688d32809abef93a8d","c6916be41a67b525569b906a6ffbd791677bc4d56c267efec8ebf01b4b760e1c")}
+          assert (d/"package.json").read_bytes()==(p/"package.json").read_bytes()
+          for name,build in [("after-yarn.lock","yarn.lock"),("base-with-additional.lock","base-with-additional.lock")]:
+              a=re.split(r"\n(?=[^\s#])",pathlib.Path("accepted26",name).read_text());b=re.split(r"\n(?=[^\s#])",(d/name).read_text());c=re.split(r"\n(?=[^\s#])",(p/name).read_text())
+              assert len(a)==len(b)==len(c)==1116
+              assert {i for i in range(len(a)) if a[i]!=b[i]}==set(pins)
+              assert {i for i in range(len(a)) if a[i]!=c[i]}=={311,670,672}
+              for i,(before,after) in pins.items():
+                  assert hashlib.sha256(a[i].encode()).hexdigest()==before and hashlib.sha256(b[i].encode()).hexdigest()==after
+                  if i==311:assert c[i]==b[i]
+                  else:assert c[i]==a[i];c[i]=b[i]
+              assert {i for i in range(len(a)) if a[i]!=c[i]}=={311,670,671,672,673}
+              text="\n".join(c);(p/name).write_text(text);pathlib.Path("build",build).write_text(text)
+          (p/"selected-repairs.json").write_text(json.dumps(selected+new,indent=2))
+          (p/"second-pair-proof.json").write_text(json.dumps({"risk_identity":"jws@4.0.0","supporting_dependency":"jwa@2.0.0","verified_new_logical_paths":3,"shared_selector_block_unchanged":True,"combined_lock_blocks":5,"second_pair_independent_matches":237},indent=2))
+          PY
+          diff -u package/before-yarn.lock build/yarn.lock > package/lock-only.patch || test "$?" = 1
+      - name: Build exact frozen repair image and verify only selected version changes on all native graph paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz
+          gh api --method GET repos/microsoft/ripgrep-prebuilt/releases/tags/v15.0.1 --jq '{tag_name,assets:[.assets[]|{name,id,digest,browser_download_url,size}]}' > package/ripgrep-release.json
+          digest="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' package/ripgrep-release.json)"
+          curl -fsSL --retry 2 --max-time 120 "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v15.0.1/$asset" -o "build/cache/$asset"
+          echo "$digest  build/cache/$asset" | sha256sum --strict --check
+          # First recreate the known successful fifteen-repair image using the
+          # exact accepted frozen lock. No target directories are manufactured.
+          cp build/yarn.lock build/patch/candidate-yarn.lock
+          cp build/base-with-additional.lock build/yarn.lock
+          cp build/yarn.lock build/patch/accepted-yarn.lock
+          cat > build/Dockerfile <<'DOCKER'
+          FROM lysle-r44/anything-llm:merged-candidate
+          USER 1000:1000
+          WORKDIR /app/server
+          COPY --chown=1000:1000 cache/ /tmp/vscode-ripgrep-cache-1.17.1/
+          COPY --chown=1000:1000 package.json yarn.lock /app/server/
+          RUN sha256sum package.json yarn.lock > /tmp/lysle-repair-lock.sha256 && yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 && sha256sum --strict --check /tmp/lysle-repair-lock.sha256 && yarn cache clean && rm -rf /tmp/vscode-ripgrep-cache-1.17.1
+          WORKDIR /app
+          DOCKER
+          docker build --pull=false -t lysle-r58-cross/anything-llm:accepted-fifteen build
+          base=lysle-r58-cross/anything-llm:accepted-fifteen
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh "$base" -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > package/accepted-actual-npm.json
+          python3 - <<'PY'
+          import json,pathlib
+          def graph(file):
+              out={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      p=chain+(n,);out[p]=c.get("version");walk(c,p)
+              walk(json.loads(pathlib.Path(file).read_text()));return out
+          a=graph("r55-accepted/accepted-actual-npm.json");b=graph("package/accepted-actual-npm.json")
+          selected=json.load(open("package/selected-repairs.json"));previous=json.load(open("r55-accepted/selected-repairs.json"))
+          old={(x["name"],x["old"],x["new"]) for x in previous}
+          wanted={(x["name"],x["old"]):x["new"] for x in selected if (x["name"],x["old"],x["new"]) not in old}
+          assert len(b)==2128 and b=={k:wanted.get((k[-1],v),v) for k,v in a.items()}
+          PY
+          cat > build/patch/replace.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+          const root='/app/server',stage='/tmp/lysle-publisher-patch',modules=path.join(root,'node_modules');
+          const sha=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          const targets=[],unchanged=[];
+          function packages(dir){
+            if(!fs.existsSync(dir))return;
+            for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+              if(!e.isDirectory()||e.name.startsWith('.'))continue;
+              const p=path.join(dir,e.name);
+              if(e.name.startsWith('@')){
+                for(const child of fs.readdirSync(p,{withFileTypes:true}))if(child.isDirectory())visit(path.join(p,child.name));
+              }else visit(p);
+            }
+          }
+          function visit(p){
+            const mf=path.join(p,'package.json');
+            if(fs.existsSync(mf)){
+              const m=JSON.parse(fs.readFileSync(mf,'utf8'));
+              if(m.name==='protobufjs'){
+                if(m.version==='7.6.4')targets.push(p);
+                else unchanged.push({path:path.relative(root,p),version:m.version,sha256:sha(mf)});
+              }
+            }
+            packages(path.join(p,'node_modules'));
+          }
+          packages(modules);
+          assert(targets.length>0&&unchanged.some(x=>x.version==='7.6.6'));
+          function files(dir){
+            const out=new Map();
+            function walk(p){
+              for(const e of fs.readdirSync(p,{withFileTypes:true})){
+                const f=path.join(p,e.name),rel=path.relative(dir,f);
+                if(e.isDirectory())walk(f);
+                else{assert(e.isFile());out.set(rel,f)}
+              }
+            }
+            walk(dir);return out;
+          }
+          const old=files(path.join(stage,'old')),fresh=files(path.join(stage,'new'));
+          assert(old.has('package.json')&&fresh.has('package.json'));
+          assert.equal(sha(path.join(root,'yarn.lock')),sha(path.join(stage,'accepted-yarn.lock')));
+          // Hash the entire pre-existing server tree, excluding only the exact
+          // upstream package file paths that are authorized to change and yarn.lock.
+          const allowed=new Set([path.join(root,'yarn.lock')]);
+          for(const d of targets)for(const rel of new Set([...old.keys(),...fresh.keys()]))allowed.add(path.join(d,rel));
+          function snapshot(){
+            const h=crypto.createHash('sha256');let count=0;
+            function walk(dir){
+              for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
+                const p=path.join(dir,e.name);if(allowed.has(p))continue;
+                if(e.isDirectory()){walk(p);continue}
+                const st=fs.lstatSync(p);h.update(JSON.stringify([path.relative(root,p),st.mode,st.size,e.isSymbolicLink()?fs.readlinkSync(p):e.isFile()?sha(p):'special'])+'\n');count++;
+              }
+            }
+            walk(root);return {sha256:h.digest('hex'),files:count};
+          }
+          const before=snapshot(),rows=[];
+          for(const d of targets){
+            // Every file of the old publisher archive must already exist and
+            // match exactly. Preserve all nested dependencies and unrelated files.
+            for(const [rel,src] of old){
+              const dst=path.join(d,rel);assert(fs.lstatSync(dst).isFile());assert.equal(sha(dst),sha(src),rel);
+            }
+            for(const [rel,src] of fresh){
+              const dst=path.join(d,rel);if(!old.has(rel))assert(!fs.existsSync(dst),rel);
+              fs.mkdirSync(path.dirname(dst),{recursive:true});
+              fs.copyFileSync(src,dst);fs.chmodSync(dst,fs.statSync(src).mode&0o777);
+              assert.equal(sha(dst),sha(src),rel);
+            }
+            for(const rel of old.keys())if(!fresh.has(rel))fs.unlinkSync(path.join(d,rel));
+            const m=JSON.parse(fs.readFileSync(path.join(d,'package.json'),'utf8'));
+            assert.equal(m.version,'7.6.6');
+            rows.push({existing_directory:path.relative(root,d),old_files:old.size,new_files:fresh.size});
+          }
+          fs.copyFileSync(path.join(stage,'candidate-yarn.lock'),path.join(root,'yarn.lock'));
+          const after=snapshot();assert.deepEqual(before,after);
+          for(const x of unchanged)assert.equal(sha(path.join(root,x.path,'package.json')),x.sha256);
+          fs.writeFileSync('/tmp/lysle-protobuf-patch-result.json',JSON.stringify({patched:rows,preserved_existing_protobuf_directories:unchanged,non_target_file_tree_before:before,non_target_file_tree_after:after,standard_yarn_reinstall_equivalence_proven:false,new_dependency_directories_created:false},null,2));
+          JS
+          cat > build/patch/Dockerfile <<'DOCKER'
+          FROM lysle-r58-cross/anything-llm:accepted-fifteen
+          USER 1000:1000
+          WORKDIR /app/server
+          COPY --chown=1000:1000 . /tmp/lysle-publisher-patch/
+          RUN --network=none node /tmp/lysle-publisher-patch/replace.cjs && rm -rf /tmp/lysle-publisher-patch
+          WORKDIR /app
+          DOCKER
+          docker build --pull=false -t lysle-r58-cross/anything-llm:repair-sixteen build/patch
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint cat lysle-r58-cross/anything-llm:repair-sixteen /tmp/lysle-protobuf-patch-result.json > package/protobuf-topology-patch.json
+          # Independently reapply the exact publisher patch from the same
+          # verified unpatched image, without Docker's cached patch layer.
+          docker build --no-cache --pull=false -t lysle-r58-cross/anything-llm:repair-sixteen-repeat build/patch
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint cat lysle-r58-cross/anything-llm:repair-sixteen-repeat /tmp/lysle-protobuf-patch-result.json > package/protobuf-repeat-patch.json
+          cmp package/protobuf-topology-patch.json package/protobuf-repeat-patch.json
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh lysle-r58-cross/anything-llm:repair-sixteen-repeat -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > package/repeat-actual-npm.json
+          cp build/patch/candidate-yarn.lock build/yarn.lock
+          image=lysle-r58-cross/anything-llm:repair-sixteen
+          common=(docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server)
+          "${common[@]}" --entrypoint sh "$image" -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js utils/vectorDbProviders/chroma/index.js node_modules/combine-errors/License.md' > package/installed-frozen.sha256
+          cp package/baseline-frozen.sha256 package/expected-frozen.sha256
+          digest="$(sha256sum build/yarn.lock | cut -d' ' -f1)"
+          sed -i "2c$digest  yarn.lock" package/expected-frozen.sha256
+          root_digest="$(sha256sum build/package.json | cut -d' ' -f1)"
+          sed -i "1c$root_digest  package.json" package/expected-frozen.sha256
+          cmp package/expected-frozen.sha256 package/installed-frozen.sha256
+          "${common[@]}" --entrypoint sh "$image" -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > package/actual-npm.json
+          # Observe real package directories and resolution for the two affected parent
+          # branches without modifying node_modules or using an expanded synthetic graph.
+          cat > package/protobuf-layout.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+          const root='/app/server',chains=[['@chroma-core/default-embed','@huggingface/transformers','onnxruntime-web','protobufjs'],['weaviate-client','nice-grpc','@grpc/grpc-js','@grpc/proto-loader','protobufjs']];
+          function locate(from,name){
+            for(const dir of createRequire(from).resolve.paths(name)||[]){
+              const mf=path.join(dir,name,'package.json');
+              if(!fs.existsSync(mf))continue;
+              const real=fs.realpathSync(mf),m=JSON.parse(fs.readFileSync(real,'utf8'));
+              if(!real.startsWith(root+'/node_modules/')||m.name!==name)throw Error('wrong resolution');
+              return {manifest:real,version:m.version,dependencies:m.dependencies||{}};
+            }
+            throw Error('missing '+name);
+          }
+          const result=[];
+          for(const chain of chains){
+            let from=path.join(root,'package.json'),resolved=[];
+            for(const name of chain){
+              const p=locate(from,name);resolved.push({name,version:p.version,manifest:path.relative(root,p.manifest)});from=p.manifest;
+            }
+            const m=JSON.parse(fs.readFileSync(from,'utf8'));
+            const children=Object.keys(m.dependencies||{}).sort().map(name=>{const p=locate(from,name);return {name,version:p.version,manifest:path.relative(root,p.manifest)}});
+            result.push({chain,resolved,children});
+          }
+          console.log(JSON.stringify(result,null,2));
+          JS
+          for pair in baseline:lysle-r58-cross/anything-llm:accepted-fifteen candidate:lysle-r58-cross/anything-llm:repair-sixteen; do
+            label="${pair%%:*}"; ref="${pair#*:}"
+            "${common[@]}" --mount "type=bind,source=$PWD/package/protobuf-layout.cjs,target=/probe.cjs,readonly" --entrypoint node "$ref" /probe.cjs > "package/protobuf-$label-layout.json"
+          done
+          "${common[@]}" --entrypoint sh "$image" -c 'npm --version && yarn --version' > package/native-tool-versions.txt
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("package")
+          a=json.loads((p/"protobuf-baseline-layout.json").read_text());b=json.loads((p/"protobuf-candidate-layout.json").read_text())
+          assert len(a)==len(b)==2
+          summary=[{"chain":x["chain"],"before":x["resolved"][-1],"after":y["resolved"][-1],"children_before":len(x["children"]),"children_after":len(y["children"]),"same_child_directory_layout":{z["name"]:z["manifest"] for z in x["children"]}=={z["name"]:z["manifest"] for z in y["children"]}} for x,y in zip(a,b)]
+          (p/"protobuf-layout-summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert all(x['before']['manifest']==x['after']['manifest'] and x['same_child_directory_layout'] for x in summary), 'existing independent branches must keep their actual directories'
+          PY
+          python3 - <<'PY'
+          import json,pathlib
+          def graph(file):
+              rows={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      path=chain+(n,);rows[path]=c.get("version");walk(c,path)
+              walk(json.loads(pathlib.Path(file).read_text()));return rows
+          a=graph("prior/actual-npm.json");b=graph("package/actual-npm.json")
+          assert b==graph("package/repeat-actual-npm.json"),"independent uncached patch graph differs"
+          last=graph("accepted25/actual-npm.json");prev=graph("accepted26/actual-npm.json");assert len(last)==len(prev)==2128 and prev=={k:("8.23.0" if k[-1]=="ws" and v=="8.20.0" else v) for k,v in last.items()}
+          delta={("jws","3.2.2"):"3.2.3",("jwa","1.4.1"):"1.4.2",("jws","4.0.0"):"4.0.1",("jwa","2.0.0"):"2.0.1"}
+          assert b=={k:delta.get((k[-1],v),v) for k,v in prev.items()} and sum(prev[k]!=b[k] for k in prev)==5
+          selected=json.loads(pathlib.Path("package/selected-repairs.json").read_text())
+          wanted={(r["name"],r["old"]):r["new"] for r in selected}
+          diagnostic={"original_paths":len(a),"actual_paths":len(b),"missing":[list(k) for k in sorted(set(a)-set(b))],"added":[list(k) for k in sorted(set(b)-set(a))]}
+          pathlib.Path("package/path-diagnostics.json").write_text(json.dumps(diagnostic,indent=2));print(json.dumps(diagnostic))
+          assert set(a)==set(b) and len(b)==2128
+          expected={k:wanted.get((k[-1],v),v) for k,v in a.items()}
+          assert b==expected and all(any(k[-1]==n and v==old for k,v in a.items()) for n,old in wanted)
+          assert not any(k[-1]=="voyageai" for k in b)
+          changes=[{"path":list(k),"before":a[k],"after":b[k]} for k in sorted(a) if a[k]!=b[k]]
+          pathlib.Path("package/graph-verdict.json").write_text(json.dumps({"identical_except_selected_versions":True,"paths":len(b),"voyageai":False,"changed_paths":len(changes),"selected_identities":len(selected)},indent=2))
+          pathlib.Path("package/graph-diff.json").write_text(json.dumps(changes,indent=2))
+          print(json.dumps({"actual_paths":len(b),"changed_paths":len(changes),"selected_identities":len(selected)}))
+          PY
+          cp build/Dockerfile package/
+          head -n 5 package/installed-frozen.sha256 > package/frozen-inputs.sha256
+      - name: Capture actual installed server package license texts and native SBOM status
+        run: |
+          set -euo pipefail
+          image=lysle-r58-cross/anything-llm:repair-sixteen
+          set +e
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint sh "$image" -c 'cd /app/server && npm_config_cache=/tmp/npm npm sbom --omit=dev --sbom-format=spdx' > package/native-npm-spdx.json 2> package/native-npm-spdx-stderr.txt
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > package/native-npm-spdx-exit.txt
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint node -i "$image" - <<'JS' > package/installed-license-evidence.json
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+          const root='/app/server',rows=[],gaps=[];
+          function scanPackage(dir){
+            const mf=path.join(dir,'package.json');
+            if(!fs.existsSync(mf))return;
+            try{
+              const m=JSON.parse(fs.readFileSync(mf,'utf8'));
+              const notices=[];
+              for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+                if(!e.isFile()||! /^(licen[cs]e|copying|notice|copyright)([._-].*)?$/i.test(e.name))continue;
+                const f=path.join(dir,e.name);
+                if(fs.statSync(f).size>2000000){gaps.push({path:path.relative(root,f),reason:'notice-too-large'});continue;}
+                const b=fs.readFileSync(f);notices.push({name:e.name,sha256:crypto.createHash('sha256').update(b).digest('hex'),bytes:b.length,base64:b.toString('base64')});
+              }
+              rows.push({path:path.relative(root,dir),name:m.name,version:m.version,license:m.license??null,legacyLicenses:m.licenses??null,notices});
+            }catch(e){gaps.push({path:path.relative(root,dir),reason:e.message});}
+            scanModules(path.join(dir,'node_modules'));
+          }
+          function scanModules(dir){
+            if(!fs.existsSync(dir))return;
+            for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+              if(e.name.startsWith('.'))continue;
+              const p=path.join(dir,e.name);
+              if(e.isSymbolicLink()){gaps.push({path:path.relative(root,p),reason:'symlink-not-traversed'});continue;}
+              if(!e.isDirectory())continue;
+              if(e.name.startsWith('@')){
+                for(const child of fs.readdirSync(p,{withFileTypes:true})){
+                  const d=path.join(p,child.name);
+                  if(child.isDirectory())scanPackage(d);else if(child.isSymbolicLink())gaps.push({path:path.relative(root,d),reason:'symlink-not-traversed'});
+                }
+              }else scanPackage(p);
+            }
+          }
+          scanPackage(root);
+          if(rows.length<100)throw Error('Insufficient actual installed packages');
+          console.log(JSON.stringify({scope:'Actual server package root notice texts; not full distribution compliance',packageCount:rows.length,missingDeclared:rows.filter(r=>!r.license).length,missingRootNotices:rows.filter(r=>!r.notices.length).length,rows,gaps}));
+          JS
+          jq '{scope,packageCount,missingDeclared,missingRootNotices,gapCount:(.gaps|length)}' package/installed-license-evidence.json | tee package/license-summary.json
+      - name: Generate native production SPDX with independently unchanged production graph
+        run: |
+          set -euo pipefail
+          image=lysle-r58-cross/anything-llm:repair-sixteen
+          python3 - <<'PY'
+          import json,pathlib
+          m=json.loads(pathlib.Path("build/package.json").read_text())
+          assert "devDependencies" in m
+          p={k:v for k,v in m.items() if k!="devDependencies"}
+          pathlib.Path("package/production-package.json").write_text(json.dumps(p,indent=2)+"\n")
+          PY
+          common=(docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --mount "type=bind,source=$PWD/package/production-package.json,target=/app/server/package.json,readonly")
+          "${common[@]}" --entrypoint sh "$image" -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > package/projected-npm.json
+          python3 - <<'PY'
+          import json,pathlib
+          def graph(file):
+              rows={}
+              def walk(node,chain=()):
+                  assert not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      path=chain+(n,);rows[path]=c.get("version");walk(c,path)
+              walk(json.loads(pathlib.Path(file).read_text()));return rows
+          a=graph("package/actual-npm.json");b=graph("package/projected-npm.json")
+          assert a==b and len(b)==2128
+          PY
+          "${common[@]}" --entrypoint sh "$image" -c 'npm_config_cache=/tmp/npm npm sbom --omit=dev --sbom-format=spdx' > package/production-native-spdx.json
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("package");s=json.loads((p/"production-native-spdx.json").read_text());r=json.loads((p/"installed-license-evidence.json").read_text())
+          a={(x["name"],x["version"]) for x in r["rows"] if x.get("name") and x.get("version")}
+          b={(x.get("name"),x.get("versionInfo")) for x in s["packages"]}
+          result={"spdxVersion":s["spdxVersion"],"nativePackages":len(s["packages"]),"relationships":len(s["relationships"]),"actualInstalledNameVersions":len(a),"missingInstalledNameVersions":[list(x) for x in sorted(a-b)],"completeLicenseCompliance":False}
+          (p/"spdx-coverage.json").write_text(json.dumps(result,indent=2));print(json.dumps(result,indent=2))
+          assert s["spdxVersion"].startswith("SPDX-") and not a-b
+          PY
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh "$image" -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js utils/vectorDbProviders/chroma/index.js node_modules/combine-errors/License.md' > package/frozen-after-spdx.sha256
+          cmp package/installed-frozen.sha256 package/frozen-after-spdx.sha256
+          printf '0\n' > package/projected-native-spdx-exit.txt
+      - name: Receive exact successful R59 joint component scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-thirty-one-npm-fifty-four-os-joint-evidence
+          run-id: 49125483408
+          github-token: ${{ github.token }}
+          path: r59-joint
+      - name: Recheck all actual measured package identities with identical original database and require no new advisory matches
+        run: |
+          set -euo pipefail
+          mkdir -p inputs public/db/osv-scalibr
+          for eco in npm Go; do
+            mkdir -p "public/db/osv-scalibr/$eco"
+            cp "public/db/osv-scanner/$eco/all.zip" "public/db/osv-scalibr/$eco/all.zip"
+            cmp "public/db/osv-scanner/$eco/all.zip" "public/db/osv-scalibr/$eco/all.zip"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("package")
+          prior=json.loads(pathlib.Path("scan/identity-input.json").read_text())
+          old={tuple(x) for x in prior["merged-intelligence"]}
+          new={("npm",r["name"],r["version"]) for r in json.loads((p/"installed-license-evidence.json").read_text())["rows"]}
+          wanted={(r["name"],r["old"]):r["new"] for r in json.loads((p/"selected-repairs.json").read_text())}
+          expected={(e,n,wanted.get((n,v),v)) for e,n,v in old}
+          assert expected==new
+          paths=list(pathlib.Path("r59-joint").rglob("combined-identity-input.json"));assert len(paths)==1
+          joint=paths[0].parent
+          assert (joint/"public-database-SHA256SUMS").read_bytes()==pathlib.Path("public/SHA256SUMS").read_bytes()
+          actual=json.loads(paths[0].read_text())
+          assert actual.keys()==prior.keys()
+          prev={tuple(k) for k in actual["merged-intelligence"]}
+          first={("npm","jws","3.2.2"):("npm","jws","3.2.3"),("npm","jwa","1.4.1"):("npm","jwa","1.4.2")}
+          second={("npm","jws","4.0.0"):("npm","jws","4.0.1"),("npm","jwa","2.0.0"):("npm","jwa","2.0.1")}
+          delta=first|second
+          assert set(delta)<=prev and new=={delta.get(k,k) for k in prev}
+          for source,change in (("paired",first),("paired2",second)):
+              projection={k:{tuple(t) for t in v} for k,v in json.load(open(source+"/pair-1/projected-scope.json")).items()}
+              assert projection["merged-intelligence"]=={change.get(k,k) for k in prev}
+              assert all(projection[k]=={tuple(t) for t in v} for k,v in actual.items() if k!="merged-intelligence")
+          prior_matches=json.loads((joint/"remaining-matches.json").read_text())
+          assert len(prior_matches)==238
+          (p/"r59-joint-scope.json").write_text(json.dumps(actual,indent=2))
+          (p/"r59-joint-remaining-matches.json").write_text(json.dumps(prior_matches))
+          actual["merged-intelligence"]=[list(k) for k in sorted(new)]
+          prior=actual
+          ids={tuple(k) for v in prior.values() for k in v}
+          (p/"new-scope-identities.json").write_text(json.dumps(prior,indent=2))
+          pathlib.Path("inputs/osv.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(ids)]}]}))
+          PY
+          chmod 0555 public/osv-scanner
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/public/db" "$PWD/public/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/inputs/osv.json" > package/osv-result.json 2> package/osv-stderr.txt
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > package/osv-exit.txt
+          test "$rc" = 0 || test "$rc" = 1
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("package")
+          def parse(file):
+              matches={}
+              for r in json.loads(pathlib.Path(file).read_text())["results"]:
+                  for x in r["packages"]:
+                      q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);matches[k]={a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn")}
+              return matches
+          a=parse("scan/osv-result.json");b=parse(p/"osv-result.json")
+          old={(k,v) for k,vs in a.items() for v in vs};new={(k,v) for k,vs in b.items() for v in vs}
+          expected={tuple(k) for v in json.loads((p/"new-scope-identities.json").read_text()).values() for k in v}
+          assert set(b)==expected and len(old)==343
+          removed=old-new;introduced=new-old
+          previous={(tuple(k),a) for k,a in json.loads((p/"r59-joint-remaining-matches.json").read_text())}
+          assert len(previous)==238
+          expected_global={f for f in previous if f[0] in expected}
+          diagnostic={"original_matches":len(old),"prior_joint_matches":len(previous),"new_matches":len(new),"introduced_from_original":len(introduced),"introduced_from_joint":len(new-previous),"expected_matches":len(expected_global),"old_cross_spawn_still_in_actual_scope":("npm","cross-spawn","7.0.6") in expected}
+          (p/"scope-regression-diagnostic.json").write_text(json.dumps(diagnostic,indent=2));print(json.dumps(diagnostic))
+          assert len(new)<258 and not introduced
+          assert new==expected_global and len(new)==236 and len(previous)-len(new)==2 and not new-previous
+          selected=json.loads((p/"selected-repairs.json").read_text())
+          for r in selected:assert not b[("npm",r["name"],r["new"])]
+          out={"same_snapshot":True,"input_identities":len(expected),"baseline_matches":len(old),"remaining_matches":len(new),"removed_matches":len(removed),"new_matches":len(introduced),"baseline_affected_identities":83,"remaining_affected_identities":sum(bool(v) for v in b.values()),"full_system_clearance":False}
+          (p/"rescan-summary.json").write_text(json.dumps(out,indent=2))
+          (p/"removed-advisory-matches.json").write_text(json.dumps([[list(k),v] for k,v in sorted(removed)],indent=2))
+          print(json.dumps(out,indent=2))
+          PY
+          cp public/SHA256SUMS package/public-database-SHA256SUMS
+      - name: Independently acquire package cache then rebuild from exact original image with network disabled
+        run: |
+          set -euo pipefail
+          mkdir offline-build
+          cp -a build/cache offline-build/
+          cp build/package.json offline-build/package.json
+          cp build/base-with-additional.lock offline-build/yarn.lock
+          cat > offline-build/Dockerfile.acquire <<'DOCKER'
+          FROM lysle-r44/anything-llm:merged-candidate
+          USER 1000:1000
+          WORKDIR /app/server
+          COPY --chown=1000:1000 cache/ /tmp/vscode-ripgrep-cache-1.17.1/
+          COPY --chown=1000:1000 package.json yarn.lock /app/server/
+          RUN sha256sum package.json yarn.lock > /tmp/lysle-offline-input.sha256 && yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 --cache-folder /tmp/lysle-yarn-cache && sha256sum --strict --check /tmp/lysle-offline-input.sha256
+          DOCKER
+          docker build --pull=false -f offline-build/Dockerfile.acquire -t lysle-r67/offline:acquired offline-build
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint sh lysle-r67/offline:acquired -c 'test -d /tmp/lysle-yarn-cache; find /tmp/lysle-yarn-cache -type f | wc -l' > package/offline-cache-file-count.txt
+          test "$(cat package/offline-cache-file-count.txt)" -gt 0
+          cat > offline-build/Dockerfile.offline <<'DOCKER'
+          FROM lysle-r67/offline:acquired AS acquired
+          FROM lysle-r44/anything-llm:merged-candidate
+          USER 1000:1000
+          WORKDIR /app/server
+          COPY --from=acquired --chown=1000:1000 /tmp/lysle-yarn-cache/ /tmp/lysle-yarn-cache/
+          COPY --chown=1000:1000 cache/ /tmp/vscode-ripgrep-cache-1.17.1/
+          COPY --chown=1000:1000 package.json yarn.lock /app/server/
+          RUN --network=none sha256sum package.json yarn.lock > /tmp/lysle-offline-input.sha256 && yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder /tmp/lysle-yarn-cache && sha256sum --strict --check /tmp/lysle-offline-input.sha256 && yarn cache clean --cache-folder /tmp/lysle-yarn-cache && rm -rf /tmp/vscode-ripgrep-cache-1.17.1
+          WORKDIR /app
+          DOCKER
+          docker build --network=none --no-cache --pull=false -f offline-build/Dockerfile.offline -t lysle-r67/offline:frozen offline-build
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh lysle-r67/offline:frozen -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > package/offline-prepatch-npm.json
+          cp -a build/patch offline-patch
+          sed 's@^FROM lysle-r58-cross/anything-llm:accepted-fifteen$@FROM lysle-r67/offline:frozen@' build/patch/Dockerfile > offline-patch/Dockerfile
+          grep -Fx 'FROM lysle-r67/offline:frozen' offline-patch/Dockerfile
+          docker build --network=none --no-cache --pull=false -t lysle-r67/offline:complete offline-patch
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh lysle-r67/offline:complete -c 'npm_config_cache=/tmp/npm npm ls --all --omit=dev --json' > package/offline-actual-npm.json
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint sh lysle-r67/offline:complete -c 'sha256sum package.json yarn.lock utils/vectorDbProviders/astra/index.js utils/telegramBot/index.js jobs/handle-telegram-chat.js utils/vectorDbProviders/chroma/index.js node_modules/combine-errors/License.md' > package/offline-frozen.sha256
+          cmp package/installed-frozen.sha256 package/offline-frozen.sha256
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("package")
+          def graph(name):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(json.load(open(p/name)));return out
+          assert graph("offline-prepatch-npm.json")==graph("accepted-actual-npm.json")
+          assert graph("offline-actual-npm.json")==graph("actual-npm.json") and len(graph("offline-actual-npm.json"))==2128
+          s={"cache_files":int((p/"offline-cache-file-count.txt").read_text()),"exact_original_base_reused":True,"offline_yarn_frozen_install":True,"offline_protobuf_publisher_patch":True,"native_paths":2128,"exact_frozen_input_hashes_equal":True,"network_disabled_during_rebuild":True,"full_system_offline_install":False,"distribution_clearance":False}
+          (p/"offline-rebuild-summary.json").write_text(json.dumps(s,indent=2));print(json.dumps(s))
+          PY
+      - name: Preserve candidate build identity and evidence without publishing system image
+        run: |
+          set -euo pipefail
+          docker image inspect lysle-r58-cross/anything-llm:repair-sixteen --format '{{.Id}} {{.Os}}/{{.Architecture}}' > package/image-identity.txt
+          printf '%s\n' 'Actual frozen candidate build and native dependency graph scan. Full runtime image is not published by this job; public distribution authorization and independent joint recovery remain separate.' > package/SCOPE.txt
+          (cd package; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve small candidate build evidence and lock only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r67-intelligence-offline-frozen-rebuild-evidence
+          path: package/
+          if-no-files-found: error
+          retention-days: 30
