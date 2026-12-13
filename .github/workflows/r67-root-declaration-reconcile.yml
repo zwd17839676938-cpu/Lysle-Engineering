@@ -1,0 +1,59 @@
+name: R67 identify exact root declaration and lock selector constraints from accepted native graph
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r67-root-declaration-reconcile.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact successful native graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r66-intelligence-both-jws-pairs-evidence
+          run-id: 49135683909
+          github-token: ${{ github.token }}
+          path: native
+      - name: Inspect exact root dependency declarations and lock groups only
+        run: |
+          set -euo pipefail
+          (cd native; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,re,csv,hashlib
+          p=pathlib.Path("evidence");root=json.load(open("native/package.json"))
+          names={"form-data","hasown","dompurify","mime-types","@types/trusted-types"}
+          fields=("dependencies","devDependencies","optionalDependencies","peerDependencies","resolutions")
+          declarations=[{"field":f,"name":n,"selector":s} for f in fields for n,s in root.get(f,{}).items() if n in names or (f=="resolutions" and any(n.endswith("/"+x) for x in names))]
+          groups=[]
+          for i,b in enumerate(re.split(r"\n(?=[^\s#])",pathlib.Path("native/after-yarn.lock").read_text())):
+              ls=b.splitlines()
+              if not ls or not ls[0].endswith(":"):continue
+              ss=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+              if not any(s.startswith(n+"@") for s in ss for n in names):continue
+              v=re.search(r'^  version "([^"]+)"$',b,re.M);assert v
+              groups.append({"index":i,"selectors":ss,"version":v[1],"sha256":hashlib.sha256(b.encode()).hexdigest()})
+          assert declarations and groups
+          graph=[]
+          def walk(x,chain=()):
+              for n,c in (x.get("dependencies") or {}).items():
+                  path=chain+(n,)
+                  if n in names:graph.append({"path":path,"version":c.get("version")})
+                  walk(c,path)
+          walk(json.load(open("native/actual-npm.json")))
+          for n,v in [("root-declarations.json",declarations),("lock-groups.json",groups),("selected-paths.json",graph)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps({"declarations":declarations,"groups":groups,"selected_path_count":len(graph)}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Retain package selectors only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r67-root-declaration-reconcile-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
