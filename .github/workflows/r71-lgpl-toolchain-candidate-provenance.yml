@@ -1,0 +1,96 @@
+name: R71 identify historical publisher toolchain candidates without claiming original base identity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r71-lgpl-toolchain-candidate-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact prior original ELF and toolchain provenance
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-lgpl-binary-toolchain-provenance-evidence
+          run-id: 49144621909
+          github-token: ${{ github.token }}
+          path: original
+      - name: Receive exact prior license and source reconstruction evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r69-lgpl-obligation-evidence
+          run-id: 49154530441
+          github-token: ${{ github.token }}
+          path: license
+      - name: Verify original compiler strings and retrieve only official historical toolchain metadata
+        run: |
+          set -euo pipefail
+          for p in original license; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,datetime,re,tomllib
+          p=pathlib.Path("evidence")
+          bins=json.load(open("original/elf-build-provenance.json"));tools=json.load(open("original/toolchain-declarations.json"))
+          assert len(bins)==len(tools)==2 and not any(x["base_digest_pinned_in_original"] for x in tools)
+          assert all(any("1.93.0-nightly" in v and "82ae0ee64" in v and "2025-10-31" in v for v in x["embedded_compiler_strings"]) for x in bins)
+          assert json.load(open("license/summary.json"))["notice_origins"]==53
+          def get(url,host,limit=20_000_000):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname==host
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname==host
+                  data=f.read(limit+1);assert len(data)<=limit
+              return data
+          rust=[]
+          for date in ("2025-10-31","2025-11-01","2025-11-02"):
+              try:
+                  base="https://static.rust-lang.org/dist/"+date+"/channel-rust-nightly.toml"
+                  raw=get(base,"static.rust-lang.org");expected=get(base+".sha256","static.rust-lang.org").decode().split()[0]
+                  assert re.fullmatch(r"[a-f0-9]{64}",expected) and hashlib.sha256(raw).hexdigest()==expected
+                  m=tomllib.loads(raw.decode());compiler=m["pkg"]["rustc"]["version"]
+                  match="1.93.0-nightly" in compiler and "82ae0ee64" in compiler and "2025-10-31" in compiler
+                  targets=[]
+                  for t in ("x86_64-unknown-linux-gnu","x86_64-unknown-linux-musl"):
+                      row=m["pkg"]["rustc"]["target"].get(t,{})
+                      targets.append({"target":t,"available":bool(row.get("available")),"xz_sha256":row.get("xz_hash")})
+                  rust.append({"date":date,"manifest_sha256":expected,"compiler_version":compiler,"embedded_compiler_string_matches":match,"targets":targets})
+              except Exception as e:rust.append({"date":date,"metadata_blocker":type(e).__name__})
+          bases=[]
+          cutoff=datetime.datetime.fromisoformat("2025-11-01T10:27:20+00:00")
+          for image,prefix in (("amazonlinux","2.0.202510"),("alpine","3.15")):
+              url="https://hub.docker.com/v2/repositories/library/"+image+"/tags?page_size=100&name="+prefix
+              try:
+                  data=json.loads(get(url,"hub.docker.com"))
+                  assert isinstance(data["results"],list)
+                  rows=[]
+                  for tag in data["results"]:
+                      name=tag["name"]
+                      if image=="amazonlinux" and not re.fullmatch(r"2\.0\.202510\d{2}\.\d+",name):continue
+                      if image=="alpine" and not re.fullmatch(r"3\.15(?:\.\d+)?",name):continue
+                      for r in tag.get("images",[]):
+                          if r.get("architecture")!="amd64" or r.get("os")!="linux":continue
+                          digest=r.get("digest","")
+                          if not re.fullmatch(r"sha256:[a-f0-9]{64}",digest):continue
+                          last=r.get("last_pushed") or tag.get("last_updated")
+                          dated=False
+                          if last:
+                              try:dated=datetime.datetime.fromisoformat(last.replace("Z","+00:00"))<=cutoff
+                              except ValueError:pass
+                          rows.append({"tag":name,"amd64_manifest_digest":digest,"registry_last_pushed":last,"registry_timestamp_not_after_source_commit":dated,"original_build_base_proven":False})
+                  bases.append({"official_repository":"library/"+image,"registry_total":data["count"],"pagination_complete":not bool(data.get("next")),"candidates":rows})
+              except Exception as e:bases.append({"official_repository":"library/"+image,"metadata_blocker":type(e).__name__,"candidates":[]})
+          summary={"publisher_elfs":2,"rust_manifest_candidates":len(rust),"matching_rust_compiler_manifest_records":sum(bool(r.get("embedded_compiler_string_matches")) for r in rust),"official_base_manifest_candidates":sum(len(r["candidates"]) for r in bases),"historically_timestamped_base_candidates":sum(x["registry_timestamp_not_after_source_commit"] for r in bases for x in r["candidates"]),"original_base_digests_proven":0,"original_environment_reconstructed":False,"exact_binary_reproduction":False,"distribution_clearance":False}
+          for n,v in [("rust-candidate-manifests.json",rust),("base-candidate-manifests.json",bases),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve historical candidate metadata without claiming exact rebuild or distribution clearance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r71-lgpl-toolchain-candidate-provenance-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
