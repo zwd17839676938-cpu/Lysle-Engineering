@@ -1,0 +1,192 @@
+name: R75 repair original Zod3 source offline CPU lifecycle using verified publisher cache
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r75-zod-three-native-cache.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        label: [minimal-zod3, legacy-compat]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CANDIDATE: ${{ matrix.label }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r73-zod-three-native-root-only-evidence
+          run-id: 49177339173
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-four-native-evidence
+          run-id: 49157907042
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: metadata
+      - name: Verify original source and exact candidate root declarations and locks
+        run: |
+          set -euo pipefail
+          for p in candidate native original; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' original/provenance/parents/source-pins.tsv
+          mkdir evidence source
+          python3 - <<'PY'
+          import json,os,pathlib,tarfile,shutil,hashlib
+          p=pathlib.Path("evidence");c=pathlib.Path("candidate");label=os.environ["CANDIDATE"]
+          row=next(x for x in json.load(open(c/"review.json")) if x["label"]==label)
+          assert row["install_succeeded"] and row["native_npm_exit"]==0 and row["graph_problems"]==0 and row["zod4_retained"]
+          with tarfile.open("original/sources/anythingllm-with-pinned-submodules.tar.gz") as t:
+              t.extractall("source",filter="data")
+          root=pathlib.Path("source/anythingllm/server");assert root.is_dir()
+          m=json.load(open("native/r69-zod-four/package.json"));assert m["dependencies"]["zod"]=="3.23.8" and m["dependencies"]["openai"]=="4.95.1"
+          m["dependencies"].update(row["root_versions"])
+          assert m["dependencies"]["zod"]=="3.25.76" and m["dependencies"]["openai"] in ("4.95.1","6.0.0")
+          (root/"package.json").write_text(json.dumps(m,indent=2))
+          shutil.copyfile(c/(label+"-yarn.lock"),root/"yarn.lock")
+          shutil.copyfile(root/"package.json",p/"package.json")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          (p/"selected.json").write_text(json.dumps(row,indent=2))
+          files={str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob("*") if f.is_file() and not f.is_symlink() and f.suffix in (".js",".cjs",".mjs",".ts",".tsx") and "node_modules" not in f.parts}
+          assert files
+          (p/"source-files.json").write_text(json.dumps(files,sort_keys=True))
+          PY
+      - name: Restore exact verified public ripgrep archive before running package lifecycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd metadata; sha256sum --strict --check SHA256SUMS)
+          asset=ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz
+          digest="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' metadata/ripgrep-release.json)"
+          asset_id="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.id|select(type=="number")' metadata/ripgrep-release.json)"
+          size="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.size|select(type=="number")' metadata/ripgrep-release.json)"
+          cache=/tmp/vscode-ripgrep-cache-1.17.1
+          mkdir -m 0700 "$cache"
+          if ! curl -fsSL --retry 2 --max-time 120 "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v15.0.1/$asset" -o "$cache/$asset"; then
+            rm -f "$cache/$asset"
+            gh api --method GET "repos/microsoft/ripgrep-prebuilt/releases/assets/$asset_id" -H 'Accept: application/octet-stream' > "$cache/$asset"
+          fi
+          test "$(stat -c %s "$cache/$asset")" = "$size"
+          echo "$digest  $cache/$asset" > evidence/ripgrep-publisher.sha256
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Acquire frozen CPU dependencies and independently reinstall without network
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          test "$(yarn --version | cut -d. -f1)" = 1
+          mkdir -m 0700 "$RUNNER_TEMP/r74-yarn-cache" "$RUNNER_TEMP/r74-home"
+          # The exact ONNX 1.21 publisher installer documents this CPU-only
+          # configuration. Do not ignore lifecycle scripts or claim CUDA support.
+          export ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+          (cd "$root"; yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 --cache-folder "$RUNNER_TEMP/r74-yarn-cache")
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+          rm -rf -- "$root/node_modules"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip bash -c 'set -euo pipefail; cd "$1"; yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder "$2"; npm ls --all --omit=dev --json > "$3"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache" "$PWD/evidence/actual-npm.json"
+          cmp "$root/package.json" evidence/package.json
+          cmp "$root/yarn.lock" evidence/yarn.lock
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Run real native ripgrep and ONNX CPU inference offline
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          rg="$root/node_modules/@vscode/ripgrep/bin/rg"
+          test -x "$rg"
+          sha256sum "$rg" > evidence/ripgrep-installed.sha256
+          "$rg" --version | tee evidence/ripgrep-version.txt
+          grep -Fx 'ripgrep 15.0.0 (rev 3a612f88b8)' evidence/ripgrep-version.txt
+          printf '%s\n' 'native search positive' 'unrelated' | "$rg" -Fx 'native search positive'
+          cat > cpu-probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          // Original ONNX CPU runtime executes a tiny generated Identity test model,
+          // not a replacement application, and requires no network/model download.
+          const B=Buffer,cat=(...xs)=>B.concat(xs);
+          function vi(n){const a=[];while(n>127){a.push((n&127)|128);n>>>=7}a.push(n);return B.from(a)}
+          const i=(n,v)=>cat(vi(n*8),vi(v)),b=(n,v)=>{v=B.isBuffer(v)?v:B.from(v);return cat(vi(n*8+2),vi(v.length),v)};
+          const valueInfo=n=>cat(b(1,n),b(2,b(1,cat(i(1,1),b(2,b(1,i(1,1)))))));
+          const node=cat(b(1,'x'),b(2,'y'),b(4,'Identity'));
+          const graph=cat(b(1,node),b(2,'cpu_identity'),b(11,valueInfo('x')),b(12,valueInfo('y')));
+          const model=cat(i(1,8),b(7,graph),b(8,i(2,13)));
+          const root=path.resolve('source/anythingllm/server'),r=createRequire(path.join(root,'package.json'));
+          const transformer=r.resolve('@huggingface/transformers'),ort=createRequire(transformer)('onnxruntime-node');
+          (async()=>{const session=await ort.InferenceSession.create(model,{executionProviders:['cpu']});
+            const out=await session.run({x:new ort.Tensor('float32',Float32Array.from([42]),[1])});
+            assert.equal(out.y.data[0],42); await session.release();
+            console.log(JSON.stringify({nativeCpuInferencePassed:true,gpuVerified:false,model:'generated identity fixture'}));
+          })().catch(e=>{console.error(e.name);process.exitCode=1});
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node cpu-probe.cjs > evidence/native-cpu.json
+          jq -e '.nativeCpuInferencePassed and (.gpuVerified|not)' evidence/native-cpu.json
+      - name: Verify full native graph and original source import and schema surface in isolated network
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,hashlib,os
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server")
+          for n,h in json.load(open(p/"source-files.json")).items():assert hashlib.sha256((root/n).read_bytes()).hexdigest()==h,n
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(json.load(open(file)));return out
+          a=graph("candidate/"+os.environ["CANDIDATE"]+"-npm.json");b=graph(p/"actual-npm.json")
+          assert a==b,{"expected":len(a),"actual":len(b),"missing":len(a.keys()-b.keys()),"extra":len(b.keys()-a.keys())}
+          assert any(k[-1]=="zod" and v=="4.6.6" for k,v in b.items())
+          print(json.dumps({"actual_graph_paths":len(b),"source_bytes_unchanged":True}))
+          PY
+          cat > probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+          const root=path.resolve('source/anythingllm/server'),r=createRequire(path.join(root,'package.json'));
+          const files=Object.keys(JSON.parse(fs.readFileSync('evidence/source-files.json')));
+          const imports=[];
+          for(const file of files){
+            const src=fs.readFileSync(path.join(root,file),'utf8'),local=createRequire(path.join(root,file));
+            for(const m of src.matchAll(/(?:require\s*\(\s*|from\s+|import\s*\(\s*)["']((?:openai|zod-to-json-schema|zod)(?:\/[^"']*)?)["']/g)){
+              let ok=true;try{local.resolve(m[1])}catch(e){ok=false}
+              imports.push({file,specifier:m[1],resolves:ok});
+            }
+          }
+          const sdk=r('openai'),OpenAI=sdk.default||sdk.OpenAI||sdk;
+          const client=new OpenAI({apiKey:'local-disposable-probe',baseURL:'http://127.0.0.1:9'});
+          const z=r('zod'),f=r('zod-to-json-schema'),convert=f.zodToJsonSchema||f.default||f;
+          const schema=z.object({answer:z.string()}),converted=convert(schema);
+          const checks={imports:imports.length>0&&imports.every(x=>x.resolves),openai:['chat.completions.create','embeddings.create','models.list'].every(k=>typeof k.split('.').reduce((x,n)=>x?.[n],client)==='function'),schema:schema.safeParse({answer:'probe'}).success&&!schema.safeParse({answer:123}).success&&converted.type==='object'&&converted.properties?.answer?.type==='string'&&converted.required?.includes('answer')};
+          console.log(JSON.stringify({imports,checks,allProbesPassed:Object.values(checks).every(Boolean),fullApplicationBuildVerified:false,advisoryReductionVerified:false}));
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node probe.cjs > evidence/native-api.json
+          jq -e '.allProbesPassed' evidence/native-api.json
+      - name: Preserve candidate evidence without accepting release
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r75-zod-source-offline-${{ matrix.label }}-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
