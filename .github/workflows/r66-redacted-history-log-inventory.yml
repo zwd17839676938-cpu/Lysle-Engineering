@@ -1,0 +1,103 @@
+name: R66 aggregate-only defensive scan of thirteen R65 run archives and new source history
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r66-redacted-history-log-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout without persisting credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Acquire only the thirteen exact authorized R65 run log archives, never upload or print them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/r66-private-logs"
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess,zipfile,stat
+          root=pathlib.Path(os.environ["RUNNER_TEMP"],"r66-private-logs")
+          repo="zwd17839676938-cpu/Lysle-Engineering"
+          ids=[49131656572,49131741572,49131822273,49131893129,49131965170,49132154684,49132340871,49132395822,49132525369,49132558067,49132608457,49132689536,49132945353]
+          for rid in ids:
+              meta=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/"+str(rid)]))
+              assert meta["id"]==rid and meta["status"]=="completed" and meta["path"].startswith(".github/workflows/r65-")
+              folder=root/str(rid);folder.mkdir(mode=0o700)
+              archive=root/"transport.zip"
+              with archive.open("wb") as out:
+                  subprocess.run(["gh","api","repos/"+repo+"/actions/runs/"+str(rid)+"/logs"],stdout=out,check=True)
+              assert 0<archive.stat().st_size<=128_000_000
+              with zipfile.ZipFile(archive) as z:
+                  entries=[x for x in z.infolist() if not x.is_dir()]
+                  assert entries and sum(x.file_size for x in entries)<=256_000_000
+                  for i,x in enumerate(entries):
+                      assert not stat.S_ISLNK(x.external_attr>>16)
+                      (folder/(str(i)+".txt")).write_bytes(z.read(x))
+              archive.unlink()
+          print(json.dumps({"completed_run_log_archives_acquired":len(ids)}))
+          PY
+      - name: Scan only redacted outputs offline, without credentials or network
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          root="$RUNNER_TEMP/r66-private-logs"
+          out="$(mktemp -d "$RUNNER_TEMP/r66-redacted.XXXXXX")"
+          trap 'rm -rf "$out" "$root"' EXIT
+          export EVIDENCE="$RUNNER_TEMP/r66-log-results" REPORT_DIR="$out"
+          mkdir "$EVIDENCE"
+          run_scan() {
+            local label="$1"; shift
+            docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo:ro" -v "$root:/logs:ro" -v "$out:/out" -w /repo "$image" "$@" --redact=100 --report-format=json --report-path="/out/$label.json" --exit-code=0 > "$out/$label.log" 2>&1
+          }
+          run_scan current dir /repo
+          run_scan history git --log-opts="--all" /repo
+          run_scan new git --log-opts="ebd5d4c2f7c87cca59f2cd9337db40cdc5221626..HEAD" /repo
+          run_scan r65logs dir /logs
+          python3 - <<'PY'
+          import json,os,pathlib,re,collections
+          p=pathlib.Path(os.environ["EVIDENCE"]);root=pathlib.Path(os.environ["REPORT_DIR"])
+          def read(name):
+              rows=json.load(open(root/(name+".json"))) or [];assert isinstance(rows,list)
+              grouped=collections.Counter()
+              for r in rows:
+                  rule=r["RuleID"];assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}",rule)
+                  grouped[rule]+=1
+              return {"count":len(rows),"rules":dict(sorted(grouped.items())),"unclassified":len(rows)}
+          data={k:read(k) for k in ("current","history","new","r65logs")}
+          refs=[]
+          for f in pathlib.Path(".github/workflows").glob("*.y*ml"):
+              for line in f.read_text().splitlines():
+                  m=re.match(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)",line)
+                  if m:
+                      ref=m[1].strip("'\x22")
+                      refs.append(ref.startswith("./") or bool(re.search(r"@[a-f0-9]{40}$",ref)) or bool(re.search(r"@sha256:[a-f0-9]{64}$",ref)))
+          summary={"r65_run_log_archives_scanned":13,"historical_matches":data["history"]["count"],"current_matches":data["current"]["count"],"r66_new_range_matches":data["new"]["count"],"r65_log_matches":data["r65logs"]["count"],"action_references":len(refs),"unpinned_references":sum(not r for r in refs),"credential_clearance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));(p/"rule-counts.json").write_text(json.dumps(data,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd "$EVIDENCE"; sha256sum *.json > SHA256SUMS)
+      - name: Remove private acquisition data even if scanner failed
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/r66-private-logs"
+      - name: Upload only aggregate counts, never raw logs, source spans or findings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r66-redacted-history-log-inventory-evidence
+          path: ${{ runner.temp }}/r66-log-results/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Keep original fail-closed security requirements
+        run: |
+          jq -e '.current_matches==0 and .r66_new_range_matches==0 and .r65_log_matches==0 and .unpinned_references==0' "$RUNNER_TEMP/r66-log-results/summary.json"
