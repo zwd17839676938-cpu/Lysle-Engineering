@@ -1,0 +1,74 @@
+name: R71 distinguish native Zod 4 schema and legacy schema converter compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r71-zod-native-schema-interfaces.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Set exact accepted Node toolchain
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Receive exact isolated API probe evidence including failed candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-zod-parent-native-api-probe-evidence
+          run-id: 49160286128
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Reacquire exact locked candidate packages and verify previous failure
+        run: |
+          set -euo pipefail
+          (cd prior; sha256sum --strict --check SHA256SUMS)
+          jq -e '.allProbesPassed==true' prior/prior-api.json
+          jq -e '.checks.openaiNativeSurface==true and .checks.zodParse==true and .checks.nonemptyObjectSchema==false and .allProbesPassed==false' prior/candidate-api.json
+          mkdir evidence candidate
+          cp prior/candidate-package-lock.json candidate/package-lock.json
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("candidate");a=json.load(open(p/"package-lock.json"))
+          root=a["packages"][""]
+          assert root["dependencies"]=={"openai":"6.0.0","zod":"4.6.6","zod-to-json-schema":"3.25.2"}
+          (p/"package.json").write_text(json.dumps({"name":a["name"],"version":a["version"],"private":True,"dependencies":root["dependencies"]}))
+          PY
+          (cd candidate; npm ci --ignore-scripts --no-audit --no-fund; npm ls --all --json > ../evidence/actual-npm.json)
+          cmp prior/candidate-package-lock.json candidate/package-lock.json
+      - name: Exercise only publisher-provided legacy and native schema interfaces offline
+        run: |
+          set -euo pipefail
+          cat > probe.cjs <<'JS'
+          const {createRequire}=require('node:module'),path=require('node:path');
+          const r=createRequire(path.resolve('candidate/package.json')),v4=r('zod'),v3=r('zod/v3');
+          const convert=r('zod-to-json-schema').zodToJsonSchema;
+          const helpers=r('openai/helpers/zod'),result={checks:{},errors:{}};
+          const correct=s=>s?.type==='object'&&s?.properties?.answer?.type==='string'&&s?.required?.includes('answer');
+          const schema4=v4.object({answer:v4.string()}),schema3=v3.object({answer:v3.string()});
+          function test(name,f){try{result.checks[name]=Boolean(f())}catch(e){result.checks[name]=false;result.errors[name]=e.name}}
+          test('legacy_converter_with_v4_schema',()=>correct(convert(schema4)));
+          test('legacy_converter_with_publisher_v3_compat_schema',()=>correct(convert(schema3)));
+          test('publisher_native_v4_to_json_schema',()=>correct(v4.toJSONSchema(schema4)));
+          test('openai_publisher_helper_with_v3_schema',()=>correct(helpers.zodResponseFormat(schema3,'probe').json_schema.schema));
+          test('openai_publisher_helper_with_v4_schema',()=>correct(helpers.zodResponseFormat(schema4,'probe').json_schema.schema));
+          result.old_failure_reproduced=!result.checks.legacy_converter_with_v4_schema;
+          result.full_source_migration_verified=false;result.runtime_repairs_applied=0;
+          console.log(JSON.stringify(result));
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" LANG=C.UTF-8 node probe.cjs > evidence/native-schema-interfaces.json
+          cat evidence/native-schema-interfaces.json
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+          jq -e '.old_failure_reproduced and .checks.legacy_converter_with_publisher_v3_compat_schema and .checks.publisher_native_v4_to_json_schema' evidence/native-schema-interfaces.json
+      - name: Preserve exact native compatibility observations without promoting candidate
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r71-zod-native-schema-interfaces-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
