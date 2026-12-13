@@ -1,0 +1,118 @@
+name: R70 independently rescan exact previously built Zod 4 native candidate graph
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r70-zod-four-evidence-rescan.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Require exact immutable candidate artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/zwd17839676938-cpu/Lysle-Engineering/actions/artifacts/16692874965 | jq -e '.id==16692874965 and .name=="r69-zod-four-native-evidence" and .digest=="sha256:0e99c5bcd19c1405a9dd70c309def2658f8831467ff11b0ec6a1d33eed4888b0" and .expired==false and .workflow_run.id==49153894988'
+      - name: Receive exact R69 candidate graph despite later scanner filename mismatch
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r69-zod-four-native-evidence
+          run-id: 49153894988
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Receive exact accepted 35-risk native graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Receive exact R68 fresh accepted scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive original pinned native scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Recompute exact candidate identity changes from actual native graph
+        run: |
+          set -euo pipefail
+          for p in baseline fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          cp scanner/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence");c=pathlib.Path("candidate/r69-zod-four")
+          assert (c/"npm-ls-exit.txt").read_text().strip()=="0"
+          def load(f):return json.load(open(f))
+          def graph(f):
+              rows={}
+              def walk(x,chain=()):
+                  assert not x.get("problems") and not x.get("invalid")
+                  for n,y in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);rows[k]=y.get("version");walk(y,k)
+              walk(load(f));return rows
+          a=graph("baseline/actual-npm.json");b=graph(c/"actual-npm.json")
+          assert len(a)==len(b)==2128 and a.keys()==b.keys()
+          diff=[{"path":k,"before":v,"after":b[k]} for k,v in a.items() if b[k]!=v]
+          assert len(diff)==2 and all(r["path"][-1]=="zod" and r["before"]=="4.1.13" and r["after"]=="4.6.6" for r in diff)
+          assert load(c/"package.json")==load("baseline/package.json")
+          assert any(k[-1]=="zod" and v=="3.23.8" for k,v in b.items())
+          old={tuple(k) for k in load("fresh/expected.json")}
+          candidate={tuple(k) for rows in load(c/"candidate-scope.json").values() for k in rows}
+          assert len(old)==len(candidate)==2279
+          assert old-candidate=={("npm","zod","4.1.13")} and candidate-old=={("npm","zod","4.6.6")}
+          assert ("npm","zod","3.23.8") in candidate
+          (p/"graph-diff.json").write_text(json.dumps(diff,indent=2))
+          (p/"expected.json").write_text(json.dumps(sorted(candidate)))
+          (p/"input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(candidate)]}]}))
+          (p/"candidate-evidence-sha256.json").write_text(json.dumps({f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in (c/"actual-npm.json",c/"package.json",c/"after-yarn.lock",c/"candidate-scope.json",c/"selected-candidates.json")},indent=2))
+          print(json.dumps({"native_paths":len(b),"changed_paths":len(diff),"global_identities":len(candidate)}))
+          PY
+      - name: Scan actual candidate identities with exact retained database and no network
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/input.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei "could not load db|Error during extraction|failed to load" evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"expected.json"))}
+          old={tuple(x) for x in json.load(open("fresh/findings.json"))}
+          seen=set();new=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected and len(old)==216 and not new-old and new=={x for x in old if x[:3] in expected} and len(new)<len(old)
+          assert all(x[:3]!=("npm","zod","4.6.6") for x in new)
+          summary={"native_paths":2128,"changed_paths":2,"identities_scanned":len(seen),"remaining_matches":len(new),"remaining_affected_identities":len({x[:3] for x in new}),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"joint_runtime_passed":False,"distribution_clearance":False}
+          (p/"findings.json").write_text(json.dumps(sorted(new)))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve independent actual graph and advisory evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r70-zod-four-evidence-rescan
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
