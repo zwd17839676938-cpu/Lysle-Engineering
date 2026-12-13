@@ -1,0 +1,116 @@
+name: R65 native child graph compatibility for remaining four root-screen blockers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r65-native-child-compatibility.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Receive exact R64 accepted native graph and lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-intelligence-root-ws-evidence
+          run-id: 49124839556
+          github-token: ${{ github.token }}
+          path: native
+      - name: Receive exact earlier five-candidate publisher proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r64-exact-native-pin-preflight-evidence
+          run-id: 49124603969
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Test declared dependency range changes against every actual installed child and unchanged publisher lifecycle
+        run: |
+          set -euo pipefail
+          for p in native prior; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node -e 'require(process.env.SEMVER_MODULE)'
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,hashlib,urllib.request,urllib.parse,functools,tarfile,io,base64,csv
+          def load(p):return json.load(open(p))
+          graph=[]
+          def walk(x,chain=()):
+              assert not x.get("problems")
+              for n,c in (x.get("dependencies") or {}).items():
+                  path=chain+(n,);graph.append((path,c));walk(c,path)
+          walk(load("native/actual-npm.json"));assert len(graph)==2128
+          root=load("native/package.json")
+          assert root["dependencies"]["ws"]=="8.23.0"
+          rows=[r for r in load("prior/review.json") if not r["eligible"]];assert len(rows)==4
+          blocks=re.split(r"\n(?=[^\s#])",pathlib.Path("native/after-yarn.lock").read_text())
+          @functools.lru_cache(maxsize=None)
+          def valid(v,s):
+              return subprocess.run(["node","-e","const s=require(process.env.SEMVER_MODULE);process.exit(s.validRange(process.argv[2])&&s.satisfies(process.argv[1],process.argv[2])?0:1)",v,s],capture_output=True).returncode==0
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Lysle-private-provenance-review"}),timeout=45) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  data=f.read(limit+1);assert len(data)<=limit
+                  return data
+          def pkg(n,v,expected):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4_000_000))
+              d=m["dist"];raw=get(d["tarball"],32_000_000)
+              assert hashlib.sha256(raw).hexdigest()==expected and hashlib.sha1(raw).hexdigest()==d["shasum"]
+              alg,h=d["integrity"].split("-",1);assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True)
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  p=json.loads(t.extractfile("package/package.json").read())
+              assert (p["name"],p["version"])==(n,v)
+              return m,p
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          result=[]
+          for r in rows:
+              e,n,old=r["identity"];new=r["candidate"]
+              loc=[(path,c) for path,c in graph if path[-1]==n and c["version"]==old]
+              assert loc
+              row={"identity":[e,n,old],"candidate":new,"actual_native_paths":len(loc),"prior_blocking_manifest_fields":r.get("changed_manifest_fields",[]),"prior_incompatible_selectors":r.get("incompatible_transitive_selectors",[]),"eligible":False}
+              try:
+                  a,am=pkg(n,old,r["old_publisher_sha256"]);b,bm=pkg(n,new,r["new_publisher_sha256"])
+                  change=[f for f in fields if am.get(f)!=bm.get(f)]
+                  assert all(a.get(f)==am.get(f) and b.get(f)==bm.get(f) for f in (*fields,"scripts"))
+                  olddeps=am.get("dependencies") or {};newdeps=bm.get("dependencies") or {}
+                  child_results=[]
+                  for path,c in loc:
+                      children=c.get("dependencies") or {}
+                      child_results.append({"path":path,"actual_child_versions":{k:x.get("version") for k,x in children.items()},"all_required_child_ranges_satisfied":all(k in children and valid(children[k]["version"],s) for k,s in newdeps.items())})
+                  row.update(changed_manifest_fields=change,added_required_child_names=sorted(set(newdeps)-set(olddeps)),removed_required_child_names=sorted(set(olddeps)-set(newdeps)),changed_child_ranges={k:{"old":olddeps[k],"new":newdeps[k]} for k in olddeps.keys()&newdeps.keys() if olddeps[k]!=newdeps[k]},child_results=child_results)
+                  row["eligible"]=bool(set(change)<={"dependencies"} and set(olddeps)==set(newdeps) and all(c["all_required_child_ranges_satisfied"] for c in child_results) and not r["incompatible_transitive_selectors"] and not r["incompatible_other_root_declarations"] and not r["changed_install_lifecycle"] and not set(bm.get("scripts") or {})&lifecycle and r["old_lock_integrity_matches"] and not b.get("deprecated") and bm.get("license"))
+                  # Source-level gate: new required child selector must already
+                  # exist in the exact accepted lock at the actual resolved version.
+                  target_versions={k:{x["actual_child_versions"][k] for x in child_results if k in x["actual_child_versions"]} for k in newdeps}
+                  missing=[]
+                  for k,v in newdeps.items():
+                      selector=k+"@"+v
+                      matches=[]
+                      for block in blocks:
+                          ls=block.splitlines()
+                          if not ls or not ls[0].endswith(":"):continue
+                          sels=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+                          if selector in sels:
+                              m=re.search(r'^  version "([^"]+)"$',block,re.M)
+                              if m:matches.append(m[1])
+                      if set(matches)!=target_versions[k]:missing.append({"child":k,"selector":v,"resolved_versions":sorted(target_versions[k]),"lock_versions":matches})
+                  row["child_lock_selector_changes_required"]=missing
+                  if missing:row["eligible"]=False
+              except Exception as e:row["blocker"]=type(e).__name__
+              result.append(row)
+          p=pathlib.Path("evidence");summary={"reviewed_candidates":len(result),"actual_native_paths":sum(r["actual_native_paths"] for r in result),"eligible_native_candidates":sum(r["eligible"] for r in result),"native_repairs_applied":0}
+          (p/"review.json").write_text(json.dumps(result,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          print(json.dumps([{"identity":r["identity"],"candidate":r["candidate"],"eligible":r["eligible"],"manifest_fields":r.get("changed_manifest_fields",r["prior_blocking_manifest_fields"]),"child_ranges":r.get("changed_child_ranges",{}),"added_children":r.get("added_required_child_names",[]),"removed_children":r.get("removed_required_child_names",[]),"missing_lock_selectors":r.get("child_lock_selector_changes_required",[]),"blocker":r.get("blocker")} for r in result]))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve actual native compatibility evidence, no forced graph changes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r65-native-child-compatibility-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
