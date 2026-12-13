@@ -1,0 +1,86 @@
+name: R69 reconcile exact native LGPL source reconstruction and all 53 notice origins
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r69-lgpl-obligation-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Receive exact 53-origin prior reconciliation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r60-obligation-residual-reconciliation-evidence
+          run-id: 49031661739
+          github-token: ${{ github.token }}
+          path: origins
+      - name: Receive exact verified component source archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r65-lgpl-all-component-sources-evidence
+          run-id: 49131822273
+          github-token: ${{ github.token }}
+          path: sources
+      - name: Receive exact extracted source and patch replay evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r66-lgpl-source-reconstruction-newline-evidence
+          run-id: 49135583239
+          github-token: ${{ github.token }}
+          path: reconstructed
+      - name: Receive exact publisher ELF and toolchain provenance
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-lgpl-binary-toolchain-provenance-evidence
+          run-id: 49144621909
+          github-token: ${{ github.token }}
+          path: elf
+      - name: Cross-check byte identities and explicitly separate source notices from actual relinking proof
+        run: |
+          set -euo pipefail
+          for p in origins sources reconstructed elf; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          def load(f):return json.load(open(f))
+          origins=load("origins/license-obligations-53.json")
+          assert len(origins)==53 and len({tuple(x["identity"]) for x in origins})==53
+          sources={x["component"]:x for x in load("sources/sources.json")}
+          extracted={x["component"]:x for x in load("reconstructed/sources.json")}
+          assert set(sources)==set(extracted) and len(sources)==28
+          source_rows=[]
+          for k,x in sorted(sources.items()):
+              y=extracted[k]
+              assert x["version"]==y["version"] and x["archive_sha256"]==y["archive_sha256"] and y["extracted"]
+              assert len(x["license_notice_files"])==y["verified_notice_count"] and y["verified_notice_count"]>0
+              source_rows.append({"component":k,"version":x["version"],"archive_sha256":x["archive_sha256"],"notice_files_verified":y["verified_notice_count"],"regular_files_extracted":y["regular_files"],"exact_archive_identity_matches":True,"corresponding_binary_reproduction_verified":False})
+          prior=load("sources/patches.json");patches=load("reconstructed/patches.json")
+          assert len(prior)==len(patches)==5
+          for x in patches:assert x["applied"] and x["sha256"]==prior[x["index"]]["sha256"]
+          bins=load("elf/elf-build-provenance.json");tools=load("elf/toolchain-declarations.json")
+          assert len(bins)==len(tools)==2 and all(x["exact_publisher_binary_verified"] for x in bins)
+          assert not any(x["base_digest_pinned_in_original"] for x in tools)
+          by_identity={tuple(x["identity"][-2:]):x for x in origins}
+          bin_rows=[]
+          for x in bins:
+              key=tuple(x["identity"][-2:])
+              bin_rows.append({"publisher_identity":x["identity"],"sha256":x["sha256"],"matched_notice_origin":key in by_identity,"declared_license":by_identity.get(key,{}).get("declared_license"),"dynamic_needed":x["dynamic_needed"],"soname":x["soname"],"binary_relinked":False,"original_toolchain_digest_recovered":False,"distribution_clearance":False})
+          rows=[dict(x,actual_distribution_clearance=False,exact_relinking_verified=False) for x in origins]
+          summary={"notice_origins":len(rows),"source_archives_cross_verified":len(source_rows),"verified_patch_replays":len(patches),"publisher_elfs":len(bin_rows),"elf_notice_origin_matches":sum(x["matched_notice_origin"] for x in bin_rows),"original_fixed_base_digests":0,"exact_binary_reproduction_verified":False,"actual_relinking_verified":False,"distribution_clearance":False}
+          for n,v in [("origin-obligations.json",rows),("component-source-closure.json",source_rows),("publisher-binary-linkage.json",bin_rows),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve source obligation evidence without distributing binary or unreviewed sources
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r69-lgpl-obligation-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
