@@ -1,0 +1,88 @@
+name: R73 locate exact pre-scan graph versus accepted physical inventory mismatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r73-npm12-graph-scope-difference.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Receive exact actual R72 native candidate evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-node-red-npm12-native-candidate-evidence
+          run-id: 49175625507
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Receive exact accepted 36-risk measured scope
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Receive exact retained fresh advisory database
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - name: Receive original pinned scanner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Receive exact prior accepted Node-RED graph
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Diagnose actual pre-scan assertion using retained native graph identities
+        run: |
+          set -euo pipefail
+          for p in candidate accepted fresh scanner node-red; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib
+          def load(p):return json.load(open(p))
+          p=pathlib.Path("evidence")
+          scope=load("accepted/combined-identity-input.json")
+          prior={tuple(x) for x in scope["Node-RED native archive"]}
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(load(file));return out
+          a=graph("node-red/after-native-npm.json");b=graph("candidate/actual-native-npm.json")
+          assert len(a)==1715 and any(k[-1]=="npm" and v=="12.2.3" for k,v in b.items())
+          ids=lambda x:{("npm",k[-1],v) for k,v in x.items() if isinstance(v,str)}
+          old,new=ids(a),ids(b)
+          assert old=={tuple(x) for x in load("node-red/after-identities.json")}
+          diff={"accepted_physical_scope":len(prior),"prior_logical_identities":len(old),"candidate_logical_identities":len(new),"prior_logical_only":sorted(old-prior),"prior_physical_only":sorted(prior-old),"candidate_added_logical_identities":sorted(new-old),"candidate_removed_logical_identities":sorted(old-new),"candidate_paths":len(b),"original_assertion_old_subset_of_prior":old<=prior,"original_scope_file_exists":pathlib.Path("candidate/combined-identity-input.json").exists(),"original_scan_output_exists":pathlib.Path("candidate/osv-result.json").exists(),"physical_candidate_scope_verified":False}
+          (p/"graph-scope-difference.json").write_text(json.dumps(diff,indent=2));print(json.dumps(diff))
+          PY
+      - name: Preserve all exact scan differences even on a failed acceptance gate
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload exact scanner evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r73-npm12-graph-scope-difference-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
