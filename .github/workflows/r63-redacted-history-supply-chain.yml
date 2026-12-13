@@ -1,0 +1,79 @@
+name: R63 redacted credential lineage and workflow pin inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r63-redacted-history-supply-chain.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout history without persisting credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Perform pinned offline defensive scans, never export finding values or locations
+        run: |
+          set -euo pipefail
+          base=7f2a3bc1708cca18ca73904243129873542725e2
+          git merge-base --is-ancestor "$base" HEAD
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          out="$(mktemp -d "$RUNNER_TEMP/r63-redacted.XXXXXX")"
+          trap 'rm -rf "$out"' EXIT
+          mkdir evidence
+          run_scan() {
+            local label="$1"; shift
+            docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -v "$PWD:/repo:ro" -v "$out:/out" -w /repo "$image" "$@" --redact=100 --report-format=json --report-path="/out/$label.json" --exit-code=0 . > "$out/$label.log" 2>&1
+          }
+          run_scan history git --log-opts=--all
+          run_scan current dir
+          run_scan new git --log-opts="$base..HEAD"
+          export REPORT_DIR="$out"
+          python3 - <<'PY'
+          import json,os,pathlib,re,collections,subprocess
+          p=pathlib.Path("evidence");root=pathlib.Path(os.environ["REPORT_DIR"])
+          def region(path):
+              if path.startswith(".github/workflows/"):return "ci_workflows"
+              if path.startswith("docs/") or path.endswith(".md"):return "documentation"
+              if re.search(r"(^|/)(test|tests|fixtures|testdata)(/|$)",path,re.I):return "test_named_paths"
+              if path.startswith("manifests/"):return "manifests"
+              return "other_source"
+          def counts(scope):
+              rows=json.load(open(root/(scope+".json"))) or [];assert isinstance(rows,list)
+              grouped=collections.Counter()
+              for r in rows:
+                  rule=r["RuleID"];assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}",rule)
+                  grouped[(rule,region(r.get("File","")))]+=1
+              return {"matches":len(rows),"groups":[{"rule":k[0],"source_role":k[1],"count":v} for k,v in sorted(grouped.items())],"confirmed_false_positive_count":0,"unclassified_matches":len(rows)}
+          scopes={k:counts(k) for k in ("history","current","new")}
+          refs=[]
+          for f in sorted(pathlib.Path(".github/workflows").glob("*.y*ml")):
+              for line in f.read_text().splitlines():
+                  m=re.match(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)",line)
+                  if not m:continue
+                  ref=m[1].strip("'\x22")
+                  pinned=ref.startswith("./") or bool(re.search(r"@[a-f0-9]{40}$",ref)) or bool(re.search(r"@sha256:[a-f0-9]{64}$",ref))
+                  refs.append({"workflow":f.name,"pinned":pinned})
+          new=[r for r in refs if r["workflow"].startswith("r63-")]
+          summary={"all_history_redacted_matches":scopes["history"]["matches"],"current_redacted_matches":scopes["current"]["matches"],"new_range_redacted_matches":scopes["new"]["matches"],"all_workflow_references":len(refs),"all_unpinned_references":sum(not r["pinned"] for r in refs),"r63_references":len(new),"r63_unpinned_references":sum(not r["pinned"] for r in new),"role_classification_is_not_secret_clearance":True,"prior_history_and_log_classification_complete":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          (p/"redacted-role-inventory.json").write_text(json.dumps(scopes,indent=2));print(json.dumps(summary))
+          assert new and all(r["pinned"] for r in refs)
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve aggregate evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r63-redacted-history-supply-chain-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Fail closed on new or current unclassified matches
+        run: |
+          jq -e '.new_range_redacted_matches==0 and .current_redacted_matches==0 and .all_unpinned_references==0' evidence/summary.json
