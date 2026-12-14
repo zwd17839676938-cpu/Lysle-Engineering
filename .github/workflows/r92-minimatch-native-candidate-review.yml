@@ -1,0 +1,157 @@
+name: R92 minimatch exact publisher native compatibility and original selector review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r92-minimatch-native-candidate-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r91-minimatch-exhaustive-release-snapshot
+          run-id: 49390101944
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-residual-native-lock-screen-evidence
+          run-id: 49184293793
+          github-token: ${{ github.token }}
+          path: native
+      - name: Verify retained evidence and download exact publisher archives
+        run: |
+          set -euo pipefail
+          for p in fresh native; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence packages
+          python3 - <<'PY'
+          import json, pathlib, urllib.request, urllib.parse, hashlib, base64, tarfile
+          p=pathlib.Path("evidence")
+          summary=json.load(open("fresh/summary.json"))
+          assert summary["comparison_identities"]==30 and summary["new_publisher_candidate_records"]==43 and summary["full_historical_baseline_matches"]==170
+          rows=json.load(open("fresh/review.json"))
+          assert {r["identity"][2] for r in rows}=={"9.0.9","10.2.5","10.2.6"}
+          candidates={}
+          for r in rows:
+              for x in r["review"]:
+                  if x["removed_matches"] and not x["introduced_matches"]:
+                      v=x["version"]
+                      candidates[v]=r["publisher_candidates"][v]["integrity"]
+          assert candidates and set(candidates)<={"11.0.10","11.0.11","11.0.12","11.0.13"}
+          def fetch(url,cap):
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(cap+1);assert len(raw)<=cap
+                  return raw
+          versions=sorted(set(candidates)|{r["identity"][2] for r in rows})
+          result=[]
+          for v in versions:
+              m=json.loads(fetch("https://registry.npmjs.org/minimatch/"+v,2_000_000))
+              assert (m["name"],m["version"])==("minimatch",v)
+              d=m["dist"];assert urllib.parse.urlsplit(d["tarball"]).hostname=="registry.npmjs.org"
+              raw=fetch(d["tarball"],10_000_000);integrity="sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()
+              assert integrity==d["integrity"] and hashlib.sha1(raw).hexdigest()==d["shasum"]
+              if v in candidates:assert integrity==candidates[v] and not m.get("deprecated")
+              f=pathlib.Path("packages")/(v+".tgz");f.write_bytes(raw)
+              with tarfile.open(f) as t:
+                  manifest=json.load(t.extractfile("package/package.json"))
+                  assert (manifest["name"],manifest["version"])==("minimatch",v)
+                  assert any(x.isfile() and x.name.lower().startswith("package/license") for x in t)
+              for k in ("dependencies","optionalDependencies","peerDependencies","engines","license"):
+                  assert manifest.get(k)==m.get(k), (v,k)
+              result.append({"version":v,"integrity":integrity,"sha256":hashlib.sha256(raw).hexdigest(),"license":m.get("license"),"candidate":v in candidates,"dependencies":manifest.get("dependencies",{}),"lifecycle_scripts":sorted(set(manifest.get("scripts",{}))&{"preinstall","install","postinstall","prepublish","prepare","preprepare","postprepare","dependencies"})})
+          (p/"publisher-archives.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps({"exact_publisher_archives":len(result),"candidate_versions":sorted(candidates),"original_versions":len(versions)-len(candidates)}))
+          PY
+      - name: Install exact archives in separate disposable roots with lifecycle scripts disabled
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r92-minimatch-roots" "$RUNNER_TEMP/r92-minimatch-home"
+          export ROOTS="$RUNNER_TEMP/r92-minimatch-roots"
+          python3 - <<'PY'
+          import json,os,pathlib
+          roots=pathlib.Path(os.environ["ROOTS"])
+          for r in json.load(open("evidence/publisher-archives.json")):
+              d=roots/r["version"];d.mkdir()
+              (d/"package.json").write_text(json.dumps({"name":"r92-disposable-test","version":"1.0.0","private":True,"dependencies":{"minimatch":"file:"+str((pathlib.Path("packages")/(r["version"]+".tgz")).resolve())}}))
+          PY
+          for d in "$ROOTS"/*; do
+            (cd "$d"; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r92-minimatch-home" npm_config_cache="$RUNNER_TEMP/r92-minimatch-cache" npm install --ignore-scripts --no-audit --no-fund --package-lock-only; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r92-minimatch-home" npm_config_cache="$RUNNER_TEMP/r92-minimatch-cache" npm ci --ignore-scripts --no-audit --no-fund)
+            v="$(basename "$d")"
+            cp "$d/package-lock.json" "evidence/lock-$v.json"
+          done
+          python3 - <<'PY'
+          import json,pathlib,os
+          for r in json.load(open("evidence/publisher-archives.json")):
+              p=pathlib.Path("evidence")/("lock-"+r["version"]+".json")
+              x=json.load(open(p))["packages"]["node_modules/minimatch"]
+              assert x["version"]==r["version"] and x["integrity"]==r["integrity"]
+          PY
+      - name: Run real CJS and ESM candidate APIs in a disconnected namespace
+        run: |
+          set -euo pipefail
+          cat > evidence/native-api.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module'),{pathToFileURL}=require('node:url');
+          const root=process.argv[2],v=path.basename(root);
+          const req=createRequire(path.join(root,'package.json'));
+          const tests=[['src/a.js','**/*.js',{},true],['src/a.ts','**/*.js',{},false],['.hidden','*',{},false],['.hidden','*',{dot:true},true],['src/a.js','src/{a,b}.js',{},true],['A.JS','*.js',{nocase:true},true],['dir/file','dir/**',{},true],['foo','!foo',{},false],['foo','+(foo|bar)',{},true],['a/b','a/?',{},true],['hello.txt','*.txt',{},true],['hello.txt','*.js',{},false]];
+          (async()=>{
+            const m=req('minimatch');assert.equal(typeof m.minimatch,'function');assert.equal(typeof m.Minimatch,'function');
+            const entry=req.resolve('minimatch'),pkg=JSON.parse(fs.readFileSync(path.join(root,'node_modules/minimatch/package.json'),'utf8'));
+            assert.equal(pkg.version,v);
+            const esm=await import(pathToFileURL(path.resolve(root,'node_modules/minimatch',pkg.exports['.'].import.default||pkg.exports['.'].import)).href);
+            assert.equal(typeof esm.minimatch,'function');
+            for(const [s,p,o,want] of tests){assert.equal(m.minimatch(s,p,o),want);assert.equal(new m.Minimatch(p,o).match(s),want);assert.equal(esm.minimatch(s,p,o),want)}
+            console.log(JSON.stringify({version:v,cjs_exports:Object.keys(m).sort(),esm_exports:Object.keys(esm).sort(),actual_assertions:tests.length*3,passed:true}));
+          })().catch(e=>{console.error(e.name,e.message);process.exitCode=1});
+          JS
+          for d in "$RUNNER_TEMP"/r92-minimatch-roots/*; do
+            v="$(basename "$d")"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r92-minimatch-home" node "$PWD/evidence/native-api.cjs" "$d" > "evidence/native-$v.json"
+            cat "evidence/native-$v.json"
+          done
+      - name: Reevaluate exact historical incoming selector constraints using fresh candidates
+        run: |
+          set -euo pipefail
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          node - <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),semver=require(process.env.SEMVER_MODULE);
+          const load=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const fresh=load('fresh/review.json'),old=load('native/review.json').filter(r=>r.identity[1]==='minimatch');assert.equal(old.length,20);
+          const safe=new Map(fresh.map(r=>[r.identity[2],r.review.filter(x=>x.zero_match&&!x.introduced_matches).map(x=>x.version)]));
+          const rows=[];
+          for(const r of old.filter(r=>safe.has(r.identity[2]))){
+            for(const e of r.incoming.filter(x=>!x.new_compatible)){
+              assert.equal(typeof e.selector,'string');
+              const candidates=safe.get(r.identity[2]).map(v=>({version:v,selector_compatible:!!semver.validRange(e.selector)&&semver.satisfies(v,e.selector)}));
+              rows.push({component:r.component,identity:r.identity,parent:e.parent,field:e.field,selector:e.selector,candidates});
+            }
+          }
+          assert(rows.length>0);
+          const groups=new Set(rows.map(r=>JSON.stringify([r.component,r.parent,r.identity[2]])));
+          const native=load('evidence/publisher-archives.json').map(r=>load('evidence/native-'+r.version+'.json'));
+          assert(native.every(r=>r.passed));
+          fs.writeFileSync('evidence/selector-review.json',JSON.stringify(rows,null,2));
+          const summary={historical_blocked_selector_records:rows.length,historical_parent_identity_groups:groups.size,records_with_fresh_zero_match_compatible_candidate:rows.filter(r=>r.candidates.some(x=>x.selector_compatible)).length,standalone_native_versions:native.length,native_assertions:native.reduce((a,r)=>a+r.actual_assertions,0),actual_parent_native_install_verified:false,full_closure_security_rescan_verified:false,formal_repairs:0,candidate_promotion:false};
+          fs.writeFileSync('evidence/summary.json',JSON.stringify(summary,null,2));console.log(JSON.stringify(summary));
+          JS
+      - name: Preserve diagnostic evidence without promoting candidates
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r92-minimatch-native-candidate-review
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
