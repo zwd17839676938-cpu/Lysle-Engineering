@@ -1,0 +1,83 @@
+name: R85 reconcile signed LGPL runtime closure with retained OS advisory scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r85-lgpl-closure-security-scope.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r84-lgpl-signed-closure-proof
+          run-id: 49357984551
+          github-token: ${{ github.token }}
+          path: closure
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-os-full-evidence
+          run-id: 49149856436
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Verify exact signed package bytes, source identity and advisory scope
+        run: |
+          set -euo pipefail
+          (cd baseline; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re,subprocess
+          p=pathlib.Path("evidence"); root=pathlib.Path("closure")
+          expected={
+              "libexif12":("0.6.24-1ubuntu0.24.04.1","libexif.so.12","fd58a7c7e8841a51e6fc8c90bbf0dc9ec8159929e52f276a2176f14090ccf55a"),
+              "libwebpdemux2":("1.3.2-0.4build3","libwebpdemux.so.2","15e98f127e1fdbf0889cf4b2f5604b60a6da0b988f20bf34731c9a2307d490d6"),
+              "liborc-0.4-0t64":("1:0.4.38-1ubuntu0.1","liborc-0.4.so.0","a546ca6e237748693596ba469e84a2e0581bc39113abc62b718931df00a4c682")}
+          assert {tuple(x.split("|")) for x in (root/"verified.tsv").read_text().splitlines()}=={(k,*v) for k,v in expected.items()}
+          def load(p):return json.load(open(p))
+          seen={tuple(x) for x in load("baseline/seen.json")}; findings={tuple(x) for x in load("baseline/findings.json")}
+          assert len(seen)==596 and len(findings)==3513 and {x[:3] for x in findings}<=seen
+          def out(*a):return subprocess.check_output(a,text=True).strip()
+          rows=[]
+          for pkg,(version,soname,digest) in expected.items():
+              d=root/pkg
+              # Check the independent signed acquisition proof and exact known digest.
+              subprocess.run(["sha256sum","--strict","--check","SHA256SUMS"],cwd=d,check=True)
+              deb,=d.glob("*.deb")
+              assert hashlib.sha256(deb.read_bytes()).hexdigest()==digest
+              assert out("dpkg-deb","-f",str(deb),"Package")==pkg
+              assert out("dpkg-deb","-f",str(deb),"Version")==version
+              assert out("dpkg-deb","-f",str(deb),"Architecture")=="amd64"
+              assert "SHA256: "+digest in (d/"authenticated-index-record.txt").read_text().splitlines()
+              raw=out("dpkg-deb","-f",str(deb),"Source") or pkg
+              m=re.fullmatch(r"([a-z0-9][a-z0-9+.-]*)(?: \(([^)]+)\))?",raw);assert m,raw
+              source=(m.group(1),m.group(2) or version)
+              identity=("Ubuntu:24.04:LTS",*source)
+              lib,=(d/"unpacked").rglob(soname)
+              lib=lib.resolve();assert lib.is_relative_to((d/"unpacked").resolve()) and lib.is_file()
+              assert "["+soname+"]" in out("readelf","-d",str(lib))
+              docs=d/"unpacked/usr/share/doc"/pkg/"copyright"
+              available=docs.is_file() and docs.resolve().is_relative_to((d/"unpacked").resolve())
+              row={"binary":pkg,"binary_version":version,"source_identity":identity,"soname":soname,"deb_sha256":digest,"elf_sha256":hashlib.sha256(lib.read_bytes()).hexdigest(),"exact_identity_in_retained_scan":identity in seen,"retained_snapshot_advisories":sorted(f[3] for f in findings if f[:3]==identity) if identity in seen else None,"copyright_present_in_package":available,"corresponding_source_distribution_proven":False,"full_application_relink_proven":False}
+              rows.append(row)
+          summary={"signed_binaries_verified":len(rows),"source_identities":len({tuple(r["source_identity"]) for r in rows}),"already_covered_exact_source_identities":sum(r["exact_identity_in_retained_scan"] for r in rows),"requires_new_security_scan":sum(not r["exact_identity_in_retained_scan"] for r in rows),"covered_source_matches":sum(len(r["retained_snapshot_advisories"] or []) for r in rows),"source_distribution_clearance":False,"runtime_promotion":False}
+          (p/"closure-security-scope.json").write_text(json.dumps(rows,indent=2))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary))
+          for r in rows: print(json.dumps({k:r[k] for k in ("binary","source_identity","exact_identity_in_retained_scan","retained_snapshot_advisories","copyright_present_in_package")}))
+          PY
+      - name: Preserve scope evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r85-lgpl-closure-security-scope
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
