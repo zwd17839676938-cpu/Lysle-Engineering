@@ -1,0 +1,73 @@
+name: R76 diagnose exact twenty-four accepted control graph differences from retained native evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r76-zod-control-graph-difference.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-zod-physical-accepted-control-evidence
+          run-id: 49184059641
+          github-token: ${{ github.token }}
+          path: control
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-four-native-evidence
+          run-id: 49157907042
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Compare exact frozen manifests and native dependency paths without excluding any real identity
+        run: |
+          set -euo pipefail
+          for p in control native accepted; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections,hashlib
+          p=pathlib.Path("evidence");n=pathlib.Path("native/r69-zod-four");c=pathlib.Path("control")
+          def load(f):return json.load(open(f))
+          a_manifest=load(n/"package.json");b_manifest=load(c/"package.json")
+          assert a_manifest==b_manifest
+          assert (n/"after-yarn.lock").read_bytes()==(c/"yarn.lock").read_bytes()
+          def graph(f):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for name,y in (x.get("dependencies") or {}).items():
+                      k=chain+(name,);out[k]={"version":y.get("version"),"resolved":y.get("resolved"),"optional":bool(y.get("optional"))};walk(y,k)
+              walk(load(f));return out
+          a=graph(n/"actual-npm.json");b=graph(c/"actual-npm.json")
+          assert len(a)==2128 and len(b)==2104 and len(a.keys()-b.keys())==24 and not b.keys()-a.keys()
+          missing=[{"path":k,"version":a[k]["version"],"optional":a[k]["optional"]} for k in sorted(a.keys()-b.keys())]
+          changed=[{"path":k,"accepted":a[k]["version"],"control":b[k]["version"]} for k in sorted(a.keys()&b.keys()) if a[k]["version"]!=b[k]["version"]]
+          ids=lambda g:{("npm",k[-1],v["version"]) for k,v in g.items() if isinstance(v["version"],str)}
+          old,new=ids(a),ids(b)
+          scope={tuple(x) for x in load("accepted/combined-identity-input.json")["merged-intelligence"]}
+          summary={"accepted_paths":len(a),"standalone_paths":len(b),"missing_paths":len(missing),"changed_versions":len(changed),"missing_logical_identities":len(old-new),"added_logical_identities":len(new-old),"identical_manifest_and_lock":True,"accepted_physical_scope":len(scope),"missing_logical_identities_present_in_accepted_physical_scope":len((old-new)&scope),"physical_scope_equivalence_proven":False,"candidate_promotion":False}
+          (p/"missing-paths.json").write_text(json.dumps(missing,indent=2))
+          (p/"changed-paths.json").write_text(json.dumps(changed,indent=2))
+          (p/"identity-difference.json").write_text(json.dumps({"missing":sorted(old-new),"added":sorted(new-old),"accepted_scope_intersection":sorted((old-new)&scope)},indent=2))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          print(json.dumps({"missing_leaf_counts":dict(collections.Counter(x["path"][-1] for x in missing))}))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r76-zod-control-graph-difference-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
