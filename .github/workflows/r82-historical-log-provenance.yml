@@ -1,0 +1,208 @@
+name: R82 privately audit all executed R81 archives under unchanged fail-closed security gate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r82-historical-log-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout without persisting credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Acquire only exact authorized historical run archives, never upload or print them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/r82-private-logs"
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess,zipfile,stat
+          root=pathlib.Path(os.environ["RUNNER_TEMP"],"r82-private-logs")
+          repo="zwd17839676938-cpu/Lysle-Engineering"
+          groups={"r64":[49124025499,49124055695,49124081500,49124450438,49124603969,49124676123,49124839556,49125004628,49125123227,49125254002,49125312067,49125383049,49125483408],"r66":[49135013967,49135043559,49135178126,49135286969,49135368325,49135450052,49135583239,49135683909,49135747615,49135822865,49135873127,49135940375,49136067493,49136216799,49136272252,49136385934,49136406999,49136490041],"r67":[49143603865,49143635123,49143671289,49143900889,49143928275,49143973799,49144056957,49144216147,49144280662,49144347476,49144406220,49144444953,49144502846,49144621909,49144645101,49144734461],"r68":[49149619029,49149636022,49149692777,49149725331,49149752427,49149856436,49149970917,49150047530,49150095428,49150181727,49150511466],"r69":[49153863845,49153894988,49153919471,49153965143,49153999772,49154012415,49154114758,49154195263,49154279577,49154382906,49154473962,49154530441],"r70":[49157907042,49157955333,49158042771,49158117378,49158145565,49158166735,49158327405,49158380189,49158555427,49158593742],"r71":[49160165771,49160208750,49160286128,49160309986,49160361421,49160430659,49160526428,49160715378,49160881899],"r72":[49175253559,49175290833,49175322826,49175343203,49175415080,49175447403,49175504066,49175625507,49175680460],"r73":[49176613496,49176648692,49176711544,49176830780,49176878302,49176889615,49177049334,49177081350,49177132318,49177187749,49177234629,49177339173,49177397951,49177491434],"r74":[49179028529,49179168938,49179218820],"r75":[49180064818,49180076678,49180131202,49180218482,49180299448,49180361044],"r76":[49184059641,49184129631,49184171177,49184293793,49184409397,49184430153,49184506050,49184596831],"r77":[49185437733,49185466206,49185512323,49185691336,49185810764],"r78":[49187508167,49187559492,49187640120,49187811948,49187866864,49187975604,49188001461,49188170837,49188238969,49188418227,49188434824,49188473389,49188595548],"r79":[49190280120,49190378127,49190437354,49190470436,49190533029,49190539212,49190562211,49190687023,49190958075,49191095528],"r80":[49294914910,49294979529,49295133225,49295399641,49295517196,49295982823,49296103454,49296211056,49296492380,49296643352,49296652818,49296752347,49296814915,49297085165],"r81":[49337419432,49337540450,49337739907,49337822811,49337909733,49338175776,49338534566,49338619481]}
+          # A workflow-definition failure has no executed job logs; verify that separately.
+          empty=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/49150427062/jobs"]))
+          assert empty["total_count"]==0 and not empty["jobs"]
+          empty77=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/49185337558/jobs"]))
+          assert empty77["total_count"]==0 and not empty77["jobs"]
+          empty79=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/49190875781/jobs"]))
+          assert empty79["total_count"]==0 and not empty79["jobs"]
+          metadata={}
+          for group,ids in groups.items():
+              (root/group).mkdir(mode=0o700)
+              for rid in ids:
+                  metadata[str(rid)]=group
+          for rid,group in ((int(r),g) for r,g in metadata.items()):
+              meta=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/"+str(rid)]))
+              assert meta["id"]==rid and meta["status"]=="completed"
+              if rid==49190533029:
+                  assert group=="r79" and meta["path"]==".github/workflows/r78-three-core-strict-topology-joint.yml" and meta["head_sha"]=="2dd36dc3d70b4a74f9f5259a8bac08aa21d45a7c"
+              else:
+                  assert meta["path"].startswith(".github/workflows/"+group+"-")
+              assert len(meta["head_sha"])==40
+              folder=root/group/str(rid);folder.mkdir(mode=0o700)
+              metadata[str(rid)]={"group":group,"head":meta["head_sha"],"path":meta["path"]}
+              archive=root/"transport.zip"
+              with archive.open("wb") as out:
+                  subprocess.run(["gh","api","repos/"+repo+"/actions/runs/"+str(rid)+"/logs"],stdout=out,check=True)
+              assert 0<archive.stat().st_size<=128_000_000
+              with zipfile.ZipFile(archive) as z:
+                  entries=[x for x in z.infolist() if not x.is_dir()]
+                  assert entries and sum(x.file_size for x in entries)<=256_000_000
+                  for i,x in enumerate(entries):
+                      assert not stat.S_ISLNK(x.external_attr>>16)
+                      (folder/(str(i)+".txt")).write_bytes(z.read(x))
+              archive.unlink()
+          (root/"run-metadata.json").write_text(json.dumps(metadata))
+          print(json.dumps({"completed_run_log_archives_acquired":len(metadata)}))
+          PY
+      - name: Scan only redacted outputs offline, without credentials or network
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          root="$RUNNER_TEMP/r82-private-logs"
+          out="$(mktemp -d "$RUNNER_TEMP/r82-redacted.XXXXXX")"
+          trap 'rm -rf "$out" "$root"' EXIT
+          export EVIDENCE="$RUNNER_TEMP/r82-log-results" REPORT_DIR="$out"
+          mkdir "$EVIDENCE"
+          run_scan() {
+            local label="$1"; shift
+            docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo:ro" -v "$root:/logs:ro" -v "$out:/out" -w /repo "$image" "$@" --redact=100 --report-format=json --report-path="/out/$label.json" --exit-code=0 > "$out/$label.log" 2>&1
+          }
+          run_scan current dir /repo
+          run_scan history git --log-opts="--all" /repo
+          run_scan new git --log-opts="f3d8e18bf286475588edc51730731bf531889362..HEAD" /repo
+          run_scan r64logs dir /logs/r64
+          run_scan r66logs dir /logs/r66
+          run_scan r67logs dir /logs/r67
+          run_scan r68logs dir /logs/r68
+          run_scan r69logs dir /logs/r69
+          run_scan r70logs dir /logs/r70
+          run_scan r71logs dir /logs/r71
+          run_scan r72logs dir /logs/r72
+          run_scan r73logs dir /logs/r73
+          run_scan r74logs dir /logs/r74
+          run_scan r75logs dir /logs/r75
+          run_scan r76logs dir /logs/r76
+          run_scan r77logs dir /logs/r77
+          run_scan r78logs dir /logs/r78
+          run_scan r79logs dir /logs/r79
+          run_scan r80logs dir /logs/r80
+          run_scan r81logs dir /logs/r81
+          run_scan r81full git --log-opts="252e833133cbd679be8fc4230e81db6ac01217c9..41961f46376fd9675539e73e08dcd27731f54461" /repo
+          run_scan r82new git --log-opts="41961f46376fd9675539e73e08dcd27731f54461..HEAD" /repo
+          run_scan r80full git --log-opts="412cb12ca442bd70abea929eb27616e8412c5ccd..252e833133cbd679be8fc4230e81db6ac01217c9" /repo
+          run_scan r81new git --log-opts="252e833133cbd679be8fc4230e81db6ac01217c9..HEAD" /repo
+          run_scan r79full git --log-opts="cc62510c0c73e0a875abac8412f43d354697c2cc..412cb12ca442bd70abea929eb27616e8412c5ccd" /repo
+          run_scan r80new git --log-opts="412cb12ca442bd70abea929eb27616e8412c5ccd..HEAD" /repo
+          run_scan r78full git --log-opts="e1a434426a58ad6d8f357da87b515ff9737d93cc..cc62510c0c73e0a875abac8412f43d354697c2cc" /repo
+          run_scan r79new git --log-opts="cc62510c0c73e0a875abac8412f43d354697c2cc..HEAD" /repo
+          run_scan r77full git --log-opts="a4c27da1e2c82a4972b6f6b71113c43ea4118996..e1a434426a58ad6d8f357da87b515ff9737d93cc" /repo
+          run_scan r78new git --log-opts="e1a434426a58ad6d8f357da87b515ff9737d93cc..HEAD" /repo
+          run_scan r76full git --log-opts="0cf336ad7e1fb8945efdeffa2449fb04a4f57e39..a4c27da1e2c82a4972b6f6b71113c43ea4118996" /repo
+          run_scan r77new git --log-opts="a4c27da1e2c82a4972b6f6b71113c43ea4118996..HEAD" /repo
+          run_scan r75full git --log-opts="15b9d757c86c7626a301bd041793aad4be50fb56..0cf336ad7e1fb8945efdeffa2449fb04a4f57e39" /repo
+          run_scan r76new git --log-opts="0cf336ad7e1fb8945efdeffa2449fb04a4f57e39..HEAD" /repo
+          run_scan r73full git --log-opts="12a22b014cd12a424f44898122b40fbc2aee9074..20aa26ed60706fde4b203282a24f481768af22ee" /repo
+          run_scan r74full git --log-opts="20aa26ed60706fde4b203282a24f481768af22ee..15b9d757c86c7626a301bd041793aad4be50fb56" /repo
+          run_scan r75new git --log-opts="15b9d757c86c7626a301bd041793aad4be50fb56..HEAD" /repo
+          run_scan r72full git --log-opts="4a3297555d5bac0aba231ca00e9c4999d1dcbb7a..12a22b014cd12a424f44898122b40fbc2aee9074" /repo
+          run_scan r73new git --log-opts="12a22b014cd12a424f44898122b40fbc2aee9074..HEAD" /repo
+          run_scan r71full git --log-opts="8f3b372778fa4f428de06e5437538b0a99e89009..4a3297555d5bac0aba231ca00e9c4999d1dcbb7a" /repo
+          run_scan r72new git --log-opts="4a3297555d5bac0aba231ca00e9c4999d1dcbb7a..HEAD" /repo
+          run_scan r70full git --log-opts="f657d238fe665bca57f519a9ea2d9f83a24ad78e..8f3b372778fa4f428de06e5437538b0a99e89009" /repo
+          run_scan r71new git --log-opts="8f3b372778fa4f428de06e5437538b0a99e89009..HEAD" /repo
+          run_scan r69full git --log-opts="c36006d75eb79c2ded73bcce1a10b2688affbc00..f657d238fe665bca57f519a9ea2d9f83a24ad78e" /repo
+          run_scan r70new git --log-opts="f657d238fe665bca57f519a9ea2d9f83a24ad78e..HEAD" /repo
+          run_scan r69new git --log-opts="c36006d75eb79c2ded73bcce1a10b2688affbc00..HEAD" /repo
+          run_scan r68new git --log-opts="c0785940a23f9998ff2d496c8171a75ec6178a4c..HEAD" /repo
+          python3 - <<'PY'
+          import json,os,pathlib,re,collections,subprocess,functools
+          p=pathlib.Path(os.environ["EVIDENCE"]);root=pathlib.Path(os.environ["REPORT_DIR"])
+          private=pathlib.Path(os.environ["RUNNER_TEMP"],"r82-private-logs")
+          metadata=json.load(open(private/"run-metadata.json"))
+          @functools.lru_cache(maxsize=None)
+          def source_lines(rid):
+              m=metadata[rid]
+              raw=subprocess.check_output(["git","show",m["head"]+":"+m["path"]],stderr=subprocess.DEVNULL)
+              return {line.strip() for line in raw.decode("utf-8").splitlines() if line.strip()}
+          def normalized_source_echo(line):
+              noansi=re.sub(r"\x1b\[[0-9;]*m","",line)
+              return re.sub(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s+","",noansi).strip()
+          def classify_log(r,name):
+              # Only use a locally resolved log line, compare with exact
+              # committed source; never export the line or finding.
+              group=name.removesuffix("logs")
+              f=pathlib.PurePosixPath(r.get("File",""))
+              if ".." in f.parts:return "unresolved"
+              rid=next((x for x in f.parts if x in metadata),None)
+              if rid is None or metadata[rid]["group"]!=group or not re.fullmatch(r"\d+\.txt",f.name):return "unresolved"
+              n=r.get("StartLine");end=r.get("EndLine");a=r.get("StartColumn");b=r.get("EndColumn")
+              if not all(isinstance(x,int) for x in (n,end,a,b)) or n!=end or not 1<=n or not 1<=a<=b:return "unresolved"
+              try:line=(private/group/rid/f.name).read_text(errors="replace").splitlines()[n-1]
+              except (OSError,IndexError):return "unresolved"
+              if b>len(line)+1:return "unresolved"
+              span=line[a-1:b].strip()
+              plain=normalized_source_echo(line)
+              if plain not in source_lines(rid):
+                  # Distinguish runtime output from an exact workflow source echo
+                  # only as provenance; runtime lines remain unresolved.
+                  return "runtime_or_unmatched_source_unresolved"
+              # Only an entire source reference shape is classifiable;
+              # the exact source echo alone does not prove a literal safe.
+              if re.fullmatch(r'(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\{\{\s*secrets\.[A-Za-z_][A-Za-z0-9_]*\s*\}\})',span):
+                  return "exact_source_reference_echo"
+              return "exact_source_echo_literal_unresolved"
+          def read(name):
+              rows=json.load(open(root/(name+".json"))) or [];assert isinstance(rows,list)
+              grouped=collections.Counter();shapes=collections.Counter()
+              for r in rows:
+                  rule=r["RuleID"];assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}",rule)
+                  grouped[rule]+=1
+                  if name.endswith("logs"):shapes[classify_log(r,name)]+=1
+              return {"count":len(rows),"rules":dict(sorted(grouped.items())),"source_shapes":dict(shapes),"unclassified":len(rows)-shapes["exact_source_reference_echo"]}
+          data={k:read(k) for k in ("current","history","new","r64logs","r66logs","r67logs","r68logs","r69logs","r70logs","r71logs","r72logs","r68new","r69new","r69full","r70new","r70full","r71new","r71full","r72new","r72full","r73new","r73logs","r74logs","r73full","r74full","r75new","r75logs","r75full","r76new","r76logs","r76full","r77new","r77logs","r77full","r78new","r78logs","r78full","r79new","r79logs","r79full","r80new","r80logs","r80full","r81new","r81logs","r81full","r82new")}
+          refs=[]
+          for f in pathlib.Path(".github/workflows").glob("*.y*ml"):
+              for line in f.read_text().splitlines():
+                  m=re.match(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)",line)
+                  if m:
+                      ref=m[1].strip("'\x22")
+                      refs.append(ref.startswith("./") or bool(re.search(r"@[a-f0-9]{40}$",ref)) or bool(re.search(r"@sha256:[a-f0-9]{64}$",ref)))
+          summary={"r64_run_log_archives_scanned":13,"r66_run_log_archives_scanned":18,"r67_run_log_archives_scanned":16,"r68_run_log_archives_scanned":11,"r69_run_log_archives_scanned":12,"r70_run_log_archives_scanned":10,"r71_run_log_archives_scanned":9,"r72_run_log_archives_scanned":9,"r68_definition_failure_no_job_logs":1,"historical_matches":data["history"]["count"],"current_matches":data["current"]["count"],"r67_new_range_matches":data["new"]["count"],"r64_log_matches":data["r64logs"]["count"],"r64_unclassified_log_matches":data["r64logs"]["unclassified"],"r66_log_matches":data["r66logs"]["count"],"r66_unclassified_log_matches":data["r66logs"]["unclassified"],"r67_log_matches":data["r67logs"]["count"],"r67_unclassified_log_matches":data["r67logs"]["unclassified"],"r68_new_range_matches":data["r68new"]["count"],"r68_log_matches":data["r68logs"]["count"],"r68_unclassified_log_matches":data["r68logs"]["unclassified"],"r69_new_range_matches":data["r69new"]["count"],"r69_log_matches":data["r69logs"]["count"],"r69_unclassified_log_matches":data["r69logs"]["unclassified"],"r69_complete_range_matches":data["r69full"]["count"],"r70_new_range_matches":data["r70new"]["count"],"r70_log_matches":data["r70logs"]["count"],"r70_unclassified_log_matches":data["r70logs"]["unclassified"],"r70_complete_range_matches":data["r70full"]["count"],"r71_new_range_matches":data["r71new"]["count"],"r71_log_matches":data["r71logs"]["count"],"r71_unclassified_log_matches":data["r71logs"]["unclassified"],"r71_complete_range_matches":data["r71full"]["count"],"r72_new_range_matches":data["r72new"]["count"],"r72_log_matches":data["r72logs"]["count"],"r72_unclassified_log_matches":data["r72logs"]["unclassified"],"r72_complete_range_matches":data["r72full"]["count"],"r73_new_range_matches":data["r73new"]["count"],"action_references":len(refs),"unpinned_references":sum(not r for r in refs),"credential_clearance":False}
+          summary.update({"r73_run_log_archives_scanned":14,"r74_run_log_archives_scanned":3,"r73_log_matches":data["r73logs"]["count"],"r73_unclassified_log_matches":data["r73logs"]["unclassified"],"r74_log_matches":data["r74logs"]["count"],"r74_unclassified_log_matches":data["r74logs"]["unclassified"],"r73_complete_range_matches":data["r73full"]["count"],"r74_complete_range_matches":data["r74full"]["count"],"r75_new_range_matches":data["r75new"]["count"]})
+          summary.update({"r75_run_log_archives_scanned":6,"r75_log_matches":data["r75logs"]["count"],"r75_unclassified_log_matches":data["r75logs"]["unclassified"],"r75_complete_range_matches":data["r75full"]["count"],"r76_new_range_matches":data["r76new"]["count"],"total_run_log_archives_scanned":len(metadata),"exact_source_literal_not_secret_clearance":True})
+          summary.update({"r76_run_log_archives_scanned":8,"r76_log_matches":data["r76logs"]["count"],"r76_unclassified_log_matches":data["r76logs"]["unclassified"],"r76_complete_range_matches":data["r76full"]["count"],"r77_new_range_matches":data["r77new"]["count"],"total_run_log_archives_scanned":len(metadata)})
+          summary.update({"r77_run_log_archives_scanned":5,"r77_definition_failure_no_job_logs":1,"r77_log_matches":data["r77logs"]["count"],"r77_unclassified_log_matches":data["r77logs"]["unclassified"],"r77_complete_range_matches":data["r77full"]["count"],"r78_new_range_matches":data["r78new"]["count"],"total_run_log_archives_scanned":len(metadata)})
+          summary.update({"r78_run_log_archives_scanned":13,"r78_log_matches":data["r78logs"]["count"],"r78_unclassified_log_matches":data["r78logs"]["unclassified"],"r78_complete_range_matches":data["r78full"]["count"],"r79_new_range_matches":data["r79new"]["count"],"total_run_log_archives_scanned":len(metadata)})
+          summary.update({"r79_run_log_archives_scanned":10,"r79_definition_failure_no_job_logs":1,"r79_log_matches":data["r79logs"]["count"],"r79_unclassified_log_matches":data["r79logs"]["unclassified"],"r79_complete_range_matches":data["r79full"]["count"],"r80_new_range_matches":data["r80new"]["count"],"total_run_log_archives_scanned":len(metadata)})
+          summary.update({"r80_run_log_archives_scanned":14,"r80_log_matches":data["r80logs"]["count"],"r80_unclassified_log_matches":data["r80logs"]["unclassified"],"r80_complete_range_matches":data["r80full"]["count"],"r81_new_range_matches":data["r81new"]["count"],"total_run_log_archives_scanned":len(metadata)})
+          summary.update({"r81_run_log_archives_scanned":8,"r81_log_matches":data["r81logs"]["count"],"r81_unclassified_log_matches":data["r81logs"]["unclassified"],"r81_complete_range_matches":data["r81full"]["count"],"r82_new_range_matches":data["r82new"]["count"],"total_run_log_archives_scanned":len(metadata)})
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));(p/"rule-counts.json").write_text(json.dumps(data,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd "$EVIDENCE"; sha256sum *.json > SHA256SUMS)
+      - name: Remove private acquisition data even if scanner failed
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/r82-private-logs"
+      - name: Upload only aggregate counts, never raw logs, source spans or findings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r82-historical-log-provenance-evidence
+          path: ${{ runner.temp }}/r82-log-results/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Keep original fail-closed security requirements
+        run: |
+          jq -e '.current_matches==0 and .r67_new_range_matches==0 and .r64_log_matches==0 and .r66_log_matches==0 and .r67_log_matches==0 and .r68_new_range_matches==0 and .r68_log_matches==0 and .r69_new_range_matches==0 and .r69_complete_range_matches==0 and .r69_log_matches==0 and .r70_new_range_matches==0 and .r70_complete_range_matches==0 and .r70_log_matches==0 and .r71_new_range_matches==0 and .r71_complete_range_matches==0 and .r71_log_matches==0 and .r72_new_range_matches==0 and .r72_complete_range_matches==0 and .r72_log_matches==0 and .r73_new_range_matches==0 and .r73_log_matches==0 and .r74_log_matches==0 and .r73_complete_range_matches==0 and .r74_complete_range_matches==0 and .r75_new_range_matches==0 and .r75_log_matches==0 and .r75_complete_range_matches==0 and .r76_new_range_matches==0 and .r76_log_matches==0 and .r76_complete_range_matches==0 and .r77_new_range_matches==0 and .r77_log_matches==0 and .r77_complete_range_matches==0 and .r78_new_range_matches==0 and .r78_log_matches==0 and .r78_complete_range_matches==0 and .r79_new_range_matches==0 and .r79_log_matches==0 and .r79_complete_range_matches==0 and .r80_new_range_matches==0 and .r80_log_matches==0 and .r80_complete_range_matches==0 and .r81_new_range_matches==0 and .r81_log_matches==0 and .r81_complete_range_matches==0 and .r82_new_range_matches==0 and .unpinned_references==0' "$RUNNER_TEMP/r82-log-results/summary.json"
