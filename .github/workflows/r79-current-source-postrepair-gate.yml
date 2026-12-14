@@ -1,0 +1,67 @@
+name: R79 verify current R78 and R79 sources after actual isolated session identity correction
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r79-current-source-postrepair-gate.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan only current new workflow files privately and identify safe remediation categories
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          root="$(mktemp -d "$RUNNER_TEMP/r78-new-source.XXXXXX")"
+          trap 'rm -rf "$root"' EXIT
+          mkdir "$root/input" "$root/out" "$RUNNER_TEMP/r79-postrepair-results"
+          export R78_EVIDENCE="$RUNNER_TEMP/r79-postrepair-results"
+          cp .github/workflows/r78-*.yml .github/workflows/r79-*.yml "$root/input/"
+          docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -v "$root/input:/input:ro" -v "$root/out:/out" "$image" dir /input --redact=100 --report-format=json --report-path=/out/findings.json --exit-code=0 > "$root/out/scan.log" 2>&1
+          export PRIVATE_ROOT="$root"
+          python3 - <<'PY'
+          import json,os,pathlib,re,collections
+          p=pathlib.Path(os.environ["PRIVATE_ROOT"]);rows=json.load(open(p/"out/findings.json")) or []
+          kinds=collections.Counter();rules=collections.Counter();coordinates=[]
+          for r in rows:
+              rule=r["RuleID"];assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}",rule);rules[rule]+=1
+              file=pathlib.PurePosixPath(r["File"]).name
+              assert re.fullmatch(r"r(?:78|79)-[a-z0-9-]+\.yml",file)
+              n=r["StartLine"];end=r["EndLine"]
+              lines=(p/"input"/file).read_text().splitlines();assert 1<=n<=end<=len(lines)
+              line="\n".join(lines[n-1:end])
+              if "r23agent" in line and "--password" in line:kind="disposable_agent_password_declaration"
+              elif "RESTIC_PASSWORD" in line:kind="backup_fixture_reference"
+              elif "LYSLE_TEST_LLM_KEY" in line:kind="llm_fixture_reference"
+              elif "LYSLE_GITEA_FIXTURE_PASSWORD" in line:kind="project_fixture_reference"
+              elif "ALICE_TOKEN" in line:kind="public_fixture_reference"
+              elif "openssl rand" in line:kind="generated_fixture_assignment"
+              elif "Authorization: Bearer" in line:kind="bearer_reference"
+              elif "apiKey" in line or "api_key" in line or "API_KEY" in line:kind="api_key_source_shape"
+              elif "password" in line.lower():kind="other_password_source_shape"
+              elif "token" in line.lower():kind="other_token_source_shape"
+              elif "secret" in line.lower():kind="other_secret_source_shape"
+              elif "key" in line.lower():kind="other_key_source_shape"
+              else:kind="unresolved_shape"
+              kinds[kind]+=1
+              coordinates.append({"workflow":file,"start_line":n,"end_line":end,"rule":rule,"source_category":kind})
+          summary={"current_new_workflow_matches":len(rows),"rules":dict(rules),"source_categories":dict(kinds),"all_values_private":True,"coordinates_only":coordinates,"clearance":False}
+          pathlib.Path(os.environ["R78_EVIDENCE"],"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd "$R78_EVIDENCE"; sha256sum *.json > SHA256SUMS)
+          jq -e '.current_new_workflow_matches==0' "$R78_EVIDENCE/summary.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r79-current-source-postrepair-evidence
+          path: ${{ runner.temp }}/r79-postrepair-results/
+          if-no-files-found: warn
+          retention-days: 30
