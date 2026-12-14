@@ -1,0 +1,82 @@
+name: R82 reconcile exact original publisher binary hashes, rebuilt dynamic linkage and all declared source archives
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r82-lgpl-exact-binary-gap.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r77-lgpl-component-source-linkage-evidence
+          run-id: 49185691336
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-lgpl-glibc-runtime-relink-evidence
+          run-id: 49187811948
+          github-token: ${{ github.token }}
+          path: glibc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r79-lgpl-musl-runtime-relink-evidence
+          run-id: 49190378127
+          github-token: ${{ github.token }}
+          path: musl
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r65-lgpl-all-component-sources-evidence
+          run-id: 49131822273
+          github-token: ${{ github.token }}
+          path: sources
+      - name: Compare exact retained source archive and original versus independently rebuilt ELF dynamic linkage evidence
+        run: |
+          set -euo pipefail
+          for p in original glibc musl sources; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,re
+          def load(p):return json.load(open(p))
+          sources=load("sources/summary.json")
+          assert sources["archives_retrieved_and_parsed"]==sources["archives_with_notice_text"]==28 and sources["patches_retrieved"]==sources["patches_declared"]==5
+          archives=load("sources/sources.json");patches=load("sources/patches.json")
+          assert len(archives)==28 and all(x["archive_verified"] and x["license_notice_files"] for x in archives)
+          assert len(patches)==5 and all(x["retrieved"] for x in patches)
+          tree=load("original/libvips-source-versions.json");assert len(tree)==1 and len(tree[0]["files"])==843
+          publishers=load("original/publisher-elf-linkage.json");assert len(publishers)==2
+          rows=[]
+          for kind,name in (("glibc","@img/sharp-libvips-linux-x64"),("musl","@img/sharp-libvips-linuxmusl-x64")):
+              pub=next(x for x in publishers if x["identity"]==[name,"1.2.4"]);assert len(pub["elfs"])==1
+              elf=pub["elfs"][0];proof=load(kind+"/original-native-proof.json");src=load(kind+"/source-proof.json")
+              assert proof["library_sha256"]==elf["sha256"]
+              assert src["version"]==tree[0]["declared_version"] and src["commit"]==tree[0]["commit"] and src["verified_files"]==843
+              lines=pathlib.Path(kind,"rebuilt-library-sha256.txt").read_text().splitlines()
+              hashes=[x.split()[0] for x in lines if x.split()[-1].endswith("/libvips-cpp.so.42")]
+              assert len(hashes)==1 and re.fullmatch(r"[a-f0-9]{64}",hashes[0])
+              dyn=pathlib.Path(kind,"rebuilt-dynamic.txt").read_text()
+              needed=set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]",dyn));soname=re.findall(r"\(SONAME\).*?\[([^\]]+)\]",dyn)
+              assert needed and soname and elf["needed"]
+              a,b=load(kind+"/original-runtime.json"),load(kind+"/relinked-runtime.json")
+              assert a["decoded_sha256"]==b["decoded_sha256"] and a["version"]==b["version"]==src["version"]
+              summary=load(kind+"/summary.json")
+              assert summary["unchanged_native_addon"] and summary["original_publisher_library_preserved"] and summary["replacement_maps_verified"]
+              old=set(elf["needed"])
+              rows.append({"platform":kind,"identity":pub["identity"],"version":src["version"],"original_elf_sha256":elf["sha256"],"rebuilt_elf_sha256":hashes[0],"exact_binary_equal":hashes[0]==elf["sha256"],"original_soname":elf["soname"],"rebuilt_soname":soname,"original_dynamic_needed":sorted(old),"rebuilt_dynamic_needed":sorted(needed),"added_dynamic_dependencies":sorted(needed-old),"removed_dynamic_dependencies":sorted(old-needed),"decoded_pixels_equal":True,"actual_replacement_proven":True,"full_corresponding_source_distribution_clearance":False})
+          summary={"publisher_elfs_reconciled":len(rows),"actual_relinked_native_platforms":2,"exact_original_binary_reproductions":sum(x["exact_binary_equal"] for x in rows),"different_dynamic_linkage_platforms":sum(bool(x["added_dynamic_dependencies"] or x["removed_dynamic_dependencies"]) for x in rows),"verified_declared_component_source_archives":28,"verified_build_patches":5,"version_matched_vips_source_files":843,"full_application_relink_proven_by_this_audit":False,"distribution_clearance":False}
+          p=pathlib.Path("evidence");(p/"summary.json").write_text(json.dumps(summary,indent=2));(p/"binary-linkage-delta.json").write_text(json.dumps(rows,indent=2));print(json.dumps(summary));print(json.dumps([{k:v for k,v in x.items() if not k.endswith("sha256")} for x in rows]))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r82-lgpl-exact-binary-gap-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
