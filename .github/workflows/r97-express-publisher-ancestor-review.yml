@@ -1,0 +1,103 @@
+name: R97 exact Express publisher ancestor constraint and source review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r97-express-publisher-ancestor-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r96-body-parser-frozen-qs-source-review
+          run-id: 49414232582
+          github-token: ${{ github.token }}
+          path: review
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r95-body-path-placement-native-body-parser-1.20.9-evidence
+          run-id: 49409947336
+          github-token: ${{ github.token }}
+          path: topology
+      - name: Screen exact publisher releases under original physical incoming declarations
+        run: |
+          set -euo pipefail
+          for p in review topology; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          cat > evidence/review.cjs <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto'),semver=require(process.env.SEMVER_MODULE);
+          const load=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+          const edges=load('topology/physical-resolution-before.json'),after=load('topology/physical-resolution-after.json');
+          assert.equal(edges.length,2088);assert.equal(after.length,2088);
+          const original=load('review/source-and-incoming-review.json');
+          assert.equal(original.original_declaration_edges.length,13);assert.equal(original.retained_raw_differences.length,8);
+          const source=load('review/publisher.json');const known=new Map(source.filter(x=>x.name==='express').map(x=>[x.version,x]));
+          assert.equal(known.size,2);
+          const es=edges.filter(x=>x.name==='express'&&x.resolved&&x.version);
+          const groups=new Map();
+          for(const e of es){const k=e.resolved;if(!groups.has(k))groups.set(k,{physical_path:k,original_version:e.version,incoming:[]});const g=groups.get(k);assert.equal(g.original_version,e.version);g.incoming.push({parent:e.parent,field:e.field,selector:e.range})}
+          function compatible(v,s){return typeof s==='string'&&!!semver.validRange(s)&&semver.satisfies(v,s)}
+          (async()=>{
+            const res=await fetch('https://registry.npmjs.org/express',{headers:{Accept:'application/vnd.npm.install-v1+json'},signal:AbortSignal.timeout(60000)});
+            assert(res.ok&&new URL(res.url).hostname==='registry.npmjs.org');
+            const b=Buffer.from(await res.arrayBuffer());assert(b.length<80000000);const m=JSON.parse(b);assert.equal(m.name,'express');
+            for(const [v,x] of known){assert.equal(m.versions[v].dist.integrity,x.integrity)}
+            const rows=[];
+            for(const g of groups.values()){
+              assert(known.has(g.original_version));
+              const eligible=Object.values(m.versions).filter(x=>semver.valid(x.version)&&!semver.prerelease(x.version)&&semver.gte(x.version,g.original_version)&&!x.deprecated&&x.dist?.integrity?.startsWith('sha512-')&&g.incoming.every(e=>compatible(x.version,e.selector))).sort((a,b)=>semver.compare(a.version,b.version));
+              const versions=eligible.map(x=>({version:x.version,qs:x.dependencies?.qs??null,body_parser:x.dependencies?.['body-parser']??null,original_qs_compatible:compatible('6.14.0',x.dependencies?.qs),supported_safe_parser_versions:['1.20.9','2.4.0'].filter(v=>compatible(v,x.dependencies?.['body-parser'])),integrity:x.dist.integrity,tarball:x.dist.tarball}));
+              const relevant=edges.filter(x=>x.parent===g.physical_path&&['qs','body-parser'].includes(x.name));
+              assert(relevant.length>=2);
+              rows.push({...g,original_outgoing:relevant,eligible_releases:versions,compatible_pairs:versions.flatMap(x=>x.original_qs_compatible?x.supported_safe_parser_versions.map(v=>({express:x.version,body_parser:v,integrity:x.integrity,tarball:x.tarball})):[])});
+            }
+            assert(rows.length>0);
+            const summary={original_physical_express_roots:rows.length,original_incoming_express_edges:es.length,eligible_release_records:rows.reduce((n,r)=>n+r.eligible_releases.length,0),original_selector_qs_parser_compatible_pairs:rows.reduce((n,r)=>n+r.compatible_pairs.length,0),physical_roots_with_compatible_pair:rows.filter(r=>r.compatible_pairs.length).length,metadata_sha256:hash(b),original_non_target_edges:edges.length,original_raw_differences:original.retained_raw_differences.length,original_full_application_gate_passed:false,formal_repair:false};
+            fs.writeFileSync('evidence/review.json',JSON.stringify(rows,null,2));fs.writeFileSync('evidence/summary.json',JSON.stringify(summary,null,2));console.log(JSON.stringify(summary));console.log(JSON.stringify(rows.map(r=>({physical_path:r.physical_path,original_version:r.original_version,incoming:r.incoming,eligible:r.eligible_releases.length,compatible_pairs:r.compatible_pairs.map(x=>[x.express,x.body_parser])}))));
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node evidence/review.cjs
+      - name: Verify actual publisher archive and declaration bytes for compatible candidates
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,base64,tarfile,io
+          p=pathlib.Path("evidence");rows=json.load(open(p/"review.json"))
+          pairs={x["express"]:x for r in rows for x in r["compatible_pairs"]}
+          proof=[]
+          for v,x in sorted(pairs.items()):
+              u=urllib.parse.urlsplit(x["tarball"]);assert u.scheme=="https" and u.hostname=="registry.npmjs.org"
+              with urllib.request.urlopen(x["tarball"],timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(10_000_001);assert len(raw)<=10_000_000
+              assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()==x["integrity"]
+              with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+                  m=json.load(t.extractfile("package/package.json"));assert m["name"]=="express" and m["version"]==v
+                  refs=[e for r in rows for e in r["eligible_releases"] if e["version"]==v]
+                  assert refs and all(m["dependencies"]["qs"]==e["qs"] and m["dependencies"]["body-parser"]==e["body_parser"] for e in refs)
+              proof.append({"version":v,"sha256":hashlib.sha256(raw).hexdigest(),"integrity":x["integrity"],"manifest_declarations_equal":True})
+          (p/"publisher-proof.json").write_text(json.dumps(proof,indent=2))
+          print(json.dumps({"compatible_publisher_archives_verified":len(proof),"formal_repair":False}))
+          PY
+      - name: Preserve limited original constraint evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r97-express-publisher-ancestor-review
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
