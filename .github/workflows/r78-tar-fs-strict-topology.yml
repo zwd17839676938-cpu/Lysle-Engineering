@@ -1,0 +1,554 @@
+name: R78 integrate successful tar-fs 3.1.1 candidate with exact historical protobuf topology and rescan
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r78-tar-fs-strict-topology.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        label: [accepted-control]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CANDIDATE: ${{ matrix.label }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r73-zod-three-native-root-only-evidence
+          run-id: 49177339173
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-four-native-evidence
+          run-id: 49157907042
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: metadata
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-zod-control-graph-difference-evidence
+          run-id: 49184409397
+          github-token: ${{ github.token }}
+          path: diagnosis
+      - name: Verify original source and exact candidate root declarations and locks
+        run: |
+          set -euo pipefail
+          for p in candidate native original; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' original/provenance/parents/source-pins.tsv
+          mkdir evidence source
+          python3 - <<'PY'
+          import json,os,pathlib,tarfile,shutil,hashlib
+          p=pathlib.Path("evidence");c=pathlib.Path("candidate");label=os.environ["CANDIDATE"]
+          if label=="accepted-control":
+              row={"label":label,"root_versions":{"zod":"3.23.8","openai":"4.95.1"}}
+          else:
+              row=next(x for x in json.load(open(c/"review.json")) if x["label"]==label)
+              assert row["install_succeeded"] and row["native_npm_exit"]==0 and row["graph_problems"]==0 and row["zod4_retained"]
+          with tarfile.open("original/sources/anythingllm-with-pinned-submodules.tar.gz") as t:
+              t.extractall("source",filter="data")
+          root=pathlib.Path("source/anythingllm/server");assert root.is_dir()
+          m=json.load(open("native/r69-zod-four/package.json"));assert m["dependencies"]["zod"]=="3.23.8" and m["dependencies"]["openai"]=="4.95.1"
+          m["dependencies"].update(row["root_versions"])
+          assert m["dependencies"]["zod"]==("3.23.8" if label=="accepted-control" else "3.25.76") and m["dependencies"]["openai"] in ("4.95.1","6.0.0")
+          (root/"package.json").write_text(json.dumps(m,indent=2))
+          shutil.copyfile(pathlib.Path("native/r69-zod-four/after-yarn.lock") if label=="accepted-control" else c/(label+"-yarn.lock"),root/"yarn.lock")
+          shutil.copyfile(root/"package.json",p/"package.json")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          (p/"selected.json").write_text(json.dumps(row,indent=2))
+          files={str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob("*") if f.is_file() and not f.is_symlink() and f.suffix in (".js",".cjs",".mjs",".ts",".tsx") and "node_modules" not in f.parts}
+          assert files
+          (p/"source-files.json").write_text(json.dumps(files,sort_keys=True))
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-zod-four-three-offline-joint-evidence
+          run-id: 49160165771
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Restore exact historical prepatch lock and publisher bytes
+        run: |
+          set -euo pipefail
+          mkdir -p patch
+          python3 - <<'PY'
+          import pathlib,json,shutil,hashlib
+          p=pathlib.Path("joint");root=pathlib.Path("source/anythingllm/server")
+          def one(name):
+              x=list(p.rglob("r70-zod-four/"+name));assert len(x)==1,(name,len(x));return x[0]
+          final=one("candidate-yarn.lock");before=one("prepatch-yarn.lock")
+          assert final.read_bytes()==(root/"yarn.lock").read_bytes()
+          assert before.read_bytes()!=final.read_bytes()
+          shutil.copyfile(before,"patch/accepted-yarn.lock")
+          shutil.copyfile(final,"patch/candidate-yarn.lock")
+          shutil.copyfile(before,root/"yarn.lock")
+          shutil.copyfile(before,"evidence/yarn.lock")
+          PY
+          python3 - <<'PY'
+          import base64,hashlib,io,json,pathlib,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("patch");proof=json.load(open("metadata/protobuf-publisher-pair.json"))
+          for label,version in [("old","7.6.4"),("new","7.6.6")]:
+              url="https://registry.npmjs.org/protobufjs/"+version
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  meta=json.load(f)
+              dist=meta["dist"];url=dist["tarball"];u=urllib.parse.urlsplit(url)
+              assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(32000001)
+              assert len(raw)<=32000000 and hashlib.sha256(raw).hexdigest()==proof[label+"_sha256"]
+              alg,encoded=dist["integrity"].split("-",1)
+              assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              out=p/label;out.mkdir()
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for member in t:
+                      q=pathlib.PurePosixPath(member.name)
+                      assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                      if member.isdir():continue
+                      assert member.isfile() and len(q.parts)>1
+                      rel=pathlib.Path(*q.parts[1:]);assert rel.parts[0]!="node_modules"
+                      target=out/rel;assert not target.exists()
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      target.write_bytes(t.extractfile(member).read());target.chmod(member.mode & 0o777)
+              m=json.loads((out/"package.json").read_text());assert (m["name"],m["version"])==("protobufjs",version)
+          assert json.load(open(p/"old/package.json")).get("scripts")==json.load(open(p/"new/package.json")).get("scripts")
+          PY
+
+          cat > patch/replace.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+          const root=path.resolve('source/anythingllm/server'),stage=path.resolve('patch'),modules=path.join(root,'node_modules');
+          const sha=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          const targets=[],unchanged=[];
+          function packages(dir){
+            if(!fs.existsSync(dir))return;
+            for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+              if(!e.isDirectory()||e.name.startsWith('.'))continue;
+              const p=path.join(dir,e.name);
+              if(e.name.startsWith('@')){
+                for(const child of fs.readdirSync(p,{withFileTypes:true}))if(child.isDirectory())visit(path.join(p,child.name));
+              }else visit(p);
+            }
+          }
+          function visit(p){
+            const mf=path.join(p,'package.json');
+            if(fs.existsSync(mf)){
+              const m=JSON.parse(fs.readFileSync(mf,'utf8'));
+              if(m.name==='protobufjs'){
+                if(m.version==='7.6.4')targets.push(p);
+                else unchanged.push({path:path.relative(root,p),version:m.version,sha256:sha(mf)});
+              }
+            }
+            packages(path.join(p,'node_modules'));
+          }
+          packages(modules);
+          assert(targets.length>0&&unchanged.some(x=>x.version==='7.6.6'));
+          function files(dir){
+            const out=new Map();
+            function walk(p){
+              for(const e of fs.readdirSync(p,{withFileTypes:true})){
+                const f=path.join(p,e.name),rel=path.relative(dir,f);
+                if(e.isDirectory())walk(f);
+                else{assert(e.isFile());out.set(rel,f)}
+              }
+            }
+            walk(dir);return out;
+          }
+          const old=files(path.join(stage,'old')),fresh=files(path.join(stage,'new'));
+          assert(old.has('package.json')&&fresh.has('package.json'));
+          assert.equal(sha(path.join(root,'yarn.lock')),sha(path.join(stage,'accepted-yarn.lock')));
+          // Hash the entire pre-existing server tree, excluding only the exact
+          // upstream package file paths that are authorized to change and yarn.lock.
+          const allowed=new Set([path.join(root,'yarn.lock')]);
+          for(const d of targets)for(const rel of new Set([...old.keys(),...fresh.keys()]))allowed.add(path.join(d,rel));
+          function snapshot(){
+            const h=crypto.createHash('sha256');let count=0;
+            function walk(dir){
+              for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
+                const p=path.join(dir,e.name);if(allowed.has(p))continue;
+                if(e.isDirectory()){walk(p);continue}
+                const st=fs.lstatSync(p);h.update(JSON.stringify([path.relative(root,p),st.mode,st.size,e.isSymbolicLink()?fs.readlinkSync(p):e.isFile()?sha(p):'special'])+'\n');count++;
+              }
+            }
+            walk(root);return {sha256:h.digest('hex'),files:count};
+          }
+          const before=snapshot(),rows=[];
+          for(const d of targets){
+            // Every file of the old publisher archive must already exist and
+            // match exactly. Preserve all nested dependencies and unrelated files.
+            for(const [rel,src] of old){
+              const dst=path.join(d,rel);assert(fs.lstatSync(dst).isFile());assert.equal(sha(dst),sha(src),rel);
+            }
+            for(const [rel,src] of fresh){
+              const dst=path.join(d,rel);if(!old.has(rel))assert(!fs.existsSync(dst),rel);
+              fs.mkdirSync(path.dirname(dst),{recursive:true});
+              fs.copyFileSync(src,dst);fs.chmodSync(dst,fs.statSync(src).mode&0o777);
+              assert.equal(sha(dst),sha(src),rel);
+            }
+            for(const rel of old.keys())if(!fresh.has(rel))fs.unlinkSync(path.join(d,rel));
+            const m=JSON.parse(fs.readFileSync(path.join(d,'package.json'),'utf8'));
+            assert.equal(m.version,'7.6.6');
+            rows.push({existing_directory:path.relative(root,d),old_files:old.size,new_files:fresh.size});
+          }
+          fs.copyFileSync(path.join(stage,'candidate-yarn.lock'),path.join(root,'yarn.lock'));
+          const after=snapshot();assert.deepEqual(before,after);
+          for(const x of unchanged)assert.equal(sha(path.join(root,x.path,'package.json')),x.sha256);
+          fs.writeFileSync('evidence/protobuf-topology-patch.json',JSON.stringify({patched:rows,preserved_existing_protobuf_directories:unchanged,non_target_file_tree_before:before,non_target_file_tree_after:after,standard_yarn_reinstall_equivalence_proven:false,new_dependency_directories_created:false},null,2));
+          JS
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-tar-fs-native-3.1.1-evidence
+          run-id: 49187866864
+          github-token: ${{ github.token }}
+          path: tar-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-tar-fs-rescan-3.1.1-evidence
+          run-id: 49187866864
+          github-token: ${{ github.token }}
+          path: tar-scan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r77-protobuf-native-topology-evidence
+          run-id: 49185512323
+          github-token: ${{ github.token }}
+          path: strict-control
+      - name: Integrate only verified tar-fs closure into both historical prepatch and final locks
+        run: |
+          set -euo pipefail
+          for p in tar-native tar-scan strict-control; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          python3 - <<'PY'
+          import json,pathlib,re,csv,shlex,shutil
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server");patch=pathlib.Path("patch")
+          scan=json.load(open("tar-scan/summary.json"))
+          assert scan["identities_scanned"]==2280 and scan["remaining_matches"]==212 and scan["removed_matches"]==3 and scan["introduced_matches"]==0 and scan["same_snapshot"]
+          proof=json.load(open("tar-native/tar-fs-lock-proof.json"));assert proof["after"]=="3.1.1"
+          targets={x for g in proof["groups"] for x in g}
+          def blocks(path):
+              out={};rows=[]
+              for b in re.split(r"\n(?=[^\s#])",path.read_text()):
+                  ls=b.splitlines()
+                  if not ls or not ls[0].endswith(":"):continue
+                  sels=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+                  body=tuple(tuple(shlex.split(x.strip())) for x in ls[1:] if x.strip())
+                  row={"selectors":sels,"raw":b,"body":body};rows.append(row)
+                  for sel in sels:
+                      assert sel not in out
+                      out[sel]=row
+              return out,rows
+          original,_=blocks(patch/"candidate-yarn.lock");pre,pre_rows=blocks(patch/"accepted-yarn.lock")
+          candidate,candidate_rows=blocks(pathlib.Path("tar-native/yarn.lock"))
+          assert (patch/"candidate-yarn.lock").read_bytes()==pathlib.Path("tar-native/before-yarn.lock").read_bytes()
+          assert original.keys()<=candidate.keys()
+          assert {k for k in original if original[k]["body"]!=candidate[k]["body"]}==targets
+          added=candidate.keys()-original.keys()
+          assert len(added)==14 and not added&pre.keys()
+          assert targets<=pre.keys() and all(pre[k]["body"]==original[k]["body"] for k in targets)
+          pre_text=(patch/"accepted-yarn.lock").read_text()
+          for row in pre_rows:
+              if not set(row["selectors"])&targets:continue
+              assert set(row["selectors"])<=targets
+              replacement=candidate[row["selectors"][0]]
+              assert set(replacement["selectors"])==set(row["selectors"])
+              assert pre_text.count(row["raw"])==1
+              pre_text=pre_text.replace(row["raw"],replacement["raw"],1)
+          pre_text=pre_text.rstrip()+"\n"
+          for row in candidate_rows:
+              if not set(row["selectors"])&added:continue
+              assert set(row["selectors"])<=added
+              pre_text+="\n"+row["raw"].rstrip()+"\n"
+          (patch/"accepted-yarn.lock").write_text(pre_text)
+          actual,_=blocks(patch/"accepted-yarn.lock")
+          assert actual.keys()==pre.keys()|added
+          assert all(actual[k]["body"]==pre[k]["body"] for k in pre.keys()-targets)
+          assert all(actual[k]["body"]==candidate[k]["body"] for k in targets|added)
+          shutil.copyfile("tar-native/yarn.lock",patch/"candidate-yarn.lock")
+          shutil.copyfile(patch/"accepted-yarn.lock",root/"yarn.lock")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          shutil.copyfile("tar-native/tar-fs-lock-proof.json",p/"tar-fs-lock-proof.json")
+          (p/"strict-lock-integration.json").write_text(json.dumps({"target_selector_count":len(targets),"added_closure_selectors":len(added),"unrelated_prepatch_selectors_preserved":True,"candidate_scan_gate_previously_passed":True},indent=2))
+          print(json.dumps({"target_selector_count":len(targets),"added_closure_selectors":len(added)}))
+          PY
+      - name: Restore exact verified public ripgrep archive before running package lifecycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd metadata; sha256sum --strict --check SHA256SUMS)
+          asset=ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz
+          digest="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' metadata/ripgrep-release.json)"
+          asset_id="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.id|select(type=="number")' metadata/ripgrep-release.json)"
+          size="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.size|select(type=="number")' metadata/ripgrep-release.json)"
+          cache=/tmp/vscode-ripgrep-cache-1.17.1
+          mkdir -m 0700 "$cache"
+          if ! curl -fsSL --retry 2 --max-time 120 "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v15.0.1/$asset" -o "$cache/$asset"; then
+            rm -f "$cache/$asset"
+            gh api --method GET "repos/microsoft/ripgrep-prebuilt/releases/assets/$asset_id" -H 'Accept: application/octet-stream' > "$cache/$asset"
+          fi
+          test "$(stat -c %s "$cache/$asset")" = "$size"
+          echo "$digest  $cache/$asset" > evidence/ripgrep-publisher.sha256
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Acquire frozen CPU dependencies and independently reinstall without network
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          test "$(yarn --version | cut -d. -f1)" = 1
+          mkdir -m 0700 "$RUNNER_TEMP/r74-yarn-cache" "$RUNNER_TEMP/r74-home"
+          mkdir -m 0700 "$RUNNER_TEMP/r75-native-npm-cache"
+          # The exact ONNX 1.21 publisher installer documents this CPU-only
+          # configuration. Do not ignore lifecycle scripts or claim CUDA support.
+          export ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 --cache-folder "$2"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache"
+          # The installed publisher sharp lifecycle already verifies libvips
+          # integrity. Preserve the actual acquired native cache byte hashes.
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"],"r75-native-npm-cache")
+          entries={}
+          for d in ("_libvips","_prebuilds"):
+              for f in (p/d).rglob("*"):
+                  if f.is_file() and not f.is_symlink():entries[str(f.relative_to(p))]=hashlib.sha256(f.read_bytes()).hexdigest()
+          assert any(n.startswith("_libvips/") for n in entries), "sharp native archive missing"
+          pathlib.Path("evidence/acquired-native-cache.json").write_text(json.dumps(entries,indent=2))
+          print(json.dumps({"native_cache_files":len(entries)}))
+          PY
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+          rm -rf -- "$root/node_modules"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder "$2"; npm ls --all --omit=dev --json > "$3"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache" "$PWD/evidence/actual-npm.json"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"],"r75-native-npm-cache")
+          entries=json.load(open("evidence/acquired-native-cache.json"))
+          assert entries and all((p/n).is_file() and hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in entries.items())
+          PY
+          cmp "$root/package.json" evidence/package.json
+          cmp "$root/yarn.lock" evidence/yarn.lock
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Replay exact historical publisher patch inside isolated network and verify resulting frozen lock
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          mv evidence/actual-npm.json evidence/prepatch-actual-npm.json
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" node patch/replace.cjs
+          cmp "$root/yarn.lock" patch/candidate-yarn.lock
+          cp "$root/yarn.lock" evidence/yarn.lock
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > evidence/actual-npm.json
+      - name: Run real native ripgrep and ONNX CPU inference offline
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          rg="$root/node_modules/@vscode/ripgrep/bin/rg"
+          test -x "$rg"
+          sha256sum "$rg" > evidence/ripgrep-installed.sha256
+          "$rg" --version | tee evidence/ripgrep-version.txt
+          grep -Fx 'ripgrep 15.0.0 (rev 3a612f88b8)' evidence/ripgrep-version.txt
+          printf '%s\n' 'native search positive' 'unrelated' | "$rg" -Fx 'native search positive'
+          cat > cpu-probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          // Original ONNX CPU runtime executes a tiny generated Identity test model,
+          // not a replacement application, and requires no network/model download.
+          const B=Buffer,cat=(...xs)=>B.concat(xs);
+          function vi(n){const a=[];while(n>127){a.push((n&127)|128);n>>>=7}a.push(n);return B.from(a)}
+          const i=(n,v)=>cat(vi(n*8),vi(v)),b=(n,v)=>{v=B.isBuffer(v)?v:B.from(v);return cat(vi(n*8+2),vi(v.length),v)};
+          const valueInfo=n=>cat(b(1,n),b(2,b(1,cat(i(1,1),b(2,b(1,i(1,1)))))));
+          const node=cat(b(1,'x'),b(2,'y'),b(4,'Identity'));
+          const graph=cat(b(1,node),b(2,'cpu_identity'),b(11,valueInfo('x')),b(12,valueInfo('y')));
+          const model=cat(i(1,8),b(7,graph),b(8,i(2,13)));
+          const root=path.resolve('source/anythingllm/server'),r=createRequire(path.join(root,'package.json'));
+          const transformer=r.resolve('@huggingface/transformers'),ort=createRequire(transformer)('onnxruntime-node');
+          (async()=>{const session=await ort.InferenceSession.create(model,{executionProviders:['cpu']});
+            const out=await session.run({x:new ort.Tensor('float32',Float32Array.from([42]),[1])});
+            assert.equal(out.y.data[0],42); await session.release();
+            console.log(JSON.stringify({nativeCpuInferencePassed:true,gpuVerified:false,model:'generated identity fixture'}));
+          })().catch(e=>{console.error(e.name);process.exitCode=1});
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node cpu-probe.cjs > evidence/native-cpu.json
+          jq -e '.nativeCpuInferencePassed and (.gpuVerified|not)' evidence/native-cpu.json
+          cat > sharp-probe.cjs <<'JS'
+          const path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          const r=createRequire(path.resolve('source/anythingllm/server/package.json')),sharp=r('sharp');
+          (async()=>{const out=await sharp({create:{width:2,height:2,channels:3,background:{r:10,g:20,b:30}}}).png().toBuffer();const m=await sharp(out).metadata();assert.equal(m.width,2);assert.equal(m.height,2);assert.equal(m.format,'png');console.log(JSON.stringify({nativeSharpPassed:true,vips:sharp.versions.vips}));})().catch(e=>{console.error(e.name);process.exitCode=1});
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node sharp-probe.cjs > evidence/native-sharp.json
+          jq -e '.nativeSharpPassed' evidence/native-sharp.json
+      - name: Verify full native graph and original source import and schema surface in isolated network
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,hashlib,os
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server")
+          for n,h in json.load(open(p/"source-files.json")).items():assert hashlib.sha256((root/n).read_bytes()).hexdigest()==h,n
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(json.load(open(file)));return out
+          label=os.environ["CANDIDATE"]
+          a=graph("native/r69-zod-four/actual-npm.json" if label=="accepted-control" else "candidate/"+label+"-npm.json");b=graph(p/"actual-npm.json")
+          a=graph("strict-control/actual-npm.json");c=graph("tar-native/actual-npm.json")
+          assert len(a)==2128 and len(c)==2120
+          roots={k for k,v in a.items() if k[-1]=="tar-fs" and v=="3.0.6"}
+          assert len(roots)==1 and all(b.get(k)=="3.1.1" for k in roots)
+          def target(k):return any(k[:len(r)]==r for r in roots)
+          assert {k:v for k,v in a.items() if not target(k)}=={k:v for k,v in b.items() if not target(k)}
+          assert {k:v for k,v in c.items() if target(k)}=={k:v for k,v in b.items() if target(k)}
+          delta={"old_target_paths":[{"path":k,"version":v} for k,v in a.items() if target(k)],"new_target_paths":[{"path":k,"version":v} for k,v in b.items() if target(k)]}
+          (p/"native-graph-diff.json").write_text(json.dumps(delta,indent=2))
+          print(json.dumps({"historical_paths":len(a),"actual_paths":len(b),"outside_target_subtree_unchanged":True,"verified_candidate_subtree_equal":True,"historical_protobuf_topology_retained":True}))
+          assert any(k[-1]=="zod" and v=="4.6.6" for k,v in b.items())
+          print(json.dumps({"actual_graph_paths":len(b),"source_bytes_unchanged":True}))
+          PY
+          cat > probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+          const root=path.resolve('source/anythingllm/server'),r=createRequire(path.join(root,'package.json'));
+          const files=Object.keys(JSON.parse(fs.readFileSync('evidence/source-files.json')));
+          const imports=[];
+          for(const file of files){
+            const src=fs.readFileSync(path.join(root,file),'utf8'),local=createRequire(path.join(root,file));
+            for(const m of src.matchAll(/(?:require\s*\(\s*|from\s+|import\s*\(\s*)["']((?:openai|zod-to-json-schema|zod)(?:\/[^"']*)?)["']/g)){
+              let ok=true;try{local.resolve(m[1])}catch(e){ok=false}
+              imports.push({file,specifier:m[1],resolves:ok});
+            }
+          }
+          const sdk=r('openai'),OpenAI=sdk.default||sdk.OpenAI||sdk;
+          const client=new OpenAI({apiKey:'local-disposable-probe',baseURL:'http://127.0.0.1:9'});
+          const z=r('zod'),f=r('zod-to-json-schema'),convert=f.zodToJsonSchema||f.default||f;
+          const schema=z.object({answer:z.string()}),converted=convert(schema);
+          const checks={imports:imports.length>0&&imports.every(x=>x.resolves),openai:['chat.completions.create','embeddings.create','models.list'].every(k=>typeof k.split('.').reduce((x,n)=>x?.[n],client)==='function'),schema:schema.safeParse({answer:'probe'}).success&&!schema.safeParse({answer:123}).success&&converted.type==='object'&&converted.properties?.answer?.type==='string'&&converted.required?.includes('answer')};
+          console.log(JSON.stringify({imports,checks,allProbesPassed:Object.values(checks).every(Boolean),fullApplicationBuildVerified:false,advisoryReductionVerified:false}));
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node probe.cjs > evidence/native-api.json
+          jq -e '.allProbesPassed' evidence/native-api.json
+      - name: Measure real installed package roots without assuming logical names or excluding fixtures
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          root=pathlib.Path("source/anythingllm/server").resolve();rows=[];gaps=[]
+          def package(p):
+              mf=p/"package.json"
+              if not mf.is_file():
+                  gaps.append({"path":str(p.relative_to(root)),"reason":"missing-manifest"});return
+              try:
+                  m=json.loads(mf.read_bytes());n=m.get("name");v=m.get("version")
+                  assert isinstance(n,str) and n and isinstance(v,str) and v
+                  rows.append({"path":str(p.relative_to(root)),"name":n,"version":v,"license":m.get("license"),"manifest_sha256":hashlib.sha256(mf.read_bytes()).hexdigest()})
+              except (OSError,ValueError,AssertionError):gaps.append({"path":str(p.relative_to(root)),"reason":"invalid-manifest"})
+              modules(p/"node_modules")
+          def modules(p):
+              if not p.exists():return
+              for x in sorted(p.iterdir()):
+                  if x.name.startswith("."):continue
+                  if x.is_symlink():gaps.append({"path":str(x.relative_to(root)),"reason":"symlink"});continue
+                  if not x.is_dir():continue
+                  if x.name.startswith("@"):
+                      for c in sorted(x.iterdir()):
+                          if c.is_symlink():gaps.append({"path":str(c.relative_to(root)),"reason":"symlink"})
+                          elif c.is_dir():package(c)
+                  else:package(x)
+          package(root)
+          assert len(rows)>100
+          out={"rows":rows,"gaps":gaps,"physical_roots":len(rows),"physical_identities":len({(r["name"],r["version"]) for r in rows})}
+          pathlib.Path("evidence/physical-inventory.json").write_text(json.dumps(out,indent=2))
+          print(json.dumps({k:v for k,v in out.items() if k not in ("rows","gaps")}|{"gaps":len(gaps)}))
+          assert not gaps
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Rescan actual strict topology candidate physical identities against exact retained database
+        run: |
+          set -euo pipefail
+          for p in accepted fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          cp scanner/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");scope=json.load(open("accepted/combined-identity-input.json"));key="merged-intelligence"
+          def identities(path):
+              x=json.load(open(path));assert not x["gaps"]
+              return {("npm",r["name"],r["version"]) for r in x["rows"]}
+          a=identities("strict-control/physical-inventory.json");b=identities(p/"physical-inventory.json");c=identities("tar-native/physical-inventory.json")
+          assert a=={tuple(x) for x in scope[key]} and len(a)==901
+          assert b==c and len(b)==908
+          scope[key]=[list(k) for k in sorted(b)]
+          ids={tuple(k) for rows in scope.values() for k in rows}
+          assert ids=={tuple(k) for k in json.load(open("tar-scan/expected.json"))} and len(ids)==2280
+          (p/"combined-identity-input.json").write_text(json.dumps(scope,indent=2))
+          (p/"expected.json").write_text(json.dumps(sorted(ids)))
+          (p/"input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(ids)]}]}))
+          PY
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/input.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"expected.json"))}
+          old={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(old)==215
+          seen=set();new=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected and new=={tuple(x) for x in json.load(open("tar-scan/findings.json"))}
+          summary={"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"historical_protobuf_topology_retained":True,"joint_runtime_passed":False,"candidate_promotion":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          (p/"findings.json").write_text(json.dumps(sorted(new)))
+          assert len(old-new)==3 and not new-old
+          PY
+      - name: Preserve candidate evidence without accepting release
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r78-tar-fs-strict-topology-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
