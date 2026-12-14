@@ -1,0 +1,170 @@
+name: R96 independent native service recovery checkout isolation repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r96-native-go-service-recovery-checkout-repair.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-restic-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/restic
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-authelia-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/authelia
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-gitea-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/gitea
+      - name: Verify accepted repaired binary bytes and assemble temporary portable payload
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/r95-payload" "$RUNNER_TEMP/r95-installed"
+          p="$RUNNER_TEMP/r95-payload"
+          mkdir "$p/bin" "$p/notices"
+          for name in restic gitea authelia; do
+            (cd "repaired/$name"; sha256sum --strict --check SHA256SUMS)
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "repaired/$name/rescan-summary.json"
+            test "$(cat "repaired/$name/osv-exit.txt")" = 0
+            grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0.64.0[[:space:]]' "repaired/$name/actual-go-build-info.txt"
+            test -s "repaired/$name/net-LICENSE"
+            install -m 0555 "repaired/$name/$name" "$p/bin/$name"
+            cmp "repaired/$name/$name" "$p/bin/$name"
+            install -m 0444 "repaired/$name/net-LICENSE" "$p/notices/$name-net-LICENSE"
+          done
+          (cd "$p"; find bin notices -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cp "$p/SHA256SUMS" evidence/payload-SHA256SUMS
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$p" -cf - . | gzip -n > "$RUNNER_TEMP/r95-native.tar.gz"
+          sha256sum "$RUNNER_TEMP/r95-native.tar.gz" | cut -d' ' -f1 > evidence/archive-sha256.txt
+          stat -c '%s' "$RUNNER_TEMP/r95-native.tar.gz" > evidence/archive-bytes.txt
+          gzip -t "$RUNNER_TEMP/r95-native.tar.gz"
+          rm -rf "$p"
+      - name: Start exact native services in disconnected namespace and recover stopped databases
+        run: |
+          set -euo pipefail
+          cat > evidence/service-test.sh <<'SH'
+          set -euo pipefail
+          umask 077
+          trap 'echo "Service test failed at line $LINENO" >&2' ERR
+          archive="$1"; dst="$2"; out="$3"; source="$4"
+          test -z "$(ls -A "$dst")"
+          ip -json link show > "$out/namespace-links.json"
+          ip -json -4 route show default > "$out/namespace-default-route.json"
+          jq -e 'length==1 and .[0].ifname=="lo" and (.[0].flags|index("UP"))' "$out/namespace-links.json"
+          jq -e 'length==0' "$out/namespace-default-route.json"
+          tar -xzf "$archive" -C "$dst" --no-same-owner --no-same-permissions
+          (cd "$dst"; sha256sum --strict --check SHA256SUMS)
+          cmp "$dst/SHA256SUMS" "$out/payload-SHA256SUMS"
+          mkdir -p "$dst/state/project/custom" "$dst/state/identity" "$dst/repo" "$dst/cache" "$dst/recovered"
+          project="$dst/state/project"; ident="$dst/state/identity"
+          sed "s/^RUN_USER = runner$/RUN_USER = $(id -un)/" "$source/integrations/project/r13-test/app.ini" > "$project/app.ini"
+          sed "s|/srv/lysle-owner|$ident|g" "$source/integrations/security/r24-owner-local/configuration.yml" > "$ident/configuration.yml"
+          for name in storage session jwt; do openssl rand -hex 32 > "$ident/$name-key"; done
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=login.example.com' -addext 'subjectAltName=DNS:login.example.com' -keyout "$ident/tls.key" -out "$ident/tls.crt" >/dev/null 2>&1
+          pw="$(openssl rand -hex 24)"
+          digest="$("$dst/bin/authelia" crypto hash generate argon2 --password "$pw" | sed -n 's/^Digest: //p')"
+          test -n "$digest"
+          printf 'users:\n  owner:\n    displayname: "Synthetic Owner"\n    email: "owner@example.invalid"\n    password: "%s"\n    groups: ["lysle-owner"]\n' "$digest" > "$ident/users.yml"
+          unset digest
+          export AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE="$ident/storage-key" AUTHELIA_SESSION_SECRET_FILE="$ident/session-key" AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE="$ident/jwt-key"
+          "$dst/bin/authelia" config validate --config "$ident/configuration.yml" > "$dst/validation.private" 2>&1
+          gitea=("$dst/bin/gitea" --work-path "$project" --custom-path "$project/custom" --config "$project/app.ini")
+          base=(curl -fsS --noproxy '*' --cacert "$ident/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 10)
+          url=https://login.example.com:9091
+          gp=; ap=
+          cleanup(){ if test -n "$gp"; then kill -TERM "$gp" 2>/dev/null || true; wait "$gp" 2>/dev/null || true; fi; if test -n "$ap"; then kill -TERM "$ap" 2>/dev/null || true; wait "$ap" 2>/dev/null || true; fi; }
+          trap cleanup EXIT
+          start(){
+            "${gitea[@]}" web > "$dst/gitea.private" 2>&1 & gp=$!
+            "$dst/bin/authelia" --config "$ident/configuration.yml" > "$dst/authelia.private" 2>&1 & ap=$!
+            for i in $(seq 1 60); do
+              kill -0 "$gp"; kill -0 "$ap"
+              if curl -fsS --max-time 2 http://127.0.0.1:3002/api/healthz 2>/dev/null | jq -e '.status=="pass"' >/dev/null && "${base[@]}" "$url/api/health" 2>/dev/null | jq -e '.status=="OK"' >/dev/null; then break; fi
+              sleep 1
+            done
+            curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status=="pass"'
+            "${base[@]}" "$url/api/health" | jq -e '.status=="OK"'
+          }
+          stop(){ kill -TERM "$gp" "$ap"; wait "$gp" || true; wait "$ap" || true; gp=; ap=; }
+          authz=(curl -sS --noproxy '*' --cacert "$ident/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 10 -H 'X-Forwarded-Method: GET' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-URI: /' -H 'X-Forwarded-Host: admin.example.com' -H 'Accept: text/html; charset=utf8')
+          login(){
+            jar="$dst/session.private"; rm -f "$jar"
+            "${base[@]}" -c "$jar" -H 'Content-Type: application/json' -X POST "$url/api/firstfactor" -d "$(jq -nc --arg p "$pw" '{username:"owner",password:$p,keepMeLoggedIn:false,targetURL:"https://admin.example.com/"}')" | jq -e '.status=="OK"'
+            "${base[@]}" -b "$jar" -c "$jar" "$url/api/state" | jq -e '.status=="OK" and .data.username=="owner" and .data.authentication_level==1'
+            status="$("${authz[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+            printf '%s\n' "$status" | grep -Ex '302|401|403'
+          }
+          start
+          echo "Both native service health gates passed"
+          "${gitea[@]}" admin user create --username r96fixture --email fixture@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false > "$dst/user.private" 2>&1
+          write="$("${gitea[@]}" admin user generate-access-token --username r96fixture --token-name r96-write --scopes write:repository,write:issue,write:user --raw)"
+          read="$("${gitea[@]}" admin user generate-access-token --username r96fixture --token-name r96-read --scopes read:repository,read:issue,read:user --raw)"
+          test -n "$write"; test -n "$read"
+          api=http://127.0.0.1:3002/api/v1
+          curl -fsS -H "Authorization: token $write" -H 'Content-Type: application/json' -d '{"name":"r96-fixture","private":true,"auto_init":true}' "$api/user/repos" | jq -e '.name=="r96-fixture" and .private==true' >/dev/null
+          curl -fsS -H "Authorization: token $write" -H 'Content-Type: application/json' -d '{"title":"R96 recovery fixture"}' "$api/repos/r96fixture/r96-fixture/issues" | jq -e '.title=="R96 recovery fixture"' >/dev/null
+          verify_project(){
+            curl -fsS -H "Authorization: token $read" "$api/repos/r96fixture/r96-fixture/issues" | jq -e 'any(.[];.title=="R96 recovery fixture")' >/dev/null
+            code="$(curl -sS -o /dev/null -w '%{http_code}' "$api/repos/r96fixture/r96-fixture/issues")"
+            printf '%s\n' "$code" | grep -Ex '401|403|404'
+            code="$(curl -sS -H "Authorization: token $read" -H 'Content-Type: application/json' -d '{"title":"denied"}' -o /dev/null -w '%{http_code}' "$api/repos/r96fixture/r96-fixture/issues")"
+            printf '%s\n' "$code" | grep -Ex '401|403|404'
+          }
+          verify_project
+          login
+          echo "Native project read/write scope and first-factor denial passed"
+          stop
+          test -s "$project/data/gitea.db"; test -s "$ident/db.sqlite3"
+          export RESTIC_REPOSITORY="$dst/repo" RESTIC_CACHE_DIR="$dst/cache"
+          export RESTIC_PASSWORD="$(openssl rand -hex 32)"
+          "$dst/bin/restic" init >/dev/null
+          "$dst/bin/restic" backup "$dst/state" >/dev/null
+          "$dst/bin/restic" check --read-data >/dev/null
+          (cd "$dst/state"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$dst/state-manifest.private"
+          "$dst/bin/restic" restore latest --target "$dst/recovered" >/dev/null
+          (cd "$dst/recovered$dst/state"; sha256sum --strict --check "$dst/state-manifest.private") >/dev/null
+          mv "$dst/state" "$dst/pre-recovery"
+          mv "$dst/recovered$dst/state" "$dst/state"
+          (cd "$dst/state"; sha256sum --strict --check "$dst/state-manifest.private") >/dev/null
+          unset RESTIC_PASSWORD
+          start
+          verify_project
+          login
+          stop
+          unset pw write read
+          printf '%s\n' '{"fresh_install_root":true,"isolated_native_services":2,"gitea_project_create_read_scope_denial":true,"authelia_firstfactor_and_twofactor_required_denial":true,"stopped_database_encrypted_backup_restore_exact_bytes":true,"both_services_restarted_and_state_verified":true,"mfa_secondfactor_proven":false,"formal_owner":false,"production_clearance":false,"distribution_clearance":false}' > "$out/summary.json"
+          SH
+          mkdir "$RUNNER_TEMP/r96-home"
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$3" bash "$4" "$5" "$6" "$7" "$8"' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP/r96-home" "$PWD/evidence/service-test.sh" "$RUNNER_TEMP/r95-native.tar.gz" "$RUNNER_TEMP/r95-installed" "$PWD/evidence" "$PWD/engineering"
+          cat evidence/summary.json
+          rm -rf "$RUNNER_TEMP/r95-installed" "$RUNNER_TEMP/r95-native.tar.gz"
+      - name: Preserve limited nonsecret evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r96-native-go-service-recovery-checkout-repair
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
