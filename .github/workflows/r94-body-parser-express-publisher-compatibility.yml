@@ -1,0 +1,129 @@
+name: R94 upstream body-parser and Express qs compatibility screen
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r94-body-parser-express-publisher-compatibility.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r93-body-parser-exhaustive-release-snapshot
+          run-id: 49400093170
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r92-body-bounded-placement-native-body-parser-1.20.9-evidence
+          run-id: 49398313350
+          github-token: ${{ github.token }}
+          path: topology
+      - name: Acquire exact publisher archives and original Express resolution
+        run: |
+          set -euo pipefail
+          for p in prior topology; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence packages
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,base64,tarfile,io
+          p=pathlib.Path("evidence")
+          report=json.load(open("prior/express-qs-review.json"))
+          assert report["summary"]["actual_trials"]==64 and report["summary"]["with_compatible_original_express_qs"]==0
+          graph=json.load(open("topology/replayed-control-npm.json"))
+          versions=set()
+          def walk(x):
+              for n,c in (x.get("dependencies") or {}).items():
+                  if n=="express":versions.add(c["version"])
+                  walk(c)
+          walk(graph)
+          assert versions
+          def get(url,cap):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org"
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(cap+1);assert len(raw)<=cap;return raw
+          rows=[]
+          for n,v in [("body-parser",v) for v in ("1.20.4","1.20.9","2.4.0")]+[("express",v) for v in sorted(versions)]:
+              m=json.loads(get("https://registry.npmjs.org/"+n+"/"+v,4_000_000))
+              d=m["dist"];raw=get(d["tarball"],10_000_000)
+              integrity="sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()
+              assert integrity==d["integrity"] and hashlib.sha1(raw).hexdigest()==d["shasum"]
+              with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+                  manifest=json.load(t.extractfile("package/package.json"));assert (manifest["name"],manifest["version"])==(n,v)
+                  assert manifest.get("dependencies")==m.get("dependencies")
+              if n=="body-parser" and v!="1.20.4":
+                  x=next(r for r in json.load(open("prior/review.json")) if r["identity"][2]=="1.20.4")
+                  assert x["publisher_candidates"][v]["integrity"]==integrity
+              file=pathlib.Path("packages")/(n+"-"+v+".tgz");file.write_bytes(raw)
+              rows.append({"name":n,"version":v,"sha256":hashlib.sha256(raw).hexdigest(),"integrity":integrity,"deps":manifest.get("dependencies",{}),"file":str(file.resolve())})
+          (p/"publisher.json").write_text(json.dumps(rows,indent=2));print(json.dumps({"publisher_archives":len(rows),"original_express_versions":sorted(versions)}))
+          PY
+      - name: Resolve exact original Express and upstream body-parser candidates without changing their declarations
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r94-body-roots" "$RUNNER_TEMP/r94-home"
+          export ROOTS="$RUNNER_TEMP/r94-body-roots"
+          python3 - <<'PY'
+          import json,pathlib,os
+          rows=json.load(open("evidence/publisher.json"))
+          for e in [x for x in rows if x["name"]=="express"]:
+              for b in [x for x in rows if x["name"]=="body-parser"]:
+                  d=pathlib.Path(os.environ["ROOTS"])/(e["version"]+"_"+b["version"]);d.mkdir()
+                  (d/"package.json").write_text(json.dumps({"name":"r94-disposable-probe","version":"1.0.0","private":True,"dependencies":{"express":"file:"+e["file"],"body-parser":"file:"+b["file"]}}))
+          PY
+          for d in "$ROOTS"/*; do
+            (cd "$d"; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r94-home" npm_config_cache="$RUNNER_TEMP/r94-cache" npm install --ignore-scripts --no-audit --no-fund --package-lock-only; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r94-home" npm_config_cache="$RUNNER_TEMP/r94-cache" npm ci --ignore-scripts --no-audit --no-fund)
+            cp "$d/package-lock.json" "evidence/lock-$(basename "$d").json"
+          done
+      - name: Execute original Express and exact upstream parser in disconnected namespace
+        run: |
+          set -euo pipefail
+          cat > evidence/probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          const root=process.argv[2],r=createRequire(path.join(root,'package.json')),express=r('express'),parser=r('body-parser');
+          const ep=r.resolve('express/package.json'),bp=r.resolve('body-parser/package.json');
+          const er=createRequire(ep),br=createRequire(bp);
+          const pkg=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const app=express();app.post('/json',parser.json(),(req,res)=>res.json(req.body));app.post('/form',parser.urlencoded({extended:true}), (req,res)=>res.json(req.body));
+          const server=app.listen(0,'127.0.0.1',async()=>{
+            try{
+              const url='http://127.0.0.1:'+server.address().port;
+              const a=await fetch(url+'/json',{method:'POST',headers:{'content-type':'application/json'},body:'{"value":42}'});assert.equal(a.status,200);assert.deepEqual(await a.json(),{value:42});
+              const b=await fetch(url+'/form',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:'user%5Bname%5D=probe&x=1&x=2'});assert.equal(b.status,200);assert.deepEqual(await b.json(),{user:{name:'probe'},x:['1','2']});
+              const c=await fetch(url+'/json',{method:'POST',headers:{'content-type':'application/json'},body:'{'});assert.equal(c.status,400);await c.text();
+              const row={express:pkg(ep).version,body_parser:pkg(bp).version,express_qs:pkg(er.resolve('qs/package.json')).version,parser_qs:pkg(br.resolve('qs/package.json')).version,express_internal_body_parser:pkg(er.resolve('body-parser/package.json')).version,assertions:6,passed:true};
+              console.log(JSON.stringify(row));
+            }catch(e){console.error(e.name,e.message);process.exitCode=1}finally{server.close()}
+          });
+          JS
+          for d in "$RUNNER_TEMP"/r94-body-roots/*; do
+            sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs env -i PATH="$3" HOME="$4" node "$5" "$6"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r94-home" "$PWD/evidence/probe.cjs" "$d" > "evidence/native-$(basename "$d").json"
+            cat "evidence/native-$(basename "$d").json"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");rows=[json.load(open(f)) for f in p.glob("native-*.json")]
+          assert rows and all(r["passed"] for r in rows)
+          result={"tested_native_combinations":len(rows),"native_assertions":sum(r["assertions"] for r in rows),"distinct_qs_resolutions":sum(r["express_qs"]!=r["parser_qs"] for r in rows),"original_express_embedded_parser_versions":sorted({r["express_internal_body_parser"] for r in rows}),"strict_original_application_graph_verified":False,"formal_repair":False}
+          (p/"summary.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
+      - name: Preserve diagnostic evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r94-body-parser-express-publisher-compatibility
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
