@@ -1,0 +1,99 @@
+name: R90 independently reconcile successful offline image reload with unified runtime and signed source evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r90-offline-reload-evidence-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r89-unified-offline-image-reload-evidence
+          run-id: 49371948361
+          github-token: ${{ github.token }}
+          path: reload
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r88-unified-evidence-replay
+          run-id: 49370829059
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-strict-combined-topology-evidence
+          run-id: 49345507207
+          github-token: ${{ github.token }}
+          path: independent
+      - name: Verify independent and reload proof manifests
+        run: |
+          set -euo pipefail
+          for p in prior independent; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mapfile -t roots < <(find reload -type d -name r89-offline-images)
+          test "${#roots[@]}" = 1
+          (cd "${roots[0]}"; sha256sum --strict --check SHA256SUMS)
+      - name: Reconcile exact offline reload evidence with original dependency graph and recovery probes without network
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          cat > evidence/replay.py <<'PY'
+          import json,pathlib,hashlib
+          def load(p):return json.load(open(p))
+          o,=pathlib.Path("reload").rglob("r89-offline-images")
+          p=o.parent
+          prior=load("prior/summary.json")
+          assert prior["same_running_image_evidence_reconciled"] and prior["strict_paths"]==2177 and prior["physical_identities"]==922
+          assert prior["historical_npm_go_matches"]==170 and prior["signed_runtime_source_identities"]==3
+          a=load(o/"summary.json")
+          assert a["fresh_offline_engine_initially_empty"] and a["network_namespace_only_loopback"]
+          assert a["reloaded_exact_image_ids"]==4 and a["strict_paths"]==2177 and a["physical_identities"]==922
+          assert a["native_relink_and_pixels_passed"] and a["three_signed_runtime_library_hashes_passed"]
+          assert not any(a[k] for k in ("archive_published","all_applications_offline_install_proven","production_clearance","distribution_clearance"))
+          assert a["archive_sha256"]=="7f65cbe4dd4ea55043998de33aef14ad9b9f6bd53c548c9bb2b56802f4cf4e27"
+          assert a["archive_bytes"]==6693360964
+          ids=(o/"original-image-ids.txt").read_text().splitlines()
+          assert len(ids)==len(set(ids))==4
+          assert (o/"original-image-ids.txt").read_bytes()==(o/"reloaded-image-ids.txt").read_bytes()
+          assert (o/"archive-sha256.txt").read_text().strip()==a["archive_sha256"]
+          assert int((o/"archive-bytes.txt").read_text())==a["archive_bytes"]
+          assert {x["ifname"] for x in load(o/"isolated-network-links.json")}=={"lo"}
+          def graph(file):
+              out={}
+              def walk(node,chain=()):
+                  assert not node.get("invalid") and not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      k=chain+(n,);assert k not in out
+                      out[k]=c.get("version");walk(c,k)
+              walk(load(file));return out
+          g=graph(o/"reloaded-npm.json")
+          assert g==graph("independent/actual-npm.json")==graph(p/"r86-unified/relinked-npm.json") and len(g)==2177
+          def identities(file):
+              a=load(file);assert not a["gaps"]
+              return {("npm",r["name"],r["version"]) for r in a["rows"]}
+          i=identities(o/"reloaded-physical.json")
+          assert i==identities("independent/physical-inventory.json")==identities(p/"r86-unified/relinked-physical.json") and len(i)==922
+          x=load(p/"r86-unified/live-relinked-probe.json");y=load(o/"reloaded-sharp.json")
+          for k in ("results","addonFiles","libraryFiles"):assert x[k]==y[k],k
+          assert y["maps"] and all("/opt/lysle-lgpl-relink/lib/" in f for f in y["maps"])
+          assert len(load("independent/findings.json"))==170
+          out={"offline_reload_evidence_reconciled":True,"four_exact_image_ids":4,"strict_paths":len(g),"physical_identities":len(i),"historical_npm_go_matches":170,"native_probe_evidence_equal":True,"recorded_archive_bytes":a["archive_bytes"],"recorded_archive_sha256":a["archive_sha256"],"archive_bytes_available_for_independent_rehash":False,"new_runtime_execution_performed":False,"complete_offline_install_proven":False,"production_clearance":False,"distribution_clearance":False,"source_artifacts":[16801093863,16796889447,16789026500]}
+          pathlib.Path("evidence/summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          PY
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" python3 evidence/replay.py
+      - name: Retain limited nonsecret replay evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r90-offline-reload-evidence-replay
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
