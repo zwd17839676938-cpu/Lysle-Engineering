@@ -1,0 +1,61 @@
+name: R84 signed LGPL dependency closure proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r84-lgpl-signed-closure-proof.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Acquire exact measured packages with authenticated apt metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          cd "$GITHUB_WORKSPACE/evidence"
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          printf '%s\n' 'libexif12|0.6.24-1ubuntu0.24.04.1|libexif.so.12' 'libwebpdemux2|1.3.2-0.4build3|libwebpdemux.so.2' 'liborc-0.4-0t64|1:0.4.38-1ubuntu0.1|liborc-0.4.so.0' > expected.tsv
+          while IFS='|' read -r pkg ver soname; do
+            mkdir "$pkg"
+            pushd "$pkg" >/dev/null
+            apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false download "$pkg:amd64=$ver"
+            set -- ./*.deb
+            test "$#" -eq 1
+            test -f "$1"
+            deb="$1"
+            test "$(dpkg-deb -f "$deb" Package)" = "$pkg"
+            test "$(dpkg-deb -f "$deb" Version)" = "$ver"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            apt-cache show "$pkg:amd64=$ver" > authenticated-index-record.txt
+            hash="$(sha256sum "$deb" | cut -d' ' -f1)"
+            grep -Fx "SHA256: $hash" authenticated-index-record.txt
+            dpkg-deb -x "$deb" unpacked
+            f="$(find unpacked -name "$soname" -print)"
+            test -n "$f"
+            test "$(printf '%s\n' "$f" | wc -l)" -eq 1
+            real="$(readlink -f "$f")"
+            case "$real" in "$PWD"/unpacked/*) ;; *) exit 1 ;; esac
+            test -f "$real"
+            readelf -d "$real" > elf-dynamic.txt
+            grep -F "[$soname]" elf-dynamic.txt
+            sha256sum "$deb" "$real" > SHA256SUMS
+            dpkg-deb -f "$deb" > package-control.txt
+            find unpacked/usr/share/doc -maxdepth 3 -print > documentation-paths.txt
+            printf '%s|%s|%s|%s\n' "$pkg" "$ver" "$soname" "$hash" >> ../verified.tsv
+            popd >/dev/null
+          done < expected.tsv
+          test "$(wc -l < verified.tsv)" -eq 3
+          cat verified.tsv
+          printf '%s\n' 'isolated_signed_package_proof_only=true' 'original_application_relink_proven=false' 'distribution_clearance=false' > scope.txt
+      - name: Preserve exact dependency evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r84-lgpl-signed-closure-proof
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
