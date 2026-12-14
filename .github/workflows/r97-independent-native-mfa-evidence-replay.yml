@@ -1,0 +1,76 @@
+name: R97 independent MFA recovery evidence replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r97-independent-native-mfa-evidence-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r96-native-service-mfa-external-script
+          run-id: 49415050477
+          github-token: ${{ github.token }}
+          path: mfa
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r96-native-go-service-recovery-state-path-repair
+          run-id: 49414527971
+          github-token: ${{ github.token }}
+          path: recovery
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r95-native-go-offline-install-namespace-repair
+          run-id: 49410284965
+          github-token: ${{ github.token }}
+          path: install
+      - name: Replay independent limited evidence without network
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" bash -c '
+            set -euo pipefail
+            for p in mfa recovery install; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+            cmp mfa/payload-SHA256SUMS recovery/payload-SHA256SUMS
+            cmp mfa/payload-SHA256SUMS install/payload-SHA256SUMS
+            python3 - <<'"'"'PY'"'"'
+          import json,pathlib,re
+          def load(p):return json.load(open(p))
+          m=load("mfa/summary.json");r=load("recovery/summary.json");i=load("install/summary.json")
+          assert m["fresh_install_root"] and m["isolated_native_services"]==2
+          for k in ("gitea_project_create_read_scope_denial","authelia_firstfactor_and_twofactor_required_denial","stopped_database_encrypted_backup_restore_exact_bytes","both_services_restarted_and_state_verified"):
+              assert m[k] and r[k]
+          for k in ("mfa_secondfactor_proven","mfa_before_after_recovery","logout_and_old_session_denial"):assert m[k]
+          assert not r["mfa_secondfactor_proven"]
+          assert i["three_exact_binaries_executed"] and i["restic_encrypted_backup_and_restore"]
+          for x in (m,r):
+              assert not x["formal_owner"] and not x["production_clearance"] and not x["distribution_clearance"]
+          for d in ("mfa","recovery","install"):
+              assert re.fullmatch(r"[a-f0-9]{64}",pathlib.Path(d,"archive-sha256.txt").read_text().strip())
+              assert int(pathlib.Path(d,"archive-bytes.txt").read_text())>0
+              assert {x["ifname"] for x in load(d+"/namespace-links.json")}=={"lo"}
+              assert load(d+"/namespace-default-route.json")==[]
+          a=pathlib.Path("mfa/payload-SHA256SUMS").read_text().splitlines()
+          assert len(a)==6 and len({x.split(maxsplit=1)[1] for x in a})==6
+          s={"source_artifacts":[16818493944,16819059062,16816724428],"exact_payload_manifest_equal":True,"accepted_binary_records":3,"license_notice_records":3,"three_recorded_archive_digests":[pathlib.Path(d,"archive-sha256.txt").read_text().strip() for d in ("mfa","recovery","install")],"recorded_mfa_before_after_recovery":True,"recorded_logout_old_session_denial":True,"new_runtime_execution_performed":False,"archive_bytes_retained":False,"formal_owner":False,"production_clearance":False,"distribution_clearance":False}
+          pathlib.Path("evidence/summary.json").write_text(json.dumps(s,indent=2));print(json.dumps(s))
+          PY
+          '
+      - name: Retain limited independent evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r97-independent-native-mfa-evidence-replay
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
