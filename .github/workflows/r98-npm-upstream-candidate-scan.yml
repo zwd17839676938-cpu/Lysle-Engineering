@@ -154,8 +154,8 @@ jobs:
           for v,g in groups.items():
               f=findings(v)
               rows.append({"version":v,"identities":len(g),"matches":len(f),"minimatch_matches":sum(x[1]=="minimatch" for x in f),"removed_exact_matches":sorted(base-f),"new_exact_matches":sorted(f-base),"native_version_passed":(p/("native-"+v+".txt")).read_text().strip()==v,"standalone_candidate_only":v!=old and bool(base-f) and not bool(f-base)})
-          out={"original_version":old,"original_bundle_matches":len(base),"publisher_bundles_scanned":len(rows),"unique_identities":len(ids),"later_publisher_bundles_outside_frozen_root":len(rows)-1,"later_zero_new_standalone_candidates":sum(x["eligible_partial_repair"] for x in rows),"original_application_reinstalled":False,"formal_repair":False}
-          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out));print(json.dumps([{k:r[k] for k in ("version","matches","minimatch_matches","native_version_passed","eligible_partial_repair")} for r in rows]))
+          out={"original_version":old,"original_bundle_matches":len(base),"publisher_bundles_scanned":len(rows),"unique_identities":len(ids),"later_publisher_bundles_outside_frozen_root":len(rows)-1,"later_zero_new_standalone_candidates":sum(x["standalone_candidate_only"] for x in rows),"original_application_reinstalled":False,"formal_repair":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out));print(json.dumps([{k:r[k] for k in ("version","matches","minimatch_matches","native_version_passed","standalone_candidate_only")} for r in rows]))
           PY
       - name: Preserve limited bundle evidence only
         if: always()
