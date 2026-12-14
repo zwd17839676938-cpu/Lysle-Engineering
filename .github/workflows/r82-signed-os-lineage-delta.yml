@@ -1,0 +1,170 @@
+name: R82 reconcile all 127 signed residual source lineages after observed Ubuntu index changes
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r82-signed-os-lineage-delta.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - name: Receive exact original image package inventories
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-container-os-inventory-evidence
+          run-id: 48683060053
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Receive verified installed source identity mapping
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-os-fifty-four-full-evidence
+          run-id: 49037109287
+          github-token: ${{ github.token }}
+          path: mapping
+      - name: Receive fresh complete OS scan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-os-full-evidence
+          run-id: 49149856436
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Receive exact R78 signed lineage results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-signed-os-lineage-delta-evidence
+          run-id: 49188001461
+          github-token: ${{ github.token }}
+          path: prior-signed
+      - name: Map all affected sources to exact original native binary package locations
+        run: |
+          set -euo pipefail
+          for p in inventory mapping scan prior-signed; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          findings={tuple(x) for x in load("scan/findings.json")};wanted={x[:3] for x in findings}
+          assert len(findings)==3513 and len(wanted)==127
+          lineage=load("mapping/mapping.json");assert len(lineage)==597
+          mapping={tuple(x["original"]):tuple(x["current"]) for x in lineage}
+          assert len(mapping)==597 and len(set(mapping.values()))==596 and len({tuple(x["previous"]) for x in lineage})==596
+          out=[]
+          for r in load("inventory/actual-os-package-records.json"):
+              if r["distro"]!="ubuntu":continue
+              k=("Ubuntu:"+r["distro_version"]+":LTS",r["source_name"],r["source_version"])
+              assert k in mapping
+              current=mapping[k]
+              if current in wanted:out.append(dict(r,current_identity=current))
+          covered={tuple(x["current_identity"]) for x in out}
+          assert covered==wanted
+          pathlib.Path("evidence/targets.json").write_text(json.dumps(out,indent=2));print(json.dumps({"affected_sources":len(covered),"binary_targets":len(out),"target_images":sorted({r["image"] for r in out})}))
+          PY
+      - name: Prepare disposable hosted runner storage
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for p in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
+            if test -d "$p"; then sudo rm -rf -- "$p"; fi
+          done
+          docker builder prune -af
+          docker image prune -af
+      - name: Receive exact original intelligence image archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r44-merged-intelligence-image-package
+          run-id: 48653844523
+          github-token: ${{ github.token }}
+          path: merged
+      - name: Reuse original verified security package before expiry without reupload
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-security-offline-package
+          run-id: 48631834025
+          github-token: ${{ github.token }}
+          path: security
+      - name: Restore exact image bytes and independently verify identities
+        run: |
+          set -euo pipefail
+          (cd merged; sha256sum --strict --check SHA256SUMS)
+          (cd security; sha256sum --strict --check SHA256SUMS)
+          cat merged/intelligence-images.tar.gz.part-* | gzip -dc | docker load
+          gzip -dc security/security-images.tar.gz | docker load
+          for image in lysle-r44/anything-llm:merged-candidate lysle-r38/llama-server:frozen-candidate; do docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'; done > evidence/intelligence-image-identities.txt
+          cmp merged/image-identities.txt evidence/intelligence-image-identities.txt
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'; done > evidence/security-image-identities.txt
+          cmp security/image-identities.txt evidence/security-image-identities.txt
+          rm merged/intelligence-images.tar.gz.part-* security/security-images.tar.gz
+      - name: Query all later exact source versions in authenticated native indexes without installing or changing original images
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,subprocess,re,collections,functools
+          p=pathlib.Path("evidence");targets=json.load(open(p/"targets.json"))
+          images={"anythingllm":"lysle-r44/anything-llm:merged-candidate","llama":"lysle-r38/llama-server:frozen-candidate","envoy":"lysle-r41/envoy:offline","opa":"lysle-r41/opa:offline"}
+          def call(a,timeout=420):
+              try:
+                  r=subprocess.run(a,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout)
+                  return r.returncode,r.stdout
+              except subprocess.TimeoutExpired:return 124,""
+          @functools.lru_cache(maxsize=None)
+          def greater(a,b):
+              r=subprocess.run(["dpkg","--compare-versions",a,"gt",b],capture_output=True);assert r.returncode in (0,1);return r.returncode==0
+          rows=[]
+          for key in sorted({r["image"] for r in targets}):
+              group=[x for x in targets if x["image"]==key];work="r82-os-query-"+key
+              rc,_=call(["docker","create","--pull=never","--name",work,"--user","0:0","--cap-drop","ALL","--cap-add","CHOWN","--cap-add","DAC_OVERRIDE","--cap-add","FOWNER","--cap-add","SETUID","--cap-add","SETGID","--security-opt","no-new-privileges","--entrypoint","/bin/sh",images[key],"-c","sleep infinity"])
+              assert rc==0
+              try:
+                  rc,_=call(["docker","start",work]);assert rc==0
+                  def inside(*a):return call(["docker","exec","-u","0:0",work,*a])
+                  rc,_=inside("apt-get","-o","Acquire::AllowInsecureRepositories=false","-o","Acquire::AllowDowngradeToInsecureRepositories=false","-o","APT::Get::AllowUnauthenticated=false","-o","APT::Update::Error-Mode=any","update")
+                  assert rc==0,"signed index unavailable"
+                  for r in group:
+                      name=r["binary_name"];arch=r["architecture"];spec=name if arch=="all" else name+":"+arch
+                      rc,actual=inside("dpkg-query","-W","-f=${Version}\t${source:Package}\t${source:Version}",spec)
+                      assert rc==0 and actual.strip().split("\t")==[r["binary_version"],r["source_name"],r["source_version"]]
+                      rc,meta=inside("apt-cache","show",spec);assert rc==0
+                      possible=[]
+                      for paragraph in meta.split("\n\n"):
+                          fields={}
+                          for line in paragraph.splitlines():
+                              if line and not line[0].isspace() and ": " in line:
+                                  k,v=line.split(": ",1);fields[k]=v
+                          v=fields.get("Version","");source=fields.get("Source",fields.get("Package",""))
+                          m=re.fullmatch(r"([^ ]+)(?: \(([^)]+)\))?",source)
+                          if not m or m[1]!=r["source_name"] or not v or not re.fullmatch(r"[a-f0-9]{64}",fields.get("SHA256","")) or not fields.get("Filename"):continue
+                          sv=m[2] or v
+                          if greater(sv,r["current_identity"][2]):possible.append({"source_version":sv,"binary_version":v,"sha256":fields["SHA256"]})
+                      rows.append({"image":key,"current_identity":r["current_identity"],"binary_name":name,"architecture":arch,"signed_later_versions":possible})
+              finally:call(["docker","rm","-f",work])
+          assert len(rows)==len(targets)
+          groups=collections.defaultdict(list)
+          for r in rows:groups[tuple(r["current_identity"])].append({x["source_version"] for x in r["signed_later_versions"]})
+          assert len(groups)==127
+          common=[{"identity":k,"versions":sorted(set.intersection(*v))} for k,v in sorted(groups.items())]
+          old=json.load(open("prior-signed/common-source-versions.json"))
+          previous={tuple(r["identity"]):set(r["versions"]) for r in old};current={tuple(r["identity"]):set(r["versions"]) for r in common}
+          assert previous.keys()==current.keys() and len(previous)==127 and len(rows)==280
+          delta=[{"identity":k,"new_signed_versions":sorted(current[k]-previous[k]),"no_longer_available":sorted(previous[k]-current[k])} for k in sorted(current) if previous[k]!=current[k]]
+          (p/"signed-version-delta.json").write_text(json.dumps(delta,indent=2))
+          summary={"affected_sources_checked":len(groups),"native_binary_targets_checked":len(rows),"sources_with_later_signed_versions_for_all_targets":sum(bool(r["versions"]) for r in common),"runtime_repairs_applied":0,"advisory_reduction_proven":False,"full_system_clearance":False}
+          summary["new_signed_source_version_records"]=sum(len(r["new_signed_versions"]) for r in delta)
+          summary["changed_source_availability"]=len(delta)
+          summary["new_native_scan_required"]=bool(summary["new_signed_source_version_records"])
+          for n,v in [("signed-binary-availability.json",rows),("common-source-versions.json",common),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary));print(json.dumps({"candidate_sources":[r for r in common if r["versions"]]}))
+          PY
+          (cd evidence; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Preserve compact install evidence even when official package availability blocks progress
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r82-signed-os-lineage-delta-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
