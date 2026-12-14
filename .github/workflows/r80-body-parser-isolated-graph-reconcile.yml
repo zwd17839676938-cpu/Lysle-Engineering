@@ -1,0 +1,63 @@
+name: R80 independently reconcile residual logical path differences after verified physical body-parser isolation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r80-body-parser-isolated-graph-reconcile.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-zod-calibrated-accepted-control-evidence
+          run-id: 49184506050
+          github-token: ${{ github.token }}
+          path: control
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r80-body-parser-native-body-parser-1.20.9-evidence
+          run-id: 49295517196
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Require exact candidate and identify all unrelated graph changes without relaxing native gate
+        run: |
+          set -euo pipefail
+          for p in control candidate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(load(file));return out
+          a=graph("control/actual-npm.json");b=graph("candidate/actual-npm.json")
+          assert len(a)==2104
+          proof=load("candidate/target-lock-proof.json");assert proof["only_target"]=="body-parser" and proof["before"]=="1.20.4" and proof["after"]=="1.20.9"
+          isolation=load("candidate/isolated-topology-proof.json")
+          assert isolation["non_target_file_tree_before"]==isolation["non_target_file_tree_after"] and isolation["explicit_native_topology_patch"]
+          roots={k for k,v in a.items() if k[-1]=="body-parser" and v=="1.20.4"}
+          assert roots and all(b.get(k)=="1.20.9" for k in roots)
+          def target(k):return any(k[:len(r)]==r for r in roots)
+          changes=[{"path":k,"before":a.get(k),"after":b.get(k),"inside_target":target(k)} for k in sorted(a.keys()|b.keys()) if a.get(k)!=b.get(k)]
+          outside=[x for x in changes if not x["inside_target"]];assert outside
+          types=collections.Counter((x["path"][-1],x["before"],x["after"]) for x in outside)
+          summary={"baseline_paths":len(a),"candidate_paths":len(b),"target_roots":len(roots),"outside_target_changed_paths":len(outside),"outside_target_changes":[{"package":k[0],"before":k[1],"after":k[2],"count":n} for k,n in sorted(types.items(),key=str)],"physical_non_target_bytes_equal":True,"copied_package_roots":len(isolation["copied_package_roots"]),"native_gate_passed":False,"candidate_promotion":False}
+          p=pathlib.Path("evidence");(p/"summary.json").write_text(json.dumps(summary,indent=2));(p/"graph-diff.json").write_text(json.dumps(changes,indent=2));print(json.dumps(summary));print(json.dumps(outside[:40]))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r80-body-parser-isolated-graph-reconcile-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
