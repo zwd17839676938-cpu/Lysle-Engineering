@@ -1,0 +1,172 @@
+name: R98 npm upstream root declaration candidate scan
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-npm-upstream-root-candidate-scan.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r96-npm-bundled-parent-integrity
+          run-id: 49414442321
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Determine original exact root constraint and later upstream candidates without modifying root
+        run: |
+          set -euo pipefail
+          for p in original prior fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence packages
+          cp scanner/osv-scanner ./osv-scanner; chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          cat > evidence/prepare.cjs <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto'),semver=require(process.env.SEMVER_MODULE);
+          const lock=JSON.parse(fs.readFileSync('original/after-package-lock.json')).packages,p='node_modules/npm';
+          assert.equal(lock[p].version,'11.21.2');
+          function resolve(k,n,peer=false){
+            let bases=k?[k]:[''];const parts=k.split('/');
+            for(let i=parts.length-1;i>=0;i--)if(parts[i]==='node_modules')bases.push(parts.slice(0,i).join('/'));
+            if(peer&&k)bases=bases.slice(1);
+            for(const b of new Set([...bases,''])){const q=(b?b+'/':'')+'node_modules/'+n;if(q in lock)return q}
+            return null;
+          }
+          const incoming=[];
+          for(const [k,m] of Object.entries(lock))for(const field of ['dependencies','optionalDependencies','peerDependencies','devDependencies']){
+            const range=m[field]?.npm;if(typeof range==='string'&&resolve(k,'npm',field==='peerDependencies')===p)incoming.push({parent:k,field,selector:range})
+          }
+          assert.equal(incoming.length,1);assert.equal(incoming[0].parent,'');assert.equal(incoming[0].selector,'11.21.2');
+          (async()=>{
+            const r=await fetch('https://registry.npmjs.org/npm',{headers:{Accept:'application/vnd.npm.install-v1+json'},signal:AbortSignal.timeout(60000)});assert(r.ok&&new URL(r.url).hostname==='registry.npmjs.org');
+            const b=Buffer.from(await r.arrayBuffer());assert(b.length<80000000);const m=JSON.parse(b);assert.equal(m.name,'npm');
+            const old=m.versions['11.21.2'];assert.equal(old.dist.integrity,lock[p].integrity);
+            const releases=Object.values(m.versions).filter(x=>semver.valid(x.version)&&!semver.prerelease(x.version)&&semver.gte(x.version,old.version)&&!x.deprecated&&x.dist?.integrity?.startsWith('sha512-')).sort((a,b)=>semver.compare(a.version,b.version));
+            assert(releases.some(x=>x.version===old.version));assert(releases.length<=40,"Bounded candidate cap exceeded; do not silently truncate");
+            const rows=releases.map(x=>({version:x.version,integrity:x.dist.integrity,tarball:x.dist.tarball,shasum:x.dist.shasum}));
+            const result={original:old.version,incoming,releases:rows,metadata_sha256:crypto.createHash('sha256').update(b).digest('hex')};fs.writeFileSync('evidence/expected.json',JSON.stringify(result,null,2));console.log(JSON.stringify({original:old.version,incoming,candidate_releases:rows.map(x=>x.version)}));
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node evidence/prepare.cjs
+      - name: Acquire actual publisher bundles and inventory exact physical manifests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,base64,tarfile,io,re
+          p=pathlib.Path("evidence");expected=json.load(open(p/"expected.json"));prior=json.load(open("prior/review.json"));assert len(prior)==6
+          lock=json.load(open("original/after-package-lock.json"))["packages"]
+          groups={};proof=[]
+          pat=re.compile(r"package/(?:node_modules/(?:@[^/]+/)?[^/]+/)*package.json")
+          for x in expected["releases"]:
+              v=x["version"];u=urllib.parse.urlsplit(x["tarball"]);assert u.scheme=="https" and u.hostname=="registry.npmjs.org"
+              with urllib.request.urlopen(x["tarball"],timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(100_000_001);assert len(raw)<=100_000_000
+              assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()==x["integrity"]
+              assert hashlib.sha1(raw).hexdigest()==x["shasum"]
+              pathlib.Path("packages",v+".tgz").write_bytes(raw)
+              manifests={}
+              with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+                  for member in t.getmembers():
+                      if not member.isfile() or not pat.fullmatch(member.name):continue
+                      m=json.load(t.extractfile(member));assert m.get("name") and m.get("version")
+                      k=member.name.removesuffix("/package.json")
+                      assert k not in manifests
+                      manifests[k]={"name":m["name"],"version":m["version"],"minimatch_selector":(m.get("dependencies") or {}).get("minimatch")}
+              assert manifests["package"]["name"]=="npm" and manifests["package"]["version"]==v
+              def resolve(k,n):
+                  parts=k.split("/")
+                  bases=[k]+["/".join(parts[:i]) for i in range(len(parts)-1,0,-1) if parts[i]=="node_modules"]
+                  return next((b+"/node_modules/"+n for b in bases if b+"/node_modules/"+n in manifests),None)
+              records=[]
+              for k,m in manifests.items():
+                  if m["minimatch_selector"]:
+                      q=resolve(k,"minimatch");assert q
+                      records.append({"parent":k,"version":m["version"],"selector":m["minimatch_selector"],"resolved":q,"resolved_version":manifests[q]["version"]})
+              if v==expected["original"]:
+                  for r in prior:
+                      k="package/"+r["parent"].removeprefix("node_modules/npm/")
+                      assert manifests[k]["name"]==r["name"] and manifests[k]["version"]==r["version"]
+                  old_mm={k.removeprefix("node_modules/npm/"):m["version"] for k,m in lock.items() if k.startswith("node_modules/npm/node_modules/") and k.endswith("/minimatch")}
+                  assert old_mm and all(manifests["package/"+k]["version"]==mv for k,mv in old_mm.items())
+              ids=sorted({("npm",m["name"],m["version"]) for m in manifests.values()})
+              groups[v]=ids
+              proof.append({"version":v,"sha256":hashlib.sha256(raw).hexdigest(),"physical_manifest_count":len(manifests),"unique_identities":len(ids),"minimatch_physical_records":[{"path":k,"version":m["version"]} for k,m in manifests.items() if m["name"]=="minimatch"],"minimatch_parent_resolutions":records})
+          allids={tuple(x) for g in groups.values() for x in g}
+          (p/"groups.json").write_text(json.dumps(groups,indent=2));(p/"publisher-proof.json").write_text(json.dumps(proof,indent=2))
+          (p/"identities.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(allids)]}]}))
+          print(json.dumps({"publisher_bundles":len(proof),"unique_identities":len(allids),"physical_manifest_counts":[[r["version"],r["physical_manifest_count"]] for r in proof]}))
+          PY
+      - name: Run publisher npm CLI with no network or elevated capabilities
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/r97-npm-home" "$RUNNER_TEMP/r97-npm-bundles"
+          for f in packages/*.tgz; do
+            v="$(basename "$f" .tgz)"; d="$RUNNER_TEMP/r97-npm-bundles/$v"; mkdir "$d"
+            tar -xzf "$f" -C "$d" --no-same-owner --no-same-permissions
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r97-npm-home" node "$d/package/bin/npm-cli.js" --version > "evidence/native-$v.txt"
+            test "$(cat "evidence/native-$v.txt")" = "$v"
+          done
+      - name: Scan complete measured bundled publisher identities against same retained database
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/identities.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei "could not load db|Error during extraction|failed to load" evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence");groups=json.load(open(p/"groups.json"));old=json.load(open(p/"expected.json"))["original"];ids={tuple(x) for g in groups.values() for x in g};actual=collections.defaultdict(set)
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);actual[k].update(a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn"))
+          assert set(actual)==ids
+          assert len(groups[old])==144
+          def findings(v):return {(*tuple(k),a) for k in groups[v] for a in actual[tuple(k)]}
+          base=findings(old);assert len(base)==28 and sum(x[1]=='minimatch' for x in base)==2;rows=[]
+          for v,g in groups.items():
+              f=findings(v)
+              rows.append({"version":v,"identities":len(g),"matches":len(f),"minimatch_matches":sum(x[1]=="minimatch" for x in f),"removed_exact_matches":sorted(base-f),"new_exact_matches":sorted(f-base),"native_version_passed":(p/("native-"+v+".txt")).read_text().strip()==v,"eligible_partial_repair":v!=old and bool(base-f) and not bool(f-base)})
+          out={"original_version":old,"original_bundle_matches":len(base),"publisher_bundles_scanned":len(rows),"unique_identities":len(ids),"later_publisher_bundles":len(rows)-1,"later_zero_new_partial_candidates_requiring_root_update":sum(x["eligible_partial_repair"] for x in rows),"original_root_selector_changed":False,"original_application_reinstalled":False,"formal_repair":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out));print(json.dumps([{k:r[k] for k in ("version","matches","minimatch_matches","native_version_passed","eligible_partial_repair")} for r in rows]))
+          PY
+      - name: Preserve limited bundle evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-npm-upstream-root-candidate-scan
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
