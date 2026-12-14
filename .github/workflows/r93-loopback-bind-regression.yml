@@ -1,0 +1,52 @@
+name: R93 disconnected loopback bind regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r93-loopback-bind-regression.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Reproduce namespace-local bind and verify explicit initialization without uplink
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          cat > evidence/probe.py <<'PY'
+          import json,subprocess,socket,errno
+          def ip(*a):
+              return json.loads(subprocess.check_output(["ip","-json",*a],text=True))
+          def bind():
+              try:
+                  with socket.socket() as s:
+                      s.bind(("127.0.0.1",8000))
+                      s.listen()
+                      with socket.create_connection(("127.0.0.1",8000),timeout=2) as c:
+                          with s.accept()[0] as r:
+                              c.sendall(b"local-probe")
+                              assert r.recv(11)==b"local-probe"
+                      return {"passed":True}
+              except OSError as e:
+                  return {"passed":False,"errno":e.errno}
+          assert {x["ifname"] for x in ip("link","show")}=={"lo"}
+          assert ip("-4","route","show","default")==[]
+          before=bind()
+          subprocess.run(["ip","link","set","dev","lo","up"],check=True)
+          addresses=ip("-4","addr","show","dev","lo")
+          assert "UP" in addresses[0]["flags"] and any(x["local"]=="127.0.0.1" and x["prefixlen"]==8 for x in addresses[0]["addr_info"])
+          after=bind()
+          assert after["passed"]
+          assert {x["ifname"] for x in ip("link","show")}=={"lo"} and ip("-4","route","show","default")==[]
+          print(json.dumps({"before":before,"after":after,"original_bind_errno_reproduced":before.get("errno")==errno.EADDRNOTAVAIL,"only_loopback":True,"no_default_route":True,"native_tcp_roundtrip":True,"docker_compose_acceptance":False}))
+          PY
+          sudo unshare --net -- python3 "$PWD/evidence/probe.py" | tee evidence/result.json
+          (cd evidence; sha256sum probe.py result.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r93-loopback-bind-regression
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
