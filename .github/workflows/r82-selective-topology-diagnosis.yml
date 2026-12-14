@@ -1,0 +1,74 @@
+name: R82 independently diagnose remaining minimal target graft native graph and invalid package records
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r82-selective-topology-diagnosis.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        label: ['body-parser-1.20.9', 'mcp-1.32.0']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-zod-calibrated-accepted-control-evidence
+          run-id: 49184506050
+          github-token: ${{ github.token }}
+          path: control
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r81-selective-native-${{ matrix.label }}-evidence
+          run-id: 49338175776
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Require exact candidate and identify all unrelated graph changes without relaxing native gate
+        run: |
+          set -euo pipefail
+          for p in control candidate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          def graph(file,strict=False):
+              out={};issues=[]
+              def walk(x,chain=()):
+                  if x.get("invalid") or x.get("problems") or x.get("missing") or x.get("extraneous"):
+                      # Only package graph data, never runtime credentials or full absolute paths.
+                      problem_types=collections.Counter(str(v).split(":",1)[0].strip() for v in x.get("problems",[]))
+                      invalid=x.get("invalid")
+                      issues.append({"path":chain,"version":x.get("version"),"invalid":bool(invalid),"missing":bool(x.get("missing")),"extraneous":bool(x.get("extraneous")),"problem_types":dict(problem_types)})
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(load(file))
+              if strict:assert not issues
+              return out,issues
+          a,_=graph("control/actual-npm.json",True);b,issues=graph("candidate/actual-npm.json")
+          assert len(a)==2104
+          proof=load("candidate/target-lock-proof.json")
+          assert (proof["only_target"],proof["before"],proof["after"]) in (("body-parser","1.20.4","1.20.9"),("@modelcontextprotocol/sdk","1.24.3","1.32.0"))
+          isolation=load("candidate/isolated-topology-proof.json");assert isolation["non_target_file_tree_before"]==isolation["non_target_file_tree_after"]
+          roots={k for k,v in a.items() if k[-1]==proof["only_target"] and v==proof["before"]}
+          assert roots
+          def target(k):return any(k[:len(r)]==r for r in roots)
+          changes=[{"path":k,"before":a.get(k),"after":b.get(k),"inside_target":target(k)} for k in sorted(a.keys()|b.keys()) if a.get(k)!=b.get(k)]
+          outside=[x for x in changes if not x["inside_target"]]
+          types=collections.Counter((x["path"][-1],x["before"],x["after"]) for x in outside)
+          summary={"target":proof["only_target"],"candidate_version":proof["after"],"baseline_paths":len(a),"candidate_paths":len(b),"target_roots":len(roots),"all_target_versions_match":all(b.get(k)==proof["after"] for k in roots),"outside_target_changed_paths":len(outside),"outside_target_changes":[{"package":k[0],"before":k[1],"after":k[2],"count":n} for k,n in sorted(types.items(),key=str)],"native_issue_nodes":len(issues),"copied_package_roots":len(isolation["copied_package_roots"]),"reused_exact_closure_roots":len(isolation["reused_exact_closure_roots"]),"non_target_bytes_equal":True,"native_gate_passed":False,"candidate_promotion":False}
+          assert outside or issues or not summary["all_target_versions_match"]
+          p=pathlib.Path("evidence");(p/"summary.json").write_text(json.dumps(summary,indent=2));(p/"graph-diff.json").write_text(json.dumps(changes,indent=2));(p/"native-issues.json").write_text(json.dumps(issues,indent=2));print(json.dumps(summary));print(json.dumps(outside[:40]));print(json.dumps(issues[:40]))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r82-selective-topology-diagnosis-${{ matrix.label }}-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
