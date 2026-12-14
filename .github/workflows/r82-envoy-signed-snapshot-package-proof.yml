@@ -1,0 +1,78 @@
+name: R82 independently acquire exact three historical Ubuntu Envoy package bytes under signed snapshot index
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r82-envoy-signed-snapshot-package-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r60-os-ten-fresh-native-install-evidence
+          run-id: 49031561039
+          github-token: ${{ github.token }}
+          path: os-install
+      - name: Verify the exact previously installed Envoy binary identities and acquire signed historical packages
+        run: |
+          set -euo pipefail
+          echo '60b48674f280c7ead3d4423fdd53f8dce920747e9d9311e608f55e65fe6b361e  os-install/install-results.json' | sha256sum --strict -c -
+          echo 'f4433ecbb5302f477d1cb62a114225d5b42074ddd5fa338ee7725be6c4f34dbc  os-install/envoy-post-install-dpkg.tsv' | sha256sum --strict -c -
+          mkdir -p evidence/packages "$RUNNER_TEMP/r82-apt/lists/partial"
+          export SNAPSHOT=20261214T133449Z
+          export APT_ROOT="$RUNNER_TEMP/r82-apt"
+          python3 - <<'PY'
+          import json,pathlib,os
+          r=json.load(open("os-install/install-results.json"))
+          names={"gcc-12-base","libgcc-s1","libstdc++6"}
+          rows=[x for x in r if x["image"]=="envoy" and x["binary_name"] in names]
+          assert len(rows)==3 and {x["binary_name"] for x in rows}==names
+          assert all(x["selected_binary_version"]=="12.3.0-1ubuntu1~22.04.4" and x["architecture"]=="amd64" and x["status"]=="installed_exact_source_version" for x in rows)
+          (pathlib.Path("evidence")/"expected.json").write_text(json.dumps(rows,indent=2))
+          snapshot=os.environ["SNAPSHOT"];root=pathlib.Path(os.environ["APT_ROOT"])
+          (root/"snapshot.list").write_text("".join("deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://snapshot.ubuntu.com/ubuntu/"+snapshot+"/ "+s+" main\n" for s in ("jammy","jammy-updates","jammy-security")))
+          PY
+          opts=(-o "Dir::Etc::sourcelist=$APT_ROOT/snapshot.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$APT_ROOT/lists" -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any)
+          apt-get "${opts[@]}" update
+          export EVIDENCE="$PWD/evidence"
+          for name in gcc-12-base libgcc-s1 libstdc++6; do
+            version='12.3.0-1ubuntu1~22.04.4'
+            apt-cache "${opts[@]}" show "$name:amd64=$version" > "evidence/$name-metadata.txt"
+            (cd evidence/packages; apt-get "${opts[@]}" download "$name:amd64=$version")
+          done
+          python3 - <<'PY'
+          import pathlib,hashlib,subprocess,re,json,os
+          p=pathlib.Path("evidence");result=[]
+          for name in ("gcc-12-base","libgcc-s1","libstdc++6"):
+              files=list((p/"packages").glob(name+"_*.deb"));assert len(files)==1,name
+              f=files[0];b=f.read_bytes();sha=hashlib.sha256(b).hexdigest()
+              md=(p/(name+"-metadata.txt")).read_text()
+              records=[dict(re.findall(r"^([A-Za-z0-9-]+): (.*)$",x,re.M)) for x in md.strip().split("\n\n")]
+              records=[x for x in records if x.get("Package")==name and x.get("Architecture")=="amd64" and x.get("Version")=="12.3.0-1ubuntu1~22.04.4"]
+              assert records and all(x.get("SHA256")==sha and int(x["Size"])==len(b) and x["Filename"].startswith("pool/") for x in records),name
+              def field(k):return subprocess.check_output(["dpkg-deb","-f",str(f),k],text=True).strip()
+              assert field("Package")==name and field("Version")=="12.3.0-1ubuntu1~22.04.4" and field("Architecture")=="amd64"
+              result.append({"package":name,"version":field("Version"),"architecture":"amd64","source":field("Source"),"bytes":len(b),"sha256":sha,"signed_index_matches":True})
+          indices=[]
+          for f in pathlib.Path(os.environ["APT_ROOT"],"lists").glob("*InRelease"):
+              data=f.read_bytes();assert data.startswith(b"-----BEGIN PGP SIGNED MESSAGE-----")
+              subprocess.run(["gpgv","--keyring","/usr/share/keyrings/ubuntu-archive-keyring.gpg",str(f)],check=True)
+              indices.append({"file":f.name,"sha256":hashlib.sha256(data).hexdigest()})
+          assert len(indices)==3
+          (p/"packages.json").write_text(json.dumps(result,indent=2));(p/"signed-indexes.json").write_text(json.dumps(indices,indent=2))
+          summary={"snapshot":os.environ["SNAPSHOT"],"historical_packages_verified":len(result),"signed_indexes_verified":len(indices),"exact_previous_version_matches":True,"offline_application_install_proven":False,"production_clearance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r82-envoy-signed-snapshot-package-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
