@@ -1,0 +1,94 @@
+name: R85 independently reconcile original failed MCP manifest bytes with accepted and native proofs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r85-mcp-root-manifest-retained-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r83-mcp-strict-joint-evidence
+          run-id: 49354129174
+          github-token: ${{ github.token }}
+          path: failed
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-msal-body-parser-signed-snapshot-joint-evidence
+          run-id: 49343622762
+          github-token: ${{ github.token }}
+          path: accepted
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-owned-native-mcp-1.32.0-evidence
+          run-id: 49344337921
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-strict-combined-topology-evidence
+          run-id: 49345507207
+          github-token: ${{ github.token }}
+          path: combined
+      - name: Verify actual failed manifest independently without modifying either root
+        run: |
+          set -euo pipefail
+          for p in native combined; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,hashlib,pathlib,re
+          p=pathlib.Path("evidence")
+          failed=pathlib.Path("failed")
+          original,=[f for f in failed.rglob("original-package.json") if f.parent.name=="r83-mcp"]
+          assert original.parent.name=="r83-mcp"
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def frozen(root):
+              fs=[f for f in root.rglob("installed-frozen.sha256") if f.parent.name=="r26-source-evidence"]
+              assert len(fs)==1
+              rows=[l.split()[0] for l in fs[0].read_text().splitlines() if l.endswith("  package.json")]
+              assert len(rows)==1 and re.fullmatch(r"[a-f0-9]{64}",rows[0])
+              return rows[0]
+          a=original.read_bytes()
+          b=pathlib.Path("native/package.json").read_bytes()
+          c=pathlib.Path("combined/package.json").read_bytes()
+          assert sha(a)==frozen(failed)==frozen(pathlib.Path("accepted"))
+          assert b==c
+          def unique(raw):
+              def pairs(xs):
+                  d={}
+                  for k,v in xs:
+                      assert k not in d,"duplicate manifest key"
+                      d[k]=v
+                  return d
+              return json.loads(raw,object_pairs_hook=pairs)
+          x,y=unique(a),unique(b)
+          assert isinstance(x,dict) and isinstance(y,dict)
+          keys=sorted(k for k in x.keys()|y.keys() if k not in x or k not in y or x[k]!=y[k])
+          common=0
+          for i,j in zip(a,b):
+              if i!=j:break
+              common+=1
+          summary={"original_application_bytes":len(a),"independent_native_bytes":len(b),"original_application_sha256":sha(a),"independent_native_sha256":sha(b),"original_application_matches_both_frozen_proofs":True,"native_and_combined_manifest_byte_equal":True,"byte_equal":a==b,"common_prefix_bytes":common,"only_trailing_line_endings_differ":a.rstrip(b"\r\n")==b.rstrip(b"\r\n"),"semantic_equal":x==y,"differing_top_level_keys":keys,"original_application_root_unchanged":True,"full_joint_runtime_passed":False,"candidate_promotion":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary))
+          assert a!=b and common==4158
+          assert x==y,"semantic difference remains; no acceptance"
+          PY
+      - name: Preserve bounded comparison evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r85-mcp-root-manifest-retained-proof
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
