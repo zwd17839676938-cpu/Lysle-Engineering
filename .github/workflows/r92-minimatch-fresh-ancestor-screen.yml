@@ -1,0 +1,195 @@
+name: R92 fresh minimatch candidate coordinated publisher ancestor screening
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r92-minimatch-fresh-ancestor-screen.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-residual-native-lock-screen-evidence
+          run-id: 49184293793
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r91-minimatch-exhaustive-release-snapshot
+          run-id: 49390101944
+          github-token: ${{ github.token }}
+          path: risk
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-strict-combined-topology-evidence
+          run-id: 49345507207
+          github-token: ${{ github.token }}
+          path: accepted
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r54-renovate-minimatch-evidence
+          run-id: 49008702168
+          github-token: ${{ github.token }}
+          path: renovate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r92-minimatch-native-candidate-review
+          run-id: 49398473212
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Screen coordinated parent chains against every original incoming selector
+        run: |
+          set -euo pipefail
+          for p in native risk accepted node-red renovate previous; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          cat > evidence/screen.cjs <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto'),semver=require(process.env.SEMVER_MODULE);
+          const load=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+          const findings=load('accepted/findings.json');assert.equal(findings.length,170);
+          const affected=new Set(findings.filter(x=>x[0]==='npm'&&x[1]==='minimatch').map(x=>x[2]));
+          const risk=load('risk/review.json').filter(x=>x.identity[0]==='npm'&&x.identity[1]==='minimatch');
+          const safe=new Map(risk.map(r=>[r.identity[2],r.review.filter(x=>x.zero_match&&!x.introduced_matches&&semver.valid(x.version)&&!semver.prerelease(x.version)).map(x=>x.version)]));
+          const locks=Object.fromEntries(['node-red','renovate'].map(c=>[c,load(c+'/after-package-lock.json').packages]));
+          const original=load('native/review.json').filter(r=>r.identity[1]==='minimatch');assert.equal(original.length,20);
+          const rows=original.filter(r=>affected.has(r.identity[2]));
+          const fields=['dependencies','optionalDependencies','devDependencies','peerDependencies'];
+          function compatible(v,s){return !!semver.validRange(s)&&semver.satisfies(v,s)}
+          function resolve(lock,k,n,peer=false){
+            let bases=k?[k]:[''];const parts=k.split('/');
+            for(let i=parts.length-1;i>=0;i--)if(parts[i]==='node_modules')bases.push(parts.slice(0,i).join('/'));
+            if(peer&&k)bases=bases.slice(1);
+            for(const b of new Set([...bases,''])){const p=(b?b+'/':'')+'node_modules/'+n;if(p in lock)return p}
+            return null;
+          }
+          function nameFromPath(p){return p.split('node_modules/').at(-1)}
+          function incoming(lock,target,name){const out=[];for(const [p,m] of Object.entries(lock))for(const field of fields){const selector=m[field]?.[name];if(typeof selector==='string'&&resolve(lock,p,name,field==='peerDependencies')===target)out.push({parent:p,field,selector})}return out}
+          const queue=new Map();
+          for(const row of rows)for(const e of row.incoming.filter(x=>!x.new_compatible)){
+            const key=JSON.stringify([row.component,e.parent,row.identity[2]]);
+            if(!queue.has(key))queue.set(key,{component:row.component,parent:e.parent,old_minimatch:row.identity[2],blocked_selectors:[]});
+            const q=queue.get(key);if(!q.blocked_selectors.some(x=>x.field===e.field&&x.selector===e.selector))q.blocked_selectors.push({field:e.field,selector:e.selector});
+          }
+          const cache=new Map();
+          async function metadata(n){
+            if(cache.has(n))return cache.get(n);
+            const url='https://registry.npmjs.org/'+encodeURIComponent(n);
+            const res=await fetch(url,{headers:{Accept:'application/vnd.npm.install-v1+json'},signal:AbortSignal.timeout(60000)});
+            assert(res.ok&&new URL(res.url).hostname==='registry.npmjs.org');
+            const b=Buffer.from(await res.arrayBuffer());assert(b.length<=80000000);
+            const m=JSON.parse(b);assert.equal(m.name,n);
+            const out={m,sha256:hash(b)};cache.set(n,out);return out;
+          }
+          // Search declared publisher upgrades up to four changed ancestors.
+          // Original lock resolution is used as the constraint graph; no installation or override.
+          const limit={depth:16,versions:256,states:20000};
+          const incomingCache=new WeakMap();
+          const domainCache=new WeakMap();
+          async function rootCompatibleDomain(lock,p){
+            let c=domainCache.get(lock);if(!c){c=new Map();domainCache.set(lock,c)}
+            if(c.has(p))return c.get(p);
+            const old=lock[p].version,name=nameFromPath(p);
+            const direct=cachedIncoming(lock,p).filter(e=>e.parent==='');
+            const {m,sha256}=await metadata(name);
+            const vs=Object.keys(m.versions).filter(v=>semver.valid(v)&&!semver.prerelease(v)&&semver.gt(v,old)&&!m.versions[v].deprecated&&direct.every(e=>compatible(v,e.selector))).sort(semver.compare);
+            const rows=vs.map(v=>({version:v,manifest:m.versions[v],metadata_sha256:sha256}));
+            c.set(p,rows);return rows;
+          }
+          function cachedIncoming(lock,p){let c=incomingCache.get(lock);if(!c){c=new Map();incomingCache.set(lock,c)}if(!c.has(p))c.set(p,incoming(lock,p,nameFromPath(p)));return c.get(p)}
+          async function releases(lock,p,condition,state){
+            if(!p)return [];
+            const name=nameFromPath(p),old=lock[p].version;
+            if(!semver.valid(old))return [];
+            const domain=await rootCompatibleDomain(lock,p);
+            const vs=domain.filter(c=>condition(c.manifest));
+            if(vs.length>limit.versions){state.truncated=true;state.version_limit_hits++}
+            return vs.slice(0,limit.versions);
+          }
+          function relevant(lock,p,assignment){
+            const name=nameFromPath(p);
+            return cachedIncoming(lock,p).map(e=>{
+              const m=assignment.get(e.parent)?.manifest||lock[e.parent];
+              return {...e,selected_selector:m[e.field]?.[name]??null};
+            });
+          }
+          async function search(lock,assignment,state){
+            const key=JSON.stringify([...assignment].map(([p,c])=>[p,c.version]).sort());if(state.seen.has(key)){state.memoized++;return null}if(state.visited>=limit.states){state.truncated=true;state.state_limit_hits++;return null}state.seen.add(key);state.visited++;
+            for(const [p,sel] of assignment){
+              const es=relevant(lock,p,assignment).sort((a,b)=>Number(!!a.parent)-Number(!!b.parent)||a.parent.localeCompare(b.parent));
+              if(!es.length){state.unresolved++;return null}
+              for(const e of es){
+                if(typeof e.selected_selector==='string'&&compatible(sel.version,e.selected_selector))continue;
+                if(!e.parent){state.root_blocked++;return null}
+                if(assignment.has(e.parent)){state.conflicts++;return null}
+                if(assignment.size>=limit.depth){state.truncated=true;state.depth_limit_hits++;return null}
+                const n=nameFromPath(p);
+                const choices=await releases(lock,e.parent,m=>typeof m[e.field]?.[n]==='string'&&compatible(sel.version,m[e.field][n]),state);
+                if(!choices.length){state.no_parent_release++;return null}
+                for(const choice of choices){
+                  if(state.visited>=limit.states){state.truncated=true;state.state_limit_hits++;break}
+                  const next=new Map(assignment);next.set(e.parent,choice);
+                  const r=await search(lock,next,state);if(r)return r;
+                }
+                return null;
+              }
+            }
+            return assignment;
+          }
+          (async()=>{
+            const output=[];
+            const prior=load('previous/summary.json');assert.equal(prior.historical_parent_identity_groups,17);assert.equal(prior.records_with_fresh_zero_match_compatible_candidate,0);assert.equal(prior.standalone_native_versions,7);
+            assert.equal(queue.size,17);
+            for(const q of queue.values()){
+              const lock=locks[q.component],base=lock?.[q.parent];
+              if(!lock||!base||!q.parent){
+                output.push({...q,chains:[],metadata_only:true,root_or_unmodeled_parent:true,search:{truncated:false,visited:0,root_blocked:Number(!q.parent),unresolved:Number(!lock||!base)}});
+                continue;
+              }
+              const versions=safe.get(q.old_minimatch)||[];assert(versions.length);
+              const result={...q,parent_name:q.parent?nameFromPath(q.parent):base.name,old_parent_version:base.version,retained_zero_match_minimatch_versions:versions,chains:[],bounded_search:limit,metadata_only:true};
+              const state={visited:0,root_blocked:0,conflicts:0,no_parent_release:0,unresolved:0,truncated:false,version_limit_hits:0,depth_limit_hits:0,state_limit_hits:0,memoized:0,seen:new Set()};
+              for(const v of versions){
+                state.seen.clear();
+                const choices=await releases(lock,q.parent,m=>q.blocked_selectors.every(e=>typeof m[e.field]?.minimatch==='string'&&compatible(v,m[e.field].minimatch)),state);
+                for(const choice of choices){
+                  const answer=await search(lock,new Map([[q.parent,choice]]),state);
+                  if(answer){
+                    result.chains.push({minimatch:v,upgrades:[...answer].map(([p,c])=>({path:p,name:nameFromPath(p),before:lock[p].version,after:c.version,metadata_sha256:c.metadata_sha256,integrity:c.manifest.dist?.integrity||null,incoming:relevant(lock,p,answer)})),all_changed_ancestor_incoming_selectors_satisfied:true,full_closure_and_security_scan_verified:false,native_install_verified:false});
+                    break;
+                  }
+                  if(state.visited>=limit.states){state.truncated=true;break}
+                }
+              }
+              delete state.seen;result.search=state;output.push(result);
+              console.log(JSON.stringify({component:q.component,parent:q.parent,old_minimatch:q.old_minimatch,chains:result.chains.length,search:state}));
+            }
+            assert.equal(output.length,17);
+            const summary={previous_blocked_parent_records:17,root_or_unmodeled_records:output.filter(r=>r.root_or_unmodeled_parent).length,root_selector_domain_pruning:true,fresh_candidate_native_standalone_proof:true,accepted_baseline_matches:findings.length,remaining_minimatch_identities:affected.size,blocked_parent_records:output.length,records_with_coordinated_metadata_chain:output.filter(r=>r.chains.length).length,coordinated_metadata_chains:output.reduce((n,r)=>n+r.chains.length,0),truncated_records:output.filter(r=>r.search.truncated).length,metadata_only:true,forced_overrides:0,formal_repairs:0,complete_blocker_clearance:false};
+            fs.writeFileSync('evidence/coordinated-review.json',JSON.stringify(output,null,2));fs.writeFileSync('evidence/summary.json',JSON.stringify(summary,null,2));console.log(JSON.stringify(summary));
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node evidence/screen.cjs
+      - name: Preserve bounded metadata review without candidate promotion
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r92-minimatch-fresh-ancestor-screen
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
