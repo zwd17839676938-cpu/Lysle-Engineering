@@ -1,0 +1,90 @@
+name: R94 upstream minimatch parent release declaration compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r94-minimatch-parent-release-compatibility.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r93-minimatch-parent-source-api-review
+          run-id: 49400164243
+          github-token: ${{ github.token }}
+          path: parents
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r92-minimatch-native-candidate-review
+          run-id: 49398473212
+          github-token: ${{ github.token }}
+          path: candidates
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r91-minimatch-exhaustive-release-snapshot
+          run-id: 49390101944
+          github-token: ${{ github.token }}
+          path: scan
+      - name: Screen actual upstream parent versions and exact supported candidate declarations
+        run: |
+          set -euo pipefail
+          for p in parents candidates scan; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          cat > evidence/review.cjs <<'JS'
+          const fs=require('node:fs'),crypto=require('node:crypto'),assert=require('node:assert/strict'),semver=require(process.env.SEMVER_MODULE);
+          const load=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const parents=load('parents/review.json'),candidate=load('candidates/summary.json'),scan=load('scan/review.json');
+          assert.equal(parents.length,17);assert.equal(candidate.native_assertions,252);
+          const safe=new Map(scan.map(r=>[r.identity[2],r.review.filter(x=>x.zero_match&&!x.introduced_matches).map(x=>x.version)]));
+          const cache=new Map();
+          async function get(name){
+            if(cache.has(name))return cache.get(name);
+            const r=await fetch('https://registry.npmjs.org/'+encodeURIComponent(name),{headers:{Accept:'application/vnd.npm.install-v1+json'},signal:AbortSignal.timeout(60000)});
+            assert(r.ok&&new URL(r.url).hostname==='registry.npmjs.org');
+            const b=Buffer.from(await r.arrayBuffer());assert(b.length<80000000);
+            const m=JSON.parse(b);assert.equal(m.name,name);const out={m,sha256:crypto.createHash('sha256').update(b).digest('hex')};cache.set(name,out);return out;
+          }
+          (async()=>{
+            const rows=[];
+            for(const p of parents){
+              const {name,version}=p.publisher,{m,sha256}=await get(name);
+              const old=m.versions[version];assert(old);
+              const versions=safe.get(p.old_minimatch);assert(versions?.length);
+              const matches=[];
+              const fields=['dependencies','optionalDependencies','peerDependencies','devDependencies'];
+              for(const [v,x] of Object.entries(m.versions)){
+                if(!semver.valid(v)||semver.prerelease(v)||semver.lt(v,version)||x.deprecated||!x.dist?.integrity?.startsWith('sha512-'))continue;
+                const declared=fields.flatMap(f=>x[f]?.minimatch?[{field:f,selector:x[f].minimatch}]:[]);
+                if(!declared.length)continue;
+                const supported=versions.filter(v=>declared.every(d=>semver.validRange(d.selector)&&semver.satisfies(v,d.selector)));
+                if(supported.length)matches.push({version:v,declared,supported,integrity:x.dist.integrity});
+              }
+              matches.sort((a,b)=>semver.compare(a.version,b.version));
+              rows.push({component:p.component,parent:p.parent,old_parent:version,old_minimatch:p.old_minimatch,metadata_sha256:sha256,candidate_releases:matches});
+            }
+            const result={parent_groups:rows.length,distinct_metadata_identities:cache.size,groups_with_declared_candidate:rows.filter(r=>r.candidate_releases.length).length,release_group_records:rows.reduce((n,r)=>n+r.candidate_releases.length,0),root_constraints_verified:false,full_closure_native_verified:false,formal_repair:false};
+            fs.writeFileSync('evidence/review.json',JSON.stringify(rows,null,2));fs.writeFileSync('evidence/summary.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));console.log(JSON.stringify(rows.map(r=>({parent:r.parent,component:r.component,old:r.old_parent,count:r.candidate_releases.length,first:r.candidate_releases[0]||null}))));
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node evidence/review.cjs
+      - name: Preserve bounded scope publisher evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r94-minimatch-parent-release-compatibility
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
