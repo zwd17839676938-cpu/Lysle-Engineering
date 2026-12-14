@@ -1,0 +1,150 @@
+name: R95 later glob publisher closure security selection
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r95-glob-later-closure-screen.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r94-minimatch-parent-release-compatibility
+          run-id: 49407110597
+          github-token: ${{ github.token }}
+          path: parents
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r95-parent-closure-security-scan
+          run-id: 49410201633
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r94-glob-minimatch-native-manifest-repair
+          run-id: 49407415512
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Identify actual failing closure findings and freeze every declared later glob candidate
+        run: |
+          set -euo pipefail
+          for p in parents prior native fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence "$RUNNER_TEMP/r95-glob" "$RUNNER_TEMP/r95-home"
+          cp scanner/osv-scanner ./osv-scanner; chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          export ROOTS="$RUNNER_TEMP/r95-glob"
+          python3 - <<'PY'
+          import json,pathlib,os
+          p=pathlib.Path("evidence");old=json.load(open("prior/review.json"))
+          findings={tuple(f) for g in old if g["group"].startswith("glob/") for f in g["findings"]}
+          assert len(findings)==3
+          (p/"original-glob-findings.json").write_text(json.dumps(sorted(findings),indent=2));print(json.dumps({"original_glob_findings":sorted(findings)}))
+          groups=[x for x in json.load(open("parents/review.json")) if x["parent"].endswith("node_modules/glob")]
+          assert len(groups)==7
+          releases={x["version"]:x for x in groups[0]["candidate_releases"] if "11.0.13" in x["supported"]}
+          assert len(releases)==15 and all(set(releases)<={x["version"] for x in g["candidate_releases"]} for g in groups)
+          mm=json.load(open("native/expected.json"))["minimatch"]["11.0.13"]
+          for v in releases:
+              d=pathlib.Path(os.environ["ROOTS"])/v;d.mkdir()
+              (d/"package.json").write_text(json.dumps({"name":"r95-disposable-probe","version":"1.0.0","private":True,"dependencies":{"glob":v,"minimatch":"11.0.13"}}))
+          (p/"expected.json").write_text(json.dumps({"glob":releases,"minimatch":mm},indent=2))
+          PY
+          for d in "$ROOTS"/*; do
+            (cd "$d"; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r95-home" npm_config_cache="$RUNNER_TEMP/r95-cache" npm install --ignore-scripts --no-audit --no-fund --package-lock-only)
+            cp "$d/package-lock.json" "evidence/lock-$(basename "$d").json"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected=json.load(open(p/"expected.json"));groups={}
+          for f in p.glob("lock-*.json"):
+              v=f.stem.removeprefix("lock-");pkgs=json.load(open(f))["packages"]
+              assert pkgs["node_modules/glob"]["integrity"]==expected["glob"][v]["integrity"]
+              assert pkgs["node_modules/minimatch"]["integrity"]==expected["minimatch"]
+              assert all(x.get("integrity","").startswith("sha512-") for n,x in pkgs.items() if n)
+              groups[v]=sorted({("npm",x.get("name") or n.split("node_modules/")[-1],x["version"]) for n,x in pkgs.items() if n})
+          assert len(groups)==15
+          ids={tuple(x) for g in groups.values() for x in g}
+          (p/"groups.json").write_text(json.dumps(groups,indent=2))
+          (p/"identities.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(ids)]}]}))
+          PY
+      - name: Scan each exact candidate lock closure with original offline scanner and database
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/identities.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei "could not load db|Error during extraction|failed to load" evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence");groups=json.load(open(p/"groups.json"));ids={tuple(x) for g in groups.values() for x in g};actual=collections.defaultdict(set)
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);actual[k].update(a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn"))
+          assert set(actual)==ids
+          rows=[]
+          for v,g in groups.items():
+              findings=sorted({(*tuple(x),a) for x in g for a in actual[tuple(x)]})
+              rows.append({"version":v,"findings":findings,"matches":len(findings)})
+          safe=[x["version"] for x in rows if not x["matches"]]
+          out={"candidate_glob_releases":len(rows),"unique_lock_identities":len(ids),"zero_match_releases":len(safe),"safe_versions":safe,"original_application_root_constraints_verified":False,"formal_repair":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out));print(json.dumps(rows))
+          (p/"safe-versions.txt").write_text("\n".join(safe)+("\n" if safe else ""))
+          PY
+      - name: Install zero-match candidates and independently replay retained upstream glob native assertions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path("native/probe.cjs");s=p.read_text()
+          s=s.replace("path.basename(root)","'11.0.13'").replace("assert.equal(pkg(r.resolve('glob'),'glob').version,'14.0.0')","assert.equal(pkg(r.resolve('glob'),'glob').version,path.basename(root))").replace("glob:'14.0.0'","glob:path.basename(root)")
+          pathlib.Path("evidence/probe.cjs").write_text(s)
+          PY
+          while IFS= read -r v; do
+            test -n "$v"
+            d="$RUNNER_TEMP/r95-glob/$v"
+            (cd "$d"; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r95-home" npm_config_cache="$RUNNER_TEMP/r95-cache" npm ci --ignore-scripts --no-audit --no-fund)
+            rm -rf "$d/node_modules"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r95-home" npm_config_cache="$RUNNER_TEMP/r95-cache" bash -c 'set -e; cd "$1"; npm ci --offline --ignore-scripts --no-audit --no-fund; node "$2" "$1"' _ "$d" "$PWD/evidence/probe.cjs" > "$RUNNER_TEMP/native-$v.log"
+            tail -1 "$RUNNER_TEMP/native-$v.log" | tee "evidence/native-$v.json"
+          done < evidence/safe-versions.txt
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");r=json.load(open(p/"summary.json"));rows=[json.load(open(f)) for f in p.glob("native-*.json")]
+          assert len(rows)==r["zero_match_releases"] and all(x["passed"] for x in rows)
+          r["zero_match_native_reinstalled_pairs"]=len(rows);r["native_assertions"]=sum(x["assertions"] for x in rows)
+          (p/"summary.json").write_text(json.dumps(r,indent=2));print(json.dumps(r))
+          PY
+      - name: Retain limited closure evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r95-glob-later-closure-screen
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
