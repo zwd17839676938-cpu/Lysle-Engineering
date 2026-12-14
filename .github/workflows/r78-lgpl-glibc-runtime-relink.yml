@@ -1,0 +1,142 @@
+name: R78 build verified public libvips and test actual replacement under unchanged native Sharp addon
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r78-lgpl-glibc-runtime-relink.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  relink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r77-lgpl-component-source-linkage-evidence
+          run-id: 49185691336
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r77-protobuf-native-topology-evidence
+          run-id: 49185512323
+          github-token: ${{ github.token }}
+          path: native
+      - name: Recover exact version-matched public source and independently verify all recorded Git objects
+        run: |
+          set -euo pipefail
+          for p in prior native; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,subprocess,hashlib,re
+          p=pathlib.Path("evidence");rows=json.load(open("prior/libvips-source-versions.json"));assert len(rows)==1
+          r=rows[0];rev=r["commit"];assert re.fullmatch(r"[a-f0-9]{40}",rev)
+          subprocess.run(["git","init","-q","vips-src"],check=True)
+          subprocess.run(["git","-C","vips-src","remote","add","origin","https://github.com/libvips/libvips.git"],check=True)
+          subprocess.run(["git","-C","vips-src","-c","protocol.file.allow=never","fetch","--depth=1","origin",rev],check=True)
+          def obj(kind,oid):return subprocess.check_output(["git","-C","vips-src","cat-file",kind,oid])
+          raw=obj("commit",rev);assert hashlib.sha1(b"commit "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==rev
+          subprocess.run(["git","-C","vips-src","checkout","--detach",rev],check=True)
+          for f in r["files"]:
+              raw=obj("blob",f["git_blob"])
+              assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==f["git_blob"]
+              assert len(raw)==f["bytes"] and hashlib.sha256(raw).hexdigest()==f["sha256"]
+              assert pathlib.Path("vips-src",f["path"]).read_bytes()==raw
+          assert len(r["files"])==843
+          ids={(x["name"],x["version"]) for x in json.load(open("native/physical-inventory.json"))["rows"]}
+          assert ("sharp","0.34.5") in ids and ("@img/sharp-libvips-linux-x64","1.2.4") in ids
+          (p/"source-proof.json").write_text(json.dumps({"version":r["declared_version"],"commit":rev,"verified_files":len(r["files"]),"exact_publisher_build_source_equivalence_proven":False},indent=2))
+          print(json.dumps({"source_version":r["declared_version"],"source_files":len(r["files"])}))
+          PY
+      - name: Acquire build tools from signed runner repositories
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends meson ninja-build pkg-config build-essential libglib2.0-dev libexpat1-dev libjpeg-dev libpng-dev libtiff-dev libwebp-dev libheif-dev libexif-dev liblcms2-dev liborc-0.4-dev
+          dpkg-query -W > evidence/runner-build-packages.tsv
+          { meson --version; ninja --version; cc --version; c++ --version; } > evidence/compiler-versions.txt
+      - name: Compile shared libraries from verified source without network
+        run: |
+          set -euo pipefail
+          offline=(sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" LANG=C.UTF-8)
+          prefix="$PWD/vips-rebuilt"
+          "${offline[@]}" meson setup vips-build vips-src --prefix="$prefix" --libdir=lib --buildtype=release --wrap-mode=nodownload > evidence/meson-setup.txt 2>&1
+          "${offline[@]}" meson compile -C vips-build -j 2 > evidence/meson-compile.txt 2>&1
+          "${offline[@]}" meson install -C vips-build --no-rebuild > evidence/meson-install.txt 2>&1
+          test -e "$prefix/lib/libvips-cpp.so.42"
+          test -e "$prefix/lib/libvips.so.42"
+          sha256sum "$prefix/lib/libvips-cpp.so.42" "$prefix/lib/libvips.so.42" > evidence/rebuilt-library-sha256.txt
+          readelf -dW "$prefix/lib/libvips-cpp.so.42" > evidence/rebuilt-dynamic.txt
+      - name: Acquire actual Sharp native publisher packages and independently reinstall disposable probe
+        run: |
+          set -euo pipefail
+          mkdir probe "$RUNNER_TEMP/r78-npm-cache"
+          printf '%s\n' '{"name":"lysle-lgpl-runtime-probe","version":"1.0.0","private":true,"dependencies":{"sharp":"0.34.5"}}' > probe/package.json
+          (cd probe; SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install --cache "$RUNNER_TEMP/r78-npm-cache" --no-audit --no-fund)
+          cp probe/package-lock.json evidence/probe-package-lock.json
+          rm -rf probe/node_modules
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" SHARP_IGNORE_GLOBAL_LIBVIPS=1 LANG=C.UTF-8 bash -c 'cd "$1"; npm ci --offline --cache "$2" --no-audit --no-fund; npm ls --all --json' _ "$PWD/probe" "$RUNNER_TEMP/r78-npm-cache" > evidence/probe-native-npm.txt
+          cmp probe/package-lock.json evidence/probe-package-lock.json
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence");r=next(x for x in json.load(open("prior/publisher-elf-linkage.json")) if x["identity"]==["@img/sharp-libvips-linux-x64","1.2.4"])
+          root=pathlib.Path("probe/node_modules/@img/sharp-libvips-linux-x64");assert json.load(open(root/"package.json"))["version"]=="1.2.4"
+          assert len(r["elfs"])==1
+          e=r["elfs"][0];f=root/e["path"].removeprefix("package/")
+          assert f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest()==e["sha256"]
+          addon=pathlib.Path("probe/node_modules/@img/sharp-linux-x64");assert json.load(open(addon/"package.json"))["version"]=="0.34.5"
+          bins=list(addon.rglob("*.node"));assert len(bins)==1
+          (p/"original-native-proof.json").write_text(json.dumps({"library":str(f),"library_sha256":e["sha256"],"addon":str(bins[0]),"addon_sha256":hashlib.sha256(bins[0].read_bytes()).hexdigest()},indent=2))
+          PY
+      - name: Execute original and replacement library under unchanged Sharp addon offline
+        run: |
+          set -euo pipefail
+          cat > probe/verify.cjs <<'JS'
+          const sharp=require('sharp'),fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          (async()=>{
+            const img=await sharp({create:{width:2,height:2,channels:3,background:{r:10,g:20,b:30}}}).png().toBuffer();
+            const decoded=await sharp(img).raw().toBuffer({resolveWithObject:true});
+            assert.equal(decoded.info.width,2);assert.equal(decoded.info.height,2);
+            assert.deepEqual([...decoded.data],Array(4).fill([10,20,30]).flat());
+            const maps=[...new Set(fs.readFileSync('/proc/self/maps','utf8').split('\n').filter(l=>/libvips[^/]*\.so/.test(l)).map(l=>l.trim().split(/\s+/).at(-1)))];
+            assert(maps.length);
+            console.log(JSON.stringify({version:sharp.versions.vips,decoded_sha256:crypto.createHash('sha256').update(decoded.data).digest('hex'),mapped_libraries:maps}));
+          })().catch(e=>{console.error(e.name,e.message);process.exitCode=1});
+          JS
+          lib="$(jq -er .library evidence/original-native-proof.json)"
+          run_probe() {
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP" LANG=C.UTF-8 LD_LIBRARY_PATH="$1" node probe/verify.cjs
+          }
+          run_probe "" > evidence/original-runtime.json
+          mkdir original-native
+          mv "$lib" original-native/
+          ln -s "$PWD/vips-rebuilt/lib/libvips-cpp.so.42" "$lib"
+          run_probe "$PWD/vips-rebuilt/lib" > evidence/relinked-runtime.json
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence");a=json.load(open(p/"original-runtime.json"));b=json.load(open(p/"relinked-runtime.json"));proof=json.load(open(p/"original-native-proof.json"));src=json.load(open(p/"source-proof.json"))
+          assert a["version"]==b["version"]==src["version"] and a["decoded_sha256"]==b["decoded_sha256"]
+          assert any("sharp-libvips-linux-x64" in x for x in a["mapped_libraries"])
+          assert any("/vips-rebuilt/lib/" in x for x in b["mapped_libraries"])
+          assert not any("sharp-libvips-linux-x64" in x or "/original-native/" in x for x in b["mapped_libraries"])
+          assert hashlib.sha256(pathlib.Path(proof["addon"]).read_bytes()).hexdigest()==proof["addon_sha256"]
+          assert hashlib.sha256(pathlib.Path("original-native",pathlib.Path(proof["library"]).name).read_bytes()).hexdigest()==proof["library_sha256"]
+          summary={"glibc_sharp_native_runtime_replacement_passed":True,"unchanged_native_addon":True,"original_publisher_library_preserved":True,"decoded_pixels_equal":True,"replacement_maps_verified":True,"musl_relink_verified":False,"full_application_relink_verified":False,"exact_original_binary_reproduction_proven":False,"all_corresponding_sources_verified":False,"distribution_clearance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+      - if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r78-lgpl-glibc-runtime-relink-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
