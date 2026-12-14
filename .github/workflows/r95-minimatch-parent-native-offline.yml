@@ -1,0 +1,129 @@
+name: R95 upstream parent native compatibility and disconnected reinstall
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r95-minimatch-parent-native-offline.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r94-minimatch-parent-release-compatibility
+          run-id: 49407110597
+          github-token: ${{ github.token }}
+          path: parents
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r92-minimatch-native-candidate-review
+          run-id: 49398473212
+          github-token: ${{ github.token }}
+          path: candidates
+      - name: Acquire declared compatible exact packages and freeze complete standalone closures
+        run: |
+          set -euo pipefail
+          for p in parents candidates; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence "$RUNNER_TEMP/r95-roots" "$RUNNER_TEMP/r95-home"
+          export ROOTS="$RUNNER_TEMP/r95-roots"
+          python3 - <<'PY'
+          import json,os,pathlib
+          rows=json.load(open("parents/review.json"))
+          names={"@npmcli/map-workspaces":"6.0.1","@tufjs/models":"5.0.3","ignore-walk":"9.0.1"}
+          versions=["11.0.10","11.0.11","11.0.12","11.0.13"]
+          mm={x["version"]:x["integrity"] for x in json.load(open("candidates/publisher-archives.json")) if x["version"] in versions}
+          assert set(mm)==set(versions)
+          expected={}
+          for n,pv in names.items():
+              g=next(x for x in rows if x["parent"].endswith("node_modules/"+n))
+              c=next(x for x in g["candidate_releases"] if x["version"]==pv)
+              assert set(versions)<=set(c["supported"])
+              for v in versions:
+                  key=n.replace("@","").replace("/","-")+"_"+v
+                  d=pathlib.Path(os.environ["ROOTS"])/key;d.mkdir()
+                  (d/"package.json").write_text(json.dumps({"name":"r95-disposable-probe","version":"1.0.0","private":True,"dependencies":{n:pv,"minimatch":v}}))
+                  expected[key]={"name":n,"version":pv,"integrity":c["integrity"],"minimatch":v,"minimatch_integrity":mm[v]}
+          pathlib.Path("evidence/expected.json").write_text(json.dumps(expected,indent=2))
+          PY
+          for d in "$ROOTS"/*; do
+            (cd "$d"; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r95-home" npm_config_cache="$RUNNER_TEMP/r95-cache" npm install --ignore-scripts --no-audit --no-fund --package-lock-only; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r95-home" npm_config_cache="$RUNNER_TEMP/r95-cache" npm ci --ignore-scripts --no-audit --no-fund; npm ls --all --omit=dev --json > "$OLDPWD/evidence/online-$(basename "$d").json")
+            cp "$d/package-lock.json" "evidence/lock-$(basename "$d").json"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected=json.load(open(p/"expected.json"))
+          for k,r in expected.items():
+              pkgs=json.load(open(p/("lock-"+k+".json")))["packages"]
+              assert pkgs["node_modules/"+r["name"]]["integrity"]==r["integrity"]
+              assert pkgs["node_modules/minimatch"]["integrity"]==r["minimatch_integrity"]
+              assert all(x.get("integrity","").startswith("sha512-") for n,x in pkgs.items() if n)
+          PY
+      - name: Independently reinstall complete frozen closures without network or prior installed modules
+        run: |
+          set -euo pipefail
+          for d in "$RUNNER_TEMP"/r95-roots/*; do
+            rm -rf "$d/node_modules"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r95-home" npm_config_cache="$RUNNER_TEMP/r95-cache" bash -c 'set -e; cd "$1"; npm ci --offline --ignore-scripts --no-audit --no-fund; npm ls --all --omit=dev --json > "$2"' _ "$d" "$PWD/evidence/offline-$(basename "$d").json"
+            cmp "$d/package-lock.json" "evidence/lock-$(basename "$d").json"
+          done
+          python3 - <<'PY'
+          import pathlib,json
+          p=pathlib.Path("evidence")
+          for f in p.glob("online-*.json"):
+              assert json.load(open(f))==json.load(open(p/f.name.replace("online-","offline-")))
+          PY
+      - name: Exercise actual parent APIs and resolve exact minimatch from parent
+        run: |
+          set -euo pipefail
+          cat > evidence/probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          const root=process.argv[2],e=JSON.parse(fs.readFileSync(process.argv[3]))[path.basename(root)],r=createRequire(path.join(root,'package.json')),entry=r.resolve(e.name),pr=createRequire(entry);
+          function manifest(p,n){let d=path.dirname(p);while(d.startsWith(root+path.sep)){const f=path.join(d,'package.json');if(fs.existsSync(f)){const m=JSON.parse(fs.readFileSync(f));if(m.name===n&&m.version)return m}d=path.dirname(d)}throw Error(n)}
+          assert.equal(manifest(entry,e.name).version,e.version);assert.equal(manifest(pr.resolve('minimatch'),'minimatch').version,e.minimatch);
+          const fixture=path.join(root,'fixture');fs.mkdirSync(path.join(fixture,'packages','a'),{recursive:true});fs.writeFileSync(path.join(fixture,'packages','a','package.json'),'{"name":"fixture-a","version":"1.0.0"}');fs.writeFileSync(path.join(fixture,'keep.txt'),'test');fs.writeFileSync(path.join(fixture,'skip.tmp'),'test');fs.writeFileSync(path.join(fixture,'.ignore'),'*.tmp\n');
+          (async()=>{
+            const mod=r(e.name);let assertions=2;
+            if(e.name==='@npmcli/map-workspaces'){
+              const result=await mod({cwd:fixture,pkg:{workspaces:['packages/*']}});
+              assert.equal(result.size,1);assert.equal(result.get('fixture-a'),path.join(fixture,'packages','a'));assertions+=2;
+            }else if(e.name==='ignore-walk'){
+              const result=await mod({path:fixture,ignoreFiles:['.ignore']});
+              assert(result.includes('keep.txt'));assert(!result.includes('skip.tmp'));assertions+=2;
+            }else{
+              assert.equal(typeof mod.TargetFile,'function');
+              const t=new mod.TargetFile({length:4,hashes:{sha256:'a'.repeat(64)},path:'keep.txt'});
+              assert.equal(t.length,4);assert.equal(t.path,'keep.txt');assertions+=3;
+            }
+            console.log(JSON.stringify({parent:e.name,version:e.version,minimatch:e.minimatch,assertions,passed:true}));
+          })().catch(e=>{console.error(e.name,e.message);process.exitCode=1});
+          JS
+          failed=0
+          for d in "$RUNNER_TEMP"/r95-roots/*; do
+            if sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r95-home" node "$PWD/evidence/probe.cjs" "$d" "$PWD/evidence/expected.json" > "evidence/native-$(basename "$d").json"; then cat "evidence/native-$(basename "$d").json"; else failed=$((failed+1)); fi
+          done
+          test "$failed" = 0
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");rows=[json.load(open(f)) for f in p.glob("native-*.json")];assert len(rows)==12 and all(x["passed"] for x in rows)
+          out={"standalone_frozen_closures":12,"offline_reinstalls":12,"native_assertions":sum(x["assertions"] for x in rows),"original_root_constraints_verified":False,"formal_repair":False}
+          (p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          PY
+      - name: Retain limited compatibility evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r95-minimatch-parent-native-offline
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
