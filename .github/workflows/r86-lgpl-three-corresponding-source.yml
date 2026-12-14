@@ -1,0 +1,120 @@
+name: R86 acquire authenticated exact corresponding source archives for three relink dependencies
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r86-lgpl-three-corresponding-source.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r85-lgpl-closure-security-scope
+          run-id: 49359684624
+          github-token: ${{ github.token }}
+          path: closure
+      - name: Acquire source indices authenticated by Ubuntu archive keyring
+        run: |
+          set -euo pipefail
+          (cd closure; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r86-signed-source"
+          mkdir -p "$work/lists/partial"
+          test -f /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cat > "$work/ubuntu-source.list" <<'LIST'
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu/ noble main universe restricted multiverse
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu/ noble-updates main universe restricted multiverse
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu/ noble-security main universe restricted multiverse
+          LIST
+          options=(-o "Dir::Etc::sourcelist=$work/ubuntu-source.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists" -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${options[@]}" -o APT::Update::Error-Mode=any update
+          cp "$work/ubuntu-source.list" evidence/
+          sha256sum /usr/share/keyrings/ubuntu-archive-keyring.gpg > evidence/archive-keyring.sha256
+          find "$work/lists" -maxdepth 1 -name '*InRelease' -type f -print0 | sort -z | xargs -0 sha256sum > evidence/inrelease.sha256
+          test "$(wc -l < evidence/inrelease.sha256)" -ge 3
+          for f in "$work"/lists/*InRelease; do
+            gpgv --keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg "$f"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          a=json.load(open("closure/closure-security-scope.json"))
+          expected={("libexif","0.6.24-1ubuntu0.24.04.1"),("libwebp","1.3.2-0.4build3"),("orc","1:0.4.38-1ubuntu0.1")}
+          assert {tuple(r["source_identity"][1:]) for r in a}==expected
+          pathlib.Path("evidence/expected.tsv").write_text("".join(n+"\t"+v+"\n" for n,v in sorted(expected)))
+          PY
+          while IFS="$(printf '\t')" read -r name version; do
+            d="$PWD/evidence/$name"
+            mkdir -p "$d"
+            apt-cache "${options[@]}" showsrc --only-source "$name" > "$d/source-index-records.txt"
+            (cd "$d"; apt-get "${options[@]}" source --download-only --only-source "$name=$version")
+          done < evidence/expected.tsv
+      - name: Verify every exact archive byte against signed source index and extract original source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib,subprocess,tempfile
+          p=pathlib.Path("evidence")
+          def records(raw):
+              for block in raw.split("\n\n"):
+                  fields={};key=None
+                  for line in block.splitlines():
+                      if line.startswith((" ","\t")):
+                          assert key
+                          fields[key]+="\n"+line.strip()
+                      else:
+                          key,sep,val=line.partition(":")
+                          assert sep and key not in fields
+                          fields[key]=val.strip()
+                  if fields:yield fields
+          results=[]
+          for line in (p/"expected.tsv").read_text().splitlines():
+              name,version=line.split("\t");d=p/name
+              matching=[r for r in records((d/"source-index-records.txt").read_text()) if r.get("Package")==name and r.get("Version")==version]
+              assert matching,{"source":name,"version":version,"reason":"exact signed source index unavailable"}
+              def hashes(r):
+                  a={}
+                  for l in r["Checksums-Sha256"].splitlines():
+                      if not l.strip():continue
+                      sha,size,filename=l.split()
+                      assert re.fullmatch(r"[a-f0-9]{64}",sha) and size.isdigit() and re.fullmatch(r"[A-Za-z0-9._+~:-]+",filename) and filename not in a
+                      a[filename]=(sha,int(size))
+                  assert a
+                  return a
+              expected=hashes(matching[0])
+              assert all(hashes(r)==expected for r in matching)
+              assert set(expected)=={f.name for f in d.iterdir() if f.is_file() and f.name!="source-index-records.txt"}
+              for filename,(digest,size) in expected.items():
+                  data=(d/filename).read_bytes();assert len(data)==size and hashlib.sha256(data).hexdigest()==digest,filename
+              ds,=[d/f for f in expected if f.endswith(".dsc")]
+              with tempfile.TemporaryDirectory(prefix="r86-source-") as tmp:
+                  dst=pathlib.Path(tmp)/"source"
+                  subprocess.run(["dpkg-source","-x",str(ds.resolve()),str(dst)],check=True)
+                  copyright=dst/"debian/copyright"
+                  assert copyright.is_file() and copyright.resolve().is_relative_to(dst.resolve())
+                  (d/"debian-copyright.txt").write_bytes(copyright.read_bytes())
+                  count=sum(1 for f in dst.rglob("*") if f.is_file() and not f.is_symlink())
+                  assert count>0
+              row={"source":name,"version":version,"archive_files":len(expected),"archive_bytes":sum(size for _,size in expected.values()),"extracted_regular_files":count,"signed_index_hashes_verified":True,"debian_copyright_retained":True,"exact_binary_reproduction_proven":False,"distribution_clearance":False}
+              results.append(row)
+              print(json.dumps(row))
+          assert len(results)==3
+          (p/"summary.json").write_text(json.dumps({"exact_corresponding_source_packages":len(results),"archive_files":sum(x["archive_files"] for x in results),"sources":results,"full_53_obligation_clearance":False,"exact_original_elf_reproduction_proven":False},indent=2))
+          print((p/"summary.json").read_text())
+          PY
+      - name: Preserve exact original source archives and proof
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r86-lgpl-three-corresponding-source-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
