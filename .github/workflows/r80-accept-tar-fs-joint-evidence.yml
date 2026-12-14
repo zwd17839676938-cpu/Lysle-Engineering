@@ -1,0 +1,98 @@
+name: R80 independently reconcile formal tar-fs component repair from two completed joint runs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r80-accept-tar-fs-joint-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-tar-fs-strict-topology-evidence
+          run-id: 49188595548
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r79-tar-fs-three-core-joint-evidence
+          run-id: 49190280120
+          github-token: ${{ github.token }}
+          path: joint1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r79-tar-fs-three-core-joint-evidence
+          run-id: 49190539212
+          github-token: ${{ github.token }}
+          path: joint2
+      - name: Require actual successful joint runs, exact loaded graph, physical identities and both recovery gates
+        env:
+          GH_${{ github.token }}: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for p in prior candidate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,subprocess,hashlib
+          p=pathlib.Path("evidence");c=pathlib.Path("candidate")
+          def load(f):return json.load(open(f))
+          def graph(f):
+              rows={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,y in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);rows[k]=y.get("version");walk(y,k)
+              walk(load(f));return rows
+          def ids(f):
+              d=load(f);assert not d["gaps"]
+              return {("npm",r["name"],r["version"]) for r in d["rows"]}
+          def one(root,name):
+              x=list(pathlib.Path(root).rglob(name));assert len(x)==1,(root,name,len(x));return x[0]
+          scope=load(c/"combined-identity-input.json");before=load("prior/combined-identity-input.json")
+          assert scope.keys()==before.keys() and all({tuple(x) for x in scope[k]}=={tuple(x) for x in before[k]} for k in scope if k!="merged-intelligence")
+          a=ids(c/"physical-inventory.json");assert len(a)==908 and a=={tuple(x) for x in scope["merged-intelligence"]}
+          g=graph(c/"actual-npm.json");assert len(g)==2144
+          expected={tuple(x) for k in scope for x in scope[k]};assert len(expected)==2280
+          old={tuple(x) for x in load("prior/findings.json")};new={tuple(x) for x in load(c/"findings.json")}
+          assert len(old)==215 and len(new)==212 and len(old-new)==3 and not new-old
+          assert all(x[:3]==("npm","tar-fs","3.0.6") for x in old-new)
+          assert ("npm","tar-fs","3.1.1") in expected and ("npm","tar-fs","3.0.6") not in expected
+          assert all(x[:3] in expected for x in new)
+          assert load(c/"summary.json")["same_snapshot"]
+          repo="zwd17839676938-cpu/Lysle-Engineering";runs=[]
+          for root,rid,aid in [("joint1",49190280120,16708830234),("joint2",49190539212,16709435177)]:
+              r=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/{rid}"]))
+              assert r["status"]=="completed" and r["conclusion"]=="success"
+              j=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/{rid}/jobs?per_page=100"]))
+              assert j["total_count"]==1 and j["jobs"][0]["conclusion"]=="success"
+              steps={x["name"]:x["conclusion"] for x in j["jobs"][0]["steps"]}
+              for name in ("Reconcile actual loaded candidate graph, physical inventory and full security scope","Encrypt check and independently restore application storage","Recreate application from independently recovered storage","Compare native ranked memory retrieval after same unified storage recovery","Enforce both exact experience answers without skipping independent recovery evidence","Reverify original native and evolution assets after joint runtime"):
+                  assert steps.get(name)=="success",name
+              assert graph(one(root,"r31-anythingllm-installed-npm.json"))==g
+              assert ids(one(root,"actual-physical-inventory.json"))==a
+              assert one(root,"candidate-yarn.lock").read_bytes()==(c/"yarn.lock").read_bytes()
+              assert load(one(root,"r37-experience-before-pass.json")) is True and load(one(root,"r37-experience-restored-pass.json")) is True
+              runs.append({"run":rid,"artifact":aid,"job":j["jobs"][0]["id"],"all_original_job_steps_success":True,"graph_equal":True,"physical_scope_equal":True,"both_exact_answers":True})
+          summary={"accepted_npm_repairs":37,"cumulative_observed_match_removals":422,"npm_go_identities":len(expected),"remaining_matches":len(new),"remaining_affected_identities":len({x[:3] for x in new}),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"actual_joint_paths":len(g),"actual_joint_physical_identities":len(a),"two_joint_runs_verified":True,"component_repair_accepted":True,"production_clearance":False,"formal_v01_v08_clearance":False}
+          for n,v in [("summary.json",summary),("joint-provenance.json",runs),("combined-identity-input.json",scope),("findings.json",sorted(new)),("expected.json",sorted(expected))]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r80-accepted-tar-fs-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
