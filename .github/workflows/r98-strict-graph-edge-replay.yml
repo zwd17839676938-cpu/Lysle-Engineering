@@ -1,0 +1,46 @@
+name: R98 strict graph and physical edge replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-strict-graph-edge-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r95-body-path-placement-native-body-parser-1.20.9-evidence
+          run-id: 49409947336
+          github-token: ${{ github.token }}
+          path: topology
+      - name: Verify retained evidence and execute replay self-tests
+        run: |
+          set -euo pipefail
+          (cd topology; sha256sum --strict --check SHA256SUMS)
+          python3 scripts/r98-strict-graph-edge-replay.py --self-test
+      - name: Independently resolve original non-target logical differences
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME=/tmp python3 scripts/r98-strict-graph-edge-replay.py --topology topology --output evidence/strict-replay.json
+          jq -e '.raw_outside_target_differences == 8 and .physical_edges_before == 2088 and .physical_edges_after == 2088 and .unexpected_non_target_resolution_changes == 0 and (.original_strict_raw_gate_passed|not) and (.formal_repair|not) and (.production_clearance|not)' evidence/strict-replay.json
+      - name: Preserve limited replay evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-strict-graph-edge-replay
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
