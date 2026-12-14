@@ -1,0 +1,90 @@
+name: R96 exact npm bundled parent publisher integrity reconciliation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r96-npm-bundled-parent-integrity.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r93-minimatch-parent-source-api-review
+          run-id: 49400164243
+          github-token: ${{ github.token }}
+          path: parents
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: node-red
+      - name: Acquire exact npm parent bundle and reconcile missing lock integrity groups against publisher bytes
+        run: |
+          set -euo pipefail
+          for p in parents node-red; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,base64,tarfile,io
+          p=pathlib.Path("evidence");rows=json.load(open("parents/review.json"));assert len(rows)==17
+          missing=[r for r in rows if not r["lock_integrity_available"]];assert len(missing)==6 and all(r["component"]=="node-red" for r in missing)
+          locks=json.load(open("node-red/after-package-lock.json"))["packages"]
+          def get(url,cap):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org"
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(cap+1);assert len(raw)<=cap;return raw
+          def source(n,v,expected=None):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,8_000_000))
+              d=m["dist"];raw=get(d["tarball"],100_000_000);integrity="sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()
+              assert integrity==d["integrity"] and hashlib.sha1(raw).hexdigest()==d["shasum"]
+              if expected:assert integrity==expected
+              return raw,integrity
+          root=locks["node_modules/npm"];assert root["version"]=="11.21.2"
+          raw,integrity=source("npm",root["version"],root.get("integrity"))
+          out=[]
+          def tree(t,prefix):
+              result={}
+              for f in t.getmembers():
+                  if not f.isfile() or not f.name.startswith(prefix+"/"):continue
+                  k=f.name[len(prefix)+1:]
+                  if k.startswith("node_modules/") or "/node_modules/" in k:continue
+                  assert k not in result and f.size<20_000_000
+                  result[k]=hashlib.sha256(t.extractfile(f).read()).hexdigest()
+              return result
+          with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+              for r in missing:
+                  name=r["publisher"]["name"];v=r["parent_version"];path=r["parent"]
+                  assert path.startswith("node_modules/npm/node_modules/")
+                  bundle="package/"+path.removeprefix("node_modules/npm/")
+                  bm=json.load(t.extractfile(bundle+"/package.json"));assert (bm["name"],bm["version"])==(name,v)
+                  standalone,si=source(name,v,r["publisher"]["integrity"])
+                  with tarfile.open(fileobj=io.BytesIO(standalone)) as st:
+                      sm=json.load(st.extractfile("package/package.json"));assert (sm["name"],sm["version"])==(name,v)
+                      a=tree(t,bundle);b=tree(st,"package")
+                  assert a and b
+                  changed=sorted(k for k in a.keys()&b.keys() if a[k]!=b[k])
+                  missing_files=sorted(b.keys()-a.keys());extra=sorted(a.keys()-b.keys())
+                  sourcepaths={k for k in b if k.endswith((".js",".cjs",".mjs",".ts",".cts",".mts"))}
+                  equal_sources=all(k in a and a[k]==b[k] for k in sourcepaths)
+                  out.append({"parent":path,"name":name,"version":v,"bundle_files":len(a),"standalone_files":len(b),"changed":changed,"absent_from_bundle":missing_files,"extra_in_bundle":extra,"all_standalone_source_files_equal":equal_sources,"all_file_bytes_equal":a==b,"manifest_bytes_equal":a["package.json"]==b["package.json"],"standalone_publisher_integrity":si})
+          summary={"missing_individual_lock_integrity_groups":len(out),"verified_original_npm_bundle_integrity":bool(root.get("integrity")),"exact_bundled_manifest_identities":len(out),"all_file_bytes_equal_groups":sum(x["all_file_bytes_equal"] for x in out),"all_standalone_source_bytes_equal_groups":sum(x["all_standalone_source_files_equal"] for x in out),"formal_repair":False}
+          (p/"review.json").write_text(json.dumps(out,indent=2));(p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary));print(json.dumps([{k:r[k] for k in ("parent","version","bundle_files","standalone_files","all_file_bytes_equal","all_standalone_source_files_equal","manifest_bytes_equal")} for r in out]))
+          PY
+      - name: Preserve limited bundle source proof
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r96-npm-bundled-parent-integrity
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
