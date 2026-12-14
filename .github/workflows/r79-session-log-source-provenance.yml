@@ -1,0 +1,145 @@
+name: R79 verify R78 log finding provenance and complete current repository scan after session repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r79-session-log-source-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout without persisting credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Acquire only exact authorized historical run archives, never upload or print them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/r79-session-private"
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess,zipfile,stat
+          root=pathlib.Path(os.environ["RUNNER_TEMP"],"r79-session-private")
+          repo="zwd17839676938-cpu/Lysle-Engineering"
+          groups={"r78":[49187508167,49187559492,49187640120,49187811948,49187866864,49187975604,49188001461,49188170837,49188238969,49188418227,49188434824,49188473389,49188595548]}
+          # A workflow-definition failure has no executed job logs; verify that separately.
+          empty=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/49150427062/jobs"]))
+          assert empty["total_count"]==0 and not empty["jobs"]
+          empty77=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/49185337558/jobs"]))
+          assert empty77["total_count"]==0 and not empty77["jobs"]
+          metadata={}
+          for group,ids in groups.items():
+              (root/group).mkdir(mode=0o700)
+              for rid in ids:
+                  metadata[str(rid)]=group
+          for rid,group in ((int(r),g) for r,g in metadata.items()):
+              meta=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/"+str(rid)]))
+              assert meta["id"]==rid and meta["status"]=="completed" and meta["path"].startswith(".github/workflows/"+group+"-")
+              assert len(meta["head_sha"])==40
+              folder=root/group/str(rid);folder.mkdir(mode=0o700)
+              metadata[str(rid)]={"group":group,"head":meta["head_sha"],"path":meta["path"]}
+              archive=root/"transport.zip"
+              with archive.open("wb") as out:
+                  subprocess.run(["gh","api","repos/"+repo+"/actions/runs/"+str(rid)+"/logs"],stdout=out,check=True)
+              assert 0<archive.stat().st_size<=128_000_000
+              with zipfile.ZipFile(archive) as z:
+                  entries=[x for x in z.infolist() if not x.is_dir()]
+                  assert entries and sum(x.file_size for x in entries)<=256_000_000
+                  for i,x in enumerate(entries):
+                      assert not stat.S_ISLNK(x.external_attr>>16)
+                      (folder/(str(i)+".txt")).write_bytes(z.read(x))
+              archive.unlink()
+          (root/"run-metadata.json").write_text(json.dumps(metadata))
+          print(json.dumps({"completed_run_log_archives_acquired":len(metadata)}))
+          PY
+      - name: Scan only redacted outputs offline, without credentials or network
+        run: |
+          set -euo pipefail
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          root="$RUNNER_TEMP/r79-session-private"
+          out="$(mktemp -d "$RUNNER_TEMP/r79-session-redacted.XXXXXX")"
+          trap 'rm -rf "$out" "$root"' EXIT
+          export EVIDENCE="$RUNNER_TEMP/r79-session-log-results" REPORT_DIR="$out"
+          mkdir "$EVIDENCE"
+          run_scan() {
+            local label="$1"; shift
+            docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo:ro" -v "$root:/logs:ro" -v "$out:/out" -w /repo "$image" "$@" --redact=100 --report-format=json --report-path="/out/$label.json" --exit-code=0 > "$out/$label.log" 2>&1
+          }
+          run_scan current dir /repo
+          run_scan history git --log-opts="--all" /repo
+          run_scan r78logs dir /logs/r78
+          run_scan r79new git --log-opts="cc62510c0c73e0a875abac8412f43d354697c2cc..HEAD" /repo
+          python3 - <<'PY'
+          import json,os,pathlib,re,collections,subprocess,functools
+          p=pathlib.Path(os.environ["EVIDENCE"]);root=pathlib.Path(os.environ["REPORT_DIR"])
+          private=pathlib.Path(os.environ["RUNNER_TEMP"],"r79-session-private")
+          metadata=json.load(open(private/"run-metadata.json"))
+          @functools.lru_cache(maxsize=None)
+          def source_lines(rid):
+              m=metadata[rid]
+              raw=subprocess.check_output(["git","show",m["head"]+":"+m["path"]],stderr=subprocess.DEVNULL)
+              return {line.strip() for line in raw.decode("utf-8").splitlines() if line.strip()}
+          def normalized_source_echo(line):
+              noansi=re.sub(r"\x1b\[[0-9;]*m","",line)
+              return re.sub(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s+","",noansi).strip()
+          def classify_log(r):
+              f=pathlib.PurePosixPath(r.get("File",""))
+              if ".." in f.parts:return "unresolved_path"
+              rid=next((x for x in f.parts if x in metadata),None)
+              if rid is None or metadata[rid]["group"]!="r78" or not re.fullmatch(r"\d+\.txt",f.name):return "unresolved_path"
+              if rid not in {"49187559492","49188418227"}:return "other_run_unresolved"
+              n=r.get("StartLine");end=r.get("EndLine")
+              if not isinstance(n,int) or end!=n or n<1:return "unsupported_coordinates"
+              try:line=(private/"r78"/rid/f.name).read_text(errors="replace").splitlines()[n-1]
+              except (OSError,IndexError):return "unresolved_line"
+              plain=normalized_source_echo(line)
+              lines=source_lines(rid)
+              if plain not in lines:return "runtime_or_unmatched_source_unresolved"
+              # Prove a matching historical loopback chat-history source line
+              # contains a static test session identity also used by the exact
+              # original synthetic chat creation command. Never export values.
+              q=re.search(r"127\.0\.0\.1:3001/api/v1/workspace/r9-test/chats\?apiSessionId=([a-z0-9-]+)",plain)
+              if not q:return "other_exact_source_echo_unresolved"
+              session=q.group(1)
+              if not (len(session)<=64 and session.endswith("-disposable")):return "session_shape_unresolved"
+              creation=[x for x in lines if "workspace/r9-test/chat " in x and '"sessionId":"'+session+'"' in x and "Say hello." in x and "127.0.0.1:3001" in x]
+              if len(creation)!=1:return "session_creation_not_proven"
+              if r.get("RuleID")!="generic-api-key":return "unexpected_rule"
+              start=r.get("StartColumn");endcol=r.get("EndColumn")
+              if not isinstance(start,int) or not isinstance(endcol,int):return "unsupported_match_columns"
+              # A match must overlap the session identifier itself, not just
+              # another token on the same line. Accept only the scanner's
+              # documented inclusive range or its one-position boundary.
+              loc=line.find(session)
+              if loc<0 or line.find(session,loc+len(session))!=-1:return "ambiguous_session_span"
+              if not any(start-off<=loc+len(session)-1 and endcol-off>=loc for off in (0,1)):return "session_span_not_matched"
+              return "exact_disposable_session_source_echo"
+          logs=json.load(open(root/"r78logs.json")) or []
+          kinds=collections.Counter(classify_log(r) for r in logs)
+          counts={n:len(json.load(open(root/(n+".json"))) or []) for n in ("current","history","r79new")}
+          summary={"r78_archives_scanned":len(metadata),"raw_r78_log_matches":len(logs),"exact_disposable_session_source_echoes":kinds["exact_disposable_session_source_echo"],"r78_unresolved_log_matches":len(logs)-kinds["exact_disposable_session_source_echo"],"log_source_categories":dict(kinds),"full_current_matches":counts["current"],"full_history_matches":counts["history"],"r79_historical_range_matches":counts["r79new"],"raw_counts_unchanged":True,"production_credential_clearance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+          (cd "$EVIDENCE"; sha256sum *.json > SHA256SUMS)
+      - name: Remove private acquisition data even if scanner failed
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/r79-session-private"
+      - name: Upload only aggregate counts, never raw logs, source spans or findings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r79-session-log-source-evidence
+          path: ${{ runner.temp }}/r79-session-log-results/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Keep original fail-closed security requirements
+        run: |
+          jq -e '.full_current_matches==0 and .full_history_matches==0 and .raw_r78_log_matches==0 and .r79_historical_range_matches==0' "$RUNNER_TEMP/r79-session-log-results/summary.json"
