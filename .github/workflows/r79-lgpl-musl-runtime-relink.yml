@@ -1,0 +1,151 @@
+name: R79 rebuild verified libvips on musl and execute unchanged native Sharp addon
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r79-lgpl-musl-runtime-relink.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  relink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r77-lgpl-component-source-linkage-evidence
+          run-id: 49185691336
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r77-protobuf-native-topology-evidence
+          run-id: 49185512323
+          github-token: ${{ github.token }}
+          path: native
+      - name: Recover exact version-matched public source and independently verify all recorded Git objects
+        run: |
+          set -euo pipefail
+          for p in prior native; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,subprocess,hashlib,re
+          p=pathlib.Path("evidence");rows=json.load(open("prior/libvips-source-versions.json"));assert len(rows)==1
+          r=rows[0];rev=r["commit"];assert re.fullmatch(r"[a-f0-9]{40}",rev)
+          subprocess.run(["git","init","-q","vips-src"],check=True)
+          subprocess.run(["git","-C","vips-src","remote","add","origin","https://github.com/libvips/libvips.git"],check=True)
+          subprocess.run(["git","-C","vips-src","-c","protocol.file.allow=never","fetch","--depth=1","origin",rev],check=True)
+          def obj(kind,oid):return subprocess.check_output(["git","-C","vips-src","cat-file",kind,oid])
+          raw=obj("commit",rev);assert hashlib.sha1(b"commit "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==rev
+          subprocess.run(["git","-C","vips-src","checkout","--detach",rev],check=True)
+          for f in r["files"]:
+              raw=obj("blob",f["git_blob"])
+              assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==f["git_blob"]
+              assert len(raw)==f["bytes"] and hashlib.sha256(raw).hexdigest()==f["sha256"]
+              assert pathlib.Path("vips-src",f["path"]).read_bytes()==raw
+          assert len(r["files"])==843
+          ids={(x["name"],x["version"]) for x in json.load(open("native/physical-inventory.json"))["rows"]}
+          assert ("sharp","0.34.5") in ids
+          (p/"source-proof.json").write_text(json.dumps({"version":r["declared_version"],"commit":rev,"verified_files":len(r["files"]),"exact_publisher_build_source_equivalence_proven":False},indent=2))
+          print(json.dumps({"source_version":r["declared_version"],"source_files":len(r["files"])}))
+          PY
+      - name: Acquire public musl toolchain and exact publisher packages, record immutable image identity
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 node:24-alpine3.22
+          image="$(docker image inspect node:24-alpine3.22 --format '{{index .RepoDigests 0}}')"
+          test -n "$image"
+          printf '%s\n' "$image" > evidence/musl-base-image.txt
+          mkdir -p r79-build/probe
+          printf '%s\n' '{"name":"lysle-lgpl-runtime-probe","version":"1.0.0","private":true,"dependencies":{"sharp":"0.34.5"}}' > r79-build/probe/package.json
+          cat > r79-build/Dockerfile <<'DOCKER'
+          ARG BASE
+          FROM ${BASE}
+          RUN apk add --no-cache build-base meson ninja pkgconf glib-dev expat-dev libjpeg-turbo-dev libpng-dev tiff-dev libwebp-dev libheif-dev libexif-dev lcms2-dev orc-dev python3
+          WORKDIR /probe
+          COPY probe/package.json .
+          RUN SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install --cache /npm-cache --no-audit --no-fund && rm -rf node_modules
+          DOCKER
+          docker build --pull=false --build-arg BASE="$image" -t lysle-r79/musl-tools r79-build
+          docker image inspect lysle-r79/musl-tools --format '{{.Id}}' > evidence/musl-toolchain-image.txt
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges lysle-r79/musl-tools apk info -v > evidence/musl-toolchain-packages.txt
+          mkdir -p probe vips-rebuilt
+          docker run --rm --pull=never --network none --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entrypoint sh lysle-r79/musl-tools -ec '
+            cp /probe/package.json /probe/package-lock.json /work/probe/
+            cp -R /npm-cache /work/npm-cache
+            cd /work/probe
+            SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci --offline --cache /work/npm-cache --no-audit --no-fund
+            npm ls --all --json > /work/evidence/probe-native-npm.txt
+            cp package-lock.json /work/evidence/probe-package-lock.json
+            meson --version > /work/evidence/meson-version.txt
+            cd /work
+            meson setup vips-build vips-src --prefix=/work/vips-rebuilt --libdir=lib --buildtype=release --wrap-mode=nodownload > evidence/meson-setup.txt 2>&1
+            meson compile -C vips-build -j 2 > evidence/meson-compile.txt 2>&1
+            meson install -C vips-build --no-rebuild > evidence/meson-install.txt 2>&1
+          '
+          test -e vips-rebuilt/lib/libvips-cpp.so.42
+          test -e vips-rebuilt/lib/libvips.so.42
+          sha256sum vips-rebuilt/lib/libvips-cpp.so.42 vips-rebuilt/lib/libvips.so.42 > evidence/rebuilt-library-sha256.txt
+          readelf -dW vips-rebuilt/lib/libvips-cpp.so.42 > evidence/rebuilt-dynamic.txt
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence");r=next(x for x in json.load(open("prior/publisher-elf-linkage.json")) if x["identity"]==["@img/sharp-libvips-linuxmusl-x64","1.2.4"])
+          root=pathlib.Path("probe/node_modules/@img/sharp-libvips-linuxmusl-x64");assert json.load(open(root/"package.json"))["version"]=="1.2.4"
+          assert len(r["elfs"])==1
+          e=r["elfs"][0];f=root/e["path"].removeprefix("package/")
+          assert f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest()==e["sha256"]
+          addon=pathlib.Path("probe/node_modules/@img/sharp-linuxmusl-x64");assert json.load(open(addon/"package.json"))["version"]=="0.34.5"
+          bins=list(addon.rglob("*.node"));assert len(bins)==1
+          (p/"original-native-proof.json").write_text(json.dumps({"library":str(f),"library_sha256":e["sha256"],"addon":str(bins[0]),"addon_sha256":hashlib.sha256(bins[0].read_bytes()).hexdigest()},indent=2))
+          PY
+      - name: Execute original and replacement library under unchanged Sharp addon offline
+        run: |
+          set -euo pipefail
+          cat > probe/verify.cjs <<'JS'
+          const sharp=require('sharp'),fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          (async()=>{
+            const img=await sharp({create:{width:2,height:2,channels:3,background:{r:10,g:20,b:30}}}).png().toBuffer();
+            const decoded=await sharp(img).raw().toBuffer({resolveWithObject:true});
+            assert.equal(decoded.info.width,2);assert.equal(decoded.info.height,2);
+            assert.deepEqual([...decoded.data],Array(4).fill([10,20,30]).flat());
+            const maps=[...new Set(fs.readFileSync('/proc/self/maps','utf8').split('\n').filter(l=>/libvips[^/]*\.so/.test(l)).map(l=>l.trim().split(/\s+/).at(-1)))];
+            assert(maps.length);
+            console.log(JSON.stringify({version:sharp.versions.vips,decoded_sha256:crypto.createHash('sha256').update(decoded.data).digest('hex'),mapped_libraries:maps}));
+          })().catch(e=>{console.error(e.name,e.message);process.exitCode=1});
+          JS
+          lib="$(jq -er .library evidence/original-native-proof.json)"
+          run_probe() {
+            docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -v "$PWD:/work:ro" -w /work -e LD_LIBRARY_PATH="$1" lysle-r79/musl-tools node probe/verify.cjs
+          }
+          run_probe "" > evidence/original-runtime.json
+          mkdir original-native
+          mv "$lib" original-native/
+          ln -s "/work/vips-rebuilt/lib/libvips-cpp.so.42" "$lib"
+          run_probe "/work/vips-rebuilt/lib" > evidence/relinked-runtime.json
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence");a=json.load(open(p/"original-runtime.json"));b=json.load(open(p/"relinked-runtime.json"));proof=json.load(open(p/"original-native-proof.json"));src=json.load(open(p/"source-proof.json"))
+          assert a["version"]==b["version"]==src["version"] and a["decoded_sha256"]==b["decoded_sha256"]
+          assert any("sharp-libvips-linuxmusl-x64" in x for x in a["mapped_libraries"])
+          assert any("/vips-rebuilt/lib/" in x for x in b["mapped_libraries"])
+          assert not any("sharp-libvips-linuxmusl-x64" in x or "/original-native/" in x for x in b["mapped_libraries"])
+          assert hashlib.sha256(pathlib.Path(proof["addon"]).read_bytes()).hexdigest()==proof["addon_sha256"]
+          assert hashlib.sha256(pathlib.Path("original-native",pathlib.Path(proof["library"]).name).read_bytes()).hexdigest()==proof["library_sha256"]
+          summary={"musl_sharp_native_runtime_replacement_passed":True,"unchanged_native_addon":True,"original_publisher_library_preserved":True,"decoded_pixels_equal":True,"replacement_maps_verified":True,"musl_relink_verified":True,"full_application_relink_verified":False,"exact_original_binary_reproduction_proven":False,"all_corresponding_sources_verified":False,"distribution_clearance":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          PY
+      - if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r79-lgpl-musl-runtime-relink-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
