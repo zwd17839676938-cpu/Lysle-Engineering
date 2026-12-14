@@ -1,0 +1,95 @@
+name: R80 reconcile current authorized exact original archive candidates against R78
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r80-historical-asset-delta-reconcile.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Receive exact historical finalized archive digest evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r57-historical-artifact-provenance-evidence
+          run-id: 49017870891
+          github-token: ${{ github.token }}
+          path: history
+      - name: Receive exact R76 archive reconciliation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-historical-asset-delta-reconciliation-evidence
+          run-id: 49188473389
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Compare authorized live metadata without downloading or publishing uncleared release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd history; sha256sum --strict --check SHA256SUMS)
+          (cd previous; sha256sum --strict --check SHA256SUMS)
+          mkdir evidence
+          gh api --paginate --slurp 'repos/zwd17839676938-cpu/Lysle-Engineering/actions/artifacts?per_page=100' > "$RUNNER_TEMP/actions.json"
+          # Read metadata only. Do not retry denied endpoints or change permissions.
+          set +e
+          gh api --paginate --slurp 'repos/zwd17839676938-cpu/Lysle-Engineering/releases?per_page=100' > "$RUNNER_TEMP/releases.json" 2> "$RUNNER_TEMP/release-error.txt"
+          rc=$?
+          set -e
+          export RELEASE_METADATA_STATUS="$rc"
+          python3 - <<'PY'
+          import json,pathlib,os,hashlib,subprocess,tempfile
+          def load(p):return json.load(open(p))
+          absent=load("history/absent-original-artifacts.json");historic=load("history/historical-finalized-uploads.json")
+          assert len(absent)==43 and len(historic)==266
+          root=pathlib.Path(os.environ["RUNNER_TEMP"]);pages=load(root/"actions.json")
+          current=[a for page in pages for a in page["artifacts"]];assert len({a["id"] for a in current})==len(current)
+          rc=int(os.environ["RELEASE_METADATA_STATUS"])
+          releases=[r for page in load(root/"releases.json") for r in page] if rc==0 else []
+          assets=[a for r in releases for a in r["assets"]]
+          def digest(a):return (a.get("digest") or "").removeprefix("sha256:")
+          result=[]
+          for x in absent:
+              acts=[a["id"] for a in current if not a["expired"] and digest(a)==x["sha256"]]
+              rel=[a["id"] for a in assets if digest(a)==x["sha256"]]
+              result.append({"original_missing_id":x["id"],"expected_sha256":x["sha256"],"matching_live_artifact_ids":acts,"matching_release_metadata_ids":rel,"actual_original_zip_recovered_by_this_job":False})
+          # Only fetch a live Actions archive when its advertised digest equals an exact historical missing ZIP.
+          # Never request denied draft binary endpoints or publish uncleared bytes.
+          for row in result:
+              checks=[]
+              for aid in row["matching_live_artifact_ids"]:
+                  with tempfile.TemporaryFile() as tmp:
+                      proc=subprocess.run(["gh","api","repos/zwd17839676938-cpu/Lysle-Engineering/actions/artifacts/"+str(aid)+"/zip"],stdout=tmp,stderr=subprocess.DEVNULL)
+                      if proc.returncode:
+                          checks.append({"id":aid,"authorized_download":False,"exact_bytes":False});continue
+                      tmp.seek(0);h=hashlib.sha256();size=0
+                      while True:
+                          chunk=tmp.read(1024*1024)
+                          if not chunk:break
+                          h.update(chunk);size+=len(chunk)
+                      checks.append({"id":aid,"authorized_download":True,"bytes":size,"exact_bytes":h.hexdigest()==row["expected_sha256"]})
+              row["private_byte_verification"]=checks
+          summary={"historical_missing_ids":len(absent),"historical_finalized_records":len(historic),"live_actions_artifacts":len(current),"live_nonexpired_artifacts":sum(not a["expired"] for a in current),"authorized_release_metadata_read":rc==0,"visible_draft_releases":sum(bool(r["draft"]) for r in releases),"visible_release_assets":len(assets),"missing_ids_with_exact_live_digest":sum(bool(x["matching_live_artifact_ids"] or x["matching_release_metadata_ids"]) for x in result),"original_zip_recoveries_applied":0,"draft_release_binary_access_proven":False,"public_distribution_clearance":False}
+          summary["original_zip_exact_bytes_reverified"]=sum(any(c["exact_bytes"] for c in r["private_byte_verification"]) for r in result)
+          summary["persistent_original_zip_recovery_proven"]=False
+          prior=load("previous/summary.json");assert prior["historical_missing_ids"]==43
+          summary["previous_live_nonexpired_artifacts"]=prior["live_nonexpired_artifacts"]
+          summary["live_nonexpired_artifact_count_delta"]=summary["live_nonexpired_artifacts"]-prior["live_nonexpired_artifacts"]
+          prior_rows=load("previous/exact-digest-comparison.json")
+          assert {(r["original_missing_id"],r["expected_sha256"]) for r in prior_rows}=={(r["original_missing_id"],r["expected_sha256"]) for r in result}
+          summary["exact_original_missing_digest_set_unchanged"]=True
+          for n,v in [("exact-digest-comparison.json",result),("summary.json",summary)]:pathlib.Path("evidence",n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - name: Preserve safe exact archive reconciliation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r80-historical-asset-delta-reconciliation-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
