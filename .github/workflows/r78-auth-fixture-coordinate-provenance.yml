@@ -1,0 +1,262 @@
+name: R78 resolve unsupported auth coordinate provenance without treating source shape as credential clearance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r78-auth-fixture-coordinate-provenance.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout history without persisting credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Perform pinned offline defensive scans, never export finding values or locations
+        run: |
+          set -euo pipefail
+          base=e1a434426a58ad6d8f357da87b515ff9737d93cc
+          git merge-base --is-ancestor "$base" HEAD
+          image='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          out="$(mktemp -d "$RUNNER_TEMP/r78-source-redacted.XXXXXX")"
+          trap 'rm -rf "$out"' EXIT
+          # Only known public test fixture from the exact upstream blob, not a live secret.
+          curl -fsSL --retry 2 --max-time 60 'https://raw.githubusercontent.com/open-policy-agent/opa-envoy-plugin/8bda54761dbbdca06488ebefc49be98f95e5e4e7/README.md' -o "$out/public-readme"
+          test "$(git hash-object "$out/public-readme")" = e5a46358531331d12a5612bef7226b0ba3e67e35
+          export EVIDENCE="$RUNNER_TEMP/r78-auth-provenance-results"
+          mkdir "$EVIDENCE"
+          run_scan() {
+            local label="$1"; shift
+            set +e
+            docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo:ro" -v "$out:/out" -w /repo "$image" "$@" --redact=100 --report-format=json --report-path="/out/$label.json" --exit-code=0 . > "$out/$label.log" 2>&1
+            local rc=$?
+            set -e
+            printf '%s\n' "$rc" > "$out/$label.exit"
+          }
+          run_scan history git --log-opts="--all"
+          run_scan current dir
+          run_scan new git --log-opts="$base..HEAD"
+          export REPORT_DIR="$out"
+          python3 - <<'PY'
+          import json,os,pathlib,re
+          root=pathlib.Path(os.environ["REPORT_DIR"])
+          result={}
+          for k in ("history","current","new"):
+              rc=int((root/(k+".exit")).read_text())
+              log=(root/(k+".log")).read_text(errors="replace").lower()
+              categories=[name for name,pattern in (("git_ownership",r"dubious ownership|safe.directory"),("git_log",r"git log|not a git repository"),("permission",r"permission denied|read-only file system"),("argument",r"unknown flag|unknown command|invalid argument"),("container",r"oci runtime|docker: error"),("scanner",r"fatal|error")) if re.search(pattern,log)]
+              result[k]={"exit":rc,"report_present":(root/(k+".json")).is_file(),"diagnostic_categories":categories}
+          pathlib.Path(os.environ["EVIDENCE"],"scan-status.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result))
+          assert all(x["exit"]==0 and x["report_present"] for x in result.values()),"scanner execution failed; raw diagnostics remain private"
+          PY
+          export REPORT_DIR="$out"
+          python3 - <<'PY'
+          import json,os,pathlib,re,collections,subprocess
+          p=pathlib.Path(os.environ["EVIDENCE"]);root=pathlib.Path(os.environ["REPORT_DIR"])
+          def region(path):
+              q=pathlib.PurePosixPath(path or "")
+              if q.parts[:2]==(".github","workflows"):return "ci_workflows"
+              if q.parts[:1]==("docs",):return "documentation"
+              if q.parts[:1]==("manifests",):return "manifests"
+              return "other_or_unresolved"
+          def source_line(r,scope):
+              value=r.get("File","")
+              if not isinstance(value,str):return None,None,"invalid_path_type"
+              shape="relative"
+              if value.startswith("/repo/"):value=value[6:];shape="absolute_mount"
+              elif value.startswith("./"):value=value[2:];shape="dot_relative"
+              elif value.startswith("repo/"):value=value[5:];shape="relative_mount"
+              q=pathlib.PurePosixPath(value)
+              if q.is_absolute() or ".." in q.parts or not q.parts:return None,None,"unsafe_path"
+              n=r.get("StartLine");end=r.get("EndLine");a=r.get("StartColumn");b=r.get("EndColumn")
+              if not all(isinstance(x,int) for x in (n,end,a,b)) or n!=end or not 1<=n or not 1<=a<=b:return str(q),None,"unsupported_coordinates"
+              try:
+                  if scope=="current":
+                      local=pathlib.Path(q)
+                      if not local.is_file() or local.is_symlink() or not local.resolve().is_relative_to(pathlib.Path.cwd()):return str(q),None,"current_source_not_resolved"
+                      raw=local.read_bytes()
+                  else:
+                      commit=r.get("Commit","")
+                      if not re.fullmatch(r"[a-f0-9]{40}",commit):return str(q),None,"unsupported_commit"
+                      raw=subprocess.check_output(["git","show",commit+":"+str(q)],stderr=subprocess.DEVNULL)
+                  line=raw.decode("utf-8").splitlines()[n-1]
+              except (OSError,ValueError,IndexError,subprocess.CalledProcessError):return str(q),None,"source_not_resolved"
+              # Scanner coordinates can differ from character offsets for UTF8. Retain
+              # both bounded interpretations as diagnostics; never disclose the spans.
+              spans=[]
+              if b<=len(line):spans.append(("character",line[a-1:b]))
+              encoded=line.encode("utf-8")
+              if b<=len(encoded):
+                  try:spans.append(("byte",encoded[a-1:b].decode("utf-8")))
+                  except UnicodeDecodeError:pass
+              if not spans:return str(q),None,"span_out_of_range"
+              return str(q),(raw,line,spans),shape
+          public_fixture=re.fullmatch(r'    export ALICE_TOKEN="([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)"',(root/"public-readme").read_text().splitlines()[87])
+          assert public_fixture
+          public_value=public_fixture[1]
+          def exact_public_line(r,scope):
+              if r.get("RuleID")!="jwt":return False
+              value=r.get("File","");n=r.get("StartLine");end=r.get("EndLine")
+              if not isinstance(value,str) or not isinstance(n,int) or n!=end or n<1:return False
+              for prefix in ("/repo/","./","repo/"):
+                  if value.startswith(prefix):value=value[len(prefix):];break
+              q=pathlib.PurePosixPath(value)
+              if q.is_absolute() or ".." in q.parts or q.parts[:2]!=(".github","workflows"):return False
+              try:
+                  if scope=="current":
+                      local=pathlib.Path(q)
+                      if not local.is_file() or local.is_symlink() or not local.resolve().is_relative_to(pathlib.Path.cwd()):return False
+                      raw=local.read_bytes()
+                  else:
+                      commit=r.get("Commit","")
+                      if not re.fullmatch(r"[a-f0-9]{40}",commit):return False
+                      raw=subprocess.check_output(["git","show",commit+":"+str(q)],stderr=subprocess.DEVNULL)
+                  line=raw.decode("utf-8").splitlines()[n-1]
+              except (OSError,ValueError,IndexError,subprocess.CalledProcessError):return False
+              # Exact full source line and sole JWT-shaped value must match the pinned public blob.
+              m=re.fullmatch(r"\s+ALICE_TOKEN:\s+['\"]([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)['\"]\s*",line)
+              return bool(m and m[1]==public_value)
+          # Derive the exact old disposable Gitea fixture from the fixed, verified
+          # joint workflow, rather than introducing a literal copy into this file.
+          prior=subprocess.check_output(["git","show","7d759315dfd1f0224f35e03a0428775a71946d7a:.github/workflows/r71-zod-four-three-offline-joint.yml"],stderr=subprocess.DEVNULL).decode("utf-8")
+          fixture=re.search(r"--username r13fixture --email fixture@example\.invalid --password '([^'\n]+)' --must-change-password=false",prior)
+          assert fixture
+          fixture=fixture[1]
+          expected_use="-u 'r13fixture:"+fixture+"'"
+          def source_record(r,scope):
+              value=r.get("File","");n=r.get("StartLine");end=r.get("EndLine")
+              if not isinstance(value,str) or not isinstance(n,int) or not isinstance(end,int) or n<1 or end<n or end-n>4:return None
+              for prefix in ("/repo/","./","repo/"):
+                  if value.startswith(prefix):value=value[len(prefix):];break
+              q=pathlib.PurePosixPath(value)
+              if q.is_absolute() or ".." in q.parts or q.parts[:2]!=(".github","workflows"):return None
+              try:
+                  if scope=="current":
+                      local=pathlib.Path(q)
+                      if not local.is_file() or local.is_symlink() or not local.resolve().is_relative_to(pathlib.Path.cwd()):return None
+                      raw=local.read_bytes()
+                  else:
+                      commit=r.get("Commit","")
+                      if not re.fullmatch(r"[a-f0-9]{40}",commit):return None
+                      raw=subprocess.check_output(["git","show",commit+":"+str(q)],stderr=subprocess.DEVNULL)
+                  source=raw.decode("utf-8");lines=source.splitlines()
+                  if end>len(lines):return None
+                  return source,"\n".join(lines[n-1:end])
+              except (OSError,ValueError,IndexError,subprocess.CalledProcessError):return None
+          def exact_disposable_lifecycle(r,scope):
+              if r.get("RuleID")!="curl-auth-user":return False
+              record=source_record(r,scope)
+              if not record:return False
+              source,line=record
+              # Same exact disposable account creation and specific loopback
+              # token revocation call, with all original status assertions.
+              create="--username r13fixture --email fixture@example.invalid --password '"+fixture+"' --must-change-password=false"
+              if source.count(create)!=1 or expected_use not in line or "curl " not in line or "-X DELETE" not in line or " = 204" not in line:return False
+              first="http://127.0.0.1:3002/api/v1/users/r13fixture/tokens/r13-read"
+              second="$base/users/r13fixture/tokens/r19-task-read"
+              return first in line or (second in line and "base=http://127.0.0.1:3002/api/v1" in source)
+          def classify(r,scope):
+              if exact_disposable_lifecycle(r,scope):return "ci_workflows","exact_disposable_lifecycle","exact_disposable_revocation_fixture"
+              if exact_public_line(r,scope):return "ci_workflows","exact_public_blob_line","exact_upstream_public_fixture_line"
+              path,src,status=source_line(r,scope)
+              if src is None:return region(path),status,"unresolved"
+              raw,line,spans=src
+              # Exact known non-secret test fixture; constructed in pieces to avoid
+              # introducing another copy of a scanner-triggering literal.
+              fixture="-".join(("synthetic","test","only","not","a","real","credential"))
+              known=re.fullmatch(r"\s+(?:RESTIC_PASSWORD|LYSLE_TEST_LLM_KEY):\s+"+re.escape(fixture)+r"\s*",line)
+              if known and region(path)=="ci_workflows":
+                  # Do not infer use safety from a filename or exact literal alone.
+                  if any(fixture in span or (span.strip() and span.strip() in fixture) for _,span in spans):
+                      return region(path),status,"known_synthetic_declaration_shape"
+              var=r"(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\{\{\s*(?:secrets|github)\.[A-Za-z_][A-Za-z0-9_]*\s*\}\})"
+              if all(re.fullmatch(var,span.strip()) for _,span in spans):
+                  return region(path),status,"exact_variable_reference_shape"
+              if any(re.fullmatch(var,span.strip()) for _,span in spans):
+                  return region(path),status,"coordinate_interpretation_disagreement"
+              return region(path),status,"literal_or_expression_unresolved"
+          def auth_context(r,scope):
+              # Resolve only the declared historical file and a bounded source region.
+              # Never export values, file names, commit IDs, or source spans.
+              if r.get("RuleID")!="curl-auth-user":return None
+              n=r.get("StartLine");end=r.get("EndLine");a=r.get("StartColumn");b=r.get("EndColumn")
+              if not isinstance(n,int) or not isinstance(end,int) or n<1 or end<n:return "unsupported_line_coordinates"
+              if end-n>30:return "wide_multiline_match"
+              value=r.get("File","")
+              if not isinstance(value,str):return "invalid_file"
+              for prefix in ("/repo/","./","repo/"):
+                  if value.startswith(prefix):value=value[len(prefix):];break
+              q=pathlib.PurePosixPath(value)
+              if q.is_absolute() or ".." in q.parts or q.parts[:2]!=(".github","workflows"):return "non_workflow_source"
+              try:
+                  if scope=="current":
+                      local=pathlib.Path(q)
+                      if not local.is_file() or local.is_symlink() or not local.resolve().is_relative_to(pathlib.Path.cwd()):return "source_unresolved"
+                      raw=local.read_bytes()
+                  else:
+                      commit=r.get("Commit","")
+                      if not re.fullmatch(r"[a-f0-9]{40}",commit):return "invalid_commit"
+                      raw=subprocess.check_output(["git","show",commit+":"+str(q)],stderr=subprocess.DEVNULL)
+                  source=raw.decode("utf-8");lines=source.splitlines()
+                  if end>len(lines):return "line_out_of_range"
+                  segment="\n".join(lines[n-1:end])
+              except (OSError,ValueError,subprocess.CalledProcessError):return "source_unresolved"
+              # A match region may be multiline, or have zero-based columns.
+              # Only classify an exact known disposable value inside the declared region.
+              # Even this does not establish rotation/revocation or production safety.
+              create="--username r13fixture --email fixture@example.invalid --password '"+fixture+"' --must-change-password=false"
+              auth_literal="r13fixture:"+fixture
+              if auth_literal not in segment:return "known_fixture_not_in_declared_region"
+              if source.count(create)!=1:return "exact_creation_not_proven"
+              auth_lines=[x for x in segment.splitlines() if auth_literal in x and "curl " in x]
+              if len(auth_lines)!=1:return "auth_command_not_unique"
+              line=auth_lines[0]
+              if "http://127.0.0.1:3002/api/v1/" not in line:
+                  if not ("$base/" in line and source.count("base=http://127.0.0.1:3002/api/v1")==1):return "loopback_destination_not_proven"
+              if "-X DELETE" in line and " = 204" in line:return "exact_local_revocation_assertion_source"
+              return "exact_disposable_loopback_auth_source"
+          def counts(scope):
+              rows=json.load(open(root/(scope+".json"))) or [];assert isinstance(rows,list)
+              grouped=collections.Counter();shapes=collections.Counter();status=collections.Counter();auth=collections.Counter()
+              for r in rows:
+                  rule=r["RuleID"];assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}",rule)
+                  role,coordinate,shape=classify(r,scope)
+                  grouped[(rule,role)]+=1;shapes[shape]+=1;status[coordinate]+=1
+                  reason=auth_context(r,scope)
+                  if reason:auth[reason]+=1
+              return {"matches":len(rows),"groups":[{"rule":k[0],"source_role":k[1],"count":v} for k,v in sorted(grouped.items())],"coordinate_status":dict(status),"auth_coordinate_provenance":dict(auth),"source_shape_counts":dict(shapes),"exact_known_synthetic_fixture_count":shapes["exact_upstream_public_fixture_line"],"exact_disposable_revocation_fixture_count":shapes["exact_disposable_revocation_fixture"],"source_reference_only_count":0,"unclassified_matches":len(rows)}
+          scopes={k:counts(k) for k in ("history","current","new")}
+          refs=[]
+          for f in sorted(pathlib.Path(".github/workflows").glob("*.y*ml")):
+              for line in f.read_text().splitlines():
+                  m=re.match(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)",line)
+                  if not m:continue
+                  ref=m[1].strip("'\x22")
+                  pinned=ref.startswith("./") or bool(re.search(r"@[a-f0-9]{40}$",ref)) or bool(re.search(r"@sha256:[a-f0-9]{64}$",ref))
+                  refs.append({"workflow":f.name,"pinned":pinned})
+          new=[r for r in refs if r["workflow"].startswith("r78-")]
+          summary={"all_history_redacted_matches":scopes["history"]["matches"],"current_redacted_matches":scopes["current"]["matches"],"new_range_redacted_matches":scopes["new"]["matches"],"all_workflow_references":len(refs),"all_unpinned_references":sum(not r["pinned"] for r in refs),"r73_references":len(new),"r73_unpinned_references":sum(not r["pinned"] for r in new),"history_public_fixture_lines_verified":scopes["history"]["exact_known_synthetic_fixture_count"],"current_public_fixture_lines_verified":scopes["current"]["exact_known_synthetic_fixture_count"],"new_public_fixture_lines_verified":scopes["new"]["exact_known_synthetic_fixture_count"],"history_disposable_revocation_lines_verified":scopes["history"]["exact_disposable_revocation_fixture_count"],"current_disposable_revocation_lines_verified":scopes["current"]["exact_disposable_revocation_fixture_count"],"new_disposable_revocation_lines_verified":scopes["new"]["exact_disposable_revocation_fixture_count"],"history_unclassified":scopes["history"]["unclassified_matches"],"current_unclassified":scopes["current"]["unclassified_matches"],"new_unclassified":scopes["new"]["unclassified_matches"],"exact_fixture_classification_does_not_change_raw_counts":True,"role_classification_is_not_secret_clearance":True,"prior_history_and_log_classification_complete":False}
+          summary["auth_provenance_by_scope"]={k:v["auth_coordinate_provenance"] for k,v in scopes.items()}
+          summary["auth_source_provenance_is_not_revocation_proof"]=True
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          (p/"redacted-role-inventory.json").write_text(json.dumps(scopes,indent=2));print(json.dumps(summary));print(json.dumps({k:{'coordinate_status':v['coordinate_status'],'source_shape_counts':v['source_shape_counts'],'groups':v['groups']} for k,v in scopes.items()}))
+          assert new and all(r["pinned"] for r in refs)
+          PY
+          (cd "$EVIDENCE"; sha256sum *.json > SHA256SUMS)
+      - name: Preserve aggregate evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r78-auth-fixture-coordinate-evidence
+          path: ${{ runner.temp }}/r78-auth-provenance-results/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Fail closed on new or current unclassified matches
+        run: |
+          jq -e '.new_range_redacted_matches==0 and .current_redacted_matches==0 and .all_unpinned_references==0' "$RUNNER_TEMP/r78-auth-provenance-results/summary.json"
