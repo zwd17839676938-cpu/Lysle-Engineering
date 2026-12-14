@@ -1,0 +1,103 @@
+name: R98 original Node RED root upstream publisher declaration review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-node-red-upstream-root-declaration.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r58-node-red-cross-spawn-evidence
+          run-id: 49019938523
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r96-npm-bundled-parent-integrity
+          run-id: 49414442321
+          github-token: ${{ github.token }}
+          path: prior
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Inspect exact original root and later official publisher manifests
+        run: |
+          set -euo pipefail
+          for p in original prior fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          export SEMVER_MODULE="$(npm root -g)/npm/node_modules/semver"
+          cat > evidence/review.cjs <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto'),semver=require(process.env.SEMVER_MODULE);
+          const lock=JSON.parse(fs.readFileSync('original/after-package-lock.json')),root=lock.packages[''];
+          assert.equal(root.dependencies.npm,'11.21.2');
+          assert.equal(lock.packages['node_modules/npm'].version,'11.21.2');
+          const name=root.name||lock.name,version=root.version||lock.version;
+          assert.equal(name,'node-red');assert(semver.valid(version));
+          (async()=>{
+            const r=await fetch('https://registry.npmjs.org/'+name,{headers:{Accept:'application/vnd.npm.install-v1+json'},signal:AbortSignal.timeout(60000)});
+            assert(r.ok&&new URL(r.url).hostname==='registry.npmjs.org');
+            const b=Buffer.from(await r.arrayBuffer());assert(b.length<80000000);const m=JSON.parse(b);assert.equal(m.name,name);
+            const old=m.versions[version];assert(old);
+            const rows=Object.values(m.versions).filter(x=>semver.valid(x.version)&&!semver.prerelease(x.version)&&semver.gte(x.version,version)&&!x.deprecated&&x.dist?.integrity?.startsWith('sha512-')).sort((a,b)=>semver.compare(a.version,b.version));
+            assert(rows.length>0&&rows.length<=50);
+            const fields=['dependencies','optionalDependencies','peerDependencies','devDependencies','engines'];
+            const differences=(a,c)=>fields.flatMap(f=>[...new Set([...Object.keys(a[f]||{}),...Object.keys(c[f]||{})])].sort().filter(k=>a[f]?.[k]!==c[f]?.[k]).map(k=>({field:f,name:k,before:a[f]?.[k]??null,after:c[f]?.[k]??null})));
+            const records=rows.map(x=>({version:x.version,npm_selector:x.dependencies?.npm??null,publisher_declaration_differences:differences(old,x),local_root_declaration_differences:differences(root,x),integrity:x.dist.integrity,shasum:x.dist.shasum,tarball:x.dist.tarball}));
+            const out={name,original_version:version,original_local_npm_selector:root.dependencies.npm,original_publisher_npm_selector:old.dependencies?.npm??null,original_local_vs_publisher:differences(root,old),metadata_sha256:crypto.createHash('sha256').update(b).digest('hex'),records};
+            fs.writeFileSync('evidence/review.json',JSON.stringify(out,null,2));
+            console.log(JSON.stringify({name,original_version:version,local_selector:root.dependencies.npm,publisher_selector:old.dependencies?.npm??null,local_original_differences:out.original_local_vs_publisher.length,release_records:records.map(x=>({version:x.version,npm_selector:x.npm_selector,publisher_diff:x.publisher_declaration_differences.length,local_diff:x.local_root_declaration_differences.length}))}));
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node evidence/review.cjs
+      - name: Verify publisher archive identity and root declarations
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,base64,tarfile,io
+          p=pathlib.Path("evidence");data=json.load(open(p/"review.json"));rows=data["records"];proof=[]
+          for x in rows:
+              u=urllib.parse.urlsplit(x["tarball"]);assert u.scheme=="https" and u.hostname=="registry.npmjs.org"
+              with urllib.request.urlopen(x["tarball"],timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(30000001);assert len(raw)<=30000000
+              assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()==x["integrity"]
+              assert hashlib.sha1(raw).hexdigest()==x["shasum"]
+              with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+                  m=json.load(t.extractfile("package/package.json"))
+                  assert m["name"]==data["name"] and m["version"]==x["version"]
+                  assert (m.get("dependencies") or {}).get("npm")==x["npm_selector"]
+              proof.append({"version":x["version"],"archive_sha256":hashlib.sha256(raw).hexdigest(),"npm_selector":x["npm_selector"],"publisher_archive_verified":True})
+          result={"original_version":data["original_version"],"original_publisher_npm_selector":data["original_publisher_npm_selector"],"original_local_npm_selector":data["original_local_npm_selector"],"verified_releases":len(proof),"later_release_records":len(proof)-1,"later_changed_npm_selector":sum(x["version"]!=data["original_version"] and x["npm_selector"]!=data["original_publisher_npm_selector"] for x in proof),"original_root_changed":False,"original_application_reinstalled":False,"formal_repair":False}
+          (p/"publisher-proof.json").write_text(json.dumps(proof,indent=2));(p/"summary.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
+      - name: Preserve limited evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-node-red-upstream-root-declaration
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
