@@ -38,7 +38,7 @@ jobs:
           path: joint2
       - name: Require actual successful joint runs, exact loaded graph, physical identities and both recovery gates
         env:
-          GH_${{ github.token }}: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           for p in prior candidate; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
