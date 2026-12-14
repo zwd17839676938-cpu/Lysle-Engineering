@@ -22,9 +22,10 @@ jobs:
           docker pull "$image"
           root="$(mktemp -d "$RUNNER_TEMP/r78-new-source.XXXXXX")"
           trap 'rm -rf "$root"' EXIT
-          mkdir "$root/input" "$root/out" evidence
+          mkdir "$root/input" "$root/out" "$RUNNER_TEMP/r78-new-source-results"
+          export R78_EVIDENCE="$RUNNER_TEMP/r78-new-source-results"
           cp .github/workflows/r78-*.yml "$root/input/"
-          docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -v "$root/input:/input:ro" -v "$root/out:/out" "$image" dir /input --redact=100 --report-format=json --report-path=/out/findings.json --exit-code=0 > "$root/out/scan.log" 2>&1
+          docker run --rm --pull=never --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -v "$root/input:/input:ro" -v "$root/out:/out" "$image" dir /input --redact=100 --report-format=json --report-path=/out/findings.json --exit-code=0 > "$root/out/scan.log" 2>&1
           export PRIVATE_ROOT="$root"
           python3 - <<'PY'
           import json,os,pathlib,re,collections
@@ -52,13 +53,13 @@ jobs:
               else:kind="unresolved_shape"
               kinds[kind]+=1
           summary={"current_new_workflow_matches":len(rows),"rules":dict(rules),"source_categories":dict(kinds),"all_values_and_locations_private":True,"clearance":False}
-          pathlib.Path("evidence/summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          pathlib.Path(os.environ["R78_EVIDENCE"],"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
           PY
-          (cd evidence; sha256sum *.json > SHA256SUMS)
+          (cd "$R78_EVIDENCE"; sha256sum *.json > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: r78-new-source-match-diagnosis-evidence
-          path: evidence/
+          path: ${{ runner.temp }}/r78-new-source-results/
           if-no-files-found: warn
           retention-days: 30
