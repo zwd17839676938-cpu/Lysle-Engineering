@@ -350,9 +350,7 @@ jobs:
                   for n,c in (x.get("dependencies") or {}).items():
                       k=chain+(n,);out[k]=c.get("version");walk(c,k)
               walk(json.load(open(file)));return out
-          label=os.environ["CANDIDATE"]
-          a=graph("native/r69-zod-four/actual-npm.json" if label=="accepted-control" else "candidate/"+label+"-npm.json");b=graph(p/"actual-npm.json")
-          a=graph("control/actual-npm.json")
+          a=graph("control/actual-npm.json");b=graph(p/"actual-npm.json")
           proof=json.load(open(p/"tar-fs-lock-proof.json"));new=proof["after"]
           roots={k for k,v in a.items() if k[-1]=="tar-fs" and v=="3.0.6"}
           assert roots and all(b.get(k)==new for k in roots)
@@ -433,6 +431,7 @@ jobs:
           retention-days: 30
   scan:
     needs: audit
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -471,6 +470,12 @@ jobs:
           run-id: 48682016228
           github-token: ${{ github.token }}
           path: scanner
+      - name: Require the individual candidate audit to have succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/zwd17839676938-cpu/Lysle-Engineering/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" | jq -e --arg label "$CANDIDATE" '[.jobs[]|select(.name==("audit ("+$label+")"))]|length==1 and .[0].status=="completed" and .[0].conclusion=="success"'
       - name: Require exact physical baseline and construct measured candidate scope
         run: |
           set -euo pipefail
