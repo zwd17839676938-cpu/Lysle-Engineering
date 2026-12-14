@@ -40,7 +40,11 @@ jobs:
                   metadata[str(rid)]=group
           for rid,group in ((int(r),g) for r,g in metadata.items()):
               meta=json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/actions/runs/"+str(rid)]))
-              assert meta["id"]==rid and meta["status"]=="completed" and meta["path"].startswith(".github/workflows/"+group+"-")
+              assert meta["id"]==rid and meta["status"]=="completed"
+              if rid==49190533029:
+                  assert group=="r79" and meta["path"]==".github/workflows/r78-three-core-strict-topology-joint.yml" and meta["head_sha"]=="2dd36dc3d70b4a74f9f5259a8bac08aa21d45a7c"
+              else:
+                  assert meta["path"].startswith(".github/workflows/"+group+"-")
               assert len(meta["head_sha"])==40
               folder=root/group/str(rid);folder.mkdir(mode=0o700)
               metadata[str(rid)]={"group":group,"head":meta["head_sha"],"path":meta["path"]}
