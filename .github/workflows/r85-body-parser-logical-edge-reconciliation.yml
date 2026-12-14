@@ -1,0 +1,101 @@
+name: R85 reconcile retained body-parser logical differences against physical resolution edges
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r85-body-parser-logical-edge-reconciliation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-body-resolution-native-body-parser-1.20.9-evidence
+          run-id: 49344668035
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-zod-calibrated-accepted-control-evidence
+          run-id: 49184506050
+          github-token: ${{ github.token }}
+          path: control
+      - name: Reconcile exact actual logical graph and independent physical declarations without relaxing gate
+        run: |
+          set -euo pipefail
+          for p in candidate control; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p): return json.loads(pathlib.Path(p).read_text())
+          p=pathlib.Path("evidence")
+          def graph(file):
+              out={}
+              def walk(node,chain=()):
+                  assert not node.get("invalid") and not node.get("problems")
+                  for name,child in (node.get("dependencies") or {}).items():
+                      key=chain+(name,)
+                      assert key not in out
+                      out[key]={k:child[k] for k in ("version","deduped","overridden","link") if k in child}
+                      walk(child,key)
+              walk(load(file))
+              return out
+          a=graph("control/actual-npm.json");replay=graph("candidate/replayed-control-npm.json");b=graph("candidate/actual-npm.json")
+          def versions(g):return {k:v.get("version") for k,v in g.items()}
+          assert versions(a)==versions(replay)
+          target=load("candidate/target-lock-proof.json")
+          assert (target["only_target"],target["before"],target["after"])==("body-parser","1.20.4","1.20.9")
+          roots={k for k,v in a.items() if k[-1]=="body-parser" and v.get("version")=="1.20.4"}
+          assert roots and all(b.get(k,{}).get("version")=="1.20.9" for k in roots)
+          def inside(k):return any(k[:len(r)]==r for r in roots)
+          delta=[k for k in sorted(a.keys()|b.keys()) if not inside(k) and a.get(k,{}).get("version")!=b.get(k,{}).get("version")]
+          assert delta,"previously failed logical gate did not reproduce"
+          def edges(file):
+              raw=load(file); out=collections.defaultdict(list)
+              for r in raw:out[(r["parent"],r["name"])].append(r)
+              return raw,out
+          old,oe=edges("candidate/physical-resolution-before.json");new,ne=edges("candidate/physical-resolution-after.json")
+          physical=load("candidate/physical-resolution-summary.json")
+          assert len(old)==len(new)==2088
+          assert physical["expected_target_edge_changes"]==2 and physical["unexpected_non_target_resolution_changes"]==0 and physical["original_strict_npm_graph_gate_still_required"]
+          topology=load("candidate/isolated-topology-proof.json")
+          assert topology["non_target_file_tree_before"]==topology["non_target_file_tree_after"]
+          def trace(chain,index):
+              parent=""; trail=[]
+              for name in chain:
+                  rows=index.get((parent,name),[])
+                  if not rows:return {"complete":False,"reason":"declaration absent or target-owned subtree","trace":trail}
+                  targets={(r["resolved"],r["version"],r["manifest_sha256"],r["targetReference"]) for r in rows}
+                  assert len(targets)==1
+                  resolved,version,digest,targetref=next(iter(targets))
+                  trail.append({"parent":parent,"name":name,"resolved":resolved,"version":version,"manifest_sha256":digest,"target_reference":targetref})
+                  if not resolved:return {"complete":False,"reason":"unresolved declaration","trace":trail}
+                  parent=resolved
+              return {"complete":True,"trace":trail}
+          rows=[]
+          for k in delta:
+              x,y=trace(k,oe),trace(k,ne)
+              same=x["complete"] and y["complete"] and x==y
+              rows.append({"logical_path":list(k),"before_version":a.get(k,{}).get("version"),"after_version":b.get(k,{}).get("version"),"before_present":k in a,"after_present":k in b,"physical_trace_before":x,"physical_trace_after":y,"same_complete_physical_trace":same,"classification":"same physical trace; logical presentation difference requires further proof" if same else "unresolved logical/physical relationship"})
+          summary={"actual_old_logical_paths":len(a),"actual_candidate_logical_paths":len(b),"outside_target_changed_paths":len(rows),"physical_declarations_before":len(old),"physical_declarations_after":len(new),"same_complete_physical_traces":sum(r["same_complete_physical_trace"] for r in rows),"unresolved_trace_relationships":sum(not r["same_complete_physical_trace"] for r in rows),"original_strict_gate_passed":False,"candidate_promotion":False}
+          (p/"logical-physical-delta.json").write_text(json.dumps(rows,indent=2))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary))
+          for r in rows: print(json.dumps({k:r[k] for k in ("logical_path","before_version","after_version","same_complete_physical_trace","classification")}))
+          PY
+      - name: Retain diagnostic artifacts only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r85-body-parser-logical-edge-reconciliation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
