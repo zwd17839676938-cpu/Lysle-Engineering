@@ -1,0 +1,99 @@
+name: R88 diagnose original npm tree expansion from retained physical and raw logical evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r88-body-parser-native-tree-expansion.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-body-resolution-native-body-parser-1.20.9-evidence
+          run-id: 49344668035
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r85-body-parser-logical-edge-reconciliation
+          run-id: 49359297573
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Trace raw expansion witnesses and target closure sharing without changing gate
+        run: |
+          set -euo pipefail
+          for p in candidate prior; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections
+          def load(p):return json.load(open(p))
+          p=pathlib.Path("evidence")
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);assert k not in out
+                      out[k]={"version":c.get("version"),"children":sorted((c.get("dependencies") or {}).keys()),"deduped":c.get("deduped"),"resolved":c.get("resolved"),"overridden":c.get("overridden")}
+                      walk(c,k)
+              walk(load(file));return out
+          a=graph("candidate/replayed-control-npm.json");b=graph("candidate/actual-npm.json")
+          assert (len(a),len(b))==(2104,2113)
+          prior=load("prior/logical-physical-delta.json");assert len(prior)==8 and all(x["same_complete_physical_trace"] for x in prior)
+          topo=load("candidate/isolated-topology-proof.json")
+          assert topo["non_target_file_tree_before"]==topo["non_target_file_tree_after"]
+          roots={k for k,v in a.items() if k[-1]=="body-parser" and v["version"]=="1.20.4"}
+          assert roots and all(b[k]["version"]=="1.20.9" for k in roots)
+          def target(k):return any(k[:len(r)]==r for r in roots)
+          delta=[k for k in sorted(a.keys()|b.keys()) if not target(k) and a.get(k,{}).get("version")!=b.get(k,{}).get("version")]
+          assert set(delta)=={tuple(x["logical_path"]) for x in prior}
+          assert all(k not in a and k in b for k in delta)
+          def target_tree(g):
+              return [{"path":list(k),"version":v["version"],"children":v["children"],"deduped":v["deduped"]} for k,v in g.items() if target(k) and k[-1] in {"qs","side-channel","side-channel-list","side-channel-map","side-channel-weakmap","object-inspect","es-errors"}]
+          def edges(file):
+              index=collections.defaultdict(list)
+              for r in load(file):index[(r["parent"],r["name"])].append(r)
+              return index
+          oe=edges("candidate/physical-resolution-before.json");ne=edges("candidate/physical-resolution-after.json")
+          def resolve(chain,index):
+              parent=""
+              for name in chain:
+                  rs=index.get((parent,name),[])
+                  if not rs:return None
+                  values={(r["resolved"],r["version"],r["manifest_sha256"]) for r in rs}
+                  assert len(values)==1
+                  parent,version,h=next(iter(values))
+                  if not parent:return None
+              return (parent,version,h)
+          rows=[]
+          for k in delta:
+              x=resolve(k,oe);y=resolve(k,ne);assert x and x==y
+              ancestor=k
+              while ancestor not in a:ancestor=ancestor[:-1]
+              old_witnesses=[{"path":list(j),"node":v,"physical_resolution":resolve(j,oe)} for j,v in a.items() if j[-1]==k[-1] and v["version"]==b[k]["version"] and v["children"]]
+              new_witnesses=[{"path":list(j),"node":v,"physical_resolution":resolve(j,ne)} for j,v in b.items() if j[-1]==k[-1] and v["version"]==b[k]["version"] and v["children"]]
+              rows.append({"path":list(k),"physical_resolution":x,"first_existing_old_ancestor":list(ancestor),"old_ancestor_node":a[ancestor],"new_ancestor_node":b[ancestor],"old_expanded_witnesses":old_witnesses,"new_expanded_witnesses":new_witnesses,"exact_raw_gate_passed":False})
+          old_tree=target_tree(a);new_tree=target_tree(b)
+          summary={"old_paths":len(a),"new_paths":len(b),"outside_target_added_paths":len(delta),"outside_target_removed_paths":0,"identical_physical_resolution_paths":len(rows),"old_target_qs_versions":sorted({r["version"] for r in old_tree if r["path"][-1]=="qs"}),"new_target_qs_versions":sorted({r["version"] for r in new_tree if r["path"][-1]=="qs"}),"old_target_side_channel_versions":sorted({r["version"] for r in old_tree if r["path"][-1]=="side-channel"}),"new_target_side_channel_versions":sorted({r["version"] for r in new_tree if r["path"][-1]=="side-channel"}),"original_strict_gate_passed":False,"candidate_promotion":False}
+          (p/"expansion-witnesses.json").write_text(json.dumps(rows,indent=2))
+          (p/"target-closure-comparison.json").write_text(json.dumps({"old":old_tree,"new":new_tree,"copied":topo["copied_package_roots"],"reused":topo["reused_exact_closure_roots"]},indent=2))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          for r in rows:print(json.dumps({"path":r["path"],"first_existing_old_ancestor":r["first_existing_old_ancestor"],"old_children":r["old_ancestor_node"]["children"],"new_children":r["new_ancestor_node"]["children"],"old_expanded_witness_count":len(r["old_expanded_witnesses"])}))
+          PY
+      - name: Retain diagnostic proof
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r88-body-parser-native-tree-expansion
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
