@@ -1,0 +1,119 @@
+name: R85 fresh isolated advisory scan for all three exact LGPL runtime closure source identities
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r85-lgpl-three-source-fresh-advisory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r85-lgpl-closure-security-scope
+          run-id: 49359684624
+          github-token: ${{ github.token }}
+          path: closure
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-os-input-0
+          run-id: 49149856436
+          github-token: ${{ github.token }}
+          path: pinned
+      - name: Acquire complete fresh Ubuntu advisory snapshot and build exact three-source SBOM
+        run: |
+          set -euo pipefail
+          for p in closure pinned; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir -p evidence db/osv-scalibr/Ubuntu
+          cp pinned/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          sha256sum osv-scanner > evidence/scanner.sha256
+          date -u +%FT%TZ > evidence/retrieved-start.txt
+          curl -fsSL --retry 2 --max-time 600 https://osv-vulnerabilities.storage.googleapis.com/Ubuntu/all.zip -o Ubuntu.zip
+          unzip -tq Ubuntu.zip
+          date -u +%FT%TZ > evidence/retrieved-finished.txt
+          sha256sum Ubuntu.zip > evidence/original-db-sha256.txt
+          python3 - <<'PY'
+          import json,pathlib,zipfile,hashlib,urllib.parse,collections
+          p=pathlib.Path("evidence")
+          rows=json.load(open("closure/closure-security-scope.json"))
+          expected={tuple(r["source_identity"]) for r in rows}
+          assert expected=={("Ubuntu:24.04:LTS","libexif","0.6.24-1ubuntu0.24.04.1"),("Ubuntu:24.04:LTS","libwebp","1.3.2-0.4build3"),("Ubuntu:24.04:LTS","orc","1:0.4.38-1ubuntu0.1")}
+          def norm(s):
+              for prefix in ("https://","http://","git://"):
+                  if s.startswith(prefix):s=s[len(prefix):]
+              return s.removesuffix(".git")
+          names={n for e,n,v in expected}; count=0;selected=[];by_name=collections.Counter();all_names=set()
+          dst=pathlib.Path("db/osv-scalibr/Ubuntu/all.zip")
+          with zipfile.ZipFile("Ubuntu.zip") as src,zipfile.ZipFile(dst,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=1) as out:
+              for entry in src.infolist():
+                  if entry.is_dir() or not entry.filename.endswith(".json"):continue
+                  assert entry.filename not in all_names;all_names.add(entry.filename)
+                  raw=src.read(entry);v=json.loads(raw);count+=1
+                  pkg_names={a.get("package",{}).get("name") for a in v.get("affected",[])}
+                  repos={norm(r.get("repo","")) for a in v.get("affected",[]) for r in a.get("ranges",[])}
+                  matches=(pkg_names|repos)&names
+                  if matches:
+                      out.writestr(entry.filename,raw)
+                      selected.append({"file":entry.filename,"sha256":hashlib.sha256(raw).hexdigest(),"matched_names":sorted(matches)})
+                      by_name.update(matches)
+          assert count>0 and selected
+          with zipfile.ZipFile(dst) as z:
+              assert z.testzip() is None
+              assert set(z.namelist())=={r["file"] for r in selected}
+              assert all(hashlib.sha256(z.read(r["file"])).hexdigest()==r["sha256"] for r in selected)
+          components=[]
+          for e,n,v in sorted(expected):
+              url="pkg:deb/ubuntu/"+urllib.parse.quote(n,safe="")+"@"+urllib.parse.quote(v,safe="")+"?distro=ubuntu-24.04"
+              components.append({"type":"library","name":n,"version":v,"purl":url,"bom-ref":url})
+          (p/"expected.json").write_text(json.dumps(sorted(expected)))
+          (p/"sbom.cdx.json").write_text(json.dumps({"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":components}))
+          (p/"record-digests.json").write_text(json.dumps(selected,indent=2))
+          (p/"filter-proof.json").write_text(json.dumps({"full_public_ubuntu_records":count,"retained_records":len(selected),"records_per_source":{n:by_name[n] for n in sorted(names)},"all_matching_records_byte_verified":True},indent=2))
+          print((p/"filter-proof.json").read_text())
+          PY
+      - name: Scan exact source identities offline with pinned original scanner
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 240s sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" GOMEMLIMIT=2GiB GOGC=50 GOMAXPROCS=2 OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "$PWD/evidence/sbom.cdx.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          expected={tuple(k) for k in json.load(open(p/"expected.json"))}
+          seen=set();findings=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):findings.add((*k,a["id"]))
+          assert seen==expected,{"missing":sorted(expected-seen),"extra":sorted(seen-expected)}
+          rows=[{"identity":k,"matches":sorted(f[3] for f in findings if f[:3]==k)} for k in sorted(seen)]
+          summary={"exact_source_identities_scanned":len(seen),"fresh_snapshot_matches":len(findings),"affected_identities":sum(bool(r["matches"]) for r in rows),"fresh_snapshot_not_same_as_R68_unless_hash_equal":True,"formal_baseline_changed":False,"actual_application_relink_proven":False,"distribution_clearance":False}
+          (p/"findings.json").write_text(json.dumps(sorted(findings),indent=2))
+          (p/"source-results.json").write_text(json.dumps(rows,indent=2))
+          (p/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary))
+          print(json.dumps(rows))
+          PY
+      - name: Preserve exact scan evidence and retained advisory bytes
+        if: always()
+        run: |
+          mkdir -p evidence
+          if test -f db/osv-scalibr/Ubuntu/all.zip; then cp db/osv-scalibr/Ubuntu/all.zip evidence/retained-ubuntu-records.zip; fi
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r85-lgpl-three-source-fresh-advisory
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
