@@ -1,0 +1,118 @@
+name: R88 independently replay unified runtime topology and corresponding source evidence offline
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r88-unified-evidence-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r86-mcp-lgpl-unified-joint-evidence
+          run-id: 49364313504
+          github-token: ${{ github.token }}
+          path: unified
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-strict-combined-topology-evidence
+          run-id: 49345507207
+          github-token: ${{ github.token }}
+          path: independent
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r85-lgpl-closure-security-scope
+          run-id: 49359684624
+          github-token: ${{ github.token }}
+          path: scope
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r85-lgpl-three-source-fresh-advisory
+          run-id: 49360029863
+          github-token: ${{ github.token }}
+          path: scan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r87-lgpl-portable-signed-source-proof
+          run-id: 49365669708
+          github-token: ${{ github.token }}
+          path: sources
+      - name: Validate retained independent checksum manifests and signed sources
+        run: |
+          set -euo pipefail
+          for p in independent scope scan sources; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" python3 sources/verify.py replay /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      - name: Reconcile exact actual unified graph and signed runtime closure with retained independent proofs
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          cat > evidence/replay.py <<'PY'
+          import json,pathlib,hashlib
+          def load(p):return json.load(open(p))
+          root=pathlib.Path("unified")
+          candidates=list(root.rglob("r86-unified/summary.json"))
+          assert len(candidates)==1
+          p=candidates[0].parent.parent
+          u=load(p/"r86-unified/summary.json")
+          assert u["same_running_image_after_recovery"] and u["live_native_relink_and_pixels_passed"] and u["three_signed_runtime_library_hashes_passed"] and u["original_joint_gates_passed"]
+          assert not any(u[k] for k in ("production_clearance","distribution_clearance","exact_original_binary_reproduction_proven"))
+          assert (u["actual_joint_paths"],u["actual_physical_identities"])==(2177,922)
+          assert (p/"r86-unified/image-id.txt").read_bytes()==(p/"r86-unified/running-image-after-recovery.txt").read_bytes()
+          def graph(file):
+              out={}
+              def walk(node,chain=()):
+                  assert not node.get("invalid") and not node.get("problems")
+                  for n,c in (node.get("dependencies") or {}).items():
+                      k=chain+(n,);assert k not in out
+                      out[k]=c.get("version");walk(c,k)
+              walk(load(file));return out
+          expected=graph("independent/actual-npm.json")
+          actual=graph(p/"r31-anythingllm-installed-npm.json")
+          pre=graph(p/"r86-unified/relinked-npm.json")
+          assert expected==actual==pre and len(actual)==2177
+          def ids(file):
+              a=load(file);assert not a["gaps"]
+              return {("npm",r["name"],r["version"]) for r in a["rows"]}
+          actual_ids=ids(p/"r79-tar-fs/actual-physical-inventory.json")
+          assert actual_ids==ids("independent/physical-inventory.json")==ids(p/"r86-unified/relinked-physical.json") and len(actual_ids)==922
+          scope=load("independent/combined-identity-input.json")
+          assert {tuple(x) for x in scope["merged-intelligence"]}==actual_ids
+          findings=load("independent/findings.json");assert len(findings)==170
+          x=load(p/"r80-lgpl/r86-scope-binding.json")
+          assert x["actual_signed_package_and_elf_bytes_match_independent_proof"] and x["fresh_scan_source_identities"]==3 and x["fresh_snapshot_matches"]==0 and not x["formal_historical_baseline_changed"]
+          records=load("scope/closure-security-scope.json")
+          scanned=load("scan/source-results.json")
+          assert len(records)==len(scanned)==3 and all(not r["matches"] for r in scanned)
+          assert {tuple(r["source_identity"]) for r in records}=={tuple(r["identity"]) for r in scanned}
+          actual_rows={tuple(l.split("\t")) for l in (p/"r80-lgpl/runtime-closure/packages.tsv").read_text().splitlines()}
+          assert actual_rows=={(r["binary"],r["binary_version"],"amd64",r["soname"],r["deb_sha256"],r["elf_sha256"]) for r in records}
+          src=load("sources/summary.json")
+          assert src["verified_exact_source_packages"]==3 and src["verified_original_archive_files"]==10 and src["portable_signed_indexes"]==3 and src["offline_signature_and_full_index_hashes_verified"]
+          assert {tuple(l.split("\t")) for l in pathlib.Path("sources/expected.tsv").read_text().splitlines()}=={tuple(r["source_identity"][1:]) for r in records}
+          a=load(p/"r80-lgpl/relinked-app-probe.json");b=load(p/"r86-unified/live-relinked-probe.json")
+          for k in ("results","addonFiles","libraryFiles"):assert a[k]==b[k],k
+          assert b["maps"] and all("/opt/lysle-lgpl-relink/lib/" in f for f in b["maps"])
+          # Select only explicit nonsecret proof files. Never copy full runtime logs or credentials.
+          selected=[p/"r86-unified/summary.json",p/"r86-unified/image-id.txt",p/"r86-unified/running-image-after-recovery.txt",p/"r86-unified/pre-runtime-proof.json",p/"r80-lgpl/r86-scope-binding.json",p/"r80-lgpl/runtime-closure/packages.tsv",pathlib.Path("sources/summary.json"),pathlib.Path("sources/index-map.json"),pathlib.Path("independent/findings.json")]
+          hashes=[{"path":str(f),"sha256":hashlib.sha256(f.read_bytes()).hexdigest(),"bytes":f.stat().st_size} for f in selected]
+          out={"same_running_image_evidence_reconciled":True,"strict_paths":len(actual),"physical_identities":len(actual_ids),"historical_npm_go_matches":len(findings),"signed_runtime_source_identities":len(records),"portable_original_source_archives":10,"portable_signed_indexes":3,"actual_recovery_probe_evidence_equal":True,"selected_evidence_hashes":hashes,"artifact_ids":[16799480022,16789026500,16793297522,16794787343,16798186707],"new_runtime_execution_performed":False,"production_clearance":False,"distribution_clearance":False,"exact_original_binary_reproduction_proven":False}
+          pathlib.Path("evidence/summary.json").write_text(json.dumps(out,indent=2));print(json.dumps({k:v for k,v in out.items() if k!="selected_evidence_hashes"}))
+          PY
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" python3 evidence/replay.py
+      - name: Preserve limited nonsecret replay evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r88-unified-evidence-replay
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
