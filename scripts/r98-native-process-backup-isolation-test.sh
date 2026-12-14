@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+trap 'echo "Service test failed at line $LINENO" >&2' ERR
+archive="$1"; dst="$2"; out="$3"; source="$4"
+runner_uid="$5"; runner_gid="$6"
+test "$(id -u)" = 0
+puid="$(id -u lysler98project)"; pgid="$(id -g lysler98project)"
+iuid="$(id -u lysler98identity)"; igid="$(id -g lysler98identity)"
+test "$puid" != "$iuid"; test "$puid" != "$runner_uid"; test "$iuid" != "$runner_uid"
+for account in lysler98project lysler98identity; do getent passwd "$account" | grep -q ":/usr/sbin/nologin$"; done
+test -z "$(ls -A "$dst")"
+ip -json link show > "$out/namespace-links.json"
+ip -json -4 route show default > "$out/namespace-default-route.json"
+jq -e 'length==1 and .[0].ifname=="lo" and (.[0].flags|index("UP"))' "$out/namespace-links.json"
+jq -e 'length==0' "$out/namespace-default-route.json"
+tar -xzf "$archive" -C "$dst" --no-same-owner --no-same-permissions
+(cd "$dst"; sha256sum --strict --check SHA256SUMS)
+cmp "$dst/SHA256SUMS" "$out/payload-SHA256SUMS"
+mkdir -p "$dst/state/project/custom" "$dst/state/identity" "$dst/repo" "$dst/cache" "$dst/recovered"
+project="$dst/state/project"; ident="$dst/state/identity"
+chmod 0711 "$dst" "$dst/state"
+chmod 0755 "$dst/bin"; chmod 0555 "$dst/bin/"*
+chown -R root:root "$dst/bin"
+chmod 0700 "$project" "$ident"
+project_exec=(setpriv --reuid "$puid" --regid "$pgid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$project")
+identity_exec=(setpriv --reuid "$iuid" --regid "$igid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$ident" AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE="$ident/storage-key" AUTHELIA_SESSION_SECRET_FILE="$ident/session-key" AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE="$ident/jwt-key")
+runner_exec=(setpriv --reuid "$runner_uid" --regid "$runner_gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp)
+sed -e "s/^RUN_USER = runner$/RUN_USER = lysler98project/" -e "s|^APP_DATA_PATH = data$|APP_DATA_PATH = $project/data|" -e "s|^PATH = data/gitea.db$|PATH = $project/data/gitea.db|" "$source/integrations/project/r13-test/app.ini" > "$project/app.ini"
+printf '\n[repository]\nROOT = %s/data/gitea-repositories\n[log]\nROOT_PATH = %s/log\n' "$project" "$project" >> "$project/app.ini"
+grep -Fx "PATH = $project/data/gitea.db" "$project/app.ini"
+grep -Fx "APP_DATA_PATH = $project/data" "$project/app.ini"
+grep -Fx "ROOT = $project/data/gitea-repositories" "$project/app.ini"
+sed "s|/srv/lysle-owner|$ident|g" "$source/integrations/security/r24-owner-local/configuration.yml" > "$ident/configuration.yml"
+for name in storage session jwt; do openssl rand -hex 32 > "$ident/$name-key"; done
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=login.example.com' -addext 'subjectAltName=DNS:login.example.com' -keyout "$ident/tls.key" -out "$ident/tls.crt" >/dev/null 2>&1
+pw="$(openssl rand -hex 24)"
+digest="$("$dst/bin/authelia" crypto hash generate argon2 --password "$pw" | sed -n 's/^Digest: //p')"
+test -n "$digest"
+printf 'users:\n  owner:\n    displayname: "Synthetic Owner"\n    email: "owner@example.invalid"\n    password: "%s"\n    groups: ["lysle-owner"]\n' "$digest" > "$ident/users.yml"
+unset digest
+probe_pw="$(openssl rand -hex 24)"
+digest="$("$dst/bin/authelia" crypto hash generate argon2 --password "$probe_pw" | sed -n 's/^Digest: //p')"
+test -n "$digest"
+printf '  probe:\n    displayname: "Synthetic nonowner"\n    email: "probe@example.invalid"\n    password: "%s"\n    groups: ["lysle-owner"]\n' "$digest" >> "$ident/users.yml"
+unset digest
+chown -R "$puid:$pgid" "$project"
+chown -R "$iuid:$igid" "$ident"
+"${identity_exec[@]}" "$dst/bin/authelia" config validate --config "$ident/configuration.yml" > "$dst/validation.private" 2>&1
+cd "$project"
+gitea=("${project_exec[@]}" "$dst/bin/gitea" --work-path "$project" --custom-path "$project/custom" --config "$project/app.ini")
+base=(curl -fsS --noproxy '*' --cacert "$ident/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 10)
+url=https://login.example.com:9091
+gp=; ap=
+cleanup(){ if test -n "$gp"; then kill -TERM "$gp" 2>/dev/null || true; wait "$gp" 2>/dev/null || true; fi; if test -n "$ap"; then kill -TERM "$ap" 2>/dev/null || true; wait "$ap" 2>/dev/null || true; fi; }
+trap cleanup EXIT
+start(){
+  "${gitea[@]}" web > "$dst/gitea.private" 2>&1 & gp=$!
+  "${identity_exec[@]}" "$dst/bin/authelia" --config "$ident/configuration.yml" > "$dst/authelia.private" 2>&1 & ap=$!
+  for i in $(seq 1 60); do
+    kill -0 "$gp"; kill -0 "$ap"
+    if curl -fsS --max-time 2 http://127.0.0.1:3002/api/healthz 2>/dev/null | jq -e '.status=="pass"' >/dev/null && "${base[@]}" "$url/api/health" 2>/dev/null | jq -e '.status=="OK"' >/dev/null; then break; fi
+    sleep 1
+  done
+  curl -fsS http://127.0.0.1:3002/api/healthz | jq -e '.status=="pass"'
+  "${base[@]}" "$url/api/health" | jq -e '.status=="OK"'
+  test "$(awk '/^Uid:/{print $2}' "/proc/$gp/status")" = "$puid"
+  test "$(awk '/^Uid:/{print $2}' "/proc/$ap/status")" = "$iuid"
+  for pid in "$gp" "$ap"; do
+    grep -Eq '^NoNewPrivs:[[:space:]]+1$' "/proc/$pid/status"
+    grep -Eq '^CapEff:[[:space:]]+0+$' "/proc/$pid/status"
+    test "$(readlink "/proc/$pid/ns/net")" = "$(readlink /proc/self/ns/net)"
+  done
+  echo "Distinct nonlogin service UIDs, no effective capabilities, no-new-privileges verified"
+}
+stop(){ kill -TERM "$gp" "$ap"; wait "$gp" || true; wait "$ap" || true; gp=; ap=; }
+authz=(curl -sS --noproxy '*' --cacert "$ident/tls.crt" --resolve login.example.com:9091:127.0.0.1 --max-time 10 -H 'X-Forwarded-Method: GET' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-URI: /' -H 'X-Forwarded-Host: admin.example.com' -H 'Accept: text/html; charset=utf8')
+login(){
+  local user="${1:-owner}" password="$pw" key="$seed"
+  if test "$user" = probe; then password="$probe_pw"; key="$probe_seed"; fi
+  test "$user" = owner || test "$user" = probe
+  jar="$dst/session.private"; rm -f "$jar"
+  "${base[@]}" -c "$jar" -H 'Content-Type: application/json' -X POST "$url/api/firstfactor" -d "$(jq -nc --arg p "$password" --arg u "$user" '{username:$u,password:$p,keepMeLoggedIn:false,targetURL:"https://admin.example.com/"}')" | jq -e '.status=="OK"'
+  "${base[@]}" -b "$jar" -c "$jar" "$url/api/state" | jq -e --arg u "$user" '.status=="OK" and .data.username==$u and .data.authentication_level==1'
+  status="$("${authz[@]}" -b "$jar" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+  printf '%s\n' "$status" | grep -Ex '302|401|403'
+  csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+  test -n "$csrf"
+  while test "$(($(date +%s)/30))" = "$last_slot" || test "$(($(date +%s)%30))" -gt 24; do sleep 1; done
+  last_slot="$(($(date +%s)/30))"
+  export R96_TOTP_SEED="$key"
+  token="$(python3 - <<'PY'
+import base64,hashlib,hmac,os,struct,time
+key=base64.b32decode(os.environ["R96_TOTP_SEED"])
+d=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+offset=d[-1]&15
+print(f"{(int.from_bytes(d[offset:offset+4],'big')&0x7fffffff)%1000000:06d}")
+PY
+  )"
+  unset R96_TOTP_SEED
+  "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$url/api/secondfactor/totp" -d "$(jq -nc --arg token "$token" '{token:$token,targetURL:"https://admin.example.com/"}')" | jq -e '.status=="OK"'
+  unset token
+  "${base[@]}" -b "$jar" -c "$jar" "$url/api/state" | jq -e --arg u "$user" '.status=="OK" and .data.username==$u and .data.authentication_level==2'
+  status="$("${authz[@]}" -b "$jar" -D "$dst/mfa.private" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+  if test "$user" = owner; then
+    test "$status" = 200
+    tr -d '\r' < "$dst/mfa.private" | grep -iFx 'Remote-User: owner' >/dev/null
+  else
+    printf '%s\n' "$status" | grep -Ex '302|401|403'
+    status="$("${authz[@]}" -b "$jar" -H 'Remote-User: owner' -H 'Remote-Groups: lysle-owner' -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+    printf '%s\n' "$status" | grep -Ex '302|401|403'
+    echo "Real same-group nonowner MFA authenticated but authorization denied, forged identity headers denied"
+  fi
+  cp "$jar" "$dst/pre-logout.private"
+  csrf="$(awk '$6 ~ /_csrf$/ {print $7}' "$jar" | tail -n 1)"
+  test -n "$csrf"
+  "${base[@]}" -b "$jar" -c "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X POST "$url/api/logout" -d '{}' | jq -e '.status=="OK"'
+  "${base[@]}" -b "$jar" "$url/api/state" | jq -e '.status=="OK" and .data.username=="" and .data.authentication_level==0'
+  status="$("${authz[@]}" -b "$dst/pre-logout.private" -o /dev/null -w '%{http_code}' "$url/api/authz/forward-auth-attributes")"
+  printf '%s\n' "$status" | grep -Ex '302|401|403'
+  echo "Native TOTP, exact identity authorization, logout and old-session denial passed"
+}
+start
+seed="$(openssl rand 20 | base32 -w0)"
+probe_seed="$(openssl rand 20 | base32 -w0)"
+last_slot=-1
+"${identity_exec[@]}" "$dst/bin/authelia" storage user totp generate owner --config "$ident/configuration.yml" --secret "$seed" --algorithm SHA1 --period 30 --digits 6 > "$dst/provision.private" 2>&1
+"${identity_exec[@]}" "$dst/bin/authelia" storage user totp generate probe --config "$ident/configuration.yml" --secret "$probe_seed" --algorithm SHA1 --period 30 --digits 6 > "$dst/probe-provision.private" 2>&1
+echo "Both native service health gates passed"
+"${gitea[@]}" admin user create --username r96fixture --email fixture@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false > "$dst/user.private" 2>&1
+write="$("${gitea[@]}" admin user generate-access-token --username r96fixture --token-name r96-write --scopes write:repository,write:issue,write:user --raw)"
+read="$("${gitea[@]}" admin user generate-access-token --username r96fixture --token-name r96-read --scopes read:repository,read:issue,read:user --raw)"
+test -n "$write"; test -n "$read"
+api=http://127.0.0.1:3002/api/v1
+curl -fsS -H "Authorization: token $write" -H 'Content-Type: application/json' -d '{"name":"r96-fixture","private":true,"auto_init":true}' "$api/user/repos" | jq -e '.name=="r96-fixture" and .private==true' >/dev/null
+curl -fsS -H "Authorization: token $write" -H 'Content-Type: application/json' -d '{"title":"R96 recovery fixture"}' "$api/repos/r96fixture/r96-fixture/issues" | jq -e '.title=="R96 recovery fixture"' >/dev/null
+verify_project(){
+  curl -fsS -H "Authorization: token $read" "$api/repos/r96fixture/r96-fixture/issues" | jq -e 'any(.[];.title=="R96 recovery fixture")' >/dev/null
+  code="$(curl -sS -o /dev/null -w '%{http_code}' "$api/repos/r96fixture/r96-fixture/issues")"
+  printf '%s\n' "$code" | grep -Ex '401|403|404'
+  code="$(curl -sS -H "Authorization: token $read" -H 'Content-Type: application/json' -d '{"title":"denied"}' -o /dev/null -w '%{http_code}' "$api/repos/r96fixture/r96-fixture/issues")"
+  printf '%s\n' "$code" | grep -Ex '401|403|404'
+}
+verify_isolation(){
+  test -s "$project/data/gitea.db"; test -s "$ident/db.sqlite3"
+  "${project_exec[@]}" test -r "$project/data/gitea.db"
+  "${identity_exec[@]}" test -r "$ident/db.sqlite3"
+  for f in "$ident/db.sqlite3" "$ident/tls.key" "$ident/storage-key" "$ident/session-key" "$ident/jwt-key" "$ident/users.yml"; do
+    test -s "$f"
+    "${project_exec[@]}" test ! -r "$f"
+    "${project_exec[@]}" test ! -w "$f"
+    "${runner_exec[@]}" test ! -r "$f"
+  done
+  for f in "$project/data/gitea.db" "$project/app.ini"; do
+    test -s "$f"
+    "${identity_exec[@]}" test ! -r "$f"
+    "${identity_exec[@]}" test ! -w "$f"
+    "${runner_exec[@]}" test ! -r "$f"
+  done
+  for f in "$dst/bin/gitea" "$dst/bin/authelia" "$dst/bin/restic"; do
+    "${project_exec[@]}" test ! -w "$f"
+    "${identity_exec[@]}" test ! -w "$f"
+  done
+  for d in "$dst/repo" "$dst/cache" "$dst/recovered"; do
+    test -d "$d"
+    for actor in project identity runner; do
+      case "$actor" in
+        project) cmd=("${project_exec[@]}");;
+        identity) cmd=("${identity_exec[@]}");;
+        runner) cmd=("${runner_exec[@]}");;
+      esac
+      "${cmd[@]}" test ! -r "$d"
+      "${cmd[@]}" test ! -w "$d"
+      "${cmd[@]}" test ! -x "$d"
+    done
+  done
+  for pid in "$gp" "$ap"; do
+    for field in CapInh CapPrm CapEff CapBnd CapAmb; do grep -Eq "^$field:[[:space:]]+0+$" "/proc/$pid/status"; done
+    grep -Eq '^Groups:[[:space:]]*$' "/proc/$pid/status"
+  done
+  "${project_exec[@]}" python3 - "$ap" <<'PY'
+import os,sys,errno
+p=int(sys.argv[1])
+try:os.kill(p,0)
+except PermissionError:pass
+else:raise AssertionError("cross UID signal permission unexpectedly granted")
+for f in ("environ","mem"):
+    try:
+        with open(f"/proc/{p}/{f}","rb"):pass
+    except PermissionError:pass
+    else:raise AssertionError("cross UID process private file readable")
+print("Project UID cannot signal or open private identity process state")
+PY
+  "${identity_exec[@]}" python3 - "$gp" <<'PY'
+import os,sys
+p=int(sys.argv[1])
+try:os.kill(p,0)
+except PermissionError:pass
+else:raise AssertionError("cross UID signal permission unexpectedly granted")
+for f in ("environ","mem"):
+    try:
+        with open(f"/proc/{p}/{f}","rb"):pass
+    except PermissionError:pass
+    else:raise AssertionError("cross UID process private file readable")
+print("Identity UID cannot signal or open private project process state")
+PY
+  echo "Backup repository, restore staging and process isolation checks passed"
+  echo "Actual reciprocal database/key access denials and immutable executable checks passed"
+}
+verify_project
+login owner
+login probe
+verify_isolation
+echo "Native project read/write scope and first-factor denial passed"
+stop
+test -s "$project/data/gitea.db" || { echo "Gitea exact configured database missing"; exit 1; }
+test -s "$ident/db.sqlite3" || { echo "Authelia exact configured database missing"; exit 1; }
+test -d "$project/data/gitea-repositories/r96fixture/r96-fixture.git"
+python3 - "$project/data/gitea.db" "$ident/db.sqlite3" <<'PY'
+import pathlib,sys,sqlite3
+for f in sys.argv[1:]:
+    p=pathlib.Path(f);assert p.is_file() and p.stat().st_size>0
+    with sqlite3.connect("file:"+str(p)+"?mode=ro",uri=True) as db:assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+print("Both exact configured SQLite databases passed integrity_check")
+PY
+cd "$dst"
+export RESTIC_REPOSITORY="$dst/repo" RESTIC_CACHE_DIR="$dst/cache"
+export RESTIC_PASSWORD="$(openssl rand -hex 32)"
+"$dst/bin/restic" init >/dev/null
+"$dst/bin/restic" backup "$dst/state" >/dev/null
+"$dst/bin/restic" check --read-data >/dev/null
+if RESTIC_PASSWORD="$(openssl rand -hex 32)" "$dst/bin/restic" snapshots > "$dst/wrong-backup-password.private" 2>&1; then echo "Wrong backup password unexpectedly accepted"; exit 1; fi
+ grep -Ei "wrong password|no key found" "$dst/wrong-backup-password.private" >/dev/null
+ echo "Encrypted backup wrong-password rejection verified"
+(cd "$dst/state"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$dst/state-manifest.private"
+(cd "$dst/state"; find . -printf '%P\t%U\t%G\t%m\t%y\n' | LC_ALL=C sort) > "$dst/state-metadata.private"
+"$dst/bin/restic" restore latest --target "$dst/recovered" >/dev/null
+(cd "$dst/recovered$dst/state"; sha256sum --strict --check "$dst/state-manifest.private") >/dev/null
+mv "$dst/state" "$dst/pre-recovery"
+mv "$dst/recovered$dst/state" "$dst/state"
+(cd "$dst/state"; sha256sum --strict --check "$dst/state-manifest.private") >/dev/null
+(cd "$dst/state"; find . -printf '%P\t%U\t%G\t%m\t%y\n' | LC_ALL=C sort) > "$dst/restored-metadata.private"
+cmp "$dst/state-metadata.private" "$dst/restored-metadata.private"
+echo "Restored exact state ownership and permission metadata matched"
+unset RESTIC_PASSWORD
+cd "$project"
+start
+verify_project
+login owner
+login probe
+verify_isolation
+stop
+unset pw write read seed csrf probe_pw probe_seed
+printf '%s\n' '{"fresh_install_root":true,"isolated_native_services":2,"gitea_project_create_read_scope_denial":true,"authelia_firstfactor_and_twofactor_required_denial":true,"stopped_database_encrypted_backup_restore_exact_bytes":true,"both_services_restarted_and_state_verified":true,"mfa_secondfactor_proven":true,"mfa_before_after_recovery":true,"logout_and_old_session_denial":true,"distinct_service_uids":true,"reciprocal_actual_state_access_denied_before_after":true,"restored_ownership_permissions_equal":true,"no_new_privileges_and_zero_effective_capabilities":true,"same_group_nonowner_mfa_denied_before_after":true,"forged_identity_headers_denied":true,"all_capability_sets_zero":true,"supplementary_groups_empty":true,"reciprocal_process_signal_and_private_file_denials":true,"backup_repository_and_restore_staging_access_denied":true,"wrong_backup_password_denied":true,"formal_owner":false,"production_clearance":false,"distribution_clearance":false}' > "$out/summary.json"
