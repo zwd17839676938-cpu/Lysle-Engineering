@@ -1,0 +1,110 @@
+name: R77 verify exact LGPL publisher ELFs and corresponding libvips version source tree
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r77-lgpl-component-source-linkage.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r62-lgpl-native-license-provenance-evidence
+          run-id: 49037998356
+          github-token: ${{ github.token }}
+          path: publisher
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r63-lgpl-fixed-source-tree-evidence
+          run-id: 49121395622
+          github-token: ${{ github.token }}
+          path: build-source
+      - name: Verify publisher archive and native ELF linkage information and acquire public version-matched source
+        run: |
+          set -euo pipefail
+          for p in publisher build-source; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,urllib.request,urllib.parse,hashlib,base64,tarfile,io,re,subprocess,tempfile
+          p=pathlib.Path("evidence");rows=json.load(open("publisher/review.json"));proof=json.load(open("build-source/package-source-provenance.json"))
+          assert len(rows)==len(proof)==2
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          def cmd(args):
+              return subprocess.check_output(args,stderr=subprocess.DEVNULL).decode("utf-8",errors="strict")
+          def git(args):
+              return subprocess.check_output(args,stderr=subprocess.DEVNULL)
+          versions=set();results=[]
+          for r in rows:
+              n,v=r["identity"];assert n in ("@img/sharp-libvips-linux-x64","@img/sharp-libvips-linuxmusl-x64") and v=="1.2.4"
+              assert r["publisher_archive_verified"] and r["fixed_upstream_commit_verified"]
+              q=next(x for x in proof if x["identity"]==r["identity"])
+              assert q["publisher_sha256"]==r["publisher_sha256"] and q["fixed_upstream_commit"]==r["publisher_git_head"]
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4000000))
+              assert (m["name"],m["version"])==(n,v)
+              d=m["dist"];raw=get(d["tarball"],256000000);alg,h=d["integrity"].split("-",1)
+              assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==d["shasum"] and hashlib.sha256(raw).hexdigest()==r["publisher_sha256"]
+              binary=[];declared=[]
+              with tempfile.TemporaryDirectory() as tmp,tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for e in r["component_version_manifests"]:
+                      b=t.extractfile(e["path"]).read();assert hashlib.sha256(b).hexdigest()==e["sha256"]
+                      obj=json.loads(b);assert obj==e["declared_versions"]
+                      for key in ("vips","libvips"):
+                          if key in obj:
+                              vv=obj[key];assert re.fullmatch(r"\d+\.\d+\.\d+",vv);versions.add(vv);declared.append(vv)
+                  for i,e in enumerate(r["native_binary_identities"]):
+                      b=t.extractfile(e["path"]).read();assert len(b)==e["bytes"] and hashlib.sha256(b).hexdigest()==e["sha256"]
+                      assert b[:4]==b"\x7fELF"
+                      f=pathlib.Path(tmp,str(i)+".so");f.write_bytes(b)
+                      header=cmd(["readelf","-hW",str(f)]);dynamic=cmd(["readelf","-dW",str(f)]);symbols=cmd(["readelf","--dyn-syms","-W",str(f)])
+                      needed=re.findall(r"\(NEEDED\).*?\[([^\]]+)\]",dynamic)
+                      soname=re.findall(r"\(SONAME\).*?\[([^\]]+)\]",dynamic)
+                      assert soname and "X86-64" in header
+                      exports={line.split()[-1].split("@")[0] for line in symbols.splitlines() if re.search(r"\b(?:GLOBAL|WEAK)\b",line) and " UND " not in line}
+                      vips_symbols=sorted(x for x in exports if x.startswith("vips_"))
+                      assert vips_symbols
+                      binary.append({"path":e["path"],"sha256":e["sha256"],"soname":soname,"needed":needed,"exported_vips_symbols":len(vips_symbols),"has_vips_init":"vips_init" in exports,"has_vips_version":"vips_version" in exports,"elf_metadata_verified":True})
+              assert binary and declared
+              results.append({"identity":r["identity"],"publisher_archive_sha256":r["publisher_sha256"],"declared_vips_versions":sorted(set(declared)),"elfs":binary})
+          trees=[]
+          for v in sorted(versions):
+              folder=pathlib.Path("vips-source-"+v);folder.mkdir()
+              git(["git","-C",str(folder),"init","-q"])
+              git(["git","-C",str(folder),"remote","add","origin","https://github.com/libvips/libvips.git"])
+              git(["git","-C",str(folder),"-c","protocol.file.allow=never","fetch","--depth=1","origin","refs/tags/v"+v])
+              rev=git(["git","-C",str(folder),"rev-parse","FETCH_HEAD^{commit}"]).decode().strip()
+              raw=git(["git","-C",str(folder),"cat-file","commit",rev])
+              assert hashlib.sha1(b"commit "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==rev
+              tree=git(["git","-C",str(folder),"ls-tree","-rz",rev]);files=[];notices=[]
+              for line in tree.split(b"\x00"):
+                  if not line:continue
+                  m,name=line.split(b"\t",1);mode,kind,oid=m.decode().split();name=name.decode()
+                  q=pathlib.PurePosixPath(name);assert not q.is_absolute() and ".." not in q.parts
+                  if kind!="blob" or mode not in ("100644","100755"):continue
+                  raw=git(["git","-C",str(folder),"cat-file","blob",oid]);assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()==oid
+                  item={"path":name,"git_blob":oid,"sha256":hashlib.sha256(raw).hexdigest(),"bytes":len(raw)}
+                  files.append(item)
+                  if re.search(r"licen[cs]e|copying|notice|copyright",q.name,re.I):notices.append(item)
+              assert files and notices and any(x["path"]=="meson.build" for x in files)
+              trees.append({"declared_version":v,"public_release_tag":"v"+v,"commit":rev,"files":files,"license_notices":notices,"exact_publisher_build_source_equivalence_proven":False})
+          summary={"publisher_packages_verified":len(results),"exact_publisher_elfs_verified":sum(len(r["elfs"]) for r in results),"version_matched_public_libvips_source_trees":len(trees),"verified_source_files":sum(len(t["files"]) for t in trees),"dynamic_linkage_metadata_verified":True,"exact_binary_reproduction_proven":False,"actual_relink_verified":False,"all_corresponding_sources_verified":False,"distribution_clearance":False}
+          for n,v in [("publisher-elf-linkage.json",results),("libvips-source-versions.json",trees),("summary.json",summary)]:(p/n).write_text(json.dumps(v,indent=2))
+          print(json.dumps(summary))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r77-lgpl-component-source-linkage-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
