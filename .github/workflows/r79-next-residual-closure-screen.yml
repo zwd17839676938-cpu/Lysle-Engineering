@@ -1,0 +1,108 @@
+name: R79 select next exact residual dependency closure candidates after tar-fs positive native evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r79-next-residual-closure-screen.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-intelligence-residual-pin-preflight-evidence
+          run-id: 49184596831
+          github-token: ${{ github.token }}
+          path: intel
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-residual-native-lock-screen-evidence
+          run-id: 49184293793
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-residual-publisher-screen-evidence
+          run-id: 49184129631
+          github-token: ${{ github.token }}
+          path: risk
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-tar-fs-strict-topology-evidence
+          run-id: 49188595548
+          github-token: ${{ github.token }}
+          path: strict
+      - name: Identify legal publisher closure adaptations without forced ranges or root edits
+        run: |
+          set -euo pipefail
+          for p in intel native risk strict; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          python3 - <<'PY'
+          import json,pathlib,collections,re,urllib.request,urllib.parse,hashlib,base64,io,tarfile
+          def load(p):return json.load(open(p))
+          base=load("strict/summary.json");assert base["remaining_matches"]==212 and base["removed_matches"]==3 and base["introduced_matches"]==0 and base["historical_protobuf_topology_retained"]
+          risks={tuple(r["identity"]):r for r in load("risk/review.json")};assert len(risks)==46
+          intel=load("intel/review.json");native=load("native/review.json")
+          assert len(intel)==165 and len(native)==56
+          def zero(r):
+              return any(x["version"]==r["candidate"] and x["zero_match"] for x in risks[tuple(r["identity"])]["review"])
+          def get(url,limit):
+              u=urllib.parse.urlsplit(url);assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(limit+1);assert len(raw)<=limit;return raw
+          def publisher(n,v):
+              m=json.loads(get("https://registry.npmjs.org/"+urllib.parse.quote(n,safe="")+"/"+v,4000000))
+              assert (m["name"],m["version"])==(n,v)
+              d=m["dist"];raw=get(d["tarball"],32000000);alg,h=d["integrity"].split("-",1)
+              assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(h,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==d["shasum"]
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  manifest=json.load(t.extractfile("package/package.json"));assert (manifest["name"],manifest["version"])==(n,v)
+                  notices=[x.name for x in t if x.isfile() and re.fullmatch(r"package/(?:licen[cs]e|copying|notice|copyright)(?:[._-].*)?",x.name,re.I)]
+                  assert notices and manifest.get("license")
+              for k in ("dependencies","optionalDependencies","peerDependencies","engines","license","scripts"):
+                  assert m.get(k)==manifest.get(k),k
+              return m,hashlib.sha256(raw).hexdigest()
+          targets=[];blocked=collections.Counter()
+          for r in intel:
+              if not zero(r) or r["identity"][1]=="tar-fs":continue
+              if not r.get("lock_groups") or r.get("incompatible_transitive_selectors") or r.get("incompatible_other_root_declarations") or r.get("root_exact_pin_edits"):
+                  blocked["intelligence_existing_selector_or_root_edit"]+=1;continue
+              targets.append(("intelligence",r))
+          for r in native:
+              if not zero(r):continue
+              if r["missing_incoming_paths"] or not r["incoming"] or not all(e["old_compatible"] and e["new_compatible"] for e in r["incoming"]):
+                  blocked["native_incoming_selector"]+=1;continue
+              targets.append((r["component"],r))
+          fields=("dependencies","optionalDependencies","peerDependencies","peerDependenciesMeta","bundledDependencies","bundleDependencies","engines","os","cpu","bin","license")
+          lifecycle={"preinstall","install","postinstall","prepublish","preprepare","postprepare","dependencies"}
+          rows=[]
+          for comp,r in targets:
+              e,n,v=r["identity"];new=r["candidate"]
+              row={"component":comp,"identity":r["identity"],"candidate":new,"eligible_for_isolated_closure_resolution":False}
+              try:
+                  a,ah=publisher(n,v);b,bh=publisher(n,new)
+                  changed=[k for k in fields if a.get(k)!=b.get(k)]
+                  oldhooks=set(a.get("scripts") or {})&lifecycle;newhooks=set(b.get("scripts") or {})&lifecycle
+                  valid=not b.get("deprecated") and not newhooks and not oldhooks and set(changed)<={"dependencies","optionalDependencies"} and bool(b.get("license"))
+                  row.update(changed_manifest_fields=changed,old_sha256=ah,new_sha256=bh,old_lifecycle=sorted(oldhooks),new_lifecycle=sorted(newhooks),candidate_dependencies=b.get("dependencies",{}),candidate_optional_dependencies=b.get("optionalDependencies",{}),eligible_for_isolated_closure_resolution=valid)
+              except Exception as e:row["blocker"]=type(e).__name__
+              rows.append(row)
+          eligible=[r for r in rows if r["eligible_for_isolated_closure_resolution"]]
+          summary={"formal_affected_identities":46,"previous_tar_fs_candidate_not_promoted":True,"range_compatible_zero_match_records":len(targets),"exact_publisher_closure_candidates":len(eligible),"distinct_candidate_identities":len({tuple(r["identity"]) for r in eligible}),"blocked_zero_match_records":dict(blocked),"minimatch_compatible_without_forcing":sum(r["identity"][1]=="minimatch" for r in eligible),"actual_repairs_applied":0}
+          p=pathlib.Path("evidence");(p/"summary.json").write_text(json.dumps(summary,indent=2));(p/"review.json").write_text(json.dumps(rows,indent=2))
+          print(json.dumps(summary));print(json.dumps([{"component":r["component"],"identity":r["identity"],"candidate":r["candidate"],"changed_fields":r["changed_manifest_fields"]} for r in eligible]))
+          PY
+          (cd evidence; sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r79-next-residual-closure-screen-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
