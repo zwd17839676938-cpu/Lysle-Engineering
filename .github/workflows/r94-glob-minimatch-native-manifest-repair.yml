@@ -1,0 +1,102 @@
+name: R94 upstream glob and minimatch native manifest traversal repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r94-glob-minimatch-native-manifest-repair.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r94-minimatch-parent-release-compatibility
+          run-id: 49407110597
+          github-token: ${{ github.token }}
+          path: parents
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r92-minimatch-native-candidate-review
+          run-id: 49398473212
+          github-token: ${{ github.token }}
+          path: candidates
+      - name: Install exact declared compatible upstream releases without overrides
+        run: |
+          set -euo pipefail
+          for p in parents candidates; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence "$RUNNER_TEMP/r94-glob" "$RUNNER_TEMP/r94-home"
+          export ROOTS="$RUNNER_TEMP/r94-glob"
+          python3 - <<'PY'
+          import json,os,pathlib
+          rows=json.load(open("parents/review.json"))
+          groups=[x for x in rows if x["parent"].endswith("node_modules/glob")]
+          assert len(groups)==7
+          versions=["11.0.10","11.0.11","11.0.12","11.0.13"]
+          candidates=json.load(open("candidates/publisher-archives.json"))
+          for v in versions:
+              assert all(any(c["version"]=="14.0.0" and v in c["supported"] for c in g["candidate_releases"]) for g in groups)
+              d=pathlib.Path(os.environ["ROOTS"])/v;d.mkdir()
+              (d/"package.json").write_text(json.dumps({"name":"r94-native-probe","version":"1.0.0","private":True,"dependencies":{"glob":"14.0.0","minimatch":v}}))
+          expected={"glob":next(c["integrity"] for c in groups[0]["candidate_releases"] if c["version"]=="14.0.0"),"minimatch":{x["version"]:x["integrity"] for x in candidates if x["version"] in versions}}
+          assert set(expected["minimatch"])==set(versions)
+          pathlib.Path("evidence/expected.json").write_text(json.dumps(expected,indent=2))
+          PY
+          for d in "$ROOTS"/*; do
+            (cd "$d"; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r94-home" npm_config_cache="$RUNNER_TEMP/r94-cache" npm install --ignore-scripts --no-audit --no-fund --package-lock-only; env -i PATH="$PATH" HOME="$RUNNER_TEMP/r94-home" npm_config_cache="$RUNNER_TEMP/r94-cache" npm ci --ignore-scripts --no-audit --no-fund)
+            cp "$d/package-lock.json" "evidence/lock-$(basename "$d").json"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          expected=json.load(open("evidence/expected.json"))
+          for f in pathlib.Path("evidence").glob("lock-*.json"):
+              v=f.stem.removeprefix("lock-");pkgs=json.load(open(f))["packages"]
+              assert pkgs["node_modules/glob"]["integrity"]==expected["glob"]
+              assert pkgs["node_modules/minimatch"]["integrity"]==expected["minimatch"][v]
+          PY
+      - name: Execute native glob API and actual minimatch resolution offline
+        run: |
+          set -euo pipefail
+          cat > evidence/probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          const root=process.argv[2],r=createRequire(path.join(root,'package.json')),g=r('glob'),gr=createRequire(r.resolve('glob'));
+          const mm=gr.resolve('minimatch'),pkg=(p,expected)=>{let d=path.dirname(p);while(d.startsWith(root+path.sep)){const f=path.join(d,'package.json');if(fs.existsSync(f)){const m=JSON.parse(fs.readFileSync(f,'utf8'));if(m.name===expected&&typeof m.version==='string')return m}const parent=path.dirname(d);assert.notEqual(parent,d);d=parent}throw Error('Missing named publisher package root: '+expected)};
+          assert.equal(pkg(mm,'minimatch').version,path.basename(root));assert.equal(pkg(r.resolve('glob'),'glob').version,'14.0.0');
+          const fixture=path.join(root,'fixture');fs.mkdirSync(path.join(fixture,'src'),{recursive:true});fs.writeFileSync(path.join(fixture,'src','a.js'),'');fs.writeFileSync(path.join(fixture,'src','b.ts'),'');fs.writeFileSync(path.join(fixture,'.hidden.js'),'');
+          (async()=>{
+            const sort=x=>x.map(p=>p.replaceAll('\\','/')).sort();
+            assert.deepEqual(sort(g.globSync('**/*.js',{cwd:fixture})),['src/a.js']);
+            assert.deepEqual(sort(await g.glob('**/*.{js,ts}',{cwd:fixture})),['src/a.js','src/b.ts']);
+            assert.deepEqual(sort(g.globSync('**/*.js',{cwd:fixture,dot:true})),['.hidden.js','src/a.js']);
+            assert.deepEqual(sort(await g.glob('**/*',{cwd:fixture,nodir:true,ignore:'**/*.ts'})),['src/a.js']);
+            console.log(JSON.stringify({glob:'14.0.0',minimatch:pkg(mm,'minimatch').version,assertions:6,passed:true}));
+          })().catch(e=>{console.error(e.name,e.message);process.exitCode=1});
+          JS
+          for d in "$RUNNER_TEMP"/r94-glob/*; do
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r94-home" node "$PWD/evidence/probe.cjs" "$d" > "evidence/native-$(basename "$d").json"
+            cat "evidence/native-$(basename "$d").json"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");rows=[json.load(open(f)) for f in p.glob("native-*.json")];assert len(rows)==4 and all(r["passed"] for r in rows)
+          result={"actual_native_pairs":len(rows),"native_assertions":sum(x["assertions"] for x in rows),"declared_parent_groups":7,"original_root_constraints_verified":False,"full_closure_security_rescan_verified":False,"formal_repair":False}
+          (p/"summary.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
+      - name: Retain limited native evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r94-glob-minimatch-native-manifest-repair
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
