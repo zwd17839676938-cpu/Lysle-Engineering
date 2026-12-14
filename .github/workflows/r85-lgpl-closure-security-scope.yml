@@ -30,7 +30,7 @@ jobs:
           (cd baseline; sha256sum --strict --check SHA256SUMS)
           mkdir evidence
           python3 - <<'PY'
-          import hashlib,json,pathlib,re,subprocess
+          import hashlib,json,pathlib,re,subprocess,tempfile
           p=pathlib.Path("evidence"); root=pathlib.Path("closure")
           expected={
               "libexif12":("0.6.24-1ubuntu0.24.04.1","libexif.so.12","fd58a7c7e8841a51e6fc8c90bbf0dc9ec8159929e52f276a2176f14090ccf55a"),
@@ -45,9 +45,20 @@ jobs:
           for pkg,(version,soname,digest) in expected.items():
               d=root/pkg
               # Check the independent signed acquisition proof and exact known digest.
-              subprocess.run(["sha256sum","--strict","--check","SHA256SUMS"],cwd=d,check=True)
               deb,=d.glob("*.deb")
               assert hashlib.sha256(deb.read_bytes()).hexdigest()==digest
+              # Historical proof includes an absolute original runner path. Verify its digest,
+              # never resolve or read that old path on this runner.
+              ledger=[]
+              for line in (d/"SHA256SUMS").read_text().splitlines():
+                  match=re.fullmatch(r"([a-f0-9]{64}) [ *](.+)",line);assert match
+                  ledger.append((match.group(1),match.group(2)))
+              assert len(ledger)==2
+              assert sum(h==digest and pathlib.PurePosixPath(n).name==deb.name for h,n in ledger)==1
+              elf_ledger=[(h,n) for h,n in ledger if pathlib.PurePosixPath(n).name!=deb.name]
+              assert len(elf_ledger)==1
+              elf_hash,old_path=elf_ledger[0]
+              assert "/unpacked/" in old_path and pathlib.PurePosixPath(old_path).name.startswith(soname)
               assert out("dpkg-deb","-f",str(deb),"Package")==pkg
               assert out("dpkg-deb","-f",str(deb),"Version")==version
               assert out("dpkg-deb","-f",str(deb),"Architecture")=="amd64"
@@ -56,12 +67,18 @@ jobs:
               m=re.fullmatch(r"([a-z0-9][a-z0-9+.-]*)(?: \(([^)]+)\))?",raw);assert m,raw
               source=(m.group(1),m.group(2) or version)
               identity=("Ubuntu:24.04:LTS",*source)
-              lib,=(d/"unpacked").rglob(soname)
-              lib=lib.resolve();assert lib.is_relative_to((d/"unpacked").resolve()) and lib.is_file()
-              assert "["+soname+"]" in out("readelf","-d",str(lib))
-              docs=d/"unpacked/usr/share/doc"/pkg/"copyright"
-              available=docs.is_file() and docs.resolve().is_relative_to((d/"unpacked").resolve())
-              row={"binary":pkg,"binary_version":version,"source_identity":identity,"soname":soname,"deb_sha256":digest,"elf_sha256":hashlib.sha256(lib.read_bytes()).hexdigest(),"exact_identity_in_retained_scan":identity in seen,"retained_snapshot_advisories":sorted(f[3] for f in findings if f[:3]==identity) if identity in seen else None,"copyright_present_in_package":available,"corresponding_source_distribution_proven":False,"full_application_relink_proven":False}
+              with tempfile.TemporaryDirectory(prefix="r85-lgpl-") as tmp:
+                  extracted=pathlib.Path(tmp)
+                  subprocess.run(["dpkg-deb","-x",str(deb),str(extracted)],check=True)
+                  lib,=extracted.rglob(soname)
+                  lib=lib.resolve();assert lib.is_relative_to(extracted.resolve()) and lib.is_file()
+                  assert lib.name==pathlib.PurePosixPath(old_path).name
+                  measured_elf_hash=hashlib.sha256(lib.read_bytes()).hexdigest()
+                  assert measured_elf_hash==elf_hash
+                  assert "["+soname+"]" in out("readelf","-d",str(lib))
+                  docs=extracted/"usr/share/doc"/pkg/"copyright"
+                  available=docs.is_file() and docs.resolve().is_relative_to(extracted.resolve())
+              row={"binary":pkg,"binary_version":version,"source_identity":identity,"soname":soname,"deb_sha256":digest,"elf_sha256":measured_elf_hash,"exact_identity_in_retained_scan":identity in seen,"retained_snapshot_advisories":sorted(f[3] for f in findings if f[:3]==identity) if identity in seen else None,"copyright_present_in_package":available,"corresponding_source_distribution_proven":False,"full_application_relink_proven":False}
               rows.append(row)
           summary={"signed_binaries_verified":len(rows),"source_identities":len({tuple(r["source_identity"]) for r in rows}),"already_covered_exact_source_identities":sum(r["exact_identity_in_retained_scan"] for r in rows),"requires_new_security_scan":sum(not r["exact_identity_in_retained_scan"] for r in rows),"covered_source_matches":sum(len(r["retained_snapshot_advisories"] or []) for r in rows),"source_distribution_clearance":False,"runtime_promotion":False}
           (p/"closure-security-scope.json").write_text(json.dumps(rows,indent=2))
