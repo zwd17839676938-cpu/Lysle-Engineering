@@ -1,0 +1,153 @@
+name: R87 portable signed source index and exact retained archive verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r87-lgpl-portable-signed-source-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r86-lgpl-three-corresponding-source-evidence
+          run-id: 49364619807
+          github-token: ${{ github.token }}
+          path: original
+      - name: Acquire authenticated source indexes without altering installed system
+        run: |
+          set -euo pipefail
+          (cd original; sha256sum --strict --check SHA256SUMS)
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r87-source"
+          mkdir -p "$work/lists/partial"
+          cp original/ubuntu-source.list "$work/sources.list"
+          sudo apt-get -o "Dir::Etc::sourcelist=$work/sources.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists" -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any update
+          cp /usr/share/keyrings/ubuntu-archive-keyring.gpg evidence/archive-keyring.gpg
+          cp original/expected.tsv evidence/expected.tsv
+          cat > evidence/verify.py <<'PY'
+          import hashlib,gzip,json,pathlib,re,subprocess,sys
+          p=pathlib.Path(__file__).resolve().parent
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          def records(raw):
+              for block in raw.decode("utf-8").split("\n\n"):
+                  fields={};key=None
+                  for line in block.splitlines():
+                      if line.startswith((" ","\t")):
+                          assert key
+                          fields[key]+="\n"+line.strip()
+                      elif line:
+                          key,sep,val=line.partition(":")
+                          assert sep and key not in fields
+                          fields[key]=val.strip()
+                  if fields:yield fields
+          def hashes(r):
+              out={}
+              for l in r["Checksums-Sha256"].splitlines():
+                  if not l.strip():continue
+                  h,n,f=l.split()
+                  assert re.fullmatch(r"[a-f0-9]{64}",h) and n.isdigit() and re.fullmatch(r"[A-Za-z0-9._+~:-]+",f) and f not in out
+                  out[f]=(h,int(n))
+              assert out
+              return out
+          def release_hashes(file,key):
+              raw=subprocess.check_output(["gpgv","--keyring",str(key),"--output","-",str(file)])
+              data,=records(raw)
+              result={}
+              for l in data["SHA256"].splitlines():
+                  if not l.strip():continue
+                  h,n,f=l.split()
+                  assert re.fullmatch(r"[a-f0-9]{64}",h) and n.isdigit() and f not in result
+                  result[f]=(h,int(n))
+              return result
+          expected={tuple(l.split("\t")) for l in (p/"expected.tsv").read_text().splitlines()}
+          assert expected=={("libexif","0.6.24-1ubuntu0.24.04.1"),("libwebp","1.3.2-0.4build3"),("orc","1:0.4.38-1ubuntu0.1")}
+          def matched(raw):
+              return [r for r in records(raw) if (r.get("Package"),r.get("Version")) in expected]
+          def verify_index(raw,release,key,indexpath):
+              h=release_hashes(release,key)
+              assert h[indexpath]==(digest(raw),len(raw)),indexpath
+          def verify_archives(rows):
+              seen=set();count=0
+              for name,version in sorted(expected):
+                  rs=[r for r in rows if (r["Package"],r["Version"])==(name,version)]
+                  assert rs,(name,version)
+                  hs=hashes(rs[0])
+                  assert all(hashes(r)==hs for r in rs)
+                  d=p/"archives"/name
+                  assert {x.name for x in d.iterdir() if x.is_file()}==set(hs)|{"debian-copyright.txt"}
+                  for f,(h,n) in hs.items():
+                      b=(d/f).read_bytes();assert (digest(b),len(b))==(h,n),f
+                  assert (d/"debian-copyright.txt").stat().st_size>0
+                  count+=len(hs);seen.add((name,version))
+              assert seen==expected and count==10
+              return count
+          def replay(key):
+              assert (p/"archive-keyring.gpg").read_bytes()==key.read_bytes(),"retained keyring differs from independently trusted runner keyring"
+              mapping=json.load(open(p/"index-map.json"));rows=[]
+              assert mapping
+              for m in mapping:
+                  d=p/"indexes"/m["id"]
+                  raw=gzip.decompress((d/"Sources.gz").read_bytes())
+                  verify_index(raw,d/"InRelease",key,m["release_index_path"])
+                  found=matched(raw)
+                  assert sorted({(r["Package"],r["Version"]) for r in found})==sorted(tuple(x) for x in m["matched"])
+                  rows.extend(found)
+              count=verify_archives(rows)
+              out={"verified_exact_source_packages":len(expected),"verified_original_archive_files":count,"portable_signed_indexes":len(mapping),"offline_signature_and_full_index_hashes_verified":True,"trusted_runner_keyring_required":True,"exact_binary_reproduction_proven":False,"distribution_clearance":False}
+              (p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          def acquire(lists,original,key):
+              mapping=[];rows=[]
+              for rel in sorted(lists.glob("*_InRelease")):
+                  prefix=rel.name.removesuffix("_InRelease")
+                  for idx in sorted(lists.glob(prefix+"_*_source_Sources*")):
+                      if not idx.is_file():continue
+                      m=re.fullmatch(re.escape(prefix)+r"_([a-z]+)_source_Sources(?:\.[a-z0-9]+)?",idx.name)
+                      if not m:continue
+                      indexpath=m.group(1)+"/source/Sources"
+                      raw=subprocess.check_output(["/usr/lib/apt/apt-helper","cat-file",str(idx)])
+                      found=matched(raw)
+                      if not found:continue
+                      verify_index(raw,rel,key,indexpath)
+                      ident="index-"+str(len(mapping))
+                      d=p/"indexes"/ident;d.mkdir(parents=True)
+                      (d/"InRelease").write_bytes(rel.read_bytes())
+                      (d/"Sources.gz").write_bytes(gzip.compress(raw,compresslevel=5,mtime=0))
+                      mapping.append({"id":ident,"original_index_filename":idx.name,"release_index_path":indexpath,"matched":sorted({(r["Package"],r["Version"]) for r in found})})
+                      rows.extend(found)
+              assert { (r["Package"],r["Version"]) for r in rows }==expected
+              for name,version in sorted(expected):
+                  rs=[r for r in rows if (r["Package"],r["Version"])==(name,version)]
+                  hs=hashes(rs[0]);assert all(hashes(r)==hs for r in rs)
+                  d=p/"archives"/name;d.mkdir(parents=True)
+                  for f in [*hs,"debian-copyright.txt"]:
+                      (d/f).write_bytes((original/name/f).read_bytes())
+              (p/"index-map.json").write_text(json.dumps(mapping,indent=2))
+              replay(key)
+          if sys.argv[1]=="acquire":
+              acquire(pathlib.Path(sys.argv[2]),pathlib.Path(sys.argv[3]),pathlib.Path(sys.argv[4]))
+          else:
+              assert sys.argv[1]=="replay"
+              replay(pathlib.Path(sys.argv[2]))
+          PY
+          python3 evidence/verify.py acquire "$work/lists" original /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      - name: Replay portable evidence offline using independently trusted archive keyring
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" python3 evidence/verify.py replay /usr/share/keyrings/ubuntu-archive-keyring.gpg
+      - name: Preserve relative-path portable source proof
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r87-lgpl-portable-signed-source-proof
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
