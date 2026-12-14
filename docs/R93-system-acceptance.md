@@ -12,7 +12,7 @@ Read docs/R92-system-acceptance.md from original GitHub repository; confirmed pu
 ## R93 actual construction
 | Commit | Workflow | Actual run/job | Observed outcome |
 |---|---|---|---|
-| 6e4341a9edeba53abc2a782ed82e418e65b5cff8 | .github/workflows/r93-isolated-compose-loopback-repair.yml | 49399878943 /152046469303 | in progress,9 successful steps,step10 receive original source candidate |
+| 6e4341a9edeba53abc2a782ed82e418e65b5cff8 | .github/workflows/r93-isolated-compose-loopback-repair.yml | 49399878943 /152046469303 | in progress,10 successful steps,step11 receive original model asset candidate |
 | 0d1c650c082bf5485f8ea58453e78010521d769c | .github/workflows/r93-body-parser-exhaustive-release-snapshot.yml | 49400093170 /152047240223 | terminal success11/11, artifact16811374434 |
 | 27790fde56425dfa6e729b1bc89abb0998d4809a | .github/workflows/r93-minimatch-parent-source-api-review.yml | 49400164243 /152047491269 | terminal success9/9, artifact16812792879 |
 | 5f4364982a8988ee2b39df28a3f7ebf0e16a90e6 | .github/workflows/r93-loopback-bind-regression.yml | 49400228764 /152047719754 | terminal success4/4, artifact16813182996 |
