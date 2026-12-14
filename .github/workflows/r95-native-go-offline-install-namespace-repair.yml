@@ -1,0 +1,110 @@
+name: R95 independent native Go install namespace verification repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r95-native-go-offline-install-namespace-repair.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-restic-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/restic
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-authelia-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/authelia
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-gitea-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/gitea
+      - name: Verify accepted repaired binary bytes and assemble temporary portable payload
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/r95-payload" "$RUNNER_TEMP/r95-installed"
+          p="$RUNNER_TEMP/r95-payload"
+          mkdir "$p/bin" "$p/notices"
+          for name in restic gitea authelia; do
+            (cd "repaired/$name"; sha256sum --strict --check SHA256SUMS)
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "repaired/$name/rescan-summary.json"
+            test "$(cat "repaired/$name/osv-exit.txt")" = 0
+            grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0.64.0[[:space:]]' "repaired/$name/actual-go-build-info.txt"
+            test -s "repaired/$name/net-LICENSE"
+            install -m 0555 "repaired/$name/$name" "$p/bin/$name"
+            cmp "repaired/$name/$name" "$p/bin/$name"
+            install -m 0444 "repaired/$name/net-LICENSE" "$p/notices/$name-net-LICENSE"
+          done
+          (cd "$p"; find bin notices -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cp "$p/SHA256SUMS" evidence/payload-SHA256SUMS
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$p" -cf - . | gzip -n > "$RUNNER_TEMP/r95-native.tar.gz"
+          sha256sum "$RUNNER_TEMP/r95-native.tar.gz" | cut -d' ' -f1 > evidence/archive-sha256.txt
+          stat -c '%s' "$RUNNER_TEMP/r95-native.tar.gz" > evidence/archive-bytes.txt
+          gzip -t "$RUNNER_TEMP/r95-native.tar.gz"
+          rm -rf "$p"
+      - name: Independently unpack and run accepted binaries with no network and actual restic recovery
+        run: |
+          set -euo pipefail
+          cat > evidence/install-test.sh <<'SH'
+          set -euo pipefail
+          archive="$1"; dst="$2"; out="$3"
+          trap 'echo "Offline installation failed at line $LINENO" >&2' ERR
+          test -z "$(ls -A "$dst")"
+          echo "Fresh installation root verified"
+          ip -json link show > "$out/namespace-links.json"
+          ip -json -4 route show default > "$out/namespace-default-route.json"
+          python3 - "$out" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          assert {x["ifname"] for x in json.load(open(p/"namespace-links.json"))}=={"lo"}
+          assert json.load(open(p/"namespace-default-route.json"))==[]
+          PY
+          echo "Actual namespace network isolation verified"
+          tar -xzf "$archive" -C "$dst" --no-same-owner --no-same-permissions
+          (cd "$dst"; sha256sum --strict --check SHA256SUMS)
+          cmp "$dst/SHA256SUMS" "$out/payload-SHA256SUMS"
+          echo "Exact archive extracted and manifest verified"
+          "$dst/bin/restic" version > "$out/restic-version.txt"
+          "$dst/bin/gitea" --version > "$out/gitea-version.txt"
+          "$dst/bin/authelia" --version > "$out/authelia-version.txt"
+          echo "All three native executables launched"
+          mkdir -m 0700 "$dst/input" "$dst/repo" "$dst/restored" "$dst/cache"
+          printf '%s\n' 'synthetic offline recovery fixture' > "$dst/input/probe.txt"
+          export RESTIC_REPOSITORY="$dst/repo" RESTIC_CACHE_DIR="$dst/cache"
+          export RESTIC_PASSWORD="$(openssl rand -hex 32)"
+          "$dst/bin/restic" init >/dev/null
+          "$dst/bin/restic" backup "$dst/input" >/dev/null
+          "$dst/bin/restic" check --read-data >/dev/null
+          "$dst/bin/restic" restore latest --target "$dst/restored" >/dev/null
+          cmp "$dst/input/probe.txt" "$dst/restored$dst/input/probe.txt"
+          echo "Encrypted restore exact bytes verified"
+          unset RESTIC_PASSWORD
+          printf '%s\n' '{"fresh_install_root":true,"network_only_loopback":true,"three_exact_binaries_executed":true,"restic_encrypted_backup_and_restore":true,"gitea_service_lifecycle_proven":false,"authelia_service_lifecycle_proven":false,"permanent_payload_published":false,"distribution_clearance":false}' > "$out/summary.json"
+          SH
+          mkdir "$RUNNER_TEMP/r95-home"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP/r95-home" bash "$PWD/evidence/install-test.sh" "$RUNNER_TEMP/r95-native.tar.gz" "$RUNNER_TEMP/r95-installed" "$PWD/evidence"
+          cat evidence/summary.json
+          rm -rf "$RUNNER_TEMP/r95-installed" "$RUNNER_TEMP/r95-native.tar.gz"
+      - name: Preserve limited nonsecret evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r95-native-go-offline-install-namespace-repair
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
