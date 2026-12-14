@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          path: engineering
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.3'
@@ -124,13 +125,19 @@ jobs:
       - name: Verify native publisher parser and original server entrypoint in disconnected namespace
         run: |
           set -euo pipefail
-          bash -n scripts/r98-body-parser-original-server-test.sh
-          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/scripts/r98-body-parser-original-server-test.sh" "$PWD/source/anythingllm/server" "$PWD/evidence"
+          bash -n engineering/scripts/r98-body-parser-original-server-test.sh
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-body-parser-original-server-test.sh" "$PWD/source/anythingllm/server" "$PWD/evidence"
           jq -e '.original_server_entrypoint and .disconnected_loopback and .ping and .malformed_json_400 and .embed_size_413 and .unauthorized_workspace_403 and .sqlite_integrity and (.formal_repair|not)' evidence/original-server-verdict.json
       - name: Retain original strict non-target raw graph gate without modification
         if: always()
         run: |
           set -euo pipefail
+          if ! test -s evidence/actual-npm.json || ! test -s evidence/target-lock-proof.json; then
+            mkdir -p evidence
+            printf '%s\n' '{"original_raw_gate_passed":false,"evaluated":false,"reason":"candidate_installation_evidence_unavailable","formal_repair":false,"full_system_clearance":false}' > evidence/strict-graph-verdict.json
+            echo "Strict graph gate blocked: prerequisite candidate installation evidence unavailable" >&2
+            exit 1
+          fi
           python3 - <<'PY'
           import json,pathlib
           p=pathlib.Path("evidence")
