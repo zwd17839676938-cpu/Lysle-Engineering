@@ -1,0 +1,112 @@
+name: R95 exact standalone parent closure same-snapshot security scan
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r95-parent-closure-security-scan.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r95-minimatch-parent-native-offline
+          run-id: 49409890290
+          github-token: ${{ github.token }}
+          path: parents
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r94-glob-minimatch-native-manifest-repair
+          run-id: 49407415512
+          github-token: ${{ github.token }}
+          path: glob
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-strict-combined-topology-evidence
+          run-id: 49345507207
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Construct precise candidate lock closure inventory and preserve original baseline
+        run: |
+          set -euo pipefail
+          for p in parents glob fresh scanner accepted; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          mkdir evidence
+          cp scanner/osv-scanner ./osv-scanner; chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");groups={}
+          baseline={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(baseline)==170
+          assert json.load(open("parents/summary.json"))["offline_reinstalls"]==12
+          assert json.load(open("glob/summary.json"))["actual_native_pairs"]==4
+          for root in ("parents","glob"):
+              for f in pathlib.Path(root).glob("lock-*.json"):
+                  lock=json.load(open(f))["packages"];ids=set()
+                  for k,v in lock.items():
+                      if not k:continue
+                      n=v.get("name") or k.split("node_modules/")[-1]
+                      assert n and v.get("version") and v.get("integrity","").startswith("sha512-")
+                      ids.add(("npm",n,v["version"]))
+                  assert ids
+                  groups[root+"/"+f.name]=sorted(ids)
+          assert len(groups)==16
+          allids={tuple(x) for rows in groups.values() for x in rows}
+          assert {("npm","minimatch",v) for v in ("11.0.10","11.0.11","11.0.12","11.0.13")}<=allids
+          (p/"groups.json").write_text(json.dumps(groups,indent=2))
+          (p/"identities.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(allids)]}]}))
+          print(json.dumps({"standalone_closures":len(groups),"unique_lock_identities":len(allids)}))
+          PY
+      - name: Scan complete measured standalone lock scopes with unchanged local advisory database
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/identities.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei "could not load db|Error during extraction|failed to load" evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib,collections
+          p=pathlib.Path("evidence");groups=json.load(open(p/"groups.json"));ids={tuple(x) for rows in groups.values() for x in rows};actual=collections.defaultdict(set)
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);actual[k].update(a["id"] for a in x.get("vulnerabilities") or [] if not a.get("withdrawn"))
+          assert set(actual)==ids
+          base={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(base)==170
+          findings={(*k,a) for k,v in actual.items() for a in v}
+          rows=[]
+          for group,scope in groups.items():
+              s={tuple(x) for x in scope};f={x for x in findings if x[:3] in s}
+              rows.append({"group":group,"identities":len(s),"matches":len(f),"findings":sorted(f),"zero_match":not f})
+          out={"standalone_closures":len(rows),"unique_lock_identities":len(ids),"unique_matches":len(findings),"zero_match_closures":sum(x["zero_match"] for x in rows),"minimatch_candidate_matches":sum(x[1]=="minimatch" for x in findings),"findings_not_in_original_full_baseline":len(findings-base),"historical_full_baseline_matches":170,"original_full_application_rescan":False,"formal_repair":False}
+          (p/"review.json").write_text(json.dumps(rows,indent=2));(p/"summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out))
+          print(json.dumps([{"group":x["group"],"identities":x["identities"],"matches":x["matches"]} for x in rows]))
+          PY
+      - name: Retain limited scan evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r95-parent-closure-security-scan
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
