@@ -1,0 +1,73 @@
+name: R98 repair45 parent publisher and original KaTeX native compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-repair45-parent-review.yml']
+concurrency:
+  group: r98-repair45-parent-review-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: fbbad36b6a998da94ddcbd2d141c0c57dd7aa125
+          persist-credentials: false
+      - name: Fetch exact original archives and terminal evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 49608399880:140 49614325450:10 49616461743:11; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count'
+          done
+          for pair in 16910953457:native 16916820751:review 16635854068:nodeproof; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Validate exact original parent pin and inspect actual upstream release availability
+        run: python3 scripts/r98-repair45-parent-review.py originals/native.zip originals/review.zip originals/nodeproof.zip parent-evidence
+      - name: Execute both genuine KaTeX library versions in disconnected nonroot environment
+        run: |
+          set -euo pipefail
+          cat > katex-probe.cjs <<'JS'
+          const assert=require('node:assert/strict'),path=require('node:path');
+          const k=require(path.resolve(process.argv[2],'dist/katex.js'));
+          const s=k.renderToString('x^2+1',{throwOnError:true});
+          assert(s.includes('katex')&&s.includes('math'));
+          assert(k.renderToString('\\frac{1}{2}',{displayMode:true}).includes('katex-display'));
+          assert(k.renderToString('x',{output:'mathml'}).includes('<math'));
+          assert.throws(()=>k.renderToString('\\notarealcommand',{throwOnError:true}));
+          const fallback=k.renderToString('\\notarealcommand',{throwOnError:false});
+          assert(fallback.includes('notarealcommand')&&fallback.includes('#cc0000'));
+          assert.equal(k.version,process.argv[3]);
+          console.log(JSON.stringify({version:k.version,native_assertions:5,isolated_library_only:true,formal_repair:false}));
+          JS
+          for v in 0.16.47 0.18.2; do
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP" node katex-probe.cjs "parent-evidence/katex-$v" "$v" > "parent-evidence/katex-$v-native.json"
+            cat "parent-evidence/katex-$v-native.json"
+          done
+      - name: Preserve limited authentic publisher evidence without claiming native install
+        if: always()
+        run: |
+          mkdir -p parent-output
+          for p in parent-evidence/*.json parent-evidence/*.tgz; do
+            if test -f "$p"; then cp "$p" parent-output/; fi
+          done
+          (cd parent-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-repair45-parent-review
+          path: parent-output/
+          if-no-files-found: error
+          retention-days: 30
