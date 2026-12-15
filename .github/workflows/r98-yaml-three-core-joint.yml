@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/r98-yaml-three-core-joint.yml', 'scripts/r98-yaml-joint-evidence.py', 'scripts/r98-yaml-joint-image-patch.cjs']
+    paths: ['.github/workflows/r98-yaml-three-core-joint.yml']
+concurrency:
+  group: r98-yaml-three-core-joint-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
@@ -1777,7 +1780,7 @@ jobs:
       - name: Checkout only new immutable YAML candidate verification programs
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: f98664e1dce4b5511eea2f0903108a1390ab63f6
+          ref: 8646810a58ff795a841565f5d3181202920c0863
           path: r98-engineering
           persist-credentials: false
           sparse-checkout: |
@@ -1790,7 +1793,9 @@ jobs:
         run: |
           set -euo pipefail
           gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/16885139759/zip" > r98-yaml-original.zip
-          python3 r98-engineering/scripts/r98-yaml-joint-evidence.py prepare r98-yaml-original.zip r83-mcp-combined r98-yaml-input r98-yaml-build r98-yaml-expected
+          gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/16799480022/zip" > r98-accepted-joint-original.zip
+          python3 r98-engineering/scripts/r98-yaml-joint-evidence.py prepare r98-yaml-original.zip r83-mcp-combined r98-accepted-joint-original.zip r98-yaml-input r98-yaml-build r98-yaml-expected
+          chmod 0755 r98-yaml-build
           cp r98-engineering/scripts/r98-yaml-joint-image-patch.cjs r98-yaml-build/apply.cjs
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
