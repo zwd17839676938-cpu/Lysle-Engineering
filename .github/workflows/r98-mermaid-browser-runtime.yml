@@ -1,0 +1,100 @@
+name: R98 repair45 original editor browser regression and mapped bundle scan
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-mermaid-browser-runtime.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-mermaid-browser-runtime-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a2fdeb786286b0bb1b09e2f84a6a5b932daa416e
+          persist-credentials: false
+      - name: Fetch exact original frozen source and publisher archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 16918542249:baseline 16916936414:parent 16441455871:source; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Independently verify original source assets and map every source record
+        id: prepare
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin LANG=C.UTF-8 python3 scripts/r98-mermaid-browser-runtime.py prepare originals browser-work browser-evidence
+      - name: Acquire authenticated KaTeX and parser publisher source matches
+        run: |
+          set -euo pipefail
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/r98-mermaid-mapped-components.py acquire browser-evidence publisher-work
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Scan each exact identified browser bundle scope on retained historical snapshot
+        run: |
+          set -euo pipefail
+          for p in fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 scanner/osv-scanner
+          test "$(sha256sum scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          test "$(cut -d' ' -f1 fresh/scanner.sha256)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          for v in 11.17.2 12.2.0 12.3.0 12.4.0 12.4.1; do
+            set +e
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/browser-evidence/scan-input-$v.json" > "browser-evidence/osv-$v.json" 2> "browser-evidence/osv-$v.stderr"
+            rc=$?
+            set -e
+            test "$rc" = 0 || test "$rc" = 1
+            if grep -Ei 'could not load db|Error during extraction|failed to load' "browser-evidence/osv-$v.stderr"; then exit 1; fi
+          done
+          python3 scripts/r98-mermaid-mapped-components.py scan-verdict browser-evidence
+      - name: Prepare isolated browser test tooling without changing project dependencies
+        id: browser_tools
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/r98-browser-venv"
+          "$RUNNER_TEMP/r98-browser-venv/bin/python" -m pip install --disable-pip-version-check playwright==1.57.0
+          "$RUNNER_TEMP/r98-browser-venv/bin/python" -m pip freeze > browser-evidence/browser-tooling.txt
+          command -v google-chrome > browser-evidence/browser-path.txt
+          google-chrome --version >> browser-evidence/browser-tooling.txt
+      - name: Execute actual original editor lazy-load rendering and theme regression in isolated loopback
+        if: ${{ !cancelled() && steps.browser_tools.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/r98-browser-home"
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$3" LANG=C.UTF-8 "$4" "$5" browser browser-work browser-evidence "$6"
+          ' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP/r98-browser-home" "$RUNNER_TEMP/r98-browser-venv/bin/python" "$PWD/scripts/r98-mermaid-browser-runtime.py" "$(cat browser-evidence/browser-path.txt)"
+      - name: Preserve metadata-only diagnostics and scan results without candidate promotion
+        if: always()
+        run: |
+          mkdir -p browser-evidence
+          (cd browser-evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-mermaid-browser-runtime-evidence
+          path: browser-evidence/
+          if-no-files-found: error
+          retention-days: 30
