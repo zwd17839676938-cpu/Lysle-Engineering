@@ -37,7 +37,9 @@ def graph(raw):
     def walk(v,k=()):
         R(not v.get("invalid") and not v.get("problems"),"actual graph problems")
         for a,b in (v.get("dependencies") or {}).items():
-            key=k+(a,);R(key not in out,"duplicate graph");out[key]=b["version"];walk(b,key)
+            key=k+(a,);R(key not in out,"duplicate graph")
+            R("version" in b or b=={},"only exact empty optional record allowed")
+            out[key]=b.get("version");walk(b,key)
     walk(json.loads(raw));return out
 def inventory(root):
     rows=[];gaps=[]
@@ -165,6 +167,7 @@ def verify(root,work,out):
     R(fs(root/"yarn.lock")==proof["candidate_lock_sha256"] and (root/"package.json").read_bytes()==(work/"diff-candidate-package.json").read_bytes(),"candidate frozen inputs")
     for x in proof["local_parents"]:R(fs(root/x["local_archive"])==x["local_sha256"],"local parent tar retained")
     a=graph((work/"diff-candidate-npm.json").read_bytes());b=graph((out/"candidate-npm.json").read_bytes())
+    R({k for k,v in a.items() if v is None}=={k for k,v in b.items() if v is None} and sum(v is None for v in a.values())==159,"all 159 original empty optional paths retained")
     change={k for k in a if a[k]!=b.get(k)}
     R(len(a)==len(b)==2177 and a.keys()==b.keys() and change=={k for k in a if k[-1]=="css-what" and a[k]=="6.1.0"} and len(change)==2 and all(b[k]=="8.1.0" for k in change),"strict full actual logical graph")
     old=rows(read(work/"diff-candidate-inventory.json"));inv=inventory(root);new=rows(inv)
