@@ -11,6 +11,9 @@ def prep(orig,out,root):
     (out/"expected-full-original-npm.json").write_bytes(z.read("diff-candidate-npm.json"))
     (out/"expected-full-original-physical.json").write_bytes(z.read("diff-candidate-inventory.json"))
     (out/"expected-root.sha256").write_text(m.fs(root/"package.json")+"\n")
+    f=m.prior.verify_archive(orig/"16929644274.zip",54531,"2bf79cd88ce3a40ae81285d822120c20f60b559dcc2521ee69b5d95bb652cb52",16,15)
+    record=m.pub.fetch("css-what","8.1.0",out/"publisher")
+    R(record==m.prior.load(f,"publisher-records.json")["css-what@8.1.0"],"exact target publisher")
 def verify(root,out):
     p=m.read(out/"proof.json")
     R(m.fs(root/"yarn.lock")==p["candidate_lock_sha256"] and m.fs(root/"package.json")== (out/"expected-root.sha256").read_text().strip(),"frozen full input bytes")
@@ -22,7 +25,10 @@ def verify(root,out):
     expected=dict(orig)
     for x in p["local_parents"]:
         k="node_modules/"+x["name"];expected[k]=dict(expected[k],manifest_sha256=x["candidate_manifest_sha256"])
-    k="node_modules/css-what";expected[k]=dict(expected[k],version="8.1.0",manifest_sha256=m.fs(root/k/"package.json"))
+    k="node_modules/css-what";target=(out/"publisher/css-what-8.1.0.tgz").read_bytes()
+    R(m.sha(target)==p["target_publisher_sha256"],"official target digest")
+    files=m.members(target);m.original_package(root/k,files)
+    expected[k]=dict(expected[k],version="8.1.0",manifest_sha256=m.sha(files["package.json"][0]))
     for x in p["local_parents"]:
         m.original_package(root/"node_modules"/x["name"],m.members((root/x["local_archive"]).read_bytes()))
     changes_p=[{"path":k,"expected":expected.get(k),"actual":actual.get(k)} for k in sorted(expected.keys()|actual.keys()) if expected.get(k)!=actual.get(k)]
