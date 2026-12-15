@@ -1437,6 +1437,34 @@ jobs:
           run-id: 49037109287
           github-token: ${{ github.token }}
           path: os-full-scan
+      - name: Require actual verified Noble historical snapshot and exact patch publisher evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/49677740078" | jq -e '.id==49677740078 and .status=="completed" and .conclusion=="success"'
+          gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/153018516716" | jq -e '.run_id==49677740078 and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==7 and ([.steps[]|select(.conclusion=="failure")]|length)==0'
+          gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/16945062150/zip" > r98-noble-verified.zip
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile
+          p=pathlib.Path("r98-noble-verified.zip")
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert p.stat().st_size==538508 and sha(p.read_bytes())=="6acb3bfe9e7b7eba65f2d42c14ed795ba7408473075f1f525c2e727fb0e10acd"
+          with zipfile.ZipFile(p) as z:
+              names=z.namelist();assert len(names)==len(set(names))==114 and z.testzip() is None
+              checked=set()
+              for l in z.read("SHA256SUMS").decode().splitlines():
+                  h,n=l.split("  ",1);n=n.removeprefix("./")
+                  assert n not in checked and sha(z.read(n))==h;checked.add(n)
+              assert len(checked)==113 and checked|{"SHA256SUMS"}==set(names)
+              verdict=json.loads(z.read("verdict.json"));records=json.loads(z.read("verified-requests.json"))
+              assert verdict["snapshot"]=="20261215T200000Z" and verdict["exact_requests"]==verdict["verified_exact_requests"]==len(records)==49 and verdict["signed_index_checks_passed"] and verdict["actual_patch_deb_verified"] and not verdict["full_joint_gate_passed"]
+              patch=next(r for r in records if r["request"]=="patch:amd64=2.7.6-7ubuntu0.24.04.1")
+              assert patch["sha256"]==verdict["actual_patch_sha256"]=="ab7dc1b0e0497a078e016e41ca9187a105a3d22997abe676ef90eba502099096"
+              assert sha(z.read(pathlib.PurePosixPath(patch["filename"]).name))==patch["sha256"]
+              for n in ("verified-requests.json","snapshot.list","verdict.json"):
+                  pathlib.Path("r98-noble-"+n).write_bytes(z.read(n))
+          PY
       - name: Reapply all 54 signed source versions and require byte-identical actual measured scope
         run: |
           set -euo pipefail
@@ -1494,9 +1522,13 @@ jobs:
               if key=="anythingllm":
                   # The accepted repair45 run fetched the exact pinned patch
                   # at 2026-12-15T20:25:42Z, before its live-index retirement.
+                  # The earlier 20:00 snapshot was independently verified 49/49.
                   # Retain ALL exact requested versions and original dpkg gate.
-                  snapshot="20261215T202500Z"
+                  snapshot="20261215T200000Z"
                   sources="".join("deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg snapshot="+snapshot+"] http://"+host+"/ubuntu/ "+suite+" main restricted universe multiverse\n" for host,suite in (("archive.ubuntu.com","noble"),("archive.ubuntu.com","noble-updates"),("security.ubuntu.com","noble-security"),("archive.ubuntu.com","noble-backports")))
+                  verified=json.load(open("r98-noble-verified-requests.json"))
+                  assert sorted(set(args))==sorted(r["request"] for r in verified) and len(verified)==49
+                  assert sources==pathlib.Path("r98-noble-snapshot.list").read_text()
                   (d/"r98-noble-snapshot.list").write_text(sources)
                   sourceopts=" -o Dir::Etc::sourcelist=/tmp/r98-noble-snapshot.list -o Dir::Etc::sourceparts=- "
                   dockerfile=dockerfile.replace("USER 0:0\n","USER 0:0\nCOPY r98-noble-snapshot.list /tmp/r98-noble-snapshot.list\n",1)
@@ -1504,8 +1536,14 @@ jobs:
                   dockerfile=dockerfile.replace("&& apt-get"+sourceopts+"clean","&& apt-get"+sourceopts+"clean && rm /tmp/r98-noble-snapshot.list")
                   assert "AllowUnauthenticated=false" in dockerfile and "AllowInsecureRepositories=false" in dockerfile and "AllowDowngradeToInsecureRepositories=false" in dockerfile
                   assert "patch:amd64=2.7.6-7ubuntu0.24.04.1" in args
+                  patch=next(r for r in verified if r["request"].startswith("patch:amd64="))
+                  deb="/var/cache/apt/archives/"+pathlib.PurePosixPath(patch["filename"]).name
+                  assert patch["sha256"]=="ab7dc1b0e0497a078e016e41ca9187a105a3d22997abe676ef90eba502099096"
+                  check="RUN --network=none printf '%s\\n' "+shlex.quote(patch["sha256"]+"  "+deb)+" | sha256sum --strict --check -\n"
+                  assert dockerfile.count("RUN --network=none apt-get")==1
+                  dockerfile=dockerfile.replace("RUN --network=none apt-get",check+"RUN --network=none apt-get",1)
                   (p/"anythingllm-snapshot-source.list").write_text(sources)
-                  (p/"anythingllm-snapshot-proof.json").write_text(json.dumps({"snapshot":snapshot,"last_successful_run":49636536124,"last_successful_patch_download":"2026-12-15T20:25:42Z","failed_live_index_run":49673800872,"exact_requested_versions":sorted(set(args)),"original_sources_unchanged":True,"signature_checks_preserved":True,"historical_snapshot_only_not_current_security_clearance":True},indent=2))
+                  (p/"anythingllm-snapshot-proof.json").write_text(json.dumps({"snapshot":snapshot,"last_successful_run":49636536124,"last_successful_patch_download":"2026-12-15T20:25:42Z","failed_live_index_run":49673800872,"failed_later_snapshot_preflight":49677550483,"verified_snapshot_run":49677740078,"verified_snapshot_artifact":16945062150,"verified_patch_sha256":patch["sha256"],"exact_requested_versions":sorted(set(args)),"original_sources_unchanged":True,"signature_checks_preserved":True,"historical_snapshot_only_not_current_security_clearance":True},indent=2))
               if key=="envoy":
                   # Exact snapshot time from last successful R80 signed installation.
                   snapshot="20261214T133449Z"
