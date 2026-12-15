@@ -25,7 +25,8 @@ def lock(s):
     return out
 def inventory(p):
     a=load(p);require(not a["gaps"],"physical gaps")
-    rows={r["path"]:(r["name"],r["version"],r["manifest_sha256"]) for r in a["rows"]}
+    # Node path.relative(root,root) is empty; pathlib emits "." for the same root.
+    rows={(r["path"] or "."):(r["name"],r["version"],r["manifest_sha256"]) for r in a["rows"]}
     require(len(rows)==len(a["rows"])==1042,"physical roots")
     return rows
 def ids(rows):return {("npm",v[0],v[1]) for v in rows.values()}
