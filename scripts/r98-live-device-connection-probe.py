@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Disposable loopback fixture only: retain one authenticated TLS socket across revocation."""
+import contextlib
 import http.client
 import http.cookiejar
 import json
@@ -32,7 +33,7 @@ def read_project(conn):
     assert response.status == 200 and not response.will_close
     assert any(item.get("title") == "R96 recovery fixture" for item in json.loads(body))
 
-with LoopbackHTTPS("admin.example.com", 9443, timeout=5, context=ctx) as conn:
+with contextlib.closing(LoopbackHTTPS("admin.example.com", 9443, timeout=5, context=ctx)) as conn:
     read_project(conn)
     original = conn.sock
     assert original is not None
