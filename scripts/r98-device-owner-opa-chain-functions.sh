@@ -196,6 +196,8 @@ http {
       proxy_ssl_verify on;
       proxy_ssl_name localhost;
       proxy_ssl_server_name on;
+      proxy_http_version 1.1;
+      proxy_set_header Connection "";
       proxy_pass https://127.0.0.1:18000/projects;
       add_header Cache-Control no-store always;
     }
