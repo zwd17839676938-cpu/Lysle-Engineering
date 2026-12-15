@@ -1,0 +1,44 @@
+name: R98 repair45 actual Mermaid browser bundle provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-mermaid-browser-bundle-gate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2ece15b24297ae2d9b6d39e7818ae9b5762fa25f
+          persist-credentials: false
+      - name: Fetch exact verified original assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 16918542249:baseline 16916936414:parent 16441455871:source; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Verify actual original vendor bytes and five authentic embedded version markers
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin LANG=C.UTF-8 python3 scripts/r98-mermaid-browser-bundle-gate.py originals/baseline.zip originals/parent.zip originals/source.zip browser-bundle-evidence
+      - name: Preserve metadata-only provenance
+        if: always()
+        run: |
+          mkdir -p browser-bundle-evidence
+          (cd browser-bundle-evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-mermaid-browser-bundle-provenance
+          path: browser-bundle-evidence/
+          if-no-files-found: error
+          retention-days: 30
