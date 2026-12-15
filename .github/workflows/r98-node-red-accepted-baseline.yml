@@ -1,0 +1,129 @@
+name: R98 exact accepted Node-RED source and physical baseline reconstruction
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-node-red-accepted-baseline.yml']
+concurrency:
+  group: r98-node-red-accepted-baseline-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: fdfc04cc3342df4abbfa0145fb6f5703914360ee
+          persist-credentials: false
+      - name: Require accepted repair44 and original physical evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 49608399880:140 49614325450:10 49605917786:62 49019938523:15; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run/jobs" | jq -e '(.jobs|length)==1 and .jobs[0].conclusion=="success"'
+          done
+          for pair in 16910953457:native44 16913168782:joint44 16635854068:node58 16702353673:physical73 16459074573:fixture44; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Receive exact original native runtime and source
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r39-native-offline-runtime-package
+          run-id: 48618865312
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verify original source archive and prepare exact previously accepted manifests
+        run: |
+          set -euo pipefail
+          (cd original; sha256sum --strict --check SHA256SUMS)
+          echo 'd37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  original/native-runtime.tar.gz' | sha256sum --strict --check
+          tar -xzf original/native-runtime.tar.gz --no-same-owner --no-same-permissions
+          (cd native; sha256sum --strict --check evidence/native-files.sha256)
+          python3 scripts/r98-node-red-accepted-baseline.py prepare originals native/node-red evidence
+          cp native/evidence/native-files.sha256 evidence/original-native-files.sha256
+          sha256sum original/native-runtime.tar.gz > evidence/original-source-archive.sha256
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Reproduce actual accepted workspace with exact native toolchain and offline locked reinstall
+        run: |
+          set -euo pipefail
+          native="$PWD/native/bin"
+          test "$("$native/node" --version)" = "$(cat evidence/node-version.txt)"
+          export PATH="$native:$PATH"
+          test "$(npm --version)" = "$(cat evidence/npm-version.txt)"
+          python3 - <<'PY'
+          import hashlib,pathlib,shutil
+          cli=pathlib.Path(shutil.which("npm")).resolve()
+          assert cli.name=="npm-cli.js" and cli.parent.name=="bin"
+          p=cli.parent.parent/"node_modules/@npmcli/arborist/lib/arborist/rebuild.js"
+          b=p.read_bytes();assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\x00"+b).hexdigest()=="a99d328f5d2947c671e39442d71d245b57fe59eb"
+          PY
+          mkdir -m 0700 "$RUNNER_TEMP/r98-node-red-cache" "$RUNNER_TEMP/r98-node-red-home"
+          root="$PWD/native/node-red"
+          (cd "$root"; env -u GH_TOKEN -u GITHUB_TOKEN npm ci --cache "$RUNNER_TEMP/r98-node-red-cache" --no-audit --no-fund) > "$RUNNER_TEMP/r98-node-red-acquire.log" 2>&1
+          find "$RUNNER_TEMP/r98-node-red-cache" -type f | wc -l > evidence/cache-files.txt
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-node-red-home" CI=true LANG=C.UTF-8 npm_config_cache="$RUNNER_TEMP/r98-node-red-cache" bash -c 'set -euo pipefail; cd "$1"; npm ci --offline --no-audit --no-fund; npm run build' _ "$root" > "$RUNNER_TEMP/r98-node-red-build.log" 2>&1
+          printf '%s\n' 'Original locked reinstall and build passed in isolated network namespace' > evidence/offline-install-verdict.txt
+          (cd "$root"; npm ls --all --json) > evidence/actual-native-npm.json
+          python3 scripts/r98-node-red-accepted-baseline.py verify "$root" evidence
+          (cd "$root"; sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-node-red-home" node packages/node_modules/node-red/red.js --help) > evidence/component-help.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Require exact current measured scope on original historical scanner
+        run: |
+          set -euo pipefail
+          for p in fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 scanner/osv-scanner
+          test "$(sha256sum scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          test "$(cut -d' ' -f1 fresh/scanner.sha256)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/scan-input.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          scope=json.load(open(p/"scope.json"));expected={tuple(x) for v in scope.values() for x in v};old={tuple(x) for x in json.load(open(p/"expected-findings.json"))}
+          actual=set();new=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);actual.add(k)
+                  new.update((*k,v["id"]) for v in x.get("vulnerabilities") or [] if not v.get("withdrawn"))
+          assert actual==expected and len(actual)==2283 and new==old and len(new)==160
+          v=json.load(open(p/"baseline-verdict.json"));v.update({"identities_scanned":len(actual),"remaining_matches":len(new),"removed_matches":0,"introduced_matches":0,"same_snapshot":True,"actual_baseline_rebuilt":True,"production_clearance":False})
+          (p/"summary.json").write_text(json.dumps(v,indent=2));print(json.dumps(v))
+          PY
+      - name: Preserve frozen workspace inputs, physical inventory and diagnostics
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-node-red-accepted-baseline
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
