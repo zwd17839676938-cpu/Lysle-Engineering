@@ -1,0 +1,69 @@
+name: R98 repair46 exact peer provenance and css-what source-adapted consumer compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-css-what-source-compatibility.yml']
+concurrency:
+  group: r98-css-what-source-compatibility-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 7837075bc09b8564780e2c406fce9d0f43158074
+          persist-credentials: false
+      - name: Require actual accepted repair45 and residual review terminal successes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 49636536124:157 49646100504:10 49635086136:25 49648740246:11; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count'
+          done
+          for id in 16910953457 16928720334 16931240717 16925107062 16929074301; do
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$id.zip"
+          done
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Recover actual peer declarations and bundled provenance and reconstruct exact publisher consumer tree
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v24.22.3
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/r98-css-what-source-compatibility.py prepare originals r98-css-fixture-evidence "$RUNNER_TEMP/r98-css-fixture"
+      - name: Execute actual original and candidate dependency graphs and consumers offline as nonroot
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          work="$RUNNER_TEMP/r98-css-fixture"
+          out="$PWD/r98-css-fixture-evidence"
+          mkdir -m 0700 "$RUNNER_TEMP/r98-css-home"
+          for label in original candidate; do
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-css-home" CI=true LANG=C.UTF-8 bash -c 'set -euo pipefail; cd "$1"; npm ls --all --omit=dev --json' _ "$work/$label" > "$out/$label-npm.json" 2> "$out/$label-npm-stderr.txt"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-css-home" CI=true LANG=C.UTF-8 bash -c 'set -euo pipefail; cd "$1"; node --input-type=module -' _ "$work/$label" < scripts/r98-css-what-consumer-probe.mjs > "$out/$label-probe.json" 2> "$out/$label-probe-stderr.txt" || { cat "$out/$label-probe-stderr.txt"; exit 1; }
+          done
+      - name: Require exact candidate and original graphs and actual consumer outputs without non-target changes
+        run: |
+          python3 scripts/r98-css-what-source-compatibility.py verify r98-css-fixture-evidence "$RUNNER_TEMP/r98-css-fixture"
+      - name: Preserve limited nonsecret original and candidate diagnostics
+        if: always()
+        run: |
+          mkdir -p r98-css-fixture-evidence
+          (cd r98-css-fixture-evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-css-what-source-compatibility-evidence
+          path: r98-css-fixture-evidence/
+          if-no-files-found: error
+          retention-days: 30
