@@ -32,7 +32,7 @@ jobs:
           node-version: '24.22.3'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 4f843f0d88fb69a548889d89d432765ddc7bc5fd
+          ref: 5a662cebf87b9bdf032c80b12ac7a43b08f7b105
           persist-credentials: false
           path: r98-css-engineering
           sparse-checkout: |
@@ -1175,9 +1175,11 @@ jobs:
               def walk(x,chain=()):
                   assert not x.get("invalid") and not x.get("problems")
                   for n,c in (x.get("dependencies") or {}).items():
-                      k=chain+(n,);assert k not in r;r[k]=c["version"];walk(c,k)
+                      k=chain+(n,);assert k not in r and ("version" in c or c=={});r[k]=c.get("version");walk(c,k)
               walk(json.loads(f.read_bytes()));return r
-          assert graph(p/"diff-candidate-npm.json")==graph(q/"original-full-npm.json") and len(graph(q/"original-full-npm.json"))==2177
+          a=graph(p/"diff-candidate-npm.json");b=graph(q/"original-full-npm.json")
+          assert a==b and len(b)==2177 and sum(v is None for v in b.values())==159
+          assert (p/"diff-candidate-npm.json").read_bytes()==(q/"original-full-npm.json").read_bytes()
           PY
           for label in original candidate; do
             root="$old";if test "$label" = candidate; then root="$candidate";fi
