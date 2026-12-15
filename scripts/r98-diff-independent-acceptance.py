@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Independent evidence checks for repair44, retaining prior acceptance requirements."""
 import importlib.util
-import pathlib, json, sys, shutil
+import pathlib, json, sys, shutil, re
 spec=importlib.util.spec_from_file_location("prior",pathlib.Path(__file__).with_name("r98-adm-independent-acceptance.py"))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 R=m.require
@@ -46,13 +46,15 @@ def prep(archives,out,work):
     R(len(prior)==2284 and len(actual)==2283 and prior-actual=={("npm","diff","7.0.0")} and not actual-prior and actual==expected,"identity delta")
     R(len(oldf)==161 and len(newf)==160 and oldf-newf=={("npm","diff","7.0.0","GHSA-73rr-hh4g-fpgx")} and not newf-oldf,"finding delta")
     R(newf=={tuple(x) for x in m.load(c,"diff-findings.json")}=={tuple(x) for x in m.load(j,J+"findings.json")},"actual findings")
-    R(expected=={tuple(x) for x in m.load(j,J+"scan-expected.json")},"actual scan scope")
+    R(expected=={tuple(x) for x in m.load(j,J+"scan-expected.json")} and (expected,newf)==m.findings(m.load(c,"diff-osv-result.json")),"actual native and joint scan scope")
+    R(not re.search(r"could not load db|Error during extraction|failed to load",j.read(J+"osv-stderr.txt").decode(),re.I),"archived scanner error")
     R({tuple(x) for x in m.load(p,"expected.json")}==prior and {tuple(x) for x in m.load(p,"expected-findings.json")}==oldf and m.load(p,"summary.json")["independent_same_snapshot_scan_passed"],"prior independent acceptance")
     for name in ("original-filesystem-probe.txt","restored-image-filesystem-probe.txt","original-import-probe.txt","restored-image-import-probe.txt"):
         v=json.loads(j.read(J+name).decode().splitlines()[-1])
         R(v.pop("formal_repair") is False,"not pre-promoted")
         R(v.pop("version")==("8.0.4" if "filesystem" in name else "0.6.1"),"native version")
-        R(len(v)==(14 if "filesystem" in name else 12) and all(x is True for x in v.values()),"original consumer evidence "+name)
+        keys=("actual_filesystem_consumer dry_run_unchanged unified_diff_roundtrip actual_edit_crlf_preserved missing_edit_denied outside_path_denied outside_symlink_denied outside_fixture_unchanged temporary_files_cleaned read_only_root nonroot_capabilityless env_file_unchanged yaml42_retained adm43_retained" if "filesystem" in name else "preassigned_ephemeral_encryption encryption_roundtrip env_file_unchanged read_only_root nonroot_capabilityless yaml42_retained actual_imported_plugin_flow synthetic_loopback_only import_default_inactive missing_manifest_denied archive_removed plugin_deleted").split()
+        R(set(v)==set(keys) and all(x is True for x in v.values()),"original consumer evidence "+name)
     d=m.P+"anything-llm/docker/"
     history=[m.load(j,d+n)["history"] for n in ("r10-history-before.json","r10-history-after.json","r15-history-restored.json")]
     R(history[0] and history[0]==history[1]==history[2],"chat recovery")
@@ -84,9 +86,13 @@ def prep(archives,out,work):
     (out/"evidence-verdict.json").write_text(json.dumps({"originals_verified":6,"zip_members":644,"inner_hashes_where_complete":118,"actual_logical_paths":2177,"actual_physical_roots":1045,"actual_application_identities":922,"non_target_graph_differences":0,"non_target_manifest_differences":0,"actual_restored_graph_and_physical_inventory_equal":True,"actual_image_after_recovery_equal":True,"archived_scan_verified":True,"model_answers_verified":2,"empty_workspace_negative_control_verified":True,"history_memory_ranking_experience_recovery_verified":True,"security_and_evolution_evidence_verified":True,"native_library_recovery_verified":True,"restored_native_yaml_assertions":7,"actual_import_probes_verified":2,"actual_filesystem_probes_verified":2,"production_clearance":False},indent=2))
     print((out/"evidence-verdict.json").read_text())
 def finish(out):
-    m.finish(out)
-    v=json.loads((out/"summary.json").read_text());v["removed_matches"]=1
-    R(v["identities_scanned"]==2283 and v["remaining_matches"]==160,"actual result")
+    R(not re.search(r"could not load db|Error during extraction|failed to load",(out/"independent-stderr.txt").read_text(),re.I),"independent scanner error")
+    seen,new=m.findings(json.loads((out/"independent-osv.json").read_text()))
+    R(seen=={tuple(x) for x in json.loads((out/"expected.json").read_text())} and new=={tuple(x) for x in json.loads((out/"expected-findings.json").read_text())},"independent actual scan mismatch")
+    R(len(seen)==2283 and len(new)==160,"actual result")
+    v=json.loads((out/"evidence-verdict.json").read_text())
+    R(v["actual_restored_graph_and_physical_inventory_equal"] and v["archived_scan_verified"],"evidence verdict")
+    v.update({"independent_same_snapshot_scan_passed":True,"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":1,"introduced_matches":0,"component_joint_acceptance_candidate":True,"formal_ledger_promotion_required":True,"full_system_acceptance":False,"distribution_clearance":False})
     (out/"summary.json").write_text(json.dumps(v,indent=2));print(json.dumps(v))
 if __name__=="__main__":
     if sys.argv[1]=="prepare":prep(*map(lambda x:pathlib.Path(x).resolve(),sys.argv[2:]))
