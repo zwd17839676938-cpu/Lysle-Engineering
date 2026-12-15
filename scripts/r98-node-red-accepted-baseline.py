@@ -69,14 +69,35 @@ def prepare(src,root,out):
     out.mkdir(mode=0o700,parents=True,exist_ok=False)
     for name,data in {"expected-native-npm.json":j.read(P+"r54-node-red/actual-native-npm.json"),"expected-physical.json":h.read("prior-physical-inventory.json"),"verified-source-fixtures.json":h.read("verified-source-fixtures.json"),"scope.json":a.read("diff-scope.json"),"expected-findings.json":a.read("diff-findings.json"),"node-version.txt":b.read("node-version.txt"),"npm-version.txt":b.read("npm-version.txt"),"manifest-pin-edits.json":b.read("manifest-pin-edits.json"),"dompurify-pin-edit.json":b.read("dompurify-pin-edit.json")}.items():
         (out/name).write_bytes(data)
-    l=json.loads(lock.read_bytes());links={v["resolved"] for v in l["packages"].values() if v.get("link") and v.get("resolved","").startswith("packages/")}
-    files=["package.json","package-lock.json"]+sorted(x+"/package.json" for x in links)
+    # R73's separately constructed baseline kept two workspace manifests at
+    # their original bytes; the actual accepted joint applies all three R58
+    # source edits. Require exact old/new provenance, not arbitrary hash drift.
+    actual_ref=json.loads(h.read("prior-physical-inventory.json"))
+    ref={x["path"]:x for x in actual_ref["rows"]}
+    deltas=[]
+    for e in edits:
+        k=pathlib.PurePosixPath(e["path"]).parent.as_posix()
+        q=ref[k];req(file_sha(root/e["path"])==e["after_sha256"],"accepted source reference")
+        if k==".":
+            req(q["manifest_sha256"]==e["after_sha256"],"historical root already adapted")
+        else:
+            req(q["manifest_sha256"]==e["before_sha256"],"historical workspace exact before")
+            deltas.append({"path":k,"before":q["manifest_sha256"],"after":e["after_sha256"],"accepted_R58_source_edit":True})
+            q["manifest_sha256"]=e["after_sha256"]
+    req({x["path"] for x in deltas}=={"packages/node_modules/@node-red/editor-api","packages/node_modules/@node-red/nodes"},"exact historical reference reconciliation")
+    (out/"expected-current-physical.json").write_text(json.dumps(actual_ref,indent=2))
+    (out/"historical-reference-delta.json").write_text(json.dumps(deltas,indent=2))
+    workspace=[x for x in ref.values() if x["path"].startswith("packages/node_modules/") and x["name"] in ("node-red","@node-red/registry","@node-red/editor-api","@node-red/nodes","@node-red/util","@node-red/editor-client","@node-red/runtime") and x["version"]=="5.0.10"]
+    req(len(workspace)==7 and len({x["name"] for x in workspace})==7,"all actual workspace manifests")
+    files=["package.json","package-lock.json"]+sorted(x["path"]+"/package.json" for x in workspace)
+    for x in workspace:
+        req(file_sha(root/x["path"]/"package.json")==x["manifest_sha256"],"current workspace manifest proof")
     frozen=[]
     for rel in files:
         p=root/rel;req(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root),"frozen workspace manifest")
         q=out/"frozen"/rel;q.parent.mkdir(parents=True,exist_ok=True);q.write_bytes(p.read_bytes());frozen.append({"path":rel,"sha256":file_sha(p)})
     (out/"frozen-inputs.json").write_text(json.dumps(frozen,indent=2))
-    print(json.dumps({"logical_paths":len(g),"raw_path_name_identities":len({(k[-1],v) for k,v in g.items()}),"historical_physical_roots":len(rows),"accepted_identities":len(expected),"original_fixture_paths":len(fixtures),"frozen_workspace_inputs":len(files),"new_dependency_changes":0}))
+    print(json.dumps({"logical_paths":len(g),"raw_path_name_identities":len({(k[-1],v) for k,v in g.items() if isinstance(v,str)}),"historical_physical_roots":len(rows),"accepted_identities":len(expected),"original_fixture_paths":len(fixtures),"frozen_workspace_inputs":len(files),"new_dependency_changes":0}))
 def verify(root,out):
     for x in json.loads((out/"frozen-inputs.json").read_text()):
         req(file_sha(root/x["path"])==x["sha256"],"frozen input changed")
@@ -101,7 +122,7 @@ def verify(root,out):
         else:rows.append(row)
     result={"rows":rows,"gaps":gaps,"exact_source_fixture_exclusions":excluded}
     (out/"actual-physical.json").write_text(json.dumps(result,indent=2))
-    orig=json.loads((out/"expected-physical.json").read_text())
+    orig=json.loads((out/"expected-current-physical.json").read_text())
     key=lambda x:x["path"]
     req(not gaps and sorted(excluded,key=key)==sorted(orig["exact_source_fixture_exclusions"],key=key),"fixture set/gaps")
     old={x["path"]:x for x in orig["rows"]};new={x["path"]:x for x in rows}
