@@ -18,7 +18,7 @@ def run_fixture(root, candidate):
     package(root,"r98-dedup-fixture","1.0.0",{"body-parser":"^1.20.3","express":"4.22.1"})
     n=root/"node_modules"
     package(n/"body-parser","body-parser","1.20.9" if candidate else "1.20.4",{"qs":"~6.16.0" if candidate else "~6.14.0"})
-    package(n/"express","express","4.22.1",{"qs":"6.14.0"})
+    package(n/"express","express","4.22.1",{"qs":"~6.14.0"})
     package(n/"qs","qs","6.14.0",{"side-channel":"1.1.0"})
     package(n/"side-channel","side-channel","1.1.0",{})
     if candidate:
@@ -61,10 +61,10 @@ def main():
     assert deps("body-parser","1.20.4")["qs"]=="~6.14.0"
     assert deps("body-parser","1.20.9")["qs"]=="~6.16.0"
     assert deps("body-parser","2.4.0")["qs"]=="^6.16.1"
-    assert deps("express","4.22.1")["qs"]=="6.14.0"
+    assert deps("express","4.22.1")["qs"]=="~6.14.0"
     result={"npm_cli_version":"11.19.1","npm_ls_source_git_blob":blob,"native_cli_dedup_fixture_passed":True,
       "original_server_difference_count":len(differences),"same_eight_differences_as_r95":True,
-      "publisher_qs_selectors":{"body-parser@1.20.4":"~6.14.0","body-parser@1.20.9":"~6.16.0","body-parser@2.4.0":"^6.16.1","express@4.22.1":"6.14.0"},
+      "publisher_qs_selectors":{"body-parser@1.20.4":"~6.14.0","body-parser@1.20.9":"~6.16.0","body-parser@2.4.0":"^6.16.1","express@4.22.1":"~6.14.0"},
       "original_raw_gate_passed":False,"formal_repair":False,"full_system_clearance":False}
     dump(out/"summary.json",result);dump(out/"original-differences.json",differences);print(json.dumps(result))
 def graph_rows(g): return [{"path":list(k),"version":v} for k,v in sorted(g.items())]
