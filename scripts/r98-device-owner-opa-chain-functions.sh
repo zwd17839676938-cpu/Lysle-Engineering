@@ -205,6 +205,13 @@ http {
 NGINX
   chown -R "$runner_uid:$runner_gid" "$chain/gateway"
   start_gateway
+  for i in $(seq 1 30); do
+    if ss -ltn | grep -q '127.0.0.1:18000'; then break; fi
+    sleep 1
+  done
+  ss -ltn | grep -F '127.0.0.1:18000'
+  curl -fsS --noproxy '*' --cacert "$chain/internal-ca.crt" --cert "$chain/gateway/gateway.crt" --key "$chain/gateway/gateway.key" --max-time 5 https://localhost:18000/projects -H 'Remote-User: owner' | jq -e 'any(.[];.title=="R96 recovery fixture")' >/dev/null
+  test "$(curl -sS --noproxy '*' --cacert "$chain/internal-ca.crt" --cert "$chain/gateway/gateway.crt" --key "$chain/gateway/gateway.key" --max-time 5 https://localhost:18000/projects -H 'Remote-User: probe' -o /dev/null -w '%{http_code}')" = 403
   # Dedicated device CA cannot authenticate to the internal Envoy hop.
   local rc=0
   curl -fsS --noproxy '*' --cacert "$chain/internal-ca.crt" --cert "$chain/clients/b.crt" --key "$chain/clients/b.key" --max-time 5 https://localhost:18000/projects -H 'Remote-User: owner' >/dev/null 2>&1 || rc=$?
