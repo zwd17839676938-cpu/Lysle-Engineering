@@ -1,0 +1,127 @@
+{
+  "schema": "lysle-component-security-candidate-v1",
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "repair_number": 46,
+  "formal_repair": false,
+  "accepted_control": {
+    "manifest": "manifests/r98-katex-repair45-accepted-baseline.json",
+    "blob": "1a00655707d5f206e86e3ba463245eb4647870b8",
+    "accepted_repairs": 45,
+    "cumulative_removed_matches": 475,
+    "remaining_matches": 159,
+    "identities": 2283
+  },
+  "residual_review": {
+    "run": 49648740246,
+    "job": 152915330675,
+    "successful_steps": 11,
+    "artifact": 16929074301,
+    "sha256": "1bdaeb736f2c1881d267c8e8903576fd77f94026d2b0ccbc313b32f6820a2300",
+    "affected_identities": 37,
+    "affected_names": 24,
+    "distinct_advisories": 100,
+    "actual_vulnerable_paths": 95,
+    "prospective_identities_scanned": 103,
+    "comparison_rows": 153,
+    "zero_match_identities": 46,
+    "zero_match_comparison_rows": 72,
+    "strict_unadapted_candidates": 0,
+    "missing_registry_version": "langsmith@0.7.31 (HTTP 404)"
+  },
+  "component": {
+    "ecosystem": "npm",
+    "name": "css-what",
+    "before": "6.1.0",
+    "after": "8.1.0",
+    "scope": "merged-intelligence",
+    "publisher_sha256": "4875cfe1d74d81e3b1a0efeaa4407b099410ff7ffbabb1adc163d989bf71b33c",
+    "publisher_integrity": "sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ==",
+    "target_files_before": 27,
+    "target_files_after": 28,
+    "local_parent_adaptations": [
+      {
+        "name": "css-select",
+        "version": "5.1.0",
+        "only_changed_field": "dependencies.css-what",
+        "before": "^6.1.0",
+        "after": "8.1.0",
+        "manifest_sha256": "162a1e618b1283d9046f7f038f4ce6f7b45cf5451c17ff8bf06b4c15eca10c34",
+        "local_adaptation_not_upstream": true
+      },
+      {
+        "name": "cheerio-select",
+        "version": "2.1.0",
+        "only_changed_field": "dependencies.css-what",
+        "before": "^6.1.0",
+        "after": "8.1.0",
+        "manifest_sha256": "d408e1b6babca20a15c5ced2facb3dc4cda13351d2a3d77cb0833e664d09369c",
+        "local_adaptation_not_upstream": true
+      }
+    ]
+  },
+  "fixture": {
+    "run": 49650037264,
+    "job": 152920011735,
+    "successful_steps": 12,
+    "artifact": 16929644274,
+    "sha256": "2bf79cd88ce3a40ae81285d822120c20f60b559dcc2521ee69b5d95bb652cb52",
+    "actual_logical_paths": 49,
+    "actual_physical_packages": 23,
+    "original_assertions": 145,
+    "candidate_assertions": 145,
+    "non_target_files_equal": 1074,
+    "non_target_graph_differences": 0,
+    "actual_consumer_results_equal": true,
+    "actual_cjs_and_esm": true,
+    "peer_constraints_recovered": 4,
+    "bundled_manifest_provenance": 2,
+    "failed_runs": [
+      49649556651,
+      49649727513
+    ]
+  },
+  "native_candidate": {
+    "workflow": ".github/workflows/r98-css-what-native-candidate.yml",
+    "commit": "cf75850f6bcdd7fbfeacf713f8c16ff92c213bf2",
+    "run": 49650870930,
+    "job": 152922979486,
+    "status_at_creation": "in_progress",
+    "conclusion": null,
+    "actual_full_install_verified": false,
+    "full_native_source_graft_required": true,
+    "frozen_candidate_reinstall_verified": false,
+    "expected_identities": 2283,
+    "expected_remaining_matches": 156,
+    "expected_removed": [
+      [
+        "npm",
+        "css-what",
+        "6.1.0",
+        "GHSA-2xp8-p559-r942"
+      ],
+      [
+        "npm",
+        "css-what",
+        "6.1.0",
+        "GHSA-4x64-245j-54h4"
+      ],
+      [
+        "npm",
+        "css-what",
+        "6.1.0",
+        "GHSA-9j36-46c5-8qff"
+      ]
+    ],
+    "expected_not_actual": true,
+    "full_joint_acceptance_required": true,
+    "independent_acceptance_required": true
+  },
+  "private_originals": {
+    "archives": 80,
+    "bytes": 1828208574,
+    "permanent_retention_guaranteed": false
+  },
+  "production_clearance": false,
+  "distribution_clearance": false,
+  "full_system_acceptance": false
+}
