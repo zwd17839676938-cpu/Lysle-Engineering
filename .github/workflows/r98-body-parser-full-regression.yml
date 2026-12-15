@@ -73,6 +73,12 @@ jobs:
           run-id: 48682016228
           github-token: ${{ github.token }}
           path: scanner
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: historical
       - name: Reconstruct exact accepted original source and frozen control lock
         run: |
           set -euo pipefail
@@ -194,7 +200,7 @@ jobs:
       - name: Measure actual installed identities and rescan unchanged accepted scope without suppression
         run: |
           set -euo pipefail
-          for p in accepted fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          for p in accepted historical fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
           cp scanner/osv-scanner ./osv-scanner
           chmod 0555 osv-scanner
           cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
@@ -222,14 +228,18 @@ jobs:
                   else:package(x)
           package(root)
           assert not gaps
-          scope=json.load(open("accepted/combined-identity-input.json"))
+          scope=json.load(open("historical/combined-identity-input.json"))
+          latest=json.load(open("accepted/combined-identity-input.json"))
           measured={("npm",r["name"],r["version"]) for r in rows}
           baseline={tuple(x) for x in scope["merged-intelligence"]}
           difference={"measured":len(measured),"accepted":len(baseline),"missing":sorted(baseline-measured),"extra":sorted(measured-baseline)}
           (p/"physical-scope-difference.json").write_text(json.dumps(difference,indent=2))
           print(json.dumps(difference))
-          assert measured==baseline,"actual transplanted application scope differs from accepted full-scan scope"
-          expected={tuple(x) for v in scope.values() for x in v};assert len(expected)==2285
+          assert measured==baseline,"actual transplanted application scope differs from corresponding historical scope"
+          current={tuple(x) for x in latest["merged-intelligence"]}
+          latest_diff={"historical":len(baseline),"latest":len(current),"missing_from_local":sorted(current-measured),"extra_in_local":sorted(measured-current),"latest_scope_equal":measured==current}
+          (p/"latest-scope-difference.json").write_text(json.dumps(latest_diff,indent=2));print(json.dumps(latest_diff))
+          expected={tuple(x) for v in scope.values() for x in v};assert len(expected)==2279
           (p/"physical-inventory.json").write_text(json.dumps({"rows":rows,"gaps":gaps},indent=2))
           (p/"expected.json").write_text(json.dumps(sorted(expected)))
           (p/"scan-input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(expected)]}]}))
@@ -244,7 +254,7 @@ jobs:
           import json,pathlib
           p=pathlib.Path("evidence")
           expected={tuple(k) for k in json.load(open(p/"expected.json"))}
-          old={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(old)==170
+          old={tuple(x) for x in json.load(open("historical/findings.json"))};assert len(old)==215
           seen=set();new=set()
           for r in json.load(open(p/"osv-result.json"))["results"]:
               for x in r["packages"]:
@@ -253,7 +263,7 @@ jobs:
                       if not a.get("withdrawn"):new.add((*k,a["id"]))
           assert seen==expected
           body=sorted(x for x in new if x[:3]==("npm","body-parser","1.20.4"))
-          result={"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"scanner_records_unsuppressed":True,"local_parser_matches":body,"formal_repair":False,"original_publisher_gate_passed":False}
+          result={"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"baseline":"R72 historical frozen control","latest_scope_equal":False,"scanner_records_unsuppressed":True,"local_parser_matches":body,"formal_repair":False,"original_publisher_gate_passed":False}
           (p/"same-snapshot-summary.json").write_text(json.dumps(result,indent=2))
           (p/"findings.json").write_text(json.dumps(sorted(new)))
           print(json.dumps(result))
@@ -274,6 +284,38 @@ jobs:
         run: |
           set -euo pipefail
           sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" run "$6" "$7" "$8" "$9"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-body-parser-upstream-suite.sh" "$PWD/upstream" "$RUNNER_TEMP/r98-upstream-harness" "$PWD/source/anythingllm/server" "$PWD/evidence"
+      - name: Independently replay the latest accepted inventory with the same unmodified scanner
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s evidence/same-snapshot-summary.json
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");scope=json.load(open("accepted/combined-identity-input.json"))
+          expected={tuple(x) for v in scope.values() for x in v};assert len(expected)==2285
+          (p/"latest-expected.json").write_text(json.dumps(sorted(expected)))
+          (p/"latest-scan-input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(expected)]}]}))
+          PY
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/latest-scan-input.json" > evidence/latest-osv-result.json 2> evidence/latest-osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/latest-osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"latest-expected.json"))}
+          old={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(old)==170
+          seen=set();new=set()
+          for r in json.load(open(p/"latest-osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected and new==old
+          result={"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"retained_latest_inventory_replay_only":True,"not_a_local_transplant_scan":True,"formal_repair":False}
+          (p/"latest-baseline-replay.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+          PY
       - name: Enforce original formal security benefit and publisher gate
         if: always()
         run: |
@@ -281,6 +323,7 @@ jobs:
           test -s evidence/same-snapshot-summary.json
           test -s evidence/upstream-suite-summary.json
           jq -e '.full_suite_passed' evidence/upstream-suite-summary.json
+          jq -e '.latest_scope_equal' evidence/latest-scope-difference.json
           jq -e '.introduced_matches==0 and .removed_matches>0 and .original_publisher_gate_passed' evidence/same-snapshot-summary.json
       - name: Preserve limited nonsecret diagnostic evidence
         if: always()
