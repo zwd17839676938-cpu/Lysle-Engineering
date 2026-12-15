@@ -45,6 +45,11 @@ jobs:
           set -euo pipefail
           export COREPACK_HOME="$RUNNER_TEMP/r98-corepack" COREPACK_ENABLE_DOWNLOAD_PROMPT=0
           export CI=true
+          mkdir -m 0700 "$RUNNER_TEMP/r98-pnpm-shims"
+          corepack enable --install-directory "$RUNNER_TEMP/r98-pnpm-shims"
+          export PATH="$RUNNER_TEMP/r98-pnpm-shims:$PATH"
+          printf '%s\n' "$RUNNER_TEMP/r98-pnpm-shims" >> "$GITHUB_PATH"
+          (cd upstream; test "$(pnpm --version)" = 10.30.3)
           for root in "$PWD/upstream" "$RUNNER_TEMP/r98-mermaid-candidate"; do
             (cd "$root"; test "$(corepack pnpm --version)" = 10.30.3; corepack pnpm fetch --frozen-lockfile --ignore-scripts --store-dir "$RUNNER_TEMP/r98-pnpm-store")
           done
@@ -58,6 +63,7 @@ jobs:
             sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-build-home" LANG=C.UTF-8 CI=true HUSKY=0 COREPACK_HOME="$RUNNER_TEMP/r98-corepack" COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 bash -c '
               set -euo pipefail
               cd "$1"
+              test "$(pnpm --version)" = 10.30.3
               corepack pnpm install --offline --frozen-lockfile --ignore-scripts --store-dir "$2"
               corepack pnpm run build:mermaid
             ' _ "$root" "$RUNNER_TEMP/r98-pnpm-store" > "$RUNNER_TEMP/r98-$label-build.log" 2>&1 || { tail -n 100 "$RUNNER_TEMP/r98-$label-build.log"; exit 1; }
