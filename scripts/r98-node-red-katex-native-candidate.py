@@ -42,7 +42,14 @@ def stage(root,baseline,local,target,runtime,out):
     require([(k,f) for k,x in pkgs.items() for f in ("dependencies","devDependencies","optionalDependencies","peerDependencies") if "katex" in x.get(f,{})]==[("node_modules/mermaid","dependencies")],"single incoming KaTeX selector")
     require({k for k in pkgs if k.endswith("/mermaid")}=={"node_modules/mermaid"},"single Mermaid physical entry")
     require(mm["dependencies"]==dict(pkgs["node_modules/mermaid"]["dependencies"],katex="0.18.2"),"all other parent dependency selectors unchanged")
-    require(km["dependencies"]==pkgs["node_modules/katex"]["dependencies"] and km["bin"]==pkgs["node_modules/katex"]["bin"],"target closure exact")
+    # npm normalizes a package's string bin declaration to a name->path object.
+    # Require the exact known publisher and lock representations, not a loose comparison.
+    require(km["bin"]=="cli.js" and pkgs["node_modules/katex"]["bin"]=={"katex":"cli.js"},"exact normalized KaTeX bin")
+    require(km["dependencies"]==pkgs["node_modules/katex"]["dependencies"]=={"commander":"^8.3.0"},"target closure exact")
+    require(pkgs["node_modules/katex/node_modules/commander"]["version"]=="8.3.0","exact nested Commander identity")
+    for field in ("optionalDependencies","peerDependencies","bundleDependencies","bundledDependencies","engines"):
+        require((km.get(field) or {})==(pkgs["node_modules/katex"].get(field) or {}),"unchanged target "+field)
+    write(out/"target-closure-normalization.json",{"publisher_bin":km["bin"],"lock_bin":pkgs["node_modules/katex"]["bin"],"normalized_bin":{km["name"]:km["bin"]},"dependency":km["dependencies"],"nested_commander":"8.3.0","gate_relaxed":False})
     rel="r98-local/mermaid-local-adapted.tgz";selector="file:"+rel
     p=root/rel;p.parent.mkdir(mode=0o700,exist_ok=False);p.write_bytes(local.read_bytes())
     # The npm package retains upstream semantic version for compatibility, but
@@ -57,7 +64,7 @@ def stage(root,baseline,local,target,runtime,out):
     pkgs["node_modules/katex"]["version"]="0.18.2"
     pkgs["node_modules/katex"]["resolved"]="https://registry.npmjs.org/katex/-/katex-0.18.2.tgz"
     pkgs["node_modules/katex"]["integrity"]="sha512-"+base64.b64encode(hashlib.sha512(target.read_bytes()).digest()).decode()
-    # Reverse all eight explicit field edits and require original structural identity.
+    # Reverse all seven explicit field edits and require original structural identity.
     orig=json.loads(original_lock);inverse=json.loads(json.dumps(lock));ip=inverse["packages"];op=orig["packages"]
     for path,fields in (("",["devDependencies"]),("node_modules/mermaid",["resolved","integrity","dependencies"]),("node_modules/katex",["version","resolved","integrity"])):
         for f in fields:ip[path][f]=op[path][f]
