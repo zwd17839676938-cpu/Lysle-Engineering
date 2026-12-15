@@ -1,0 +1,45 @@
+name: R98 independent offline replay of preserved original scanner and evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-offline-evidence-replay.yml', 'scripts/r98-offline-evidence-replay.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch five exact original ZIP byte streams (online acquisition only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for name in 16473215176-r45-public-osv-db.zip 16691555607-r68-fresh-advisory-npm-go-evidence.zip 16789026500-r82-mcp-strict-combined-topology-evidence.zip 16830879040-r98-latest-scope-parser-transplant.zip 16832533307-r98-latest-publisher-parser.zip; do
+            id="${name%%-*}"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name"
+          done
+      - name: Independently verify ZIPs and replay all three scans with socket denial
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" python3 scripts/r98-offline-evidence-replay.py originals evidence
+          jq -e '.network_socket_creation_denied and .same_historical_snapshot and .baseline_matches==170 and .local_matches==170 and .publisher_matches==168 and (.introduced|length)==0 and (.removed|length)==2 and .non_target_differences==8 and (.original_raw_gate_passed|not) and (.formal_repair|not)' evidence/summary.json
+      - name: Record nonsecret replay evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-offline-evidence-replay
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
