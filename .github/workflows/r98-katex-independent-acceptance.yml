@@ -1,0 +1,74 @@
+name: R98 independent repair45 acceptance of exact KaTeX native and joint runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-katex-independent-acceptance.yml']
+concurrency:
+  group: r98-katex-independent-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 84e02c6834db77ce57782a479220fc20a0a53d96
+          persist-credentials: false
+      - name: Require actual terminal success of both native and original joint runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 r98-acceptance-originals
+          for pair in 49608399880:152770646999:140 49614325450:152791929127:10 49629854682:152847656530:15 49631366781:152853048177:21 49635086136:152866438881:25 49636536124:152871626626:157; do
+            IFS=: read -r run job count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion,head_sha}' > "r98-acceptance-originals/run-$run.json"
+            jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"' "r98-acceptance-originals/run-$run.json"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/$job" --jq '{id,run_id,status,conclusion,steps}' > "r98-acceptance-originals/job-$job.json"
+            jq -e --argjson job "$job" --argjson run "$run" --argjson count "$count" '.id==$job and .run_id==$run and .status=="completed" and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0' "r98-acceptance-originals/job-$job.json"
+          done
+          jq -e '.head_sha=="d049be758af7af2bbcee56fe935b0c537ab5698e"' r98-acceptance-originals/run-49636536124.json
+      - name: Acquire nine exact original archive byte streams
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in 16913168782.zip 16913314598.zip 16918542249.zip 16921233553.zip 16922712173.zip 16925107062.zip 16928720334.zip 16473215176.zip 16691555607.zip; do
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/${n%%.*}/zip" > "r98-acceptance-originals/$n"
+          done
+      - name: Independently recalculate strict actual graph and restored runtime evidence
+        run: |
+          set -euo pipefail
+          python3 scripts/r98-katex-independent-acceptance.py prepare r98-acceptance-originals r98-acceptance-output "$RUNNER_TEMP/r98-acceptance-native"
+      - name: Run actual native historical scanner in disconnected namespace and compare all findings
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          work="$RUNNER_TEMP/r98-acceptance-native";out="$PWD/r98-acceptance-output"
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$work/db/db" "$work/scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/independent-osv.json" 2> "$out/independent-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          python3 scripts/r98-katex-independent-acceptance.py finish "$out"
+          jq -e '.component_joint_acceptance_candidate and .independent_same_snapshot_scan_passed and .identities_scanned==2283 and .remaining_matches==159 and .removed_matches==1 and .actual_node_red_logical_paths==1715 and .actual_node_red_physical_roots==1013 and .actual_node_red_identities==900 and .actual_installed_file_evidence_verified==1396 and .actual_import_probes_verified==2 and .actual_filesystem_probes_verified==2 and .introduced_matches==0 and .non_target_graph_differences==0 and .non_target_manifest_differences==0 and (.full_system_acceptance|not)' "$out/summary.json"
+      - name: Preserve limited independent nonsecret acceptance evidence
+        if: always()
+        run: |
+          mkdir -p r98-acceptance-output
+          for p in r98-acceptance-originals/run-*.json r98-acceptance-originals/job-*.json; do
+            if test -f "$p"; then cp "$p" r98-acceptance-output/; fi
+          done
+          (cd r98-acceptance-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-katex-independent-acceptance
+          path: r98-acceptance-output/
+          if-no-files-found: error
+          retention-days: 30
