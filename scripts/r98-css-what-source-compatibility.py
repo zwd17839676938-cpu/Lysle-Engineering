@@ -96,7 +96,22 @@ def prep(orig,out,work):
         p=resolve(phys,base,name);r=phys[p];R((r["name"],r["version"])==(name,v["version"]),"exact actual physical resolution")
         paths[p]=r;logical[chain]=v["version"]
         for k,b in (v.get("dependencies") or {}).items():walk(k,b,p,chain+(k,))
+    # npm ls in the whole application abbreviates repeated subtrees. In the
+    # isolated Cheerio fixture the earlier unrelated references no longer
+    # suppress these two exact pre-existing edges. Bind both to actual full
+    # graph paths and the original physical inventory, not arbitrary resolution.
     walk("cheerio",graph,".",("cheerio",))
+    def actual_node(chain):
+        q=actual
+        for name in chain:q=q["dependencies"][name]
+        return q
+    expanded=[
+        (("cheerio","encoding-sniffer","whatwg-encoding","iconv-lite"),("jsdom","whatwg-encoding","iconv-lite"),"node_modules/whatwg-encoding","node_modules/iconv-lite","0.6.3"),
+        (("cheerio","encoding-sniffer","iconv-lite","safer-buffer"),("mysql2","iconv-lite","safer-buffer"),"node_modules/iconv-lite","node_modules/safer-buffer","2.1.2")]
+    for path,proof,parent,physical,v in expanded:
+        R(path not in logical and actual_node(proof)["version"]==v and resolve(phys,parent,path[-1])==physical and phys[physical]["version"]==v,"actual previously abbreviated edge")
+        logical[path]=v;paths[physical]=phys[physical]
+    write(out/"exact-context-expanded-edges.json",[{"fixture_path":list(p),"actual_full_graph_proof_path":list(q),"original_physical_root":r,"parent_physical_root":s,"version":v} for p,q,s,r,v in expanded])
     R({p for p,x in paths.items() if x["name"]=="css-what"}=={"node_modules/css-what"},"one actual target package root")
     oldroot=work/"original";newroot=work/"candidate";oldroot.mkdir()
     root={"name":"r98-cheerio-isolated-fixture","version":"1.0.0","private":True,"dependencies":{"cheerio":"1.0.0"}}
@@ -104,6 +119,8 @@ def prep(orig,out,work):
     for p,r in sorted(paths.items(),key=lambda x:(x[0].count("/"),x[0])):
         rec,raw=bound(r["name"],r["version"]);safe_extract(raw,oldroot/p)
         R(sha((oldroot/p/"package.json").read_bytes())==r["manifest_sha256"],"original physical manifest "+p)
+    for path,proof,parent,physical,v in expanded:
+        m=read(oldroot/parent/"package.json");R(path[-1] in m["dependencies"],"actual expanded parent declaration")
     source_refs=[]
     for name,v in PARENTS.items():
         p=oldroot/"node_modules"/name
