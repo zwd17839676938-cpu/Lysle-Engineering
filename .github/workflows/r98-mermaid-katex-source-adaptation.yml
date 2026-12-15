@@ -1,0 +1,81 @@
+name: R98 repair45 exact Mermaid upstream KaTeX-only source build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-mermaid-katex-source-adaptation.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-mermaid-katex-source-adaptation-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 98ad2c85727b20e460ca7596d01c133862bcac9f
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: mermaid-js/mermaid
+          ref: dcb694ddb58dc5ad3502e7e903cac05fd812eac3
+          path: upstream
+          persist-credentials: false
+      - name: Fetch exact original publisher proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/16916936414/zip" > originals/parent.zip
+      - name: Verify source provenance and apply bounded explicit target-only adaptation in separate worktree
+        run: |
+          set -euo pipefail
+          git -C upstream worktree add --detach "$RUNNER_TEMP/r98-mermaid-candidate" dcb694ddb58dc5ad3502e7e903cac05fd812eac3
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/r98-mermaid-katex-source-adaptation.py prepare upstream "$RUNNER_TEMP/r98-mermaid-candidate" originals/parent.zip "$RUNNER_TEMP/r98-publisher" source-build-evidence
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Acquire exact locked build dependencies without lifecycle execution
+        run: |
+          set -euo pipefail
+          export COREPACK_HOME="$RUNNER_TEMP/r98-corepack" COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+          export CI=true
+          for root in "$PWD/upstream" "$RUNNER_TEMP/r98-mermaid-candidate"; do
+            (cd "$root"; test "$(corepack pnpm --version)" = 10.30.3; corepack pnpm fetch --frozen-lockfile --ignore-scripts --store-dir "$RUNNER_TEMP/r98-pnpm-store")
+          done
+          printf '%s\n' 'Exact locked dependency cache acquisition complete' > source-build-evidence/acquisition.txt
+      - name: Perform original and adapted frozen source builds in disconnected nonroot environment
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/r98-build-home"
+          for pair in "original:$PWD/upstream" "candidate:$RUNNER_TEMP/r98-mermaid-candidate"; do
+            label="${pair%%:*}"; root="${pair#*:}"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-build-home" LANG=C.UTF-8 CI=true HUSKY=0 COREPACK_HOME="$RUNNER_TEMP/r98-corepack" COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 bash -c '
+              set -euo pipefail
+              cd "$1"
+              corepack pnpm install --offline --frozen-lockfile --ignore-scripts --store-dir "$2"
+              corepack pnpm run build:mermaid
+            ' _ "$root" "$RUNNER_TEMP/r98-pnpm-store" > "$RUNNER_TEMP/r98-$label-build.log" 2>&1 || { tail -n 100 "$RUNNER_TEMP/r98-$label-build.log"; exit 1; }
+            tail -n 60 "$RUNNER_TEMP/r98-$label-build.log"
+            printf '%s\n' "$label frozen build completed" >> source-build-evidence/build-execution.txt
+          done
+      - name: Require actual original publisher byte equality and all non-target mapped source equality
+        run: |
+          python3 scripts/r98-mermaid-katex-source-adaptation.py compare upstream "$RUNNER_TEMP/r98-mermaid-candidate" originals/parent.zip "$RUNNER_TEMP/r98-publisher" source-build-evidence
+      - name: Preserve source adaptation and diagnostic evidence without publishing runtime bytes
+        if: always()
+        run: |
+          mkdir -p source-build-evidence
+          (cd source-build-evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-mermaid-katex-source-adaptation-evidence
+          path: source-build-evidence/
+          if-no-files-found: error
+          retention-days: 30
