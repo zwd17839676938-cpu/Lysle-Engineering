@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/r98-yaml-publisher-repair.yml', 'scripts/r98-yaml-publisher-repair.py']
+    paths: ['.github/workflows/r98-yaml-publisher-repair.yml', 'scripts/r98-yaml-publisher-repair.py', 'scripts/r98-yaml-original-server-test.sh']
 permissions:
   contents: read
   actions: read
@@ -1031,7 +1031,7 @@ jobs:
       - name: Run actual original application server with retained parser identity
         run: |
           set -euo pipefail
-          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-body-parser-transplant-original-server-test.sh" "$PWD/source/anythingllm/server" "$PWD/evidence"
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$PWD/source/anythingllm/server" "$PWD/evidence"
       - name: Preserve strict component candidate gate, no full-system promotion
         run: |
           set -euo pipefail
