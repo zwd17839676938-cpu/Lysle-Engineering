@@ -1,0 +1,41 @@
+# R98 isolated candidate; native Envoy TLS validation, not a production listener.
+# The CA and CRL are supplied by the private Owner-side certificate lifecycle.
+static_resources:
+  listeners:
+  - name: trusted-device-test
+    address:
+      socket_address: { address: 127.0.0.1, port_value: 18443 }
+    filter_chains:
+    - transport_socket:
+        name: envoy.transport_sockets.tls
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+          require_client_certificate: true
+          common_tls_context:
+            tls_certificates:
+            - certificate_chain: { filename: /chain/server.crt }
+              private_key: { filename: /chain/server.key }
+            validation_context:
+              trusted_ca: { filename: /chain/ca.crt }
+              crl: { filename: /chain/client.crl }
+      filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: trusted_device_test
+          route_config:
+            name: isolated_probe
+            virtual_hosts:
+            - name: test
+              domains: ["*"]
+              routes:
+              - match: { path: "/device-probe" }
+                direct_response:
+                  status: 200
+                  body: { inline_string: "R98 transport gate passed" }
+              - match: { prefix: "/" }
+                direct_response: { status: 403 }
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
