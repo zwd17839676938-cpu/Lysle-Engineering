@@ -23,16 +23,16 @@ def lock(s):
         for k in keys:
             require(k not in out,"duplicate lock selector");out[k]=body
     return out
-def inventory(p):
+def inventory(p,count=1042):
     a=load(p);require(not a["gaps"],"physical gaps")
     # Node path.relative(root,root) is empty; pathlib emits "." for the same root.
     rows={(r["path"] or "."):(r["name"],r["version"],r["manifest_sha256"]) for r in a["rows"]}
-    require(len(rows)==len(a["rows"])==1042,"physical roots")
+    require(len(rows)==len(a["rows"])==count,"physical roots")
     return rows
 def ids(rows):return {("npm",v[0],v[1]) for v in rows.values()}
 mode=sys.argv[1]
 if mode=="prepare":
-    archive,baseline,inp,ctx,expected=map(pathlib.Path,sys.argv[2:])
+    archive,baseline,original_joint,inp,ctx,expected=map(pathlib.Path,sys.argv[2:])
     require(archive.stat().st_size==1658818 and sha(archive)=="6f88bb1742f2636aa4057002735e06858c6579540bc83f4b11f5b9b2bbbe7f53","original artifact digest")
     for p in (inp,ctx,expected):p.mkdir(mode=0o700)
     with zipfile.ZipFile(archive) as z:
@@ -83,27 +83,42 @@ if mode=="prepare":
     shutil.copyfile(inp/"yarn.lock",ctx/"original.lock");shutil.copyfile(inp/"yaml-candidate.lock",ctx/"candidate.lock")
     shutil.copyfile(inp/"yaml-candidate-npm.json",expected/"actual-npm.json");shutil.copyfile(inp/"yaml-candidate-inventory.json",expected/"physical-inventory.json")
     (expected/"combined-identity-input.json").write_text(json.dumps(scope,indent=2))
-    print(json.dumps({"original_artifact_verified":True,"strict_delta_verified":True,"archive_members":54,"inner_hashes":53,"publisher_files":[231,233],"expected_scan_identities":2285}))
+    # Exact original accepted runtime evidence, not the standalone host inventory.
+    require(original_joint.stat().st_size==1885499 and sha(original_joint)=="1e784afdfebc143f8a3d870d64dca14b92cf22edb6f9c8111e5bf1f957ba0e89","original joint archive digest")
+    with zipfile.ZipFile(original_joint) as z:
+        names=z.namelist();require(len(names)==len(set(names))==217 and z.testzip() is None,"original joint CRC/members")
+        prefix="Lysle-Engineering/Lysle-Engineering/r26-source-evidence/"
+        for n,d in (("r86-unified/relinked-physical.json","accepted-image-physical.json"),("r86-unified/relinked-npm.json","accepted-image-npm.json"),("r79-tar-fs/actual-physical-inventory.json","accepted-live-physical.json"),("r86-unified/summary.json","accepted-joint-summary.json")):
+            (expected/d).write_bytes(z.read(prefix+n))
+    orig=inventory(expected/"accepted-image-physical.json",1045)
+    require(orig==inventory(expected/"accepted-live-physical.json",1045) and graph(expected/"accepted-image-npm.json")==a,"accepted original image/live mismatch")
+    summary=load(expected/"accepted-joint-summary.json");require(summary["original_joint_gates_passed"] and summary["same_running_image_after_recovery"],"original joint gates")
+    extras={"node_modules/@huggingface/transformers/node_modules/@protobufjs/utf8","node_modules/nice-grpc/node_modules/@protobufjs/utf8","node_modules/protobufjs/node_modules/@protobufjs/utf8"}
+    require(orig.keys()-ar.keys()==extras and not ar.keys()-orig.keys(),"actual original physical layout")
+    require(all(orig[k]==ar[k] for k in ar if k!="."),"original shared package bytes")
+    require(all(orig[k]==("@protobufjs/utf8","1.1.1","0487ccf34c45f9a65ebc1cc553a9898df191e3f9cd530bf2aea7ad341c02afdc") for k in extras),"original duplicate protobuf manifests")
+    require(ids(orig)==ids(ar) and orig["."][:2]==ar["."][:2],"original image scope")
+    print(json.dumps({"original_artifact_verified":True,"strict_delta_verified":True,"archive_members":54,"inner_hashes":53,"publisher_files":[231,233],"expected_scan_identities":2285,"original_joint_artifact_verified":True,"standalone_physical_roots":1042,"original_image_physical_roots":1045,"retained_original_duplicate_roots":3}))
 elif mode=="image":
     inp,expected,before_g,before_i,after_g,after_i,output=map(pathlib.Path,sys.argv[2:])
     a,b=graph(before_g),graph(after_g)
     require(a==graph(inp/"actual-npm.json") and b==graph(expected/"actual-npm.json"),"image native logical graph mismatch")
-    ar,br=inventory(before_i),inventory(after_i);refa,refb=inventory(inp/"physical-inventory.json"),inventory(expected/"physical-inventory.json")
+    ar,br=inventory(before_i,1045),inventory(after_i,1045);refa,refb=inventory(inp/"physical-inventory.json"),inventory(expected/"physical-inventory.json")
+    original=inventory(expected/"accepted-image-physical.json",1045)
+    require(ar==original,"image does not reproduce original accepted physical manifests")
     require(ar.keys()==br.keys() and {k for k in ar if ar[k]!=br[k]}=={"node_modules/yaml"},"image physical target delta")
-    # Original app root serialization differs by newline in historical image; exact
-    # bytes still retained before/after. All other physical manifests must match.
-    for left,right in ((ar,refa),(br,refb)):
-        require(left.keys()==right.keys(),"image physical paths")
-        require(all(left[k]==right[k] for k in left if k!="."),"image non-root manifest identity")
-        require(left["."][:2]==right["."][:2],"root identity")
+    want=dict(original);want["node_modules/yaml"]=refb["node_modules/yaml"]
+    require(br==want,"image candidate manifest identity")
+    require(all(br[k]==refb[k] for k in refb if k!="."),"all common candidate package manifests")
+    require(br["."]==original["."],"original root bytes")
     require(ids(br)=={tuple(x) for x in load(expected/"combined-identity-input.json")["merged-intelligence"]},"actual image scope")
-    result={"actual_paths":len(b),"physical_roots":len(br),"physical_identities":len(ids(br)),"strict_non_target_graph_differences":0,"only_target_manifest_changed":True,"all_non_root_manifests_match_independent_candidate":True,"formal_repair":False}
+    result={"actual_paths":len(b),"physical_roots":len(br),"physical_identities":len(ids(br)),"strict_non_target_graph_differences":0,"only_target_manifest_changed":True,"all_shared_non_root_manifests_match_independent_candidate":True,"exact_original_1045_physical_layout_retained":True,"formal_repair":False}
     output.write_text(json.dumps(result,indent=2));print(json.dumps(result))
 elif mode=="live":
     expected,pre_g,pre_i,actual_g,actual_i,output=map(pathlib.Path,sys.argv[2:])
-    g=graph(actual_g);r=inventory(actual_i)
+    g=graph(actual_g);r=inventory(actual_i,1045)
     require(g==graph(pre_g)==graph(expected/"actual-npm.json"),"post-recovery graph mismatch")
-    require(r==inventory(pre_i),"post-recovery physical manifests mismatch")
+    require(r==inventory(pre_i,1045),"post-recovery physical manifests mismatch")
     require(ids(r)=={tuple(x) for x in load(expected/"combined-identity-input.json")["merged-intelligence"]},"post-recovery identities")
     result={"actual_paths":len(g),"physical_roots":len(r),"physical_identities":len(ids(r)),"exact_graph_after_recovery":True,"exact_physical_manifests_after_recovery":True}
     output.write_text(json.dumps(result,indent=2));print(json.dumps(result))
