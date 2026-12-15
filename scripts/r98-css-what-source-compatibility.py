@@ -41,8 +41,8 @@ def prep(orig,out,work):
     z={k:prior.verify_archive(orig/v[0],*v[1:]) for k,v in rev.ARCHIVES.items()}
     review=prior.verify_archive(orig/"16929074301.zip",473291,"1bdaeb736f2c1881d267c8e8903576fd77f94026d2b0ccbc313b32f6820a2300",14,13)
     j,n,a=(z[k] for k in ("joint","native45","native44"))
-    rows=prior.load(review,"candidate-review.json");r=next(x for x in rows if (x["name"],x["before"],x["after"])==TARGET)
-    R(r["fully_fixed_historical_snapshot"] and not r["dependency_field_changes"] and not r["lifecycle_changes"] and not r["all_selectors_allow"] and r["original_lock_integrity_bound"],"exact residual candidate route")
+    rows=prior.load(review,"candidate-review.json");route=next(x for x in rows if (x["name"],x["before"],x["after"])==TARGET)
+    R(route["fully_fixed_historical_snapshot"] and not route["dependency_field_changes"] and not route["lifecycle_changes"] and not route["all_selectors_allow"] and route["original_lock_integrity_bound"],"exact residual candidate route")
     scope={k:{tuple(x) for x in v} for k,v in prior.load(n,"scope.json").items()}
     R([k for k,v in scope.items() if ("npm","css-what","6.1.0") in v]==["merged-intelligence"],"single target scope")
     yi,yr=rev.yarn_index(a.read("diff-candidate.lock"),prior.load(a,"diff-candidate-package.json"))
@@ -133,7 +133,7 @@ def prep(orig,out,work):
     before=tree(oldroot);after=tree(newroot);allowed={x["path"] for x in edits};prefix="node_modules/css-what/"
     a={k:v for k,v in before.items() if not k.startswith(prefix)};b={k:v for k,v in after.items() if not k.startswith(prefix)}
     R(a.keys()==b.keys() and {k for k in a if a[k]!=b[k]}==allowed,"all non-target file bytes and executable modes equal")
-    write(out/"fixture-provenance.json",{"original_physical_packages":len(paths),"actual_logical_paths":len(logical),"actual_logical_graph":[[list(k),v] for k,v in sorted(logical.items())],"original_physical_paths":sorted(paths),"parent_edits":edits,"target_sha256":rec["sha256"],"target_integrity":rec["integrity"],"target_original_sha256":oldrec["sha256"],"non_target_files_equal":len(a)-len(allowed),"target_entry_metadata_changes":r["entry_metadata_changes"],"fixture_only":True,"formal_repair":False})
+    write(out/"fixture-provenance.json",{"original_physical_packages":len(paths),"actual_logical_paths":len(logical),"actual_logical_graph":[[list(k),v] for k,v in sorted(logical.items())],"original_physical_paths":sorted(paths),"parent_edits":edits,"target_sha256":rec["sha256"],"target_integrity":rec["integrity"],"target_original_sha256":oldrec["sha256"],"non_target_files_equal":len(a)-len(allowed),"target_entry_metadata_changes":route["entry_metadata_changes"],"fixture_only":True,"formal_repair":False})
     write(out/"publisher-records.json",{n+"@"+v:r for (n,v),r in records.items()})
     print(json.dumps({"actual_peer_constraints_recovered":len(peers),"nested_npm_manifest_provenance":len(bundled),"fixture_packages":len(paths),"fixture_logical_paths":len(logical),"non_target_files_equal":len(a)-len(allowed),"target_sha256":rec["sha256"]}),flush=True)
 def verify(out,work):
