@@ -18,7 +18,7 @@ jobs:
       - name: Checkout only immutable adm-zip joint verification programs
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 91e99f60d04a5b9d3ae37b1142a712487dbeb08d
+          ref: b72d715f5f418fd8d2a8002d4c0eb852ee4aa38d
           path: r98-adm-engineering
           persist-credentials: false
           sparse-checkout: |
@@ -1992,7 +1992,7 @@ jobs:
           set -euo pipefail
           out=r26-source-evidence/r98-adm-joint
           docker run --rm -i --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint node lysle-r98/anythingllm:adm-joint - < r98-adm-engineering/scripts/r98-adm-imported-plugin-probe.cjs > "$out/original-import-probe.txt"
-          tail -n 1 "$out/original-import-probe.txt" | jq -e '.actual_imported_plugin_flow and .synthetic_loopback_only and .import_default_inactive and .missing_manifest_denied and .archive_removed and .plugin_deleted and .yaml42_retained'
+          tail -n 1 "$out/original-import-probe.txt" | jq -e '.preassigned_ephemeral_encryption and .encryption_roundtrip and .env_file_unchanged and .read_only_root and .nonroot_capabilityless and .actual_imported_plugin_flow and .synthetic_loopback_only and .import_default_inactive and .missing_manifest_denied and .archive_removed and .plugin_deleted and .yaml42_retained'
       - name: Stage fixed gateway images before no-pull runtime installation
         working-directory: anything-llm/docker
         run: |
@@ -3296,7 +3296,7 @@ jobs:
           # Run the original consumer again in an isolated disposable instance of the exact restored image.
           image="$(cat "$out/image-id.txt")"
           docker run --rm -i --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --workdir /app/server --entrypoint node "$image" - < "$GITHUB_WORKSPACE/r98-adm-engineering/scripts/r98-adm-imported-plugin-probe.cjs" > "$out/restored-image-import-probe.txt"
-          tail -n 1 "$out/restored-image-import-probe.txt" | jq -e '.actual_imported_plugin_flow and .import_default_inactive and .archive_removed and .plugin_deleted and .yaml42_retained'
+          tail -n 1 "$out/restored-image-import-probe.txt" | jq -e '.preassigned_ephemeral_encryption and .encryption_roundtrip and .env_file_unchanged and .read_only_root and .nonroot_capabilityless and .actual_imported_plugin_flow and .import_default_inactive and .archive_removed and .plugin_deleted and .yaml42_retained'
           printf '%s\n' '{"yaml_publisher_version":"2.8.3","adm_zip_publisher_version":"0.6.1","original_joint_gates_passed":true,"strict_non_target_graph_differences":0,"same_snapshot_matches":161,"removed_matches":8,"introduced_matches":0,"same_image_after_recovery":true,"original_import_probe_passed":true,"independent_acceptance_required":true,"formal_repair":false,"production_clearance":false,"distribution_clearance":false}' > "$out/summary.json"
           cat "$out/summary.json"
       - name: Capture safe protocol and authorization status evidence
