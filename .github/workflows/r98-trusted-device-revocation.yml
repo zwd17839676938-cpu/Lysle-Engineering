@@ -1,0 +1,42 @@
+name: R98 trusted device native certificate revocation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r98-trusted-device-revocation.yml'
+      - 'scripts/r98-trusted-device-revocation-test.sh'
+      - 'integrations/security/r98-trusted-device-revocation/envoy.yaml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - name: Acquire previously pinned native Envoy image
+        run: docker pull envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
+      - name: Exercise actual mTLS revocation in disconnected namespace
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence
+          bash -n engineering/scripts/r98-trusted-device-revocation-test.sh
+          bash engineering/scripts/r98-trusted-device-revocation-test.sh engineering/integrations/security/r98-trusted-device-revocation/envoy.yaml evidence
+          jq -e '.native_envoy and .disconnected_network and .two_test_devices_initially_allowed and .missing_client_certificate_denied and .untrusted_certificate_denied and .revoked_device_denied_after_restart and .other_device_still_allowed and (.formal_owner|not) and (.physical_device|not) and (.production_clearance|not)' evidence/summary.json
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-trusted-device-revocation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
