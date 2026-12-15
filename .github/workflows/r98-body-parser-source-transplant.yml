@@ -1,0 +1,187 @@
+name: R98 local upstream parser source transplant with exact original dependency graph
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-body-parser-source-transplant.yml', 'scripts/r98-body-parser-source-transplant.py', 'scripts/r98-body-parser-source-transplant-test.cjs', 'scripts/r98-body-parser-transplant-original-server-test.sh']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r95-body-path-placement-native-body-parser-1.20.9-evidence
+          run-id: 49409947336
+          github-token: ${{ github.token }}
+          path: topology
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: metadata
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-four-native-evidence
+          run-id: 49157907042
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r96-body-parser-frozen-qs-source-review
+          run-id: 49414232582
+          github-token: ${{ github.token }}
+          path: review
+      - name: Reconstruct exact accepted original source and frozen control lock
+        run: |
+          set -euo pipefail
+          for p in original topology metadata native review; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' original/provenance/parents/source-pins.tsv
+          mkdir source evidence
+          python3 - <<'PY'
+          import json,hashlib,tarfile,pathlib,shutil
+          p=pathlib.Path("topology")
+          proof=json.loads((p/"target-lock-proof.json").read_text())
+          assert (proof["only_target"],proof["before"],proof["after"])==("body-parser","1.20.4","1.20.9")
+          with tarfile.open("original/sources/anythingllm-with-pinned-submodules.tar.gz") as t:t.extractall("source",filter="data")
+          root=pathlib.Path("source/anythingllm/server")
+          for n,h in json.loads((p/"source-files.json").read_text()).items():
+              f=root/n
+              assert f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest()==h,n
+          m=json.load(open("native/r69-zod-four/package.json"))
+          assert m["dependencies"]["zod"]=="3.23.8" and m["dependencies"]["openai"]=="4.95.1"
+          (root/"package.json").write_text(json.dumps(m,indent=2))
+          shutil.copyfile("native/r69-zod-four/after-yarn.lock",root/"yarn.lock")
+          for name in ("package.json","yarn.lock"):
+              shutil.copyfile(root/name,pathlib.Path("evidence")/name)
+          assert m["dependencies"]["body-parser"]=="^1.20.3"
+          assert not any("body-parser" in k for k in m.get("resolutions",{}))
+          shutil.copyfile(p/"target-lock-proof.json","evidence/target-lock-proof.json")
+          print("Exact original source files and frozen control lock reconstructed")
+          PY
+      - name: Acquire both exact publisher source archives from retained R96 identities
+        run: |
+          set -euo pipefail
+          python3 engineering/scripts/r98-body-parser-source-transplant.py acquire source/anythingllm/server review evidence
+      - name: Restore exact verified public ripgrep archive before running package lifecycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd metadata; sha256sum --strict --check SHA256SUMS)
+          asset=ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz
+          digest="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' metadata/ripgrep-release.json)"
+          asset_id="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.id|select(type=="number")' metadata/ripgrep-release.json)"
+          size="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.size|select(type=="number")' metadata/ripgrep-release.json)"
+          cache=/tmp/vscode-ripgrep-cache-1.17.1
+          mkdir -m 0700 "$cache"
+          if ! curl -fsSL --retry 2 --max-time 120 "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v15.0.1/$asset" -o "$cache/$asset"; then
+            rm -f "$cache/$asset"
+            gh api --method GET "repos/microsoft/ripgrep-prebuilt/releases/assets/$asset_id" -H 'Accept: application/octet-stream' > "$cache/$asset"
+          fi
+          test "$(stat -c %s "$cache/$asset")" = "$size"
+          echo "$digest  $cache/$asset" > evidence/ripgrep-publisher.sha256
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Acquire frozen CPU dependencies and independently reinstall without network
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          test "$(yarn --version | cut -d. -f1)" = 1
+          mkdir -m 0700 "$RUNNER_TEMP/r74-yarn-cache" "$RUNNER_TEMP/r74-home"
+          mkdir -m 0700 "$RUNNER_TEMP/r75-native-npm-cache"
+          # The exact ONNX 1.21 publisher installer documents this CPU-only
+          # configuration. Do not ignore lifecycle scripts or claim CUDA support.
+          export ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 --cache-folder "$2"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache"
+          # The installed publisher sharp lifecycle already verifies libvips
+          # integrity. Preserve the actual acquired native cache byte hashes.
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"],"r75-native-npm-cache")
+          entries={}
+          for d in ("_libvips","_prebuilds"):
+              for f in (p/d).rglob("*"):
+                  if f.is_file() and not f.is_symlink():entries[str(f.relative_to(p))]=hashlib.sha256(f.read_bytes()).hexdigest()
+          assert any(n.startswith("_libvips/") for n in entries), "sharp native archive missing"
+          pathlib.Path("evidence/acquired-native-cache.json").write_text(json.dumps(entries,indent=2))
+          print(json.dumps({"native_cache_files":len(entries)}))
+          PY
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+          rm -rf -- "$root/node_modules"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder "$2"; npm ls --all --omit=dev --json > "$3"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache" "$PWD/evidence/control-npm.json"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"],"r75-native-npm-cache")
+          entries=json.load(open("evidence/acquired-native-cache.json"))
+          assert entries and all((p/n).is_file() and hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in entries.items())
+          PY
+          cmp "$root/package.json" evidence/package.json
+          cmp "$root/yarn.lock" evidence/yarn.lock
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Apply exact upstream source to original physical roots without changing package identities
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 engineering/scripts/r98-body-parser-source-transplant.py apply source/anythingllm/server review evidence
+          root="$PWD/source/anythingllm/server"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; npm ls --all --omit=dev --json > "$2"' _ "$root" "$PWD/evidence/actual-npm.json"
+          cmp "$root/package.json" evidence/package.json
+          cmp "$root/yarn.lock" evidence/yarn.lock
+      - name: Require full raw dependency graph equality while retaining original publisher promotion gate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence")
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(json.load(open(file)));return out
+          a=graph("topology/replayed-control-npm.json");b=graph(p/"control-npm.json");c=graph(p/"actual-npm.json")
+          result={"original_control_reproduced":a==b,"full_raw_graph_equal_after_local_transplant":a==c,"logical_paths":len(a),"non_target_graph_differences":sum(a.get(k)!=c.get(k) or (k in a)!=(k in c) for k in a.keys()|c.keys()),"original_publisher_gate_passed":False,"original_formal_repair":False,"full_vulnerability_scan_performed":False,"full_system_clearance":False}
+          (p/"strict-graph-verdict.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result))
+          assert a==b==c,"full original raw graph equality failed"
+          PY
+      - name: Verify bounded native parser behavior for all locally transplanted physical roots
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" node "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-body-parser-source-transplant-test.cjs" "$PWD/source/anythingllm/server" "$PWD/evidence"
+          jq -e '.all_passed and (.formal_repair|not)' evidence/native-source-tests.json
+      - name: Verify original server entrypoint with local transplanted parser and original qs in disconnected namespace
+        run: |
+          set -euo pipefail
+          bash -n engineering/scripts/r98-body-parser-transplant-original-server-test.sh
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-body-parser-transplant-original-server-test.sh" "$PWD/source/anythingllm/server" "$PWD/evidence"
+          jq -e '.local_source_transplant and .original_server_entrypoint and .disconnected_loopback and .ping and .malformed_json_400 and .embed_size_413 and .unauthorized_workspace_403 and .sqlite_integrity and (.formal_repair|not)' evidence/original-server-verdict.json
+      - name: Preserve limited nonsecret diagnostic evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-body-parser-source-transplant
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
