@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           test "$(node --version)" = v24.22.3
           test "$(yarn --version | cut -d. -f1)" = 1
-          python3 scripts/r98-css-what-frozen-consumer.py prepare originals evidence "$RUNNER_TEMP/r98-css-frozen"
+          python3 scripts/r98-css-what-frozen-consumer.py prepare originals r98-frozen-consumer-output "$RUNNER_TEMP/r98-css-frozen"
       - name: Acquire ordinary frozen closure and reinstall disconnected without skipping lifecycle
         run: |
           set -euo pipefail
@@ -41,22 +41,22 @@ jobs:
           cache="$RUNNER_TEMP/r98-css-cache"
           home="$RUNNER_TEMP/r98-css-home"
           mkdir -m 0700 "$cache" "$home"
-          out="$PWD/evidence"
+          out="$PWD/r98-frozen-consumer-output"
           (cd "$root"; env -i PATH="$PATH" HOME="$home" CI=true LANG=C.UTF-8 yarn install --production --frozen-lockfile --non-interactive --cache-folder "$cache") > "$out/acquisition.log" 2>&1 || { tail -n 50 "$out/acquisition.log"; exit 1; }
           rm -rf "$root/node_modules"
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$home" CI=true LANG=C.UTF-8 bash -c 'set -euo pipefail; cd "$1"; yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder "$2"' _ "$root" "$cache" > "$out/offline.log" 2>&1 || { tail -n 50 "$out/offline.log"; exit 1; }
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > "$out/offline-npm.json"
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$home" bash -c 'cd "$1"; node --input-type=module -' _ "$root" < scripts/r98-css-what-consumer-probe.mjs > "$out/offline-probe.json"
-          python3 scripts/r98-css-what-frozen-consumer.py verify "$root" evidence
+          python3 scripts/r98-css-what-frozen-consumer.py verify "$root" r98-frozen-consumer-output
       - name: Preserve original measured diagnostics
         if: always()
         run: |
-          mkdir -p evidence
-          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          mkdir -p r98-frozen-consumer-output
+          (cd r98-frozen-consumer-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: r98-css-what-frozen-consumer-evidence
-          path: evidence/
+          path: r98-frozen-consumer-output/
           if-no-files-found: error
           retention-days: 30
