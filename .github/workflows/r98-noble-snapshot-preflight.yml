@@ -23,7 +23,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -m 0700 r98-noble-proof
-          (cd os-install; sha256sum --strict --check SHA256SUMS)
+          cat > installed.sha256 <<'SUMS'
+          d8166fd939ec338a0bea7dfb81193a8a13bfd8521f17935775ddf5f2170f9de8  anythingllm-apt-simulation.txt
+          a70f5786ac2124d710139b10083fca39a2a7c2a3b0b61ffdb8d76eef2edd6aa4  anythingllm-post-install-dpkg.tsv
+          915f23fed8943671b5253f8fb1b21d4894a8e8b35c21b682dc105f74d23983eb  envoy-apt-simulation.txt
+          f4433ecbb5302f477d1cb62a114225d5b42074ddd5fa338ee7725be6c4f34dbc  envoy-post-install-dpkg.tsv
+          eb72da0e75a499e532d02d57d31bbc1260ab4ce9c1cb56b04cd55f036ed6a351  fresh-candidate-advisory-delta.json
+          d960fae4be46ca5fd292d3ebc9a8cc08fcf62a894c416fdcb2aed6f6d5ae617c  fresh-transitions.json
+          60b48674f280c7ead3d4423fdd53f8dce920747e9d9311e608f55e65fe6b361e  install-results.json
+          a636fab393a50ac35a3eeac64191ffee127c6d1a4f4377a9bade1f39b97e3556  intelligence-image-identities.txt
+          8e3cbc4302b3a98d5c2b3125cee842a369ceecf3a72883a789b4b32a5e4ea3d5  llama-apt-simulation.txt
+          ede923bd2455e5ca419d57438fc6218517f9e033bec6635ff4dc659401486df5  llama-post-install-dpkg.tsv
+          8287334d258390a0347bad91f8b4f11c9b156cffe372798ebec84fb6c2c4e722  security-image-identities.txt
+          97bb91d21a539afafc06821a64b3445549bb649594a651fdf4560ef336d7ccb5  selected-source-candidates.json
+          6baa4f16e766777600a6c4bf86906ad4bc04850ff76d8a8c340148b886ab0e68  summary.json
+          cff97a7209c8bcc164521728c4333b5b1735b615894a7ef6a56a809d9b0f0852  targets.json
+          SUMS
+          (cd os-install; sha256sum --strict --check ../installed.sha256; diff -u <(awk '{print $2}' ../installed.sha256 | sort) <(find . -type f -printf '%P\n' | sort))
           python3 - <<'PY'
           import json,pathlib,re,hashlib
           p=pathlib.Path("os-install")
