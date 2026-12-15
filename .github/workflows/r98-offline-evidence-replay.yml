@@ -29,17 +29,17 @@ jobs:
         run: |
           set -euo pipefail
           test "$(id -u)" != 0
-          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" python3 scripts/r98-offline-evidence-replay.py originals evidence
-          jq -e '.network_socket_creation_denied and .same_historical_snapshot and .baseline_matches==170 and .local_matches==170 and .publisher_matches==168 and (.introduced|length)==0 and (.removed|length)==2 and .non_target_differences==8 and (.original_raw_gate_passed|not) and (.formal_repair|not)' evidence/summary.json
+          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" python3 scripts/r98-offline-evidence-replay.py originals r98-offline-replay-output
+          jq -e '.network_socket_creation_denied and .same_historical_snapshot and .baseline_matches==170 and .local_matches==170 and .publisher_matches==168 and (.introduced|length)==0 and (.removed|length)==2 and .non_target_differences==8 and (.original_raw_gate_passed|not) and (.formal_repair|not)' r98-offline-replay-output/summary.json
       - name: Record nonsecret replay evidence
         if: always()
         run: |
-          mkdir -p evidence
-          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          mkdir -p r98-offline-replay-output
+          (cd r98-offline-replay-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: r98-offline-evidence-replay
-          path: evidence/
+          path: r98-offline-replay-output/
           if-no-files-found: error
           retention-days: 30
