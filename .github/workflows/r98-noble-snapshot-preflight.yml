@@ -55,7 +55,7 @@ jobs:
               specs.append((n if a=="all" else n+":"+a)+"="+v)
           assert "patch:amd64=2.7.6-7ubuntu0.24.04.1" in specs
           out=pathlib.Path("r98-noble-proof");(out/"exact-requests.txt").write_text("\n".join(sorted(set(specs)))+"\n")
-          snapshot="20261215T202500Z"
+          snapshot="20261215T200000Z"
           sources="".join("deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg snapshot="+snapshot+"] http://"+host+"/ubuntu/ "+suite+" main restricted universe multiverse\n" for host,suite in (("archive.ubuntu.com","noble"),("archive.ubuntu.com","noble-updates"),("security.ubuntu.com","noble-security"),("archive.ubuntu.com","noble-backports")))
           (out/"snapshot.list").write_text(sources)
           PY
@@ -107,7 +107,7 @@ jobs:
           files=list(p.glob("patch_*.deb"));assert len(files)==1
           assert hashlib.sha256(files[0].read_bytes()).hexdigest()==patch["sha256"]
           (p/"verified-requests.json").write_text(json.dumps(verified,indent=2))
-          (p/"verdict.json").write_text(json.dumps({"snapshot":"20261215T202500Z","exact_requests":len(specs),"verified_exact_requests":len(verified),"actual_patch_sha256":patch["sha256"],"signed_index_checks_passed":True,"actual_patch_deb_verified":True,"host_package_install_performed":False,"full_joint_gate_passed":False,"formal_repair":False},indent=2))
+          (p/"verdict.json").write_text(json.dumps({"snapshot":"20261215T200000Z","exact_requests":len(specs),"verified_exact_requests":len(verified),"actual_patch_sha256":patch["sha256"],"signed_index_checks_passed":True,"actual_patch_deb_verified":True,"host_package_install_performed":False,"full_joint_gate_passed":False,"formal_repair":False},indent=2))
           print((p/"verdict.json").read_text())
           PY
           test "$(dpkg-deb -f "$out"/patch_*.deb Version)" = 2.7.6-7ubuntu0.24.04.1
