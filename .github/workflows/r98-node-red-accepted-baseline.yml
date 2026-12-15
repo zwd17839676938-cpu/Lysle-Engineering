@@ -47,7 +47,7 @@ jobs:
           (cd original; sha256sum --strict --check SHA256SUMS)
           echo 'd37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  original/native-runtime.tar.gz' | sha256sum --strict --check
           tar -xzf original/native-runtime.tar.gz --no-same-owner --no-same-permissions
-          (cd native; sha256sum --strict --check r98-node-red-baseline-output/native-files.sha256)
+          (cd native; sha256sum --strict --check evidence/native-files.sha256)
           python3 scripts/r98-node-red-accepted-baseline.py prepare originals native/node-red r98-node-red-baseline-output
           cp native/evidence/native-files.sha256 r98-node-red-baseline-output/original-native-files.sha256
           sha256sum original/native-runtime.tar.gz > r98-node-red-baseline-output/original-source-archive.sha256
