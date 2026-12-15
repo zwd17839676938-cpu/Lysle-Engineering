@@ -1,0 +1,203 @@
+name: R98 repair45 isolated Node-RED native candidate installation and scan
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-node-red-katex-native-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-node-red-katex-native-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: fb19d16144f6eb3f07d60e6d763c42ce291071b4
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: mermaid-js/mermaid
+          ref: dcb694ddb58dc5ad3502e7e903cac05fd812eac3
+          path: upstream
+          persist-credentials: false
+      - name: Fetch exact original publisher proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 16916936414:parent 16921233553:success 16922396279:browser 16441455871:source 16922712173:runtime-proof 16918542249:baseline 16910953457:native44 16913168782:joint44 16635854068:node58 16702353673:physical73 16459074573:fixture44; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Verify source provenance and apply bounded explicit target-only adaptation in separate worktree
+        run: |
+          set -euo pipefail
+          git -C upstream worktree add --detach "$RUNNER_TEMP/r98-mermaid-candidate" dcb694ddb58dc5ad3502e7e903cac05fd812eac3
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/r98-mermaid-katex-source-adaptation.py prepare upstream "$RUNNER_TEMP/r98-mermaid-candidate" originals/parent.zip "$RUNNER_TEMP/r98-publisher" source-build-evidence
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: 'upstream/.node-version'
+      - name: Acquire exact locked build dependencies without lifecycle execution
+        run: |
+          set -euo pipefail
+          test "$(cat upstream/.node-version)" = 24.16.0
+          test "$(node --version)" = v24.16.0
+          export COREPACK_HOME="$RUNNER_TEMP/r98-corepack" COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+          export CI=true
+          mkdir -m 0700 "$RUNNER_TEMP/r98-pnpm-shims"
+          corepack enable --install-directory "$RUNNER_TEMP/r98-pnpm-shims"
+          export PATH="$RUNNER_TEMP/r98-pnpm-shims:$PATH"
+          printf '%s\n' "$RUNNER_TEMP/r98-pnpm-shims" >> "$GITHUB_PATH"
+          (cd upstream; test "$(pnpm --version)" = 10.30.3)
+          for root in "$PWD/upstream" "$RUNNER_TEMP/r98-mermaid-candidate"; do
+            (cd "$root"; test "$(corepack pnpm --version)" = 10.30.3; corepack pnpm fetch --frozen-lockfile --ignore-scripts --store-dir "$RUNNER_TEMP/r98-pnpm-store")
+          done
+          printf '%s\n' 'Exact locked dependency cache acquisition complete' > source-build-evidence/acquisition.txt
+      - name: Perform original and adapted frozen source builds in disconnected nonroot environment
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/r98-build-home"
+          for pair in "original:$PWD/upstream" "candidate:$RUNNER_TEMP/r98-mermaid-candidate"; do
+            label="${pair%%:*}"; root="${pair#*:}"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-build-home" LANG=C.UTF-8 CI=true HUSKY=0 COREPACK_HOME="$RUNNER_TEMP/r98-corepack" COREPACK_ENABLE_NETWORK=0 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 bash -c '
+              set -euo pipefail
+              cd "$1"
+              test "$(node --version)" = v24.16.0
+              test "$(pnpm --version)" = 10.30.3
+              corepack pnpm install --offline --frozen-lockfile --ignore-scripts --store-dir "$2"
+              corepack pnpm run build:mermaid
+            ' _ "$root" "$RUNNER_TEMP/r98-pnpm-store" > "$RUNNER_TEMP/r98-$label-build.log" 2>&1 || { tail -n 100 "$RUNNER_TEMP/r98-$label-build.log"; exit 1; }
+            tail -n 60 "$RUNNER_TEMP/r98-$label-build.log"
+            printf '%s\n' "$label frozen build completed" >> source-build-evidence/build-execution.txt
+          done
+      - name: Require actual original publisher byte equality and all non-target mapped source equality
+        run: |
+          python3 scripts/r98-mermaid-katex-source-adaptation.py compare upstream "$RUNNER_TEMP/r98-mermaid-candidate" originals/parent.zip "$RUNNER_TEMP/r98-publisher" source-build-evidence
+      - name: Compare all runtime variants and prepare exact candidate browser scope
+        id: prepare
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin LANG=C.UTF-8 python3 scripts/r98-mermaid-candidate-runtime.py prepare upstream "$RUNNER_TEMP/r98-mermaid-candidate" originals "$RUNNER_TEMP/r98-publisher" browser-work browser-evidence
+      - name: Require independent full runtime package and browser/scan acceptance proof
+        run: |
+          set -euo pipefail
+          echo '5d8291a4329febaf75ff57d105494d304dbea2f74f62b72d9380ac5d55affa6a  originals/runtime-proof.zip' | sha256sum --strict --check
+          python3 - <<'PY'
+          import json,hashlib,pathlib,zipfile
+          with zipfile.ZipFile("originals/runtime-proof.zip") as z:
+              assert z.testzip() is None
+              prior=json.loads(z.read("local-package-verdict.json"))
+              scan=json.loads(z.read("candidate-snapshot-verdict.json"))
+              browser=json.loads(z.read("browser-verdict.json"))
+              assert prior["staged"] and prior["sha256"]=="3c9d0b162173057f9772fd3c959b4df06f210e2c085243f9c2228cddaf4386bf"
+              assert scan["original_matches"]==10 and scan["candidate_matches"]==9 and not scan["introduced"]
+              assert len(browser["records"])==2 and all(x["passed"] for x in browser["records"])
+          current=json.load(open("browser-evidence/local-package-verdict.json"))
+          assert current==prior
+          assert hashlib.sha256(pathlib.Path("browser-work/mermaid-local-adapted.tgz").read_bytes()).hexdigest()==prior["sha256"]
+          PY
+      - name: Reconstruct exact accepted Node-RED source and frozen inputs in ephemeral workspace
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 original
+          unzip -p originals/source.zip native-runtime.tar.gz > original/native-runtime.tar.gz
+          echo 'd37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535  original/native-runtime.tar.gz' | sha256sum --strict --check
+          tar -xzf original/native-runtime.tar.gz --no-same-owner --no-same-permissions
+          (cd native; sha256sum --strict --check evidence/native-files.sha256)
+          python3 scripts/r98-node-red-accepted-baseline.py prepare originals native/node-red accepted-native
+          python3 scripts/r98-node-red-katex-native-candidate.py stage native/node-red originals/baseline.zip browser-work/mermaid-local-adapted.tgz "$RUNNER_TEMP/r98-publisher/katex-0.18.2.tgz" browser-evidence native-candidate-evidence
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Install actual local adapted package with locked native toolchain and offline build
+        run: |
+          set -euo pipefail
+          native="$PWD/native/bin"
+          test "$("$native/node" --version)" = "$(cat accepted-native/node-version.txt)"
+          export PATH="$native:$PATH"
+          test "$(npm --version)" = "$(cat accepted-native/npm-version.txt)"
+          python3 - <<'PY'
+          import hashlib,pathlib,shutil
+          cli=pathlib.Path(shutil.which("npm")).resolve()
+          assert cli.name=="npm-cli.js" and cli.parent.name=="bin"
+          p=cli.parent.parent/"node_modules/@npmcli/arborist/lib/arborist/rebuild.js"
+          b=p.read_bytes();assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\x00"+b).hexdigest()=="a99d328f5d2947c671e39442d71d245b57fe59eb"
+          PY
+          mkdir -m 0700 "$RUNNER_TEMP/r98-node-red-cache" "$RUNNER_TEMP/r98-node-red-home"
+          root="$PWD/native/node-red"
+          (cd "$root"; env -u GH_TOKEN -u GITHUB_TOKEN npm ci --ignore-scripts --cache "$RUNNER_TEMP/r98-node-red-cache" --no-audit --no-fund) > native-candidate-evidence/acquisition.log 2>&1 || { tail -n 80 native-candidate-evidence/acquisition.log; exit 1; }
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-node-red-home" CI=true LANG=C.UTF-8 npm_config_cache="$RUNNER_TEMP/r98-node-red-cache" bash -c 'set -euo pipefail; cd "$1"; npm ci --offline --no-audit --no-fund; npm run build' _ "$root" > native-candidate-evidence/offline-build.log 2>&1 || { tail -n 100 native-candidate-evidence/offline-build.log; exit 1; }
+          (cd "$root"; npm ls --all --json) > native-candidate-evidence/actual-native-npm.json
+          python3 scripts/r98-node-red-katex-native-candidate.py verify "$root" native-candidate-evidence
+          (cd "$root"; sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-node-red-home" node packages/node_modules/node-red/red.js --help) > native-candidate-evidence/component-help.txt
+      - name: Verify actual isolated Node-RED server serves the exact candidate editor asset
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/r98-node-red-userdir"
+          export PATH="$PWD/native/bin:$PATH"
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs env -i PATH="$3" HOME="$4" LANG=C.UTF-8 bash -c '"'"'
+              set -euo pipefail
+              cd "$1"
+              node packages/node_modules/node-red/red.js --safe --port 1880 --userDir "$2" > "$3/server.log" 2>&1 &
+              pid=$!
+              trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
+              ok=0
+              for i in $(seq 1 60); do
+                if curl --noproxy "*" --fail --silent --max-time 2 http://127.0.0.1:1880/ -o "$3/editor-home.html"; then ok=1; break; fi
+                kill -0 "$pid"; sleep 1
+              done
+              test "$ok" = 1
+              curl --noproxy "*" --fail --silent --max-time 15 http://127.0.0.1:1880/vendor/mermaid/mermaid.min.js -o "$2/served.js"
+              echo "63953147a00dc7d6a343a8f25582c8763b526ccc1feba1f300124764e88d2947  $2/served.js" | sha256sum --strict --check > "$3/served-digest.txt"
+              printf "%s\n" "Actual isolated native server and candidate editor asset verified" > "$3/server-verdict.txt"
+            '"'"' _ "$5" "$6" "$7"
+          ' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r98-node-red-home" "$PWD/native/node-red" "$RUNNER_TEMP/r98-node-red-userdir" "$PWD/native-candidate-evidence"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Require exact current measured scope on original historical scanner
+        run: |
+          set -euo pipefail
+          for p in fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 scanner/osv-scanner
+          test "$(sha256sum scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          test "$(cut -d' ' -f1 fresh/scanner.sha256)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/native-candidate-evidence/scan-input.json" > native-candidate-evidence/osv-result.json 2> native-candidate-evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' native-candidate-evidence/osv-stderr.txt; then exit 1; fi
+          python3 scripts/r98-node-red-katex-native-candidate.py scan native-candidate-evidence
+      - name: Preserve metadata and measured native diagnostics only
+        if: always()
+        run: |
+          mkdir -p native-candidate-evidence
+          if test -d source-build-evidence; then cp -a source-build-evidence native-candidate-evidence/source-build; fi
+          if test -d browser-evidence; then cp -a browser-evidence native-candidate-evidence/runtime-proof; fi
+          (cd native-candidate-evidence; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-node-red-katex-native-candidate-evidence
+          path: native-candidate-evidence/
+          if-no-files-found: error
+          retention-days: 30
