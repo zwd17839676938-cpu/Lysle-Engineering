@@ -1803,6 +1803,12 @@ jobs:
           run-id: 49149619029
           github-token: ${{ github.token }}
           path: r98-yaml-fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: r98-yaml-scanner
       - name: Graft exact YAML publisher bytes in separate disconnected unified image
         run: |
           set -euo pipefail
@@ -1846,8 +1852,10 @@ jobs:
         run: |
           set -euo pipefail
           out=r26-source-evidence/r98-yaml-joint
-          (cd r98-yaml-fresh; sha256sum --strict --check SHA256SUMS)
-          test "$(sha256sum public/osv-scanner | cut -d' ' -f1)" = "$(cut -d' ' -f1 r98-yaml-fresh/scanner.sha256)"
+          for p in r98-yaml-fresh r98-yaml-scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 r98-yaml-scanner/osv-scanner
+          test "$(sha256sum r98-yaml-scanner/osv-scanner | cut -d' ' -f1)" = "$(cut -d' ' -f1 r98-yaml-fresh/scanner.sha256)"
+          test "$(sha256sum r98-yaml-scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
           python3 - <<'PY'
           import json,pathlib
           p=pathlib.Path("r26-source-evidence/r98-yaml-joint");scope=json.load(open("r98-yaml-expected/combined-identity-input.json"));inv=json.load(open(p/"candidate-physical.json"));assert not inv["gaps"]
@@ -1857,7 +1865,7 @@ jobs:
           (p/"scan-input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(allids)]}]}))
           PY
           set +e
-          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/r98-yaml-fresh/db" "$PWD/public/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/$out/scan-input.json" > "$out/osv-result.json" 2> "$out/osv-stderr.txt"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/r98-yaml-fresh/db" "$PWD/r98-yaml-scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/$out/scan-input.json" > "$out/osv-result.json" 2> "$out/osv-stderr.txt"
           rc=$?
           set -e
           test "$rc" = 0 || test "$rc" = 1
