@@ -76,20 +76,26 @@ jobs:
           for f in "$out"/signed-release/*; do
             gpgv --keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg "$f"
           done
+          missing=0
           while IFS= read -r spec; do
             name="${spec%%=*}"
-            apt-cache "${opts[@]}" show "$spec" > "$out/package-records/$name.txt"
-            test -s "$out/package-records/$name.txt"
+            safe="${name//:/_}"
+            if ! apt-cache "${opts[@]}" show "$spec" > "$out/package-records/$safe.txt" 2> "$out/package-records/$safe.stderr"; then
+              printf '%s\n' "$spec" >> "$out/missing-requests.txt"; cat "$out/package-records/$safe.stderr"; missing=1
+            elif ! test -s "$out/package-records/$safe.txt"; then
+              printf '%s\n' "$spec" >> "$out/missing-requests.txt"; missing=1
+            fi
           done < "$out/exact-requests.txt"
+          if test "$missing" != 0; then cat "$out/missing-requests.txt"; exit 1; fi
           (
             cd "$out"
-            apt-get "${opts[@]}" download 'patch:amd64=2.7.6-7ubuntu0.24.04.1' > patch-download.log 2>&1
+            apt-get "${opts[@]}" download 'patch:amd64=2.7.6-7ubuntu0.24.04.1' > patch-download.log 2>&1 || { cat patch-download.log; exit 1; }
           )
           python3 - <<'PY'
           import hashlib,json,pathlib
           p=pathlib.Path("r98-noble-proof");specs=(p/"exact-requests.txt").read_text().splitlines();verified=[]
           for s in specs:
-              name,version=s.split("=",1);record=(p/"package-records"/(name+".txt")).read_text()
+              name,version=s.split("=",1);record=(p/"package-records"/(name.replace(":","_")+".txt")).read_text()
               rows=[]
               for stanza in record.strip().split("\n\n"):
                   m=dict(x.split(": ",1) for x in stanza.splitlines() if ": " in x and not x.startswith(" "))
