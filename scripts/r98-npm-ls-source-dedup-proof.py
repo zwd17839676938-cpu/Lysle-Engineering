@@ -8,7 +8,7 @@ def graph(root):
     def walk(n,chain=()):
         assert not n.get("invalid") and not n.get("problems")
         for name,c in n.get("dependencies",{}).items():
-            k=chain+(name,);out[k]=c["version"];walk(c,k)
+            k=chain+(name,);out[k]=c.get("version");walk(c,k)
     walk(root);return out
 def dump(p,x): p.write_text(json.dumps(x,indent=2,sort_keys=True)+"\n")
 def package(path,name,version,deps):
