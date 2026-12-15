@@ -1,0 +1,100 @@
+name: R98 repair45 authentic publisher opportunity review on accepted repair44 baseline
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-repair45-publisher-review.yml']
+concurrency:
+  group: r98-repair45-publisher-review-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c45944d8ac183a2ff917196071a62562a1c0e342
+          persist-credentials: false
+      - name: Fetch and verify exact accepted repair44 originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 49608399880:140 49614325450:10 49605917786:62; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count'
+          done
+          for pair in 16910953457:native 16913168782:joint 16913314598:independent; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Acquire actual publisher source archives and compare declared closures
+        run: python3 scripts/r98-repair45-publisher-review.py originals/native.zip originals/joint.zip originals/independent.zip r98-review-output
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: r98-db
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: r98-scanner
+      - name: Independently scan prospective publisher identities in historical snapshot
+        run: |
+          set -euo pipefail
+          for p in r98-db r98-scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 r98-scanner/osv-scanner
+          test "$(sha256sum r98-scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          test "$(cut -d' ' -f1 r98-db/scanner.sha256)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/r98-db/db" "$PWD/r98-scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/r98-review-output/candidate-input.json" > r98-review-output/candidate-osv.json 2> r98-review-output/candidate-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' r98-review-output/candidate-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("r98-review-output")
+          def load(n):return json.loads((p/n).read_text())
+          seen=set();new=set()
+          for r in load("candidate-osv.json")["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  new.update((*k,v["id"]) for v in x.get("vulnerabilities") or [] if not v.get("withdrawn"))
+          assert seen=={tuple(k) for k in load("candidate-expected.json")}
+          old={tuple(k) for k in load("baseline-findings.json")}
+          scope=load("baseline-scope.json");rows=load("review.json")
+          for r in rows:
+              k=("npm",r["name"],r["after"]);a=("npm",r["name"],r["before"])
+              if not r["publisher_verified"]:continue
+              assert k in seen
+              r["candidate_matches"]=sum(x[:3]==k for x in new)
+              proposed={tuple(x) for key,v in scope.items() for x in v if key!=r["scope"] or tuple(x)!=a}|{k}
+              baseline={tuple(x) for v in scope.values() for x in v}
+              projection={x for x in old if x[:3] in proposed}|{x for x in new if x[:3]==k}
+              r["identity_projection"]={"removed_matches":len(old-projection),"introduced_matches":len(projection-old),"remaining_matches":len(projection),"identities":len(proposed),"not_native_install":True}
+          (p/"review.json").write_text(json.dumps(rows,indent=2))
+          (p/"candidate-findings.json").write_text(json.dumps(sorted(new)))
+          print(json.dumps({"prospective_identities_scanned":len(seen),"publisher_pairs_verified":sum(r["publisher_verified"] for r in rows),"formal_repair":False,"rows":rows}))
+          PY
+      - name: Preserve acquisition and diagnostic evidence without promoting candidates
+        if: always()
+        run: |
+          mkdir -p r98-review-output
+          (cd r98-review-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-repair45-publisher-review
+          path: r98-review-output/
+          if-no-files-found: error
+          retention-days: 30
