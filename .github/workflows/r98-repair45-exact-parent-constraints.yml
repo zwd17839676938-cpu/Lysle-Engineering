@@ -1,0 +1,45 @@
+name: R98 repair45 exact retained CSS parent and publication constraints
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-repair45-exact-parent-constraints.yml']
+concurrency:
+  group: r98-repair45-exact-parent-constraints-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ba6e7711d89ee9a0f3ab596b97ffe79738e5e187
+          persist-credentials: false
+      - name: Fetch exact native source graphs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          for pair in 16910953457:native 16635854068:node58; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Check genuine parent declarations and exact existing child resolutions
+        run: python3 scripts/r98-repair45-exact-parent-constraints.py originals/native.zip originals/node58.zip r98-exact-parent-output
+      - name: Preserve actual review evidence, not an installed candidate
+        if: always()
+        run: |
+          mkdir -p r98-exact-parent-output
+          (cd r98-exact-parent-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-repair45-exact-parent-constraints
+          path: r98-exact-parent-output/
+          if-no-files-found: error
+          retention-days: 30
