@@ -1,0 +1,103 @@
+name: R98 signed Noble exact historical package availability
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-noble-snapshot-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Receive exact accepted signed OS installation records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r60-os-ten-fresh-native-install-evidence
+          run-id: 49031561039
+          github-token: ${{ github.token }}
+          path: os-install
+      - name: Validate original records and derive all exact Noble requests
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 r98-noble-proof
+          (cd os-install; sha256sum --strict --check SHA256SUMS)
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib
+          p=pathlib.Path("os-install")
+          raw=(p/"install-results.json").read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=="60b48674f280c7ead3d4423fdd53f8dce920747e9d9311e608f55e65fe6b361e"
+          rows=json.loads(raw);assert len(rows)==120 and all(r["status"]=="installed_exact_source_version" for r in rows)
+          group=[r for r in rows if r["image"]=="anythingllm"]
+          assert group and all(r["distro_version"]=="24.04" for r in group)
+          specs=[]
+          for r in group:
+              n,a,v=r["binary_name"],r["architecture"],r["selected_binary_version"]
+              assert re.fullmatch(r"[a-z0-9][a-z0-9+.-]*",n) and re.fullmatch(r"[a-z0-9]+",a) and re.fullmatch(r"[0-9A-Za-z.+:~_-]+",v)
+              specs.append((n if a=="all" else n+":"+a)+"="+v)
+          assert "patch:amd64=2.7.6-7ubuntu0.24.04.1" in specs
+          out=pathlib.Path("r98-noble-proof");(out/"exact-requests.txt").write_text("\n".join(sorted(set(specs)))+"\n")
+          snapshot="20261215T202500Z"
+          sources="".join("deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg snapshot="+snapshot+"] http://"+host+"/ubuntu/ "+suite+" main restricted universe multiverse\n" for host,suite in (("archive.ubuntu.com","noble"),("archive.ubuntu.com","noble-updates"),("security.ubuntu.com","noble-security"),("archive.ubuntu.com","noble-backports")))
+          (out/"snapshot.list").write_text(sources)
+          PY
+      - name: Acquire only isolated signed historical indexes and verify every exact version
+        run: |
+          set -euo pipefail
+          out="$PWD/r98-noble-proof"
+          state="$RUNNER_TEMP/r98-noble-apt"
+          mkdir -p "$state/lists/partial" "$state/cache/archives/partial"
+          chmod 0755 "$state" "$state/lists" "$state/cache" "$state/cache/archives"
+          # No changes to host sources or installed packages.
+          opts=(-o "Dir::Etc::sourcelist=$out/snapshot.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$state/lists" -o "Dir::Cache=$state/cache" -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any)
+          chmod 0755 "$out"
+          sudo apt-get "${opts[@]}" update > "$out/apt-update.log" 2>&1 || { tail -n 60 "$out/apt-update.log"; exit 1; }
+          mkdir "$out/signed-release" "$out/package-records"
+          find "$state/lists" -maxdepth 1 -type f -name '*InRelease' -exec cp {} "$out/signed-release/" \;
+          test -n "$(find "$out/signed-release" -type f -print -quit)"
+          for f in "$out"/signed-release/*; do
+            gpgv --keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg "$f"
+          done
+          while IFS= read -r spec; do
+            name="${spec%%=*}"
+            apt-cache "${opts[@]}" show "$spec" > "$out/package-records/$name.txt"
+            test -s "$out/package-records/$name.txt"
+          done < "$out/exact-requests.txt"
+          (
+            cd "$out"
+            apt-get "${opts[@]}" download 'patch:amd64=2.7.6-7ubuntu0.24.04.1' > patch-download.log 2>&1
+          )
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("r98-noble-proof");specs=(p/"exact-requests.txt").read_text().splitlines();verified=[]
+          for s in specs:
+              name,version=s.split("=",1);record=(p/"package-records"/(name+".txt")).read_text()
+              rows=[]
+              for stanza in record.strip().split("\n\n"):
+                  m=dict(x.split(": ",1) for x in stanza.splitlines() if ": " in x and not x.startswith(" "))
+                  if m.get("Version")==version and m.get("Package")==name.split(":")[0] and m.get("Filename") and m.get("SHA256"):
+                      rows.append(m)
+              assert rows and len({r["SHA256"] for r in rows})==1,(s,"signed exact package unavailable")
+              verified.append({"request":s,"sha256":rows[0]["SHA256"],"filename":rows[0]["Filename"]})
+          patch=next(r for r in verified if r["request"].startswith("patch:amd64="))
+          files=list(p.glob("patch_*.deb"));assert len(files)==1
+          assert hashlib.sha256(files[0].read_bytes()).hexdigest()==patch["sha256"]
+          (p/"verified-requests.json").write_text(json.dumps(verified,indent=2))
+          (p/"verdict.json").write_text(json.dumps({"snapshot":"20261215T202500Z","exact_requests":len(specs),"verified_exact_requests":len(verified),"actual_patch_sha256":patch["sha256"],"signed_index_checks_passed":True,"actual_patch_deb_verified":True,"host_package_install_performed":False,"full_joint_gate_passed":False,"formal_repair":False},indent=2))
+          print((p/"verdict.json").read_text())
+          PY
+          test "$(dpkg-deb -f "$out"/patch_*.deb Version)" = 2.7.6-7ubuntu0.24.04.1
+      - name: Preserve limited historical source diagnostics
+        if: always()
+        run: |
+          mkdir -p r98-noble-proof
+          (cd r98-noble-proof; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-noble-snapshot-preflight-evidence
+          path: r98-noble-proof/
+          if-no-files-found: error
+          retention-days: 30
