@@ -8,9 +8,9 @@ spec=importlib.util.spec_from_file_location("publisher",pathlib.Path(__file__).w
 pub=importlib.util.module_from_spec(spec);spec.loader.exec_module(pub)
 R=pub.require
 HEAD="dcb694ddb58dc5ad3502e7e903cac05fd812eac3"
-OLD="0.16.47";NEW="0.18.11"
+OLD="0.16.47";NEW="0.18.2"
 SHA_OLD="ad2d1ab2f7fcc227019784320e8a2c5218ff6bb333b36df4136d10365ae29375"
-SHA_NEW="a11d6ab44180c6e25a09108c6c391866d0600b49a61ef725368d567f4918ffc3"
+SHA_NEW="a71df261a7080b53a4be44ea1b40e8e73e84cdd5d3311239310568e76437c018"
 BLOBS={"package.json":"5718ea85329f14e138a571df87f82fa311a7cc00","packages/mermaid/package.json":"570ad4b13dca2715d44d16af1f9849e8d837fc19","pnpm-lock.yaml":"02c6034224730b87cc32844dfab5e728d376a57e",".esbuild/build.ts":"c2e763481b2a61cdc4124f79d42c7330a1603fec","LICENSE":"2e5daebd2ad0fb200080a27d98aec5f04902acdd"}
 def sha(b):return hashlib.sha256(b).hexdigest()
 def write(p,x):p.write_text(json.dumps(x,indent=2,sort_keys=True)+"\n")
@@ -51,15 +51,15 @@ def prepare(root,candidate,original_zip,publishers,out):
     write(out/"target-publisher-declarations.json",{"before":a["manifest"],"after":b["manifest"],"closure_changes":delta,"before_sha256":SHA_OLD,"after_sha256":SHA_NEW})
     R(not delta and a["manifest"]["dependencies"]=={"commander":"^8.3.0"},"target runtime or engine closure changed")
     path="packages/mermaid/package.json"
-    before=(root/path).read_bytes();after=swap(before,b'"katex": "^0.16.47"',b'"katex": "0.18.11"',1)
-    orig=json.loads(before);changed=json.loads(after);orig["dependencies"]["katex"]="0.18.11";R(orig==changed,"only explicit target declaration")
+    before=(root/path).read_bytes();after=swap(before,b'"katex": "^0.16.47"',b'"katex": "0.18.2"',1)
+    orig=json.loads(before);changed=json.loads(after);orig["dependencies"]["katex"]="0.18.2";R(orig==changed,"only explicit target declaration")
     lock=(root/"pnpm-lock.yaml").read_bytes()
-    candidate_lock=swap(lock,b"katex:\n        specifier: ^0.16.47\n        version: 0.16.47",b"katex:\n        specifier: 0.18.11\n        version: 0.18.11",1)
-    candidate_lock=swap(candidate_lock,b"katex@0.16.47:",b"katex@0.18.11:",2)
+    candidate_lock=swap(lock,b"katex:\n        specifier: ^0.16.47\n        version: 0.16.47",b"katex:\n        specifier: 0.18.2\n        version: 0.18.2",1)
+    candidate_lock=swap(candidate_lock,b"katex@0.16.47:",b"katex@0.18.2:",2)
     candidate_lock=swap(candidate_lock,a["integrity"].encode(),b["integrity"].encode(),1)
     inv=swap(candidate_lock,b["integrity"].encode(),a["integrity"].encode(),1)
-    inv=swap(inv,b"katex@0.18.11:",b"katex@0.16.47:",2)
-    inv=swap(inv,b"katex:\n        specifier: 0.18.11\n        version: 0.18.11",b"katex:\n        specifier: ^0.16.47\n        version: 0.16.47",1)
+    inv=swap(inv,b"katex@0.18.2:",b"katex@0.16.47:",2)
+    inv=swap(inv,b"katex:\n        specifier: 0.18.2\n        version: 0.18.2",b"katex:\n        specifier: ^0.16.47\n        version: 0.16.47",1)
     R(inv==lock,"all non-target lock bytes invariant")
     (candidate/path).write_bytes(after);(candidate/"pnpm-lock.yaml").write_bytes(candidate_lock)
     R(set(git(candidate,"diff","--name-only").splitlines())=={path,"pnpm-lock.yaml"} and not git(root,"status","--porcelain"),"only candidate inputs changed")
