@@ -1491,6 +1491,21 @@ jobs:
               packages=" ".join(shlex.quote(x) for x in sorted(set(args)))
               dockerfile="FROM "+tag+"\nUSER 0:0\nRUN apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Update::Error-Mode=any update && apt-get -y --download-only "+opts+" install "+packages+"\nRUN --network=none apt-get -y --no-download "+opts+" install "+packages+" && apt-get clean\nUSER "+u+"\n"
               d=pathlib.Path("r51-os-build-"+key);d.mkdir()
+              if key=="anythingllm":
+                  # The accepted repair45 run fetched the exact pinned patch
+                  # at 2026-12-15T20:25:42Z, before its live-index retirement.
+                  # Retain ALL exact requested versions and original dpkg gate.
+                  snapshot="20261215T202500Z"
+                  sources="".join("deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg snapshot="+snapshot+"] http://"+host+"/ubuntu/ "+suite+" main restricted universe multiverse\n" for host,suite in (("archive.ubuntu.com","noble"),("archive.ubuntu.com","noble-updates"),("security.ubuntu.com","noble-security"),("archive.ubuntu.com","noble-backports")))
+                  (d/"r98-noble-snapshot.list").write_text(sources)
+                  sourceopts=" -o Dir::Etc::sourcelist=/tmp/r98-noble-snapshot.list -o Dir::Etc::sourceparts=- "
+                  dockerfile=dockerfile.replace("USER 0:0\n","USER 0:0\nCOPY r98-noble-snapshot.list /tmp/r98-noble-snapshot.list\n",1)
+                  dockerfile=dockerfile.replace("apt-get ","apt-get"+sourceopts)
+                  dockerfile=dockerfile.replace("&& apt-get"+sourceopts+"clean","&& apt-get"+sourceopts+"clean && rm /tmp/r98-noble-snapshot.list")
+                  assert "AllowUnauthenticated=false" in dockerfile and "AllowInsecureRepositories=false" in dockerfile and "AllowDowngradeToInsecureRepositories=false" in dockerfile
+                  assert "patch:amd64=2.7.6-7ubuntu0.24.04.1" in args
+                  (p/"anythingllm-snapshot-source.list").write_text(sources)
+                  (p/"anythingllm-snapshot-proof.json").write_text(json.dumps({"snapshot":snapshot,"last_successful_run":49636536124,"last_successful_patch_download":"2026-12-15T20:25:42Z","failed_live_index_run":49673800872,"exact_requested_versions":sorted(set(args)),"original_sources_unchanged":True,"signature_checks_preserved":True,"historical_snapshot_only_not_current_security_clearance":True},indent=2))
               if key=="envoy":
                   # Exact snapshot time from last successful R80 signed installation.
                   snapshot="20261214T133449Z"
