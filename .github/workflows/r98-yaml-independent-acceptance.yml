@@ -1,0 +1,73 @@
+name: R98 independent acceptance of exact YAML joint runtime evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-yaml-independent-acceptance.yml']
+concurrency:
+  group: r98-yaml-independent-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require actual terminal success of both native and original joint runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 r98-acceptance-originals
+          for pair in 49554311207:152576644175:56 49555179134:152579703195:14 49364313504:151919666630:120 49557594644:152588458075:128; do
+            IFS=: read -r run job count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion,head_sha}' > "r98-acceptance-originals/run-$run.json"
+            jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"' "r98-acceptance-originals/run-$run.json"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/$job" --jq '{id,run_id,status,conclusion,steps}' > "r98-acceptance-originals/job-$job.json"
+            jq -e --argjson job "$job" --argjson run "$run" --argjson count "$count" '.id==$job and .run_id==$run and .status=="completed" and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0' "r98-acceptance-originals/job-$job.json"
+          done
+          jq -e '.head_sha=="7905d33936f9a1113cefb6e1ac78e650373d30c7"' r98-acceptance-originals/run-49557594644.json
+      - name: Acquire six exact original archive byte streams
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in 16789026500-r82-mcp-strict-combined-topology-evidence.zip 16885139759-r98-yaml-publisher-repair.zip 16799480022-r86-mcp-lgpl-unified-joint-evidence.zip 16891416764-r98-yaml-three-core-joint-evidence.zip 16473215176-r45-public-osv-db.zip 16691555607-r68-fresh-advisory-npm-go-evidence.zip; do
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/${n%%-*}/zip" > "r98-acceptance-originals/$n"
+          done
+      - name: Independently recalculate strict actual graph and restored runtime evidence
+        run: |
+          set -euo pipefail
+          python3 scripts/r98-yaml-independent-acceptance.py prepare r98-acceptance-originals r98-acceptance-output "$RUNNER_TEMP/r98-acceptance-native"
+      - name: Run actual native historical scanner in disconnected namespace and compare all findings
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          work="$RUNNER_TEMP/r98-acceptance-native";out="$PWD/r98-acceptance-output"
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$work/db/db" "$work/scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/independent-osv.json" 2> "$out/independent-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          python3 scripts/r98-yaml-independent-acceptance.py finish "$out"
+          jq -e '.component_joint_acceptance_candidate and .independent_same_snapshot_scan_passed and .identities_scanned==2285 and .remaining_matches==169 and .removed_matches==1 and .introduced_matches==0 and .non_target_graph_differences==0 and .non_target_manifest_differences==0 and (.full_system_acceptance|not)' "$out/summary.json"
+      - name: Preserve limited independent nonsecret acceptance evidence
+        if: always()
+        run: |
+          mkdir -p r98-acceptance-output
+          for p in r98-acceptance-originals/run-*.json r98-acceptance-originals/job-*.json; do
+            if test -f "$p"; then cp "$p" r98-acceptance-output/; fi
+          done
+          (cd r98-acceptance-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-yaml-independent-acceptance
+          path: r98-acceptance-output/
+          if-no-files-found: error
+          retention-days: 30
