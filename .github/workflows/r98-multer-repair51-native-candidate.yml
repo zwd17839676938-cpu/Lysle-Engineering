@@ -86,10 +86,11 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 3820f2424d25a4244a751c7dfef0bc94e8ba8570
+          ref: 828fea08e007aa3b3d89dd57e5fc39b4ea00d8f7
           persist-credentials: false
           path: r98-multer51-engineering
           sparse-checkout: |
+            scripts/r98-r25-pinned-source-recovery.py
             scripts/r98-multer-repair51-native-stage.sh
             scripts/r98-multer-repair51-native-candidate.py
             scripts/r98-multer-repair51-publisher-candidate.py
@@ -174,12 +175,11 @@ jobs:
           run-id: 49157907042
           github-token: ${{ github.token }}
           path: native
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: r25-integrated-source-candidate
-          run-id: 48415078084
-          github-token: ${{ github.token }}
-          path: original
+      - name: Recover expired R25 public AnythingLLM input and require exact private original source tree
+        run: |
+          set -euo pipefail
+          python3 r98-multer51-engineering/scripts/r98-r25-pinned-source-recovery.py "$RUNNER_TEMP/r98-r25-public-pins" reconstructed-r25-source r98-r25-recovery-proof
+          jq -e '.canonical_tree_equal and .repacked_tree_verified and .all_source_paths_modes_and_bytes_verified and .actual_files==1729 and .actual_directories==947 and (.original_outer_zip_recovered_in_ci|not) and (.private_original_republished|not)' r98-r25-recovery-proof/tree-verdict.json
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: r67-intelligence-form-data-dompurify-evidence
@@ -195,8 +195,8 @@ jobs:
       - name: Verify original source and exact candidate root declarations and locks
         run: |
           set -euo pipefail
-          for p in candidate native original; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
-          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' original/provenance/parents/source-pins.tsv
+          for p in candidate native reconstructed-r25-source; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' reconstructed-r25-source/provenance/parents/source-pins.tsv
           mkdir evidence source
           python3 - <<'PY'
           import json,os,pathlib,tarfile,shutil,hashlib
@@ -206,7 +206,7 @@ jobs:
           else:
               row=next(x for x in json.load(open(c/"review.json")) if x["label"]==label)
               assert row["install_succeeded"] and row["native_npm_exit"]==0 and row["graph_problems"]==0 and row["zod4_retained"]
-          with tarfile.open("original/sources/anythingllm-with-pinned-submodules.tar.gz") as t:
+          with tarfile.open("reconstructed-r25-source/sources/anythingllm-with-pinned-submodules.tar.gz") as t:
               t.extractall("source",filter="data")
           root=pathlib.Path("source/anythingllm/server");assert root.is_dir()
           m=json.load(open("native/r69-zod-four/package.json"));assert m["dependencies"]["zod"]=="3.23.8" and m["dependencies"]["openai"]=="4.95.1"
@@ -1509,6 +1509,7 @@ jobs:
         if: always()
         run: |
           mkdir -p evidence
+          if test -d r98-r25-recovery-proof; then cp -a r98-r25-recovery-proof evidence/; fi
           (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
