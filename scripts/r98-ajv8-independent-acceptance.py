@@ -14,7 +14,7 @@ REM=(*OLD,"GHSA-2g4f-4pwh-qvx6")
 A={
 "independent49":(17034391561,398812,"9f7ebe691775a2080e53f81333e5b23ef40081b0bf37ecf345c4935daccdf0f9",64),
 "publisher50":(17039282710,2007921,"817d50c7c39a444a6c170232871b4198cea761677ab4e9ae8813fed1c4167b58",38),
-"native50":(17044621375,6707246,"079cb6a93ab5c9da3ba6e7ae6b1b95e147f25c2f0f06f7b7d772b49bdbf2d0",242),
+"native50":(17044621375,6707246,"079cb6a93ab5c9da3ba6e7ae6b1b95e147f25c2f0f06f7b7b7d772b49bdbf2d0",242),
 "repeat50":(17046377258,6707212,"ee80c36b0896a780c3fc07dbae34b0c8f0916ac05745b77fbde943ed6679656e",242),
 "explicit50":(17047207024,7264914,"c0d40a0af4963ff16fdf03056dad520bbbb7276f750cc5748f8734f259141599",272),
 "joint50":(17051460613,8119364,"9c53e570159925a3cf32badb871671acf7f34ac92f68181a66d0d319ce2b2f15",501),
@@ -43,7 +43,8 @@ def hashes(z):
     return result,missing
 def archive(orig,key):
     i,size,digest,members=A[key]; p=orig/(str(i)+".zip")
-    require(p.stat().st_size==size and sha(p.read_bytes())==digest,"archive bytes "+key)
+    actual_size=p.stat().st_size; actual_sha=sha(p.read_bytes())
+    require(actual_size==size and actual_sha==digest,f"archive bytes {key}: measured {actual_size}/{actual_sha}; expected {size}/{digest}")
     z=zipfile.ZipFile(p); names=z.namelist()
     require(len(names)==len(set(names))==members and z.testzip() is None,"archive CRC "+key)
     require(all(not n.startswith("/") and ".." not in pathlib.PurePosixPath(n).parts for n in names),"archive path")
