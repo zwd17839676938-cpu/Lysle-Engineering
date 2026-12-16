@@ -1,0 +1,482 @@
+{
+  "schema": "lysle-component-joint-security-acceptance-v1",
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "repair_number": 49,
+  "component": {
+    "ecosystem": "npm",
+    "name": "uuid",
+    "before": "9.0.1",
+    "after": "11.1.1",
+    "scope": "merged-intelligence",
+    "physical_target": "node_modules/uuid",
+    "old_publisher_sha256": "9fa6f415a7d9f7f8ea48e45beeb567686261da85cd395901c54c3515589e3f7e",
+    "new_publisher_sha256": "82739fc18cf288807d2314f6f52fe8887c6359751569a8252572f16abb151141",
+    "retained_nested_roots": [
+      "node_modules/@azure/msal-node/node_modules/uuid",
+      "node_modules/exceljs/node_modules/uuid",
+      "node_modules/uuid-apikey/node_modules/uuid"
+    ],
+    "local_parent_adaptations": [
+      {
+        "name": "@langchain/community",
+        "version": "0.0.53",
+        "local_sha256": "0f41c00a13055a6d79a6c8f9b31c439f65cd9f0ea2400b768dba1139a1625cbd",
+        "local_adaptation_not_upstream": true
+      },
+      {
+        "name": "@langchain/core",
+        "version": "0.1.61",
+        "local_sha256": "6dbc3dbd6ad6c7cefa80dcedd780868d57de2da0c622547b9a22e437ea90050a",
+        "local_adaptation_not_upstream": true
+      },
+      {
+        "name": "langchain",
+        "version": "0.1.36",
+        "local_sha256": "9d5aaa6861a8cacee4a1cab8e5f1eae146d83b22a9e1fadf34b9cedf7b02705e",
+        "local_adaptation_not_upstream": true
+      },
+      {
+        "name": "langsmith",
+        "version": "0.1.21",
+        "local_sha256": "03ae250fdc6babde3940b23f388d2eefd10ab5761705cb01a6ebf80041dbc9bb",
+        "local_adaptation_not_upstream": true
+      },
+      {
+        "name": "weaviate-client",
+        "version": "3.9.0",
+        "local_sha256": "38ed1057dd0f9d111f792b68697643cf46b83e86f884ecb36f0b137012b86953",
+        "local_adaptation_not_upstream": true
+      }
+    ],
+    "root_selector_before": "^9.0.0",
+    "root_selector_after": "11.1.1"
+  },
+  "acceptance": {
+    "scope": "component and original joint-test baseline only; explicit frozen placement replay, not ordinary Yarn-only strict topology",
+    "accepted": true,
+    "production_clearance": false,
+    "distribution_clearance": false,
+    "formal_owner": false,
+    "full_system_acceptance": false
+  },
+  "original_baseline": {
+    "accepted_repairs": 48,
+    "cumulative_removed_matches": 482,
+    "remaining_matches": 152,
+    "identities": 2282,
+    "manifest": "manifests/r98-uuid8-repair48-accepted-baseline.json",
+    "blob": "6e90199f4184f70d700a745898006eff6e5a7d90",
+    "joint_run": 49826600761,
+    "independent_run": 49845206893
+  },
+  "new_baseline": {
+    "accepted_repairs": 49,
+    "cumulative_removed_matches": 483,
+    "remaining_matches": 151,
+    "identities": 2281,
+    "removed": [
+      [
+        "npm",
+        "uuid",
+        "9.0.1",
+        "GHSA-w5hq-g745-h8pq"
+      ]
+    ],
+    "introduced": [],
+    "removed_identity": [
+      "npm",
+      "uuid",
+      "9.0.1"
+    ],
+    "introduced_identities": [],
+    "same_historical_snapshot": true,
+    "scanner_records_unsuppressed": true
+  },
+  "evidence": {
+    "residual": {
+      "run": 49852210257,
+      "job": 153614275037,
+      "head": "6218e041694397f68b40182c54f5828589a9578a",
+      "success": 11,
+      "failed": 0,
+      "artifact": 17024112777,
+      "bytes": 471668,
+      "sha256": "b5983284bb00f53c1eaf61cecb496880457382357d864f66e58651053a83fda1",
+      "zip_members": 14,
+      "inner_hashes": 13,
+      "identities": 2282,
+      "remaining_matches": 152,
+      "affected_identities": 34,
+      "affected_package_names": 23,
+      "distinct_advisories": 97,
+      "actual_affected_logical_paths": 87,
+      "unmapped_scopes": 0,
+      "unresolved_parent_paths": 4,
+      "prospective_identities_scanned": 102,
+      "review_rows": 147,
+      "zero_match_rows": 66,
+      "distinct_zero_match_identities": 45,
+      "strict_unadapted_publisher_pairs": 0,
+      "missing_registry_metadata": [
+        "langsmith@0.7.31"
+      ]
+    },
+    "publisher_preparation": {
+      "run": 49852863192,
+      "job": 153616659611,
+      "head": "f21c95b56dbdd9069496289c7533f651a7bdc8b1",
+      "success": 11,
+      "failed": 0,
+      "artifact": 17026456160,
+      "bytes": 5260528,
+      "sha256": "4b61073e6c7b78ee76b46e45689411bcc770450ec891d9d203ee35951a3a1ebe",
+      "zip_members": 32,
+      "inner_hashes": 31,
+      "authentic_publisher_identities": 7,
+      "old_target_files": 76,
+      "new_target_files": 190,
+      "source_uuid_references": 70,
+      "non_target_lock_bytes_equal": true,
+      "original_root_manifest_sha256": "4d6efe3b71a43e909432920f64652c2ca30b5a2fa4900fe71018de7002503acf",
+      "candidate_root_manifest_sha256": "fbc041371db68502c9add3fd5df960c7d2f803ba60a1312811fe087c1646a739",
+      "candidate_lock_sha256": "74db941d8849823f3e13e61c02faa7d73d0226eb2b82717ddaf8ed08f9a153de",
+      "expected_physical_roots": 1042,
+      "expected_logical_paths": 2177,
+      "expected_app_identities": 921,
+      "expected_logical_changes": 6,
+      "expected_manifest_changes_including_root": 7,
+      "expected_empty_records": 159,
+      "actual_prospective_scanned_identities": 2281,
+      "actual_prospective_remaining_matches": 151,
+      "raw_prospective_scan_sha256": "5ed49353ad8d9966377444b85c1119c29e92f3fd3577c82ad074464493728182",
+      "removed_identity": [
+        "npm",
+        "uuid",
+        "9.0.1"
+      ],
+      "introduced_identities": [],
+      "removed": [
+        [
+          "npm",
+          "uuid",
+          "9.0.1",
+          "GHSA-w5hq-g745-h8pq"
+        ]
+      ],
+      "introduced": [],
+      "native_installed": false,
+      "formal_repair": false
+    },
+    "native_and_ordinary": {
+      "run": 49853722750,
+      "job": 153619706828,
+      "head": "cca7be7231fec40be7b75c4b2b3c5a8bb9dba8ce",
+      "conclusion": "failure",
+      "success": 84,
+      "failure": 1,
+      "skipped": 1,
+      "failed_step": 77,
+      "successful_native_step": 76,
+      "artifact": {
+        "id": 17024838863,
+        "bytes": 5408591,
+        "sha256": "cea4abdb39ddee4dd7a9c2c61d588d2fa63b8df63cd2098dd22c14d701b399f6",
+        "zip_members": 178,
+        "top_level_hashes": 173,
+        "nested_hashes": [
+          20,
+          25,
+          19,
+          23
+        ],
+        "private_byte_equal": true
+      },
+      "actual_native": {
+        "native_gate_passed": true,
+        "logical_paths": 2177,
+        "physical_roots": 1042,
+        "app_identities": 921,
+        "empty_records": 159,
+        "target_logical_changes": 6,
+        "target_physical_manifest_changes_including_root": 7,
+        "non_target_graph_differences": 0,
+        "non_target_manifest_differences": 0,
+        "non_target_tree_entries": 68036,
+        "non_target_tree_sha256": "2c6c8971c33d597c90ceaced22aed0628d3f0d9b446e893f8e84cbfb76b6d4d2",
+        "consumer_assertions_each": 149,
+        "retained_nested_assertions_each": 51,
+        "consumer_total": 400,
+        "actual_node": "v24.22.3",
+        "original_server_passed": true,
+        "prisma_generate": true,
+        "prisma_migrate": true,
+        "sqlite_integrity": true,
+        "disconnected_loopback": true,
+        "unauthorized_workspace_403": true,
+        "pre_post_server_graph_and_physical_byte_equal": true,
+        "scan_identities": 2281,
+        "remaining_matches": 151,
+        "removed": [
+          [
+            "npm",
+            "uuid",
+            "9.0.1",
+            "GHSA-w5hq-g745-h8pq"
+          ]
+        ],
+        "introduced": [],
+        "raw_scan_sha256": "28ea336b77f105df05ef0f3bb1ab0b24c23de9322b895a72e6829055433a7bd0",
+        "physical_sha256": "22aeb23d7f504a087e2fbee0f55d2160235529ee76e28b7147392e9e30f3bd8e",
+        "graph_sha256": "946f393384032734b8a8bb118b50021c48cb84489035a0acb1c0b1362f16bfac"
+      },
+      "actual_ordinary": {
+        "strict_gate_passed": false,
+        "actual_offline_lifecycle": true,
+        "npm_ls_exit": 0,
+        "expected_physical": 1042,
+        "actual_physical": 1025,
+        "missing": 45,
+        "extra": 28,
+        "changed": 2,
+        "expected_logical": 2177,
+        "actual_logical": 2144,
+        "logical_missing": 39,
+        "logical_extra": 6,
+        "logical_changed": 0,
+        "manifest_identity_count": 921,
+        "manifest_identity_sets_equal": true,
+        "new_missing_vs_repair48": [
+          "node_modules/@azure/msal-node/node_modules/uuid",
+          "node_modules/exceljs/node_modules/uuid",
+          "node_modules/uuid-apikey/node_modules/uuid"
+        ],
+        "physical_sha256": "2a10d1bd760893a25122207cfda3d3299bd88ec636d841691fd4bb37acd41f3c",
+        "graph_sha256": "d5b0e2ee5fa5cc8583583a8e229b049df59a6117b222b6ee0a697b9e5241fa38"
+      }
+    },
+    "explicit_replay": {
+      "run": 49856499828,
+      "job": 153629547472,
+      "head": "e604b4b2fb8452d9b5c01d228e0e6ea946168445",
+      "conclusion": "success",
+      "successful_steps": 86,
+      "failed_steps": 0,
+      "skipped_steps": 0,
+      "artifact": 17028091132,
+      "bytes": 5930424,
+      "sha256": "137649538d4d6fa2ac9e0f4361716c7a7ff36395eca9858024832d56ff3cfa47",
+      "zip_members": 203,
+      "top_level_hashes": 197,
+      "nested_hashes": [
+        20,
+        25,
+        19,
+        32,
+        23
+      ],
+      "private_copy_byte_equal": true,
+      "ordinary_yarn_strict_gate_passed": false,
+      "actual_offline_lifecycle": true,
+      "ordinary_failure_reproduced_byte_equal": true,
+      "explicit_reconstruction_verified": true,
+      "ordinary_missing": 45,
+      "ordinary_extra": 28,
+      "ordinary_changed": 2,
+      "exact_placements": 47,
+      "removed_extra": 28,
+      "untouched_package_payloads": 994,
+      "actual_nested_uuid_roots_restored": 3,
+      "uuid_cli_links_verified": 9,
+      "actual_cli_link_repairs": 3,
+      "new_dangling_links": 0,
+      "reference_payloads_unchanged": true,
+      "ordinary_payload_sources_only": true,
+      "logical_paths": 2177,
+      "physical_roots": 1042,
+      "app_identities": 921,
+      "empty_records": 159,
+      "target_logical_changes": 6,
+      "target_physical_manifest_changes_including_root": 7,
+      "non_target_graph_differences": 0,
+      "non_target_manifest_differences": 0,
+      "consumer_assertions_each": 149,
+      "retained_nested_assertions_each": 51,
+      "replay_consumer_output_byte_equal": true,
+      "native_physical_byte_equal": true,
+      "native_graph_semantically_equal": true,
+      "actual_original_server_passed": true,
+      "actual_prisma_generate": true,
+      "actual_prisma_migrate": true,
+      "actual_sqlite_integrity": true,
+      "actual_scan_identities": 2281,
+      "actual_remaining_matches": 151,
+      "removed_identity": [
+        "npm",
+        "uuid",
+        "9.0.1"
+      ],
+      "introduced_identities": [],
+      "removed": [
+        [
+          "npm",
+          "uuid",
+          "9.0.1",
+          "GHSA-w5hq-g745-h8pq"
+        ]
+      ],
+      "introduced": [],
+      "physical_sha256": "22aeb23d7f504a087e2fbee0f55d2160235529ee76e28b7147392e9e30f3bd8e",
+      "graph_sha256": "2eef8446930ca02a8c432a55bc963e83cf4dfa32eb49c76d25ac5385620cc619",
+      "scan_sha256": "32021f815f7a4f97524a00c1df71dad00df5bddbd97059d248750dcf77c492a2",
+      "placement_proof_sha256": "501458c256f94fd958175195f67b0dd77e3286b49c29b264e9b4e486417308e5",
+      "summary_sha256": "b2bd90c5a4fcbf03c4b044aea125c85c92d029cf6521b3961bda6493db32d042",
+      "candidate_probe_sha256": "5244e245fd0583572ea9b88559352c7bd2f9916aae68b1ec43095a1feb1e1717",
+      "candidate_nested_probe_sha256": "00c2c81be939a7829816f2798379eb06a5af971b6a69acb0aa4184beaba31df9",
+      "fresh_native_non_target_tree": {
+        "entries": 68036,
+        "sha256": "411296e2abc0b6bc74c29039d196fa16ec93e8654f341a6e0f366de2a9bfc9e4",
+        "within_run_equal": true
+      }
+    },
+    "joint": {
+      "run": 49863382126,
+      "job": 153653917546,
+      "head": "61d94d9a457fee38962039a51b0d5a4606cf6dff",
+      "conclusion": "success",
+      "successful_steps": 184,
+      "failed_steps": 0,
+      "skipped_steps": 1,
+      "skipped_step": "Collect project and workflow diagnostics on failure",
+      "artifact": 17033781953,
+      "bytes": 7935784,
+      "sha256": "3a7eda67fbe37237af325d312b9b307b44498fa8fea73a812e934131b5580cdb",
+      "zip_members": 480,
+      "uuid49_inner_hashes": 37,
+      "dual_inner_hashes": 61,
+      "css_inner_hashes": 27,
+      "katex_inner_hashes": 78,
+      "lgpl_inner_hashes": 10,
+      "available_historical_go_hashes": 9,
+      "absent_historical_go_and_db_references": 77,
+      "available_hash_mismatches": 0,
+      "private_copy_byte_equal": true,
+      "image_id": "sha256:78987b90946bccfb9d176ea348301a855b92b025b2f61624f3f5a14328709684",
+      "logical_paths": 2177,
+      "physical_roots": 1045,
+      "app_identities": 921,
+      "empty_graph_records": 159,
+      "target_logical_changes": 6,
+      "target_physical_manifest_changes_including_root": 7,
+      "non_target_graph_differences": 0,
+      "non_target_manifest_differences": 0,
+      "non_target_tree_entries": 68330,
+      "non_target_tree_sha256": "f601d11686038964cc6adf724cdb776c76fb17845c6a17a31f410d62e9c11984",
+      "candidate_graph_sha256": "73a3369ec25bdad663446daba8a7296d5fbbcd44d2b868774b86f2be8956a221",
+      "candidate_physical_sha256": "85315730cf0bdc4ee31c89d91856365aeddc92758b8452311919e8b0ac80c9f6",
+      "image_config_equal": true,
+      "os_package_inventory_equal": true,
+      "actual_consumer_assertions": {
+        "original_root": 149,
+        "candidate_root": 149,
+        "restored_root": 149,
+        "original_nested": 54,
+        "candidate_nested": 54,
+        "restored_nested": 54,
+        "total": 609
+      },
+      "actual_node": "v24.24.0",
+      "candidate_probe_sha256": "b0af976bbd8cf4dff372f32467df6445c0fb1f474baf31bbedef13becfb01c61",
+      "nested_probe_sha256": "b5382fd78b351ae5e4afc51d40d2685720b9b61da1e5044578768973983ee40f",
+      "restored_probe_equal": true,
+      "actual_uuid49_used_for_joint_runtime_and_recovery": true,
+      "retained_uuid48_separate_control_only": true,
+      "actual_joint_business_and_encrypted_recovery": true,
+      "actual_dual_node_red_running_after_recovery": true,
+      "actual_protected_evolution_files": 7,
+      "actual_protected_evolution_dependencies": 65,
+      "actual_post_recovery_full_scan": true,
+      "actual_scan_identities": 2281,
+      "actual_remaining_matches": 151,
+      "removed": [
+        [
+          "npm",
+          "uuid",
+          "9.0.1",
+          "GHSA-w5hq-g745-h8pq"
+        ]
+      ],
+      "introduced": [],
+      "removed_identity": [
+        "npm",
+        "uuid",
+        "9.0.1"
+      ],
+      "introduced_identities": [],
+      "raw_scan_sha256": "0d936cdbbcab52b856515c846ca0be71e3f04c4d68c55ea1d09111ec0e82b4a3",
+      "raw_control_scan_sha256": "d6c23f0381ef354e6ac6e1d0abfb3bb3aa0d8527b5acaa0bee08f873e819e0f0",
+      "summary_sha256": "a4deab61821bf6f6bdd06db538e343b75e5aa67f3672c98e16f98be4d0fa151f"
+    },
+    "independent": {
+      "run": 49871797559,
+      "job": 153683672756,
+      "head_sha": "0f944a84b571e66ee1e8c08d6ad06dcda402f46e",
+      "source_commit": "c5fedc9ce3827f3ed352fe75513e31ec47dcb4d5",
+      "source_blob": "316d9e8be1b66c1a4378cf2069beeb18fc487130",
+      "workflow_blob": "38a841ca3bc2d19fc334088bd8ac830856b8a151",
+      "successful_steps": 10,
+      "failed_steps": 0,
+      "skipped_steps": 0,
+      "artifact": 17034391561,
+      "bytes": 398812,
+      "sha256": "9f7ebe691775a2080e53f81333e5b23ef40081b0bf37ecf345c4935daccdf0f9",
+      "zip_members": 64,
+      "inner_hashes": 63,
+      "original_archives_verified": 27,
+      "original_zip_members_verified": 3555,
+      "summary_sha256": "c22d5a8230610abf0ea91bead72a0193f0d3aa795c1e9e5c03cf3a9856bbb231",
+      "actual_raw_scanner_sha256": "0f48d48916252c4eb184f142ffcb6dd9dce7f563d4a6b10b7b7f3339c742e888",
+      "actual_same_snapshot_scan": true,
+      "actual_uuid49_joint_recovery_verified": true,
+      "actual_root_assertions_each": 149,
+      "actual_nested_assertions_each": 54,
+      "actual_memory_recovery_verified": true,
+      "security_evolution_evidence_verified": true,
+      "actual_signed_os_sources": 54,
+      "actual_os_binary_targets": 120
+    }
+  },
+  "candidate_manifests": [
+    {
+      "path": "manifests/r98-uuid9-repair49-publisher-native-candidate.json",
+      "blob": "fd4035c3d064d2793481ae0d2258155e9c3b9894"
+    },
+    {
+      "path": "manifests/r98-uuid9-repair49-native-placement-candidate.json",
+      "blob": "b580b6f5d5079f1be04369921a107ac4dd8bfcb1"
+    },
+    {
+      "path": "manifests/r98-uuid9-repair49-joint-candidate.json",
+      "blob": "21001e49708ae429be67771d7f678dba79c5bce9"
+    },
+    {
+      "path": "manifests/r98-uuid9-repair49-joint-success-candidate.json",
+      "blob": "83fb6dfb7cd56e2390dc5b9e8b3d91298a2a86d5"
+    }
+  ],
+  "scan_identity_sha256": "fb971106f094d18e9d02b507f3050cb6ccdbcd1a600a6905a94cdce184e3a17f",
+  "remaining_findings_sha256": "53d0455fe7f4a6e7d5e7bb72b720d186d8d2afdea4d7e072757e31cdc6a284ba",
+  "private_originals": {
+    "joint_and_independent_saved": true,
+    "independently_materialized_byte_equal": true,
+    "archive_count": 121,
+    "archive_bytes": 1923179342,
+    "previous_119_not_all_rehashed": true,
+    "permanent_retention_guaranteed": false
+  },
+  "blocked": {
+    "intelligence_direct_yarn_only_exact_topology": false,
+    "body_parser_official_raw_graph_differences": 8,
+    "body_parser_candidate_promoted": false,
+    "formal_v01_v08_acceptance": false
+  }
+}
