@@ -86,11 +86,12 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 5bcbc32b4226ca8653748a5d4cab9c6b827c1ab5
+          ref: 7a0c2b9be7ccbf8adc9fc3a13022468da4199be5
           persist-credentials: false
           path: r98-multer51-engineering
           sparse-checkout: |
             scripts/r98-r25-pinned-source-recovery.py
+            scripts/r98-multer-repair51-original-wrapper-probe.cjs
             scripts/r98-multer-repair51-frozen-measure.py
             scripts/r98-multer-repair51-native-stage.sh
             scripts/r98-multer-repair51-native-candidate.py
@@ -1518,6 +1519,27 @@ jobs:
         run: bash r98-ajv8-engineering/scripts/r98-ajv8-repair50-native-stage.sh frozen
       - name: Execute full native Multer51 candidate with strict actual orphan and graph gates
         run: bash r98-multer51-engineering/scripts/r98-multer-repair51-native-stage.sh native
+      - name: Exercise all six original Multer middleware exports on accepted50 control and native51 candidate
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/r98-multer51-original-wrappers"
+          mkdir -m 0700 "$out"
+          private="$(mktemp -d)"
+          trap 'rm -rf -- "$private"' EXIT
+          for pair in original:server-r98-ajv8-frozen-replay candidate:server-r98-multer51-candidate; do
+            IFS=: read -r label app <<< "$pair"
+            root="$PWD/source/anythingllm/$app"
+            sudo unshare --net -- bash -c 'set -e; ip link set lo up; cd "$5"; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" node "$6" "$5" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$root" "$PWD/r98-multer51-engineering/scripts/r98-multer-repair51-original-wrapper-probe.cjs" "$out/$label.json" > "$private/$label.log" 2>&1 || { echo "Original wrapper probe failed: $label"; exit 1; }
+          done
+          python3 - "$out" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]);a=json.loads((p/"original.json").read_bytes());b=json.loads((p/"candidate.json").read_bytes())
+          assert a["version"]=="2.0.0" and b["version"]=="2.5.0"
+          assert a["actual_wrapper_exports"]==b["actual_wrapper_exports"]==6 and a["assertions"]==b["assertions"]==46
+          assert a["disconnected_loopback"] and b["disconnected_loopback"] and all(a["results"].values()) and all(b["results"].values())
+          assert len(a["results"])==len(b["results"])==46 and {k:v for k,v in a.items() if k!="version"}=={k:v for k,v in b.items() if k!="version"}
+          (p/"summary.json").write_text(json.dumps({"actual_original_middleware_exports":6,"assertions_each":46,"consumer_results_equal":True,"production_routes_verified":False,"formal_repair":False},sort_keys=True)+"\n")
+          PY
       - name: Independently acquire and reinstall exact repair51 frozen inputs, then measure unfiltered actual topology
         run: |
           set -euo pipefail
