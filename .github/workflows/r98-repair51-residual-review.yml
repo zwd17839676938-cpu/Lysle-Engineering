@@ -1,0 +1,78 @@
+name: R98 repair51 complete residual inventory and publisher feasibility review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-repair51-residual-review.yml']
+concurrency:
+  group: r98-repair51-residual-review-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2992d53ce0e660eec0a48ba6e4918c86baf5a080
+          persist-credentials: false
+      - name: Fetch and verify exact accepted repair50 originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object manifests/r98-ajv8-repair50-accepted-baseline.json)" = 56433d14710966e77d6f7c963d7167e9a91727c2
+          jq -e '.acceptance.accepted and .new_baseline.accepted_repairs==50 and .new_baseline.cumulative_removed_matches==484 and .new_baseline.remaining_matches==150 and .new_baseline.identities==2280' manifests/r98-ajv8-repair50-accepted-baseline.json
+          mkdir -m 0700 originals
+          for pair in 49899731124:91 49902670768:188 49914864679:13; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count'
+          done
+          for pair in 17051460613:17051460613 17054300218:17054300218 17047207024:17047207024; do
+            IFS=: read -r id name <<< "$pair"
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$name.zip"
+          done
+      - name: Map all residual actual graph paths and registry candidate metadata
+        run: python3 scripts/r98-repair51-residual-review.py prepare originals r98-review-output
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: r98-db
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: r98-scanner
+      - name: Independently scan prospective publisher identities in historical snapshot
+        run: |
+          set -euo pipefail
+          for p in r98-db r98-scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 r98-scanner/osv-scanner
+          test "$(sha256sum r98-scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          test "$(cut -d' ' -f1 r98-db/scanner.sha256)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/r98-db/db" "$PWD/r98-scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/r98-review-output/candidate-input.json" > r98-review-output/candidate-osv.json 2> r98-review-output/candidate-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' r98-review-output/candidate-stderr.txt; then exit 1; fi
+          python3 scripts/r98-repair51-residual-review.py finish r98-review-output "$RUNNER_TEMP/r98-review-publisher"
+      - name: Preserve acquisition and diagnostic evidence without promoting candidates
+        if: always()
+        run: |
+          mkdir -p r98-review-output
+          (cd r98-review-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-repair51-residual-review
+          path: r98-review-output/
+          if-no-files-found: error
+          retention-days: 30
