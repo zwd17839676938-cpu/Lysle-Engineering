@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """R98 repair48 actual UUID8 consumer closure. Exact publisher bytes, no formal promotion."""
-import pathlib,sys,importlib.util,json,shutil,re,os,concurrent.futures,collections
+import pathlib,sys,importlib.util,json,shutil,re,os,concurrent.futures,collections,tarfile,io,hashlib
 s=importlib.util.spec_from_file_location("native",pathlib.Path(__file__).with_name("r98-css-what-native-candidate.py"))
 m=importlib.util.module_from_spec(s);s.loader.exec_module(m);R=m.R
 E=m.prior.E;N="r98-css-native/";C=E+"r98-css-joint/";X=E+"r98-css-dual-joint/"
@@ -8,6 +8,38 @@ OLD=("npm","uuid","8.3.2");NEW=("npm","uuid","11.1.1")
 P={"exceljs":("4.4.0","^8.3.0"),"@azure/msal-node":("2.9.2","^8.3.0"),"uuid-apikey":("1.5.3","^8.3.1")}
 CHAINS=[("exceljs",),("mssql","tedious","@azure/identity","@azure/msal-node"),("uuid-apikey",)]
 def keyfile(n,v):return n.replace("/","_")+"-"+v+".tgz"
+def publisher_members(raw,n,v):
+    # Old npm releases may use a historical single top-level directory.
+    # No filesystem extraction, symlinks, special files, traversal or bundled
+    # module paths. The actual manifest hash must also match measured inventory.
+    roots=set();files={};dirs=set()
+    with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+        for x in t:
+            p=pathlib.PurePosixPath(x.name)
+            R(not p.is_absolute() and p.parts and ".." not in p.parts,"unsafe archive path "+n+"@"+v)
+            roots.add(p.parts[0]);R(len(roots)==1,"multiple publisher roots "+n+"@"+v)
+            if x.isdir():
+                if len(p.parts)>1:
+                    k=pathlib.PurePosixPath(*p.parts[1:]).as_posix()
+                    R(k not in files,"archive file/directory collision");dirs.add(k)
+                continue
+            R(x.isfile() and len(p.parts)>1 and p.parts[1]!="node_modules","unsafe archive member "+n+"@"+v)
+            k=pathlib.PurePosixPath(*p.parts[1:]).as_posix()
+            R(k not in files and k not in dirs,"duplicate/colliding member")
+            files[k]=(t.extractfile(x).read(),x.mode&0o777)
+    R(len(roots)==1 and "package.json" in files,"exact one manifest root "+n+"@"+v)
+    obj=json.loads(files["package.json"][0]);R(obj["name"]==n and obj["version"]==v,"actual publisher manifest identity")
+    for k in files:
+        R(not any(p.as_posix() in files for p in pathlib.PurePosixPath(k).parents if p!=pathlib.PurePosixPath(".")),"archive file prefix collision")
+    return files,next(iter(roots))
+def acquire(n,v,cache):
+    d=json.loads(m.pub.get("https://registry.npmjs.org/"+n+"/"+v,4000000))
+    R(d["name"]==n and d["version"]==v,"registry identity "+n+"@"+v)
+    dist=d["dist"];raw=m.pub.get(dist["tarball"],30000000)
+    R(m.integrity(raw)==dist["integrity"] and hashlib.sha1(raw).hexdigest()==dist["shasum"],"publisher digest "+n+"@"+v)
+    files,prefix=publisher_members(raw,n,v)
+    manifest=json.loads(files["package.json"][0]);(cache/keyfile(n,v)).write_bytes(raw)
+    return {"name":n,"version":v,"sha256":m.sha(raw),"integrity":dist["integrity"],"shasum":dist["shasum"],"url":dist["tarball"],"files":len(files),"license":manifest.get("license"),"manifest":manifest,"archive_root":prefix}
 def prep(orig,out,root):
     out.mkdir();root.mkdir();cache=root/"publisher";cache.mkdir()
     j=m.prior.verify_archive(orig/"16952445250.zip",6576768,"869f4d32990e55e2189c9e3cc50fc985efd32ba60483811b5c9d5e21f15fc807",432,None)
@@ -53,12 +85,19 @@ def prep(orig,out,root):
     R(len(wanted)==95 and len(expected)==140 and targets=={"node_modules/"+n+"/node_modules/uuid" for n in P},"exact real closure counts")
     R(targets=={k for k,v in inv.items() if (v["name"],v["version"])==("uuid","8.3.2")},"all actual old target roots")
     specs={(x["name"],x["version"]) for x in wanted.values()}|{("uuid","11.1.1")}
+    records={};errors=[]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        records=dict(zip([n+"@"+v for n,v in sorted(specs)],pool.map(lambda x:m.pub.fetch(*x,cache),sorted(specs))))
+        futures={pool.submit(acquire,n,v,cache):(n,v) for n,v in sorted(specs)}
+        for f in concurrent.futures.as_completed(futures):
+            n,v=futures[f]
+            try:records[n+"@"+v]=f.result()
+            except Exception as e:errors.append({"name":n,"version":v,"error":str(e)})
+    m.write(out/"publisher-acquisition.json",{"records":records,"errors":errors,"historical_prefixes":{k:x["archive_root"] for k,x in records.items() if x["archive_root"]!="package"}})
+    R(not errors,"exact publisher acquisition failures "+str(errors))
     def get(n,v):
         rec=records[n+"@"+v];arc=(cache/keyfile(n,v)).read_bytes()
         R(m.sha(arc)==rec["sha256"] and m.integrity(arc)==rec["integrity"],"exact publisher tar "+n)
-        return rec,m.members(arc)
+        return rec,publisher_members(arc,n,v)[0]
     original=root/"original";original.mkdir()
     m.write(original/"package.json",{"name":"r98-uuid48-fixture","version":"1.0.0","private":True,"dependencies":{n:v for n,(v,_) in P.items()}})
     for p,x in sorted(wanted.items()):
