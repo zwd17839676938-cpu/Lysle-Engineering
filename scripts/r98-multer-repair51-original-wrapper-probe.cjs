@@ -66,6 +66,6 @@ async function main(){
   failure("image:size-limit",await send("handleImageGenUpload",[["image_references","large.png","image/png",Buffer.alloc(25*1024*1024+1)]]),"Invalid image upload.");
   r=await send("handleImageGenUpload",[["image_references","recover.png","image/png"]]);success("image:recovery",r);
   check("audio-image:no-disk-persistence",diskInventory()===diskBefore);
-  console.log(JSON.stringify({version,original_source_sha256:"60778bacdfb86e6a95c2953f0d53e229d5539841a4d3f0980caffa3a913a153d",actual_wrapper_exports:6,assertions:count,results,disconnected_loopback:true,production_routes_verified:false,formal_repair:false}));
+  fs.writeFileSync(process.argv[3],JSON.stringify({version,original_source_sha256:"60778bacdfb86e6a95c2953f0d53e229d5539841a4d3f0980caffa3a913a153d",actual_wrapper_exports:6,assertions:count,results,disconnected_loopback:true,production_routes_verified:false,formal_repair:false})+"\n",{flag:"wx",mode:0o600});
 }
 main().catch(e=>{console.error("wrapper probe failed:",e.name,e.message);process.exitCode=1}).finally(async()=>{if(server){server.closeAllConnections();await new Promise(ok=>server.close(ok))}fs.rmSync(temp,{recursive:true,force:true});process.exit(process.exitCode||0)});
