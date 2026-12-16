@@ -23,9 +23,10 @@ def prep(orig,out,ctx):
     for name in v.namelist():
         if name.endswith(".tgz") or name in ("fixture-verdict.json","publisher-records.json","red-original-probe.json","red-candidate-probe.json","ren-original-probe.json","ren-candidate-probe.json"):
             (ctx/name).write_bytes(v.read(name))
-    for version in ("6.2.2","8.1.0"):
-        rec=m.pub.fetch("css-what",version,ctx)
-        R(rec==m.read(ctx/"publisher-records.json")["css-what@"+version],"exact fixture target publisher")
+    specs={("css-what","6.2.2"),("css-what","8.1.0")} | {(name,v) for entries in f.P.values() for name,(v,_) in entries.items()}
+    for name,version in sorted(specs):
+        rec=m.pub.fetch(name,version,ctx)
+        R(rec==m.read(ctx/"publisher-records.json")[name+"@"+version],"exact fixture publisher "+name)
 def physical(root,label,ctx):
     # The original Node-RED workspace has six measured source fixtures. The
     # Renovate tool root has no package identity: inventory its real installed packages.
@@ -50,7 +51,6 @@ def stage(root,ctx,out,label):
     p=out/label;p.mkdir()
     lock=m.read(root/"package-lock.json");original=copy.deepcopy(lock);pkgs=lock["packages"]
     R((root/"package-lock.json").read_bytes()==(ctx/(label+"-lock.json")).read_bytes(),"exact accepted frozen lock "+label)
-    graph=m.graph((p/"control-npm.json").read_bytes()) if (p/"control-npm.json").exists() else None
     # The actual original graph is measured before this command by the workflow.
     a=m.graph((out/(label+"-control-npm.json")).read_bytes());b=m.graph((ctx/(label+"-graph.json")).read_bytes())
     R(a==b and len(a)==(1715 if label=="red" else 1208),"exact accepted logical graph "+label)
@@ -70,6 +70,7 @@ def stage(root,ctx,out,label):
         name=x["parent"];k="node_modules/"+name;v=x["version"];r=rec[name+"@"+v]
         R(pkgs[k]["version"]==v and pkgs[k]["integrity"]==r["integrity"] and pkgs[k]["dependencies"]["css-what"]==x["selector_before"],"original parent lock")
         R(before[k]["manifest_sha256"]==x["original_manifest_sha256"],"original installed parent manifest")
+        m.original_package(root/k,m.members((ctx/(name+"-"+v+".tgz")).read_bytes()))
         arc=(ctx/x["local_archive"]).read_bytes();R(m.sha(arc)==x["local_sha256"] and m.integrity(arc)==x["local_integrity"],"exact proven local tar")
         files=m.members(arc);R(m.sha(files["package.json"][0])==x["candidate_manifest_sha256"],"exact local manifest")
         rel="r98-local/"+x["local_archive"];(root/rel).write_bytes(arc)
