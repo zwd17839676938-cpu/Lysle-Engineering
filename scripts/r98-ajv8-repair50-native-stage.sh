@@ -47,7 +47,10 @@ prepare)
     gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" | jq -e --argjson run "$run" --argjson count "$count" '.run_id==$run and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0'
   done
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17039282710/zip" > r98-ajv8-originals/17039282710.zip
-  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-ajv8-repair50-native-candidate.py" prepare r98-ajv8-originals/17039282710.zip "$input"
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/49885029837" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="b35b30328ab6cd724bdb8c7a269d595c620b0284"'
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153730577717" | jq -e '.run_id==49885029837 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.number==80 and .conclusion=="failure")]|length)==1'
+  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17040992212/zip" > r98-ajv8-originals/17040992212.zip
+  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-ajv8-repair50-native-candidate.py" prepare r98-ajv8-originals/17039282710.zip "$input" r98-ajv8-originals/17040992212.zip
   ;;
 native)
   test "$(node --version)" = v24.22.3
@@ -69,7 +72,8 @@ native)
   server "$candidate" "$native"
   cmp "$old/package.json" "$input/original-package.json"
   cmp "$old/yarn.lock" "$input/original.lock"
-  jq -e '.actual_logical_paths==2176 and .actual_physical_roots==1042 and .actual_app_identities==920 and .original_empty_records==159 and .target_version_changes==1 and .target_removed_logical_paths==2 and .target_added_logical_paths==1 and .target_physical_manifest_changes==1 and .non_target_graph_differences==0 and .non_target_manifest_differences==0 and .actual_consumer_assertions_each==67 and .retained_uuid9_assertions_each==149 and .retained_uuid8_assertions_each==51' "$native/native-verdict.json"
+  cp "$input/orphan-correction-proof.json" "$native/orphan-correction-plan.json"
+  jq -e '.actual_logical_paths==2176 and .actual_physical_roots==1041 and .actual_app_identities==919 and .original_empty_records==159 and .target_version_changes==1 and .target_removed_logical_paths==2 and .target_added_logical_paths==1 and .target_physical_manifest_changes==1 and .target_physical_roots_removed==1 and .actual_orphan_removed=="node_modules/uri-js" and .non_target_graph_differences==0 and .non_target_manifest_differences==0 and .actual_consumer_assertions_each==67 and .retained_uuid9_assertions_each==149 and .retained_uuid8_assertions_each==51' "$native/native-verdict.json"
   printf '%s\n' '{"native_candidate_gate":true,"actual_original_server_passed":true,"actual_full_scan_identities":2280,"actual_remaining_matches":150,"formal_repair":false,"frozen_replay_joint_and_independent_acceptance_required":true}' > "$native/summary.json"
   (cd "$native"; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
   ;;
@@ -97,7 +101,7 @@ root,ctx,out=map(pathlib.Path,sys.argv[1:4])
 sp=importlib.util.spec_from_file_location("native50",pathlib.Path("r98-ajv8-engineering/scripts/r98-ajv8-repair50-native-candidate.py"))
 p=importlib.util.module_from_spec(sp);sp.loader.exec_module(p);m=p.m
 actual=m.inventory(root);m.write(out/"candidate-physical.json",actual)
-a=m.rows(m.read(ctx/"expected-physical.json"));b=m.rows(actual)
+a=m.rows(m.read(ctx/"corrected-physical.json"));b=m.rows(actual)
 delta={"npm_ls_exit":int(sys.argv[4]),"expected_physical":len(a),"actual_physical":len(b),"missing":sorted(a.keys()-b.keys()),"extra":sorted(b.keys()-a.keys()),"changed":[{"path":k,"expected":a[k],"actual":b[k]} for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]}
 m.write(out/"physical-delta.json",delta)
 print(json.dumps({k:len(v) if isinstance(v,list) else v for k,v in delta.items()}))
