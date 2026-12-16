@@ -21,7 +21,13 @@ def prep(orig,out,root):
     R(row["candidate_matches"]==0 and row["all_paths_mapped"] and row["original_lock_integrity_bound"] and not row["dependency_field_changes"] and not row["lifecycle_changes"] and not row["all_selectors_allow"],"exact prospective metadata")
     raw=m.prior.load(a,N+"candidate-npm.json");R(m.graph(a.read(N+"candidate-npm.json"))==m.graph(j.read(C+"restored-npm.json")),"actual recovered graph")
     inv=m.rows(m.prior.load(a,N+"candidate-physical.json"));joint=m.rows(m.prior.load(j,C+"restored-physical.json"))
-    R(len(inv)==1042 and len(joint)==1045 and all(inv[k]==joint[k] for k in inv if k!="."),"exact measured physical inventories")
+    # Accepted native and joint inventory schemas differ only in license
+    # reporting, root path serialization, and three measured UTF8 placements.
+    extra={"node_modules/protobufjs/node_modules/@protobufjs/utf8","node_modules/@huggingface/transformers/node_modules/@protobufjs/utf8","node_modules/nice-grpc/node_modules/@protobufjs/utf8"}
+    R(len(inv)==1042 and len(joint)==1045 and inv.keys()-joint.keys()=={"."} and joint.keys()-inv.keys()==extra|{""},"exact historical placement difference")
+    fields=("path","name","version","manifest_sha256")
+    R(all({f:inv[k][f] for f in fields}==joint[k] for k in inv if k!="."),"all measured shared nonroot manifest records exact")
+    R(all(joint[k]["name"]=="@protobufjs/utf8" and joint[k]["version"]=="1.1.1" and joint[k]["manifest_sha256"]=="0487ccf34c45f9a65ebc1cc553a9898df191e3f9cd530bf2aea7ad341c02afdc" for k in extra),"exact previously accepted extra roots")
     lock=a.read(N+"candidate.lock");idx,_=m.rev.yarn_index(lock,m.prior.load(a,"diff-candidate-package.json"))
     wanted={};edges=[];expected={}
     def resolve(parent,n):
