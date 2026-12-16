@@ -1334,7 +1334,7 @@ jobs:
       - name: Checkout immutable exact placement reconstruction source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 75365953c098b387184264ef74acc6862349ae25
+          ref: a15fa7fcf72b4fd47cf5b9e31f6943716d91b0cf
           persist-credentials: false
           path: r98-placement-engineering
           sparse-checkout: scripts/r98-uuid8-frozen-placement-replay.py
@@ -1391,6 +1391,7 @@ jobs:
           out="$PWD/evidence/r98-uuid8-frozen-replay"
           expected="$PWD/r98-uuid-native-original"
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 "$PWD/r98-placement-engineering/scripts/r98-uuid8-frozen-placement-replay.py" "$replay" "$original" "$expected" "$out" "$PWD/r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py"
+          jq -e '(.ordinary_yarn_only_gate_passed|not) and .explicit_placement_reconstruction and .ordinary_payload_sources_only and .physical_inventory_equal and .all_untouched_payloads_equal and .reference_payloads_unchanged and (.exact_installed_payloads|length)==44 and (.removed_extra|length)==28 and .new_dangling_bin_links==0' "$out/placement-proof.json"
           cmp "$replay/yarn.lock" "$expected/candidate.lock"
           cmp "$replay/package.json" "$original/package.json"
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$out/candidate-npm.json" 2> "$out/reconstructed-npm-ls-stderr.txt"
@@ -1399,6 +1400,7 @@ jobs:
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; node --input-type=module -' _ "$replay" < "$PWD/r98-uuid-engineering/scripts/r98-uuid8-consumer-probe.mjs" > "$out/candidate-probe.json" 2> "$out/candidate-probe-stderr.txt"
           python3 r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py verify "$replay" r98-uuid-input "$out"
           cmp "$out/candidate-probe.json" "$expected/candidate-probe.json"
+          cmp "$out/candidate-physical.json" "$expected/candidate-physical.json"
           cmp "$out/scope.json" "$expected/scope.json"
       - name: Execute original application and fresh historical scan on explicit placement replay
         run: |
@@ -1411,6 +1413,7 @@ jobs:
           (cd "$root"; npm ls --all --omit=dev --json) > "$out/candidate-npm.json"
           python3 r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py verify "$root" r98-uuid-input "$out"
           cmp "$root/yarn.lock" "$expected/candidate.lock"
+          cmp "$out/candidate-physical.json" "$expected/candidate-physical.json"
           cmp "$out/scope.json" "$expected/scope.json"
           test "$(sha256sum osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
           set +e
