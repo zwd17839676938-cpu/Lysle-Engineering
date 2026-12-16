@@ -111,7 +111,8 @@ def prepare(orig,prev,out):
         require(graph(load(z,N+"candidate-npm.json"))==graph(load(replay,F+"candidate-npm.json")) and inventory(load(z,N+"candidate-physical.json"))==inventory(load(replay,F+"candidate-physical.json")),"explicit actual native equality")
     q=load(replay,F+"placement-proof.json")
     require(q["explicit_placement_reconstruction"] and not q["ordinary_yarn_only_gate_passed"] and q["ordinary_payload_sources_only"] and q["all_untouched_payloads_equal"] and q["reference_payloads_unchanged"] and q["physical_inventory_equal"],"explicit placement conditions")
-    require((q["ordinary_missing"],q["ordinary_extra"],q["ordinary_changed"],len(q["exact_installed_payloads"]),len(q["removed_extra"]),q["unchanged_package_payload_count"],q["uuid_cli_links_verified"],q["uuid_cli_link_repairs"],q["new_dangling_bin_links"])==(46,28,2,48,28,992,9,3,0),"actual explicit placement coverage")
+    require((q["ordinary_missing"],q["ordinary_extra"],q["ordinary_changed"],len(q["exact_installed_payloads"]),len(q["removed_extra"]),q["unchanged_package_payload_count"],q["uuid_cli_links_verified"],len(q["uuid_cli_link_repairs"]),q["new_dangling_bin_links"])==(46,28,2,48,28,992,9,3,0),"actual explicit placement coverage")
+    require({x["path"] for x in q["uuid_cli_link_repairs"]}=={"node_modules/@azure/msal-node/node_modules/.bin/uuid","node_modules/exceljs/node_modules/.bin/uuid","node_modules/uuid-apikey/node_modules/.bin/uuid"} and all(x["after"]=="../uuid/dist/esm/bin/uuid" for x in q["uuid_cli_link_repairs"]),"exact three repaired UUID CLI links")
     require(not load(replay,F+"ordinary-verdict.json")["strict_ordinary_topology_gate_passed"],"ordinary gate remains failed")
     for key in ("candidate-npm.json","candidate-physical.json","ordinary-verdict.json"):
         require(native.read(F+key)==repeat.read(F+key),"reproduced ordinary failure "+key)
