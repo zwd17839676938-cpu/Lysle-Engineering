@@ -1,0 +1,227 @@
+{
+  "schema": "lysle-component-joint-security-acceptance-v1",
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "repair_number": 48,
+  "component": {
+    "ecosystem": "npm",
+    "name": "uuid",
+    "before": "8.3.2",
+    "after": "11.1.1",
+    "scopes": [
+      "merged-intelligence"
+    ],
+    "unchanged_other_version": "9.0.1",
+    "publisher_sha256": "82739fc18cf288807d2314f6f52fe8887c6359751569a8252572f16abb151141",
+    "old_publisher_sha256": "f630703647a5821c735a542edcf8d26c989724efe9d9912ab6f6836a1e79924a",
+    "local_parent_adaptations": [
+      {
+        "name": "exceljs",
+        "version": "4.4.0",
+        "local_sha256": "dff950204f6a43aa8b4d754aa0eed4e6bc4e6c63d259c9c25f4942423512e6ea",
+        "local_adaptation_not_upstream": true
+      },
+      {
+        "name": "@azure/msal-node",
+        "version": "2.9.2",
+        "local_sha256": "2045b995e15fbfaae401dc7c1536c214f55adf10c4ef2f219eff6800c6271402",
+        "local_adaptation_not_upstream": true
+      },
+      {
+        "name": "uuid-apikey",
+        "version": "1.5.3",
+        "local_sha256": "bb7271f773cd2f179e0ddb7506a7582da3fd92030a23e5adaaa9e3fd01671efe",
+        "local_adaptation_not_upstream": true
+      }
+    ]
+  },
+  "acceptance": {
+    "scope": "component and original joint-test baseline only; explicit frozen placement replay, not ordinary Yarn-only strict topology",
+    "accepted": true,
+    "production_clearance": false,
+    "distribution_clearance": false,
+    "formal_owner": false,
+    "full_system_acceptance": false
+  },
+  "original_baseline": {
+    "accepted_repairs": 47,
+    "cumulative_removed_matches": 481,
+    "remaining_matches": 153,
+    "identities": 2282,
+    "manifest": "manifests/r98-css-what-repair47-accepted-baseline.json",
+    "blob": "a2c0bacb6b92575147edc976bd96432a131b6e6f",
+    "joint_run": 49687859511,
+    "independent_run": 49694196641
+  },
+  "new_baseline": {
+    "accepted_repairs": 48,
+    "cumulative_removed_matches": 482,
+    "remaining_matches": 152,
+    "identities": 2282,
+    "removed": [
+      [
+        "npm",
+        "uuid",
+        "8.3.2",
+        "GHSA-w5hq-g745-h8pq"
+      ]
+    ],
+    "introduced": [],
+    "removed_identity": [
+      "npm",
+      "uuid",
+      "8.3.2"
+    ],
+    "introduced_identities": [
+      [
+        "npm",
+        "uuid",
+        "11.1.1"
+      ]
+    ],
+    "same_historical_snapshot": true,
+    "scanner_records_unsuppressed": true
+  },
+  "evidence": {
+    "native_candidate": {
+      "path": "manifests/r98-uuid8-repair48-native-candidate.json",
+      "blob": "a2fec1494d77d194ba0795619b92b56509708b16",
+      "run": 49803750612,
+      "job": 153442309988,
+      "successful_steps": 75,
+      "artifact": 17003856930,
+      "sha256": "cf7b5fa0aaa7806f364e7e24a52fd6c9cc3087d4d573bd41eb53190852cf4075"
+    },
+    "ordinary_frozen": {
+      "run": 49805618192,
+      "strict_gate_passed": false,
+      "physical_expected": 1042,
+      "physical_actual": 1028,
+      "missing": 42,
+      "extra": 28,
+      "changed": 2,
+      "artifact": 17004950559,
+      "sha256": "81e06e3383db500ea924ac10aaae95d59f827dd0310fc8bbde2a7d851375208c"
+    },
+    "explicit_replay": {
+      "run": 49807521819,
+      "successful_steps": 81,
+      "artifact": 17005961174,
+      "sha256": "b423ce8fa7f95228f9c809a2a67b5be3b21e74c429b63ff19790a5038be0d4e8"
+    },
+    "hardened_replay": {
+      "run": 49813123075,
+      "successful_steps": 81,
+      "artifact": 17006964093,
+      "sha256": "2b16d364399c9baf2027f1d4e89f23fd43b82f531eec3d1e690a5dbfc1333a2a",
+      "exact_placements": 44,
+      "removed_extra": 28,
+      "untouched_package_payloads": 997,
+      "physical_roots": 1042,
+      "logical_paths": 2177,
+      "identities": 922,
+      "empty_records": 159
+    },
+    "joint_failed": {
+      "run": 49816572725,
+      "job": 153487341370,
+      "artifact": 17010947326,
+      "failed_step": 108,
+      "reason": "incorrect dist-only ESM entry assumption",
+      "sha256": "cb6bba8dc658cd85278bbb2a3b015e0c3bc95297c10d264837be8bfd3237772b"
+    },
+    "joint": {
+      "path": "manifests/r98-uuid8-repair48-joint-success-candidate.json",
+      "blob": "a126883f29915b0b28ac0436d2e4894ab9b1f927",
+      "run": 49826600761,
+      "job": 153523184764,
+      "head_sha": "4673b2fb041a3965c77cf4f36d13dbc3cb5ef99a",
+      "successful_steps": 180,
+      "failed_steps": 0,
+      "skipped_steps": 1,
+      "skipped_step": "Collect project and workflow diagnostics on failure",
+      "artifact": 17015474038,
+      "bytes": 7060058,
+      "sha256": "1914757b937abb097c4402315b336f5b04f609a64b1ce206aa9c666a50a29e61",
+      "zip_members": 453,
+      "uuid_inner_hashes": 20,
+      "dual_inner_hashes": 61,
+      "css_inner_hashes": 27,
+      "katex_inner_hashes": 78,
+      "actual_image": "sha256:0f8ff498a371377a1d9a013b79dff2ec2337a12d3d33355bc6c769a56a21e7aa",
+      "logical_paths": 2177,
+      "physical_roots": 1045,
+      "app_identities": 922,
+      "original_empty_records": 159,
+      "target_logical_changes": 3,
+      "target_manifest_changes": 6,
+      "non_target_graph_differences": 0,
+      "non_target_manifest_differences": 0,
+      "non_target_tree_entries": 67824,
+      "actual_consumer_assertions": {
+        "original": 54,
+        "candidate": 54,
+        "restored": 54
+      },
+      "actual_joint_business_and_encrypted_recovery": true,
+      "actual_evolution_files": 7,
+      "actual_evolution_dependencies": 65,
+      "actual_post_recovery_full_scan": true,
+      "raw_scan_sha256": "5846542970b19cd60d83a7b4de8cb6cf578b734bcab3bd5510f5e956a4b3a2e4",
+      "summary_sha256": "a0b60b2e1a3f9a1e07292f33b553886d75276736bffd17ccbb6de38b88b9120a"
+    },
+    "independent_failed": {
+      "run": 49844735574,
+      "job": 153587505081,
+      "artifact": 17020594367,
+      "successful_steps": 8,
+      "failed_steps": 1,
+      "skipped_steps": 1,
+      "failed_step": 5,
+      "sha256": "201ceed6b9df8e5d07c9509341b796243298aab7e54479981c0ec12c239b3278",
+      "failure": "incorrect nested checksum manifest attribution for ordinary failed archive",
+      "correction": "exact expected native checksum path; verify all nested checksums, no omissions"
+    },
+    "independent": {
+      "path": "manifests/r98-uuid8-repair48-independent-retest-candidate.json",
+      "blob": "4a2592e0c6a7a9748e565b46f0bc0980519a3910",
+      "run": 49845206893,
+      "job": 153589199971,
+      "head_sha": "35a1f5cfb947c173a330014d38845f0112b04913",
+      "successful_steps": 10,
+      "failed_steps": 0,
+      "skipped_steps": 0,
+      "artifact": 17021816739,
+      "bytes": 383638,
+      "sha256": "f58b2675c79d57c8154cef40feaf3643058a9ec5073d537286d8f592e733404c",
+      "zip_members": 51,
+      "inner_hashes": 50,
+      "original_archives_verified": 21,
+      "original_zip_members_verified": 2597,
+      "summary_sha256": "44e541bdaaadd1a284c514946074767a4e9db4f122771818d541d141e4423a93",
+      "actual_raw_scanner_sha256": "5a8e67ac873443f8d4fb635723ee162dd7147fc16a4f10e1992e22878bbe2e5a",
+      "actual_same_snapshot_scan": true,
+      "actual_uuid_joint_recovery_verified": true,
+      "actual_import_probes_verified": 2,
+      "actual_filesystem_probes_verified": 2,
+      "actual_memory_recovery_verified": true,
+      "security_evolution_evidence_verified": true,
+      "actual_signed_os_sources": 54,
+      "actual_os_binary_targets": 120
+    }
+  },
+  "scan_identity_sha256": "ce3430dbfb4ee0c33513d55c00d49e95ecff514c52a773d7b7cc3222f23f5467",
+  "remaining_findings_sha256": "598c886f60a23398e88bd1e5891d04dbcae85be23eafccb9925fb4e1e97da095",
+  "private_originals": {
+    "joint_success_and_independent_failed_and_success_saved": true,
+    "independently_materialized_byte_equal": true,
+    "archive_count": 115,
+    "archive_bytes": 1897773535,
+    "permanent_retention_guaranteed": false
+  },
+  "blocked": {
+    "intelligence_direct_yarn_only_exact_topology": false,
+    "body_parser_official_raw_graph_differences": 8,
+    "body_parser_candidate_promoted": false,
+    "formal_v01_v08_acceptance": false
+  }
+}
