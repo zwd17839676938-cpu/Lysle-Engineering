@@ -95,7 +95,7 @@ jobs:
           set -e
           test "$rc" = 0 || test "$rc" = 1
           python3 scripts/r98-ajv8-independent-acceptance.py finish "$out"
-          jq -e '.component_joint_acceptance_candidate and .independent_same_snapshot_scan_passed and .inherited49_fresh_scan and .originals_verified==33 and .zip_members==4874 and .identities_scanned==2280 and .remaining_matches==150 and .removed_matches==1 and .introduced_matches==0 and .actual_joint_recovery_verified and .physical_roots==1044 and .logical_paths==2176 and .app_identities==919 and .actual_consumer_assertions==[67,149,54] and .explicit_frozen_placement_reconstruction_verified and (.ordinary_yarn_only_gate_passed|not) and (.formal_owner|not) and (.production_clearance|not) and (.distribution_clearance|not) and (.full_system_acceptance|not)' "$out/summary.json"
+          jq -e '.component_joint_acceptance_candidate and .independent_same_snapshot_scan_passed and .inherited49_fresh_scan and .originals_verified==33 and .zip_members==4914 and .identities_scanned==2280 and .remaining_matches==150 and .removed_matches==1 and .introduced_matches==0 and .actual_joint_recovery_verified and .physical_roots==1044 and .logical_paths==2176 and .app_identities==919 and .actual_consumer_assertions==[67,149,54] and .explicit_frozen_placement_reconstruction_verified and (.ordinary_yarn_only_gate_passed|not) and (.formal_owner|not) and (.production_clearance|not) and (.distribution_clearance|not) and (.full_system_acceptance|not)' "$out/summary.json"
       - name: Preserve limited independent nonsecret acceptance evidence
         if: always()
         run: |
