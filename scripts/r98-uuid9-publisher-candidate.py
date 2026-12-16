@@ -109,7 +109,9 @@ def prepare(orig,out):
         R(refs[n] and all(re.search(r'["\x27]uuid["\x27]',x["reference"]) for x in refs[n]),"actual consumer references without deep imports "+n)
         edits.append({"parent":n,"version":v,"selector_before":selector,"selector_after":"11.1.1","original_manifest_sha256":m.sha(raw),"candidate_manifest_sha256":m.sha(changed),"local_archive":name,"local_sha256":m.sha(arc),"local_integrity":m.integrity(arc),"local_adaptation_not_upstream":True})
     blocks=[b for b in u.blocks(candidate) if u.block_keys(b)==oldkeys];R(len(blocks)==1,"exact old target block")
-    candidate=candidate.replace(blocks[0],"",1)
+    removed=blocks[0]+"\n"
+    R(candidate.count(removed)==1,"one exact old target block plus separator")
+    candidate=candidate.replace(removed,"",1)
     post=m.pub.lock(candidate)
     R(post.keys()==idx.keys()-oldkeys and all(post[k]==idx[k] for k in post if k not in changed_keys) and post[newkey]==idx[newkey],"non-target lock records and accepted UUID11 block unchanged")
     def unchanged(s):return [b for b in u.blocks(s) if u.block_keys(b) not in [oldkeys,*KEYS.values()]]
