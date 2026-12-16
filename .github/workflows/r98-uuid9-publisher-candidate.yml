@@ -1,0 +1,78 @@
+name: R98 repair49 UUID9 exact publisher and frozen-input candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-uuid9-publisher-candidate.yml']
+concurrency:
+  group: r98-uuid9-publisher-candidate-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99a98ba381ac6bf4d068eb077c25fca833ea65ae
+          persist-credentials: false
+      - name: Require actual accepted48 and fresh residual review terminal successes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          jq -e '.repair_number==48 and .acceptance.accepted and .new_baseline.accepted_repairs==48 and .new_baseline.cumulative_removed_matches==482 and .new_baseline.remaining_matches==152 and .new_baseline.identities==2282' manifests/r98-uuid8-repair48-accepted-baseline.json
+          for pair in 49826600761:153523184764:180 49845206893:153589199971:10 49813123075:153475171892:81 49852210257:153614275037:11; do
+            IFS=: read -r run job count <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.status=="completed" and .conclusion=="success"'
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" | jq -e --argjson run "$run" --argjson count "$count" '.run_id==$run and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0'
+          done
+          for id in 17006964093 17015474038 17021816739 17024112777; do
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "originals/$id.zip"
+          done
+      - name: Authenticate seven genuine publishers and prepare exact local parent and root declaration changes
+        run: python3 scripts/r98-uuid9-publisher-candidate.py prepare originals r98-uuid9-publisher-output
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: r98-db
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: r98-scanner
+      - name: Run genuine disconnected historical scanner on complete prospective scope
+        run: |
+          set -euo pipefail
+          for p in r98-db r98-scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 r98-scanner/osv-scanner
+          test "$(sha256sum r98-scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          test "$(cut -d' ' -f1 r98-db/scanner.sha256)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          out="$PWD/r98-uuid9-publisher-output"
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/r98-db/db" "$PWD/r98-scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/prospective-osv.json" 2> "$out/prospective-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' "$out/prospective-stderr.txt"; then exit 1; fi
+          python3 scripts/r98-uuid9-publisher-candidate.py scan "$out"
+          cat "$out/preparation-proof.json" "$out/prospective-verdict.json"
+      - name: Preserve exact publisher and preparation evidence without formal promotion
+        if: always()
+        run: |
+          mkdir -p r98-uuid9-publisher-output
+          (cd r98-uuid9-publisher-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-uuid9-publisher-candidate
+          path: r98-uuid9-publisher-output/
+          if-no-files-found: error
+          retention-days: 30
