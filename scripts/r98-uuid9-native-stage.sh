@@ -47,6 +47,35 @@ prepare)
   done
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17026456160/zip" > r98-uuid9-originals/17026456160.zip
   env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-uuid9-native-candidate.py" prepare r98-uuid9-originals/17026456160.zip "$input"
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/49853722750" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="cca7be7231fec40be7b75c4b2b3c5a8bb9dba8ce"'
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153619706828" | jq -e '.run_id==49853722750 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure" and .number==77)]|length)==1 and ([.steps[]|select(.conclusion=="success" and .number==76)]|length)==1'
+  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17024838863/zip" > r98-uuid9-originals/17024838863.zip
+  env -u GH_TOKEN -u GITHUB_TOKEN python3 - <<'PY'
+import pathlib,zipfile,hashlib,json,posixpath
+p=pathlib.Path("r98-uuid9-originals/17024838863.zip")
+assert p.stat().st_size==5408591 and hashlib.sha256(p.read_bytes()).hexdigest()=="cea4abdb39ddee4dd7a9c2c61d588d2fa63b8df63cd2098dd22c14d701b399f6"
+z=zipfile.ZipFile(p);ns=set(z.namelist());assert len(ns)==len(z.namelist())==178 and z.testzip() is None
+for name,count in (("SHA256SUMS",173),("r98-css-native/SHA256SUMS",20),("r98-uuid8-native/SHA256SUMS",19),("r98-uuid8-frozen-replay/SHA256SUMS",25),("r98-uuid9-native/SHA256SUMS",23)):
+    lines=z.read(name).decode().splitlines();assert len(lines)==count
+    seen=set()
+    for line in lines:
+        h,n=line.split(maxsplit=1);assert n.startswith("./") and ".." not in pathlib.PurePosixPath(n).parts
+        k=posixpath.normpath(posixpath.join(posixpath.dirname(name),n))
+        assert k not in seen and hashlib.sha256(z.read(k)).hexdigest()==h
+        seen.add(k)
+    prefix=posixpath.dirname(name)
+    if prefix:assert seen|{name}=={k for k in ns if k.startswith(prefix+"/")}
+    else:assert seen|{k for k in ns if k.endswith("SHA256SUMS")}==ns
+root=pathlib.Path("r98-uuid9-originals")
+for stage in ("r98-uuid9-native","r98-uuid9-frozen-replay"):
+    d=root/stage;d.mkdir()
+    for n in ns:
+        if n.startswith(stage+"/"):
+            q=d/n.removeprefix(stage+"/");assert q.parent==d
+            q.write_bytes(z.read(n))
+assert json.loads((root/"r98-uuid9-native/summary.json").read_bytes())["native_candidate_gate"]
+assert not json.loads((root/"r98-uuid9-frozen-replay/ordinary-verdict.json").read_bytes())["strict_ordinary_topology_gate_passed"]
+PY
   ;;
 native)
   test "$(node --version)" = v24.22.3
@@ -106,8 +135,20 @@ except Exception as e:
 m.write(out/"logical-delta.json",gd)
 ok=int(sys.argv[4])==0 and a==b and gd=={"missing":[],"extra":[],"changed":[]}
 m.write(out/"ordinary-verdict.json",{"ordinary_frozen_candidate_reinstall_verified":ok,"actual_ordinary_offline_lifecycle":True,"strict_ordinary_topology_gate_passed":ok,"explicit_reconstruction_verified":False,"formal_repair":False})
-assert ok,"ordinary UUID9 frozen reinstall strict physical and logical topology gate"
+assert not ok and int(sys.argv[4])==0 and len(delta["missing"])==45 and len(delta["extra"])==28 and len(delta["changed"])==2 and len(gd["missing"])==39 and len(gd["extra"])==6 and not gd["changed"],"exact measured ordinary UUID9 topology failure"
 PY
+  expected="$PWD/r98-uuid9-originals/r98-uuid9-native"
+  ordinary="$PWD/r98-uuid9-originals/r98-uuid9-frozen-replay"
+  for name in candidate-npm.json candidate-physical.json physical-delta.json logical-delta.json ordinary-verdict.json; do
+    cmp "$frozen/$name" "$ordinary/$name"
+    cp "$frozen/$name" "$frozen/ordinary-$name"
+  done
+  for name in candidate-npm.json candidate-physical.json candidate.lock candidate-package.json original-probe.json candidate-probe.json original-uuid8-probe.json candidate-uuid8-probe.json scan-verdict.json; do
+    cmp "$native/$name" "$expected/$name"
+  done
+  offline python3 "$scripts/r98-uuid9-frozen-placement-replay.py" "$replay" "$candidate" "$expected" "$frozen" "$scripts/r98-uuid9-native-candidate.py"
+  jq -e '(.ordinary_yarn_only_gate_passed|not) and .explicit_placement_reconstruction and .ordinary_payload_sources_only and .physical_inventory_equal and .all_untouched_payloads_equal and .reference_payloads_unchanged and (.exact_installed_payloads|length)==47 and (.removed_extra|length)==28 and .unchanged_package_payload_count==994 and .uuid_cli_links_verified==9 and .new_dangling_bin_links==0' "$frozen/placement-proof.json"
+  offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$frozen/candidate-npm.json"
   cp "$native/original-probe.json" "$frozen/original-probe.json"
   cp "$native/original-uuid8-probe.json" "$frozen/original-uuid8-probe.json"
   probes "$replay" "$frozen" candidate
@@ -116,7 +157,10 @@ PY
   cmp "$frozen/candidate-physical.json" "$native/candidate-physical.json"
   scan "$frozen"
   server "$replay" "$frozen"
-  printf '%s\n' '{"ordinary_frozen_candidate_reinstall_verified":true,"actual_original_server_passed":true,"actual_full_scan_identities":2281,"actual_remaining_matches":151,"formal_repair":false,"joint_and_independent_acceptance_required":true}' > "$frozen/summary.json"
+  cmp "$frozen/candidate-physical.json" "$expected/candidate-physical.json"
+  cmp "$frozen/scan-verdict.json" "$expected/scan-verdict.json"
+  cmp "$frozen/candidate-uuid8-probe.json" "$expected/candidate-uuid8-probe.json"
+  printf '%s\n' '{"ordinary_frozen_candidate_reinstall_verified":false,"explicit_frozen_placement_reconstruction_verified":true,"actual_offline_lifecycle":true,"actual_original_server_passed":true,"actual_full_scan_identities":2281,"actual_remaining_matches":151,"formal_repair":false,"joint_and_independent_acceptance_required":true}' > "$frozen/summary.json"
   (cd "$frozen"; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
   ;;
 *) exit 2;;
