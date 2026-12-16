@@ -19,10 +19,17 @@ for(const n of names){
   // Resolve the real ESM condition from a parent URL inside the UUID package,
   // without writing probe source into the installed image. Requires Node's
   // explicit parentURL support (--experimental-import-meta-resolve).
-  const {pathToFileURL}=req('node:url');
-  const parent=pathToFileURL(path.join(path.dirname(r.resolve('uuid/package.json')),'r98-esm-probe.mjs')).href;
+  const {pathToFileURL,fileURLToPath}=req('node:url'),fs=req('node:fs');
+  const manifest=r('uuid/package.json'),dir=path.dirname(r.resolve('uuid/package.json'));
+  const parent=pathToFileURL(path.join(dir,'r98-esm-probe.mjs')).href;
   const url=import.meta.resolve('uuid',parent);
-  eq(path.dirname(r.resolve('uuid/package.json'))===req('node:url').fileURLToPath(url).split('/dist/')[0],true);
+  // UUID8 uses a root wrapper, whereas UUID11 uses dist/esm. Bind both
+  // CJS and ESM to exact authenticated exports and the intended nested root.
+  const entry={'8.3.2':'./wrapper.mjs','11.1.1':'./dist/esm/index.js'}[manifest.version];
+  const cjs={'8.3.2':'./dist/index.js','11.1.1':'./dist/cjs/index.js'}[manifest.version];
+  assert(entry&&cjs,'unexpected nested UUID version');
+  eq([dir,manifest.exports['.'].node.import,manifest.exports['.'].node.require,fileURLToPath(url),r.resolve('uuid'),fs.realpathSync(fileURLToPath(url))],
+     [path.join(process.cwd(),'node_modules',n,'node_modules/uuid'),entry,cjs,path.resolve(dir,entry),path.resolve(dir,cjs),path.resolve(dir,entry)]);
   const esm=await import(url);
   const result=[esm.validate(sample),esm.stringify(esm.parse(sample)),typeof esm.v4];
   eq(result,[true,sample,'function']);
