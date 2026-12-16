@@ -84,16 +84,36 @@ def prep(orig,out,root):
     targets={k for k,v in wanted.items() if v["name"]=="uuid" and v["version"]=="8.3.2"}
     R(len(wanted)==95 and len(expected)==140 and targets=={"node_modules/"+n+"/node_modules/uuid" for n in P},"exact real closure counts")
     R(targets=={k for k,v in inv.items() if (v["name"],v["version"])==("uuid","8.3.2")},"all actual old target roots")
-    specs={(x["name"],x["version"]) for x in wanted.values()}|{("uuid","11.1.1")}
-    records={};errors=[]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        futures={pool.submit(acquire,n,v,cache):(n,v) for n,v in sorted(specs)}
-        for f in concurrent.futures.as_completed(futures):
-            n,v=futures[f]
-            try:records[n+"@"+v]=f.result()
-            except Exception as e:errors.append({"name":n,"version":v,"error":str(e)})
-    m.write(out/"publisher-acquisition.json",{"records":records,"errors":errors,"historical_prefixes":{k:x["archive_root"] for k,x in records.items() if x["archive_root"]!="package"}})
-    R(not errors,"exact publisher acquisition failures "+str(errors))
+    # npm ls is a deduplicated report: repeated package occurrences may omit
+    # children. Expand genuine installed manifest dependencies, never invent edges.
+    seed_count=len(wanted);seed_expected=expected.copy();records={};errors=[];expanded=set();closure_edges=[]
+    def acquisition(specs):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futures={pool.submit(acquire,n,v,cache):(n,v) for n,v in sorted(specs) if n+"@"+v not in records}
+            for f in concurrent.futures.as_completed(futures):
+                n,v=futures[f]
+                try:records[n+"@"+v]=f.result()
+                except Exception as e:errors.append({"name":n,"version":v,"error":str(e)})
+        m.write(out/"publisher-acquisition.json",{"records":records,"errors":errors,"historical_prefixes":{k:x["archive_root"] for k,x in records.items() if x["archive_root"]!="package"}})
+        R(not errors,"exact publisher acquisition failures "+str(errors))
+    while set(wanted)-expanded:
+        pending=sorted(set(wanted)-expanded)
+        acquisition({(wanted[k]["name"],wanted[k]["version"]) for k in pending}|{("uuid","11.1.1")})
+        for p in pending:
+            x=wanted[p];rec=records[x["name"]+"@"+x["version"]];manifest=rec["manifest"]
+            deps=manifest.get("dependencies") or {};optional=manifest.get("optionalDependencies") or {};peer=manifest.get("peerDependencies") or {}
+            for n,selector in sorted((deps|optional|peer).items()):
+                try:q=resolve(p,n)
+                except RuntimeError:
+                    R(n in optional or manifest.get("peerDependenciesMeta",{}).get(n,{}).get("optional"),"missing genuine required installed edge "+p+" "+n)
+                    closure_edges.append({"parent":p,"dependency":n,"selector":selector,"optional_absent":True});continue
+                R(inv[q]["name"]==n,"exact actual resolved identity")
+                wanted[q]=inv[q]
+                closure_edges.append({"parent":p,"dependency":n,"selector":selector,"resolved":q,"version":inv[q]["version"]})
+            expanded.add(p)
+    R(targets=={k for k,v in wanted.items() if v["name"]=="uuid" and v["version"]=="8.3.2"},"exact all target roots after closure expansion")
+    R(len(wanted)>seed_count,"complete deduplicated reference expansion")
+    m.write(out/"manifest-closure.json",{"seed_physical_packages":seed_count,"seed_logical_paths":len(seed_expected),"expanded_physical_packages":len(wanted),"physical_records":wanted,"edges":closure_edges,"formal_repair":False})
     def get(n,v):
         rec=records[n+"@"+v];arc=(cache/keyfile(n,v)).read_bytes()
         R(m.sha(arc)==rec["sha256"] and m.integrity(arc)==rec["integrity"],"exact publisher tar "+n)
@@ -139,12 +159,35 @@ def prep(orig,out,root):
     R(tree(original)==tree(candidate),"all non-target fixture file bytes and modes equal")
     m.write(out/"expected-graph.json",[[list(k),v] for k,v in sorted(expected.items())]);m.write(out/"actual-edges.json",edges)
     m.write(out/"publisher-records.json",records);m.write(out/"parent-source-references.json",refs)
-    m.write(out/"fixture-provenance.json",{"physical_packages":len(wanted),"logical_paths":len(expected),"target_paths":sorted(targets),"parent_edits":edits,"old_target_files":len(oldfiles),"new_target_files":len(newfiles),"non_target_files":len(tree(original)),"formal_repair":False})
+    m.write(out/"fixture-provenance.json",{"physical_packages":len(wanted),"seed_logical_paths":len(expected),"seed_physical_packages":seed_count,"target_paths":sorted(targets),"parent_edits":edits,"old_target_files":len(oldfiles),"new_target_files":len(newfiles),"non_target_files":len(tree(original)),"formal_repair":False})
     for v in ("8.3.2","11.1.1"):shutil.copyfile(cache/keyfile("uuid",v),out/keyfile("uuid",v))
 def verify(out,root):
     p=m.read(out/"fixture-provenance.json");a=m.graph((out/"original-npm.json").read_bytes());b=m.graph((out/"candidate-npm.json").read_bytes())
     expected={tuple(k):v for k,v in m.read(out/"expected-graph.json")}
-    R(a==expected and len(a)==140 and a.keys()==b.keys(),"actual complete fixture logical graph")
+    closure=m.read(out/"manifest-closure.json");inv=closure["physical_records"]
+    def actual_resolution(chain):
+        parent="."
+        for name in chain:
+            q=pathlib.PurePosixPath(parent)
+            while True:
+                k=(q/"node_modules"/name).as_posix()
+                if k in inv:parent=k;break
+                R(q!=pathlib.PurePosixPath("."),"actual fixture graph path not in authenticated original closure "+str(chain))
+                q=q.parent
+        return inv[parent]["version"]
+    R(len(expected)==140 and all(actual_resolution(k)==v for k,v in expected.items()),"all 140 original measured paths retain actual identities")
+    R(a.keys()==b.keys() and all(actual_resolution(k)==v for k,v in a.items()),"actual complete fixture graph bound to authenticated historical layout")
+    for stage in ("original","candidate"):
+        actual=m.rows(m.inventory(root/stage));actual.pop(".")
+        R(actual.keys()==inv.keys(),"actual complete fixture physical path set")
+        for k,r in actual.items():
+            old=inv[k]
+            if stage=="original" or (k not in p["target_paths"] and k not in {"node_modules/"+n for n in P}):R(r==old,"actual unchanged installed manifest "+k)
+            elif k in p["target_paths"]:R(r["name"]=="uuid" and r["version"]=="11.1.1","actual target physical replacement")
+            else:
+                x=next(x for x in p["parent_edits"] if "node_modules/"+x["parent"]==k)
+                R(r==dict(old,manifest_sha256=x["candidate_manifest_sha256"]),"actual local parent manifest")
+    p["logical_paths"]=len(a)
     delta={k for k in a if a[k]!=b[k]}
     R(delta=={(n,"uuid") for n in P} and all(a[k]=="8.3.2" and b[k]=="11.1.1" for k in delta),"only three exact target path changes")
     x=m.read(out/"original-probe.json");y=m.read(out/"candidate-probe.json")
