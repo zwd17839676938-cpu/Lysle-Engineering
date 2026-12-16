@@ -50,7 +50,10 @@ prepare)
   gh api "repos/$GITHUB_REPOSITORY/actions/runs/49885029837" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="b35b30328ab6cd724bdb8c7a269d595c620b0284"'
   gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153730577717" | jq -e '.run_id==49885029837 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.number==80 and .conclusion=="failure")]|length)==1'
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17040992212/zip" > r98-ajv8-originals/17040992212.zip
-  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-ajv8-repair50-native-candidate.py" prepare r98-ajv8-originals/17039282710.zip "$input" r98-ajv8-originals/17040992212.zip
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/49891065283" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="938546cbd63e291c477cca315919789775390af6"'
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153751908316" | jq -e '.run_id==49891065283 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.number==80 and .conclusion=="failure")]|length)==1'
+  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17041868716/zip" > r98-ajv8-originals/17041868716.zip
+  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-ajv8-repair50-native-candidate.py" prepare r98-ajv8-originals/17039282710.zip "$input" r98-ajv8-originals/17040992212.zip r98-ajv8-originals/17041868716.zip
   ;;
 native)
   test "$(node --version)" = v24.22.3
