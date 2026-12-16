@@ -53,7 +53,25 @@ prepare)
   gh api "repos/$GITHUB_REPOSITORY/actions/runs/49891065283" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="938546cbd63e291c477cca315919789775390af6"'
   gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153751908316" | jq -e '.run_id==49891065283 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.number==80 and .conclusion=="failure")]|length)==1'
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17041868716/zip" > r98-ajv8-originals/17041868716.zip
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/49894134368" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="812ae6b1a22cbecbf46f489f7b005305fa232230"'
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153762716244" | jq -e '.run_id==49894134368 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.number==80 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.number==81 and .conclusion=="failure")]|length)==1'
+  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17044621375/zip" > r98-ajv8-originals/17044621375.zip
   env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-ajv8-repair50-native-candidate.py" prepare r98-ajv8-originals/17039282710.zip "$input" r98-ajv8-originals/17040992212.zip r98-ajv8-originals/17041868716.zip
+  python3 - "$PWD/r98-ajv8-originals/17044621375.zip" "$PWD/r98-ajv8-previous" <<'PY'
+import importlib.util,pathlib,sys
+sp=importlib.util.spec_from_file_location("native50",pathlib.Path("r98-ajv8-engineering/scripts/r98-ajv8-repair50-native-candidate.py"))
+p=importlib.util.module_from_spec(sp);sp.loader.exec_module(p);m=p.m
+z=m.prior.verify_archive(pathlib.Path(sys.argv[1]),6707246,"079cb6a93ab5c9da3ba6e7ae6b1b95e147f25c2f0f06f7b7b7d772b49bdbf2d0",242,None)
+p.p.verify_sums(z,"SHA256SUMS",235)
+for name,num in (("r98-css-native/SHA256SUMS",20),("r98-uuid8-frozen-replay/SHA256SUMS",25),("r98-uuid8-native/SHA256SUMS",19),("r98-uuid9-frozen-replay/SHA256SUMS",32),("r98-uuid9-native/SHA256SUMS",23),("r98-ajv8-native/SHA256SUMS",30)):
+    p.p.verify_sums(z,name,num)
+out=pathlib.Path(sys.argv[2]);out.mkdir(mode=0o700)
+for name in z.namelist():
+    if name.startswith(("r98-ajv8-native/","r98-ajv8-frozen-replay/")):
+        dest=out/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(z.read(name))
+v=m.read(out/"r98-ajv8-native/summary.json");p.R(v["native_candidate_gate"] and v["actual_original_server_passed"] and v["actual_full_scan_identities"]==2280 and v["actual_remaining_matches"]==150,"actual prior native success")
+v=m.read(out/"r98-ajv8-frozen-replay/ordinary-verdict.json");p.R(v["actual_ordinary_offline_lifecycle"] and not v["strict_ordinary_topology_gate_passed"],"actual prior ordinary failure")
+PY
   ;;
 native)
   test "$(node --version)" = v24.22.3
@@ -116,8 +134,18 @@ except Exception as e:
 m.write(out/"logical-delta.json",gd)
 ok=int(sys.argv[4])==0 and a==b and gd=={"missing":[],"extra":[],"changed":[]}
 m.write(out/"ordinary-verdict.json",{"ordinary_frozen_candidate_reinstall_verified":ok,"actual_ordinary_offline_lifecycle":True,"strict_ordinary_topology_gate_passed":ok,"explicit_reconstruction_verified":False,"formal_repair":False})
-assert ok,"ordinary AJV50 frozen reinstall strict physical and logical topology gate"
+assert not ok and int(sys.argv[4])==0 and len(a)==1041 and len(b)==1023 and len(delta["missing"])==46 and len(delta["extra"])==28 and len(delta["changed"])==2 and len(gd["missing"])==43 and len(gd["extra"])==6 and not gd["changed"],"exact measured ordinary AJV50 topology failure"
 PY
+  previous="$PWD/r98-ajv8-previous"
+  for name in candidate-npm.json candidate-physical.json physical-delta.json logical-delta.json ordinary-verdict.json; do
+    cmp "$frozen/$name" "$previous/r98-ajv8-frozen-replay/$name"
+  done
+  for name in candidate-npm.json candidate-physical.json candidate.lock candidate-package.json original-probe.json candidate-probe.json original-uuid9-probe.json candidate-uuid9-probe.json original-uuid8-probe.json candidate-uuid8-probe.json scan-verdict.json native-verdict.json patch-proof.json benchmark-reference-proof.json; do
+    cmp "$native/$name" "$previous/r98-ajv8-native/$name"
+  done
+  for name in candidate-npm.json candidate-physical.json physical-delta.json logical-delta.json ordinary-verdict.json; do cp "$frozen/$name" "$frozen/ordinary-$name"; done
+  offline python3 "$scripts/r98-ajv8-repair50-frozen-placement-replay.py" "$replay" "$candidate" "$native" "$frozen" "$scripts/r98-ajv8-repair50-native-candidate.py"
+  offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$frozen/candidate-npm.json"
   cp "$native/original-full-npm.json" "$frozen/original-full-npm.json"
   for label in probe uuid9-probe uuid8-probe; do cp "$native/original-$label.json" "$frozen/original-$label.json"; done
   probes "$replay" "$frozen" candidate
@@ -126,7 +154,11 @@ PY
   cmp "$frozen/candidate-physical.json" "$native/candidate-physical.json"
   scan "$frozen"
   server "$replay" "$frozen"
-  printf '%s\n' '{"ordinary_frozen_candidate_reinstall_verified":true,"actual_original_server_passed":true,"actual_full_scan_identities":2280,"actual_remaining_matches":150,"formal_repair":false,"joint_and_independent_acceptance_required":true}' > "$frozen/summary.json"
+  cmp "$frozen/scan-verdict.json" "$native/scan-verdict.json"
+  cmp "$replay/yarn.lock" "$input/candidate.lock"
+  cmp "$candidate/yarn.lock" "$input/candidate.lock"
+  jq -e '.explicit_placement_reconstruction and (.ordinary_yarn_only_gate_passed|not) and (.exact_installed_payloads|length)==48 and (.removed_extra|length)==28 and .unchanged_package_payload_count==992 and .all_untouched_payloads_equal and .reference_payloads_unchanged and .ordinary_payload_sources_only and .physical_inventory_equal and .new_dangling_bin_links==0 and .uuid_cli_links_verified==9' "$frozen/placement-proof.json"
+  printf '%s\n' '{"ordinary_frozen_candidate_reinstall_verified":false,"explicit_frozen_placement_reconstruction_verified":true,"actual_offline_lifecycle":true,"actual_original_server_passed":true,"actual_full_scan_identities":2280,"actual_remaining_matches":150,"formal_repair":false,"joint_and_independent_acceptance_required":true}' > "$frozen/summary.json"
   (cd "$frozen"; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
   ;;
 *) exit 2;;
