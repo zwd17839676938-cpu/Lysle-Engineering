@@ -1,0 +1,60 @@
+name: R98 repair51 Multer authentic publisher closure and disconnected consumer candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-multer-repair51-publisher-candidate.yml']
+concurrency:
+  group: r98-multer-repair51-publisher-candidate-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d5e5eeebaa293f484680311181e41502c2966e55
+          persist-credentials: false
+      - name: Require accepted50 formal originals and actual residual review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object manifests/r98-ajv8-repair50-accepted-baseline.json)" = 56433d14710966e77d6f7c963d7167e9a91727c2
+          mkdir -m 0700 originals
+          for pair in 49899731124:91 49902670768:188 49914864679:13 49919398417:11; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.status=="completed" and .conclusion=="success"'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count and ([.jobs[0].steps[]|select(.conclusion=="failure")]|length)==0'
+          done
+          for id in 17051460613 17054300218 17047207024 17055361908; do
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "originals/$id.zip"
+          done
+      - name: Authenticate published old and new exact closure and candidate frozen inputs
+        run: |
+          set -euo pipefail
+          python3 scripts/r98-multer-repair51-publisher-candidate.py prepare originals r98-multer51-output "$RUNNER_TEMP/r98-multer51-fixture"
+      - name: Execute original and candidate real multipart requests under disconnected nonroot loopback
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          for label in original candidate; do
+            sudo unshare --net -- bash -c 'set -e; ip link set lo up; cd "$5"; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" node "$6"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP" "$RUNNER_TEMP/r98-multer51-fixture/$label" "$PWD/scripts/r98-multer-repair51-consumer-probe.cjs" > "r98-multer51-output/$label-probe.json"
+          done
+          python3 scripts/r98-multer-repair51-publisher-candidate.py finish r98-multer51-output
+      - name: Preserve original publisher bytes and bounded candidate evidence
+        if: always()
+        run: |
+          mkdir -p r98-multer51-output
+          (cd r98-multer51-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-multer-repair51-publisher-candidate
+          path: r98-multer51-output/
+          if-no-files-found: error
+          retention-days: 30
