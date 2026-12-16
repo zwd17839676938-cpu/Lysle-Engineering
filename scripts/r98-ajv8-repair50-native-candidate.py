@@ -6,7 +6,7 @@ sp=importlib.util.spec_from_file_location("pub50",pathlib.Path(__file__).with_na
 p=importlib.util.module_from_spec(sp);sp.loader.exec_module(p);u=p.u;m=p.m;f=p.f;R=p.R
 ORPHAN='node_modules/uri-js'
 URI=('npm','uri-js','4.4.1')
-def prep(archive,ctx,failed):
+def prep(archive,ctx,failed,benchmark_failed):
     z=m.prior.verify_archive(archive,2007921,"817d50c7c39a444a6c170232871b4198cea761677ab4e9ae8813fed1c4167b58",38,37)
     proof=m.prior.load(z,"preparation-proof.json");v=m.prior.load(z,"prospective-verdict.json")
     R(proof["publisher_identities"]==proof["physical_closure"]==18 and proof["parent_unchanged"] and proof["root_unchanged"] and proof["non_target_lock_bytes_equal"] and not proof["native_installed"] and not proof["formal_repair"] and v["expected_installed_scope_scan_identities"]==2280 and v["prospective_remaining_matches"]==150 and not v["introduced"],"exact preparatory evidence")
@@ -20,6 +20,11 @@ def prep(archive,ctx,failed):
     p.verify_sums(fail,"SHA256SUMS",215)
     for name,num in (("r98-css-native/SHA256SUMS",20),("r98-uuid8-frozen-replay/SHA256SUMS",25),("r98-uuid8-native/SHA256SUMS",19),("r98-uuid9-frozen-replay/SHA256SUMS",32),("r98-uuid9-native/SHA256SUMS",23)):
         p.verify_sums(fail,name,num)
+    retry=m.prior.verify_archive(benchmark_failed,5930405,"1316da42531a6d49d437d6b9213c8f104412e5adb83e96237323e0b4c3babe2d",203,None)
+    p.verify_sums(retry,"SHA256SUMS",197)
+    for name,num in (("r98-css-native/SHA256SUMS",20),("r98-uuid8-frozen-replay/SHA256SUMS",25),("r98-uuid8-native/SHA256SUMS",19),("r98-uuid9-frozen-replay/SHA256SUMS",32),("r98-uuid9-native/SHA256SUMS",23)):
+        p.verify_sums(retry,name,num)
+    R(m.graph(retry.read("r98-uuid9-frozen-replay/candidate-npm.json"))==m.graph((ctx/"original-npm.json").read_bytes()),"actual benchmark failure retained accepted49 graph")
     old,want=expected(ctx)
     R(m.graph(fail.read(pre+"original-full-npm.json"))==old,"actual failed run original graph")
     raw=m.prior.load(fail,pre+"candidate-npm.json")
@@ -90,7 +95,26 @@ def apply(root,ctx,out):
             q=base/name
             if not q.is_symlink() and q.suffix in (".js",".cjs",".mjs",".ts",".cts",".mts") and not name.endswith(".d.ts"):
                 if rx.search(q.read_bytes()):direct.append(q.relative_to(root).as_posix())
-    R(not direct,"unexpected executable direct URI consumer "+str(direct))
+    # Authenticate the single observed standalone upstream benchmark.
+    # Preserve its bytes and distinguish declared production entrypoints
+    # from benchmark tooling; do not suppress actual npm graph problems.
+    bench="node_modules/fast-uri/benchmark/benchmark.mjs"
+    R(direct==[bench],"unexpected executable direct URI consumer "+str(direct))
+    fast=root/"node_modules/fast-uri";rec,ff=package(ctx,"fast-uri","3.1.9")
+    m.original_package(fast,ff)
+    bm=(root/bench).read_bytes();mf=m.read(fast/"package.json")
+    R(m.sha(bm)=="45ba9783c3258e448b05bd371161ef9fcbeed332ba1e9455ca9c98edb24e1f33" and bm==ff["benchmark/benchmark.mjs"][0],"exact publisher standalone benchmark")
+    R(m.sha((fast/"package.json").read_bytes())=="06728ad83c4df979c6895d089452622441e34afe9b1c24584e2acac8d94a2876" and mf["main"]=="index.js" and mf["type"]=="commonjs" and not any(mf.get(k) for k in ("exports","bin","dependencies","optionalDependencies","peerDependencies")) and not any(mf.get("scripts",{}).get(k) for k in ("preinstall","install","postinstall")) and not any("benchmark" in v for v in mf.get("scripts",{}).values()),"benchmark not declared runtime entry or lifecycle")
+    R(m.sha((fast/"index.js").read_bytes())=="528ad63bf9d97d888d716ea0c7fff01b5d7054980bb671f0353065b7a7e093f4","authentic fast-uri runtime entry")
+    bench_refs=[]
+    brx=re.compile(rb"""(?:require\s*\(\s*|import\s*\(\s*|from\s+|import\s+)['"](?:fast-uri/benchmark(?:/[^'"]*)?|(?:\./|\.\./)benchmark/benchmark(?:\.mjs)?)['"]""")
+    for d,dirs,files in os.walk(root,followlinks=False):
+        for name in files:
+            q=pathlib.Path(d)/name
+            if not q.is_symlink() and q.suffix in (".js",".cjs",".mjs",".ts",".cts",".mts") and not name.endswith(".d.ts") and brx.search(q.read_bytes()):
+                bench_refs.append(q.relative_to(root).as_posix())
+    R(not bench_refs,"unexpected benchmark source consumers "+str(bench_refs))
+    m.write(out/"benchmark-reference-proof.json",{"source_failed_run":49891065283,"source_failed_artifact":17041868716,"exact_publisher_script":bench,"script_sha256":m.sha(bm),"manifest_sha256":m.sha((fast/"package.json").read_bytes()),"runtime_entry":"index.js","runtime_entry_sha256":m.sha((fast/"index.js").read_bytes()),"observed_uri_source_references":direct,"other_uri_source_references":[],"observed_benchmark_importers":bench_refs,"declared_runtime_entry_or_lifecycle":False,"benchmark_execution_accepted":False,"benchmark_payload_preserved":True,"formal_repair":False})
     excluded={p.T,ORPHAN,"yarn.lock"};before=u.tree(root,excluded)
     shutil.rmtree(orphan)
     R(not orphan.exists(),"exact orphan removed from disposable candidate only")
@@ -103,7 +127,7 @@ def apply(root,ctx,out):
     for k,v in m.read(ctx/"physical-closure.json").items():
         if k in (p.T,ORPHAN):continue
         rec,ff=package(ctx,v["name"],v["version"]);m.original_package(root/k,ff)
-    m.write(out/"patch-proof.json",dict(proof,actual_native_graft=True,non_target_tree=before,non_target_tree_equal=True,root_and_parent_unchanged=True,retained_root_ajv_payload_unchanged=True,actual_target_files=len(nf),actual_orphan_removed=ORPHAN,unique_original_runtime_declaration=declarations,other_direct_source_imports=direct,shared_punycode_retained=True,formal_repair=False))
+    m.write(out/"patch-proof.json",dict(proof,actual_native_graft=True,non_target_tree=before,non_target_tree_equal=True,root_and_parent_unchanged=True,retained_root_ajv_payload_unchanged=True,actual_target_files=len(nf),actual_orphan_removed=ORPHAN,unique_original_runtime_declaration=declarations,other_direct_source_imports=[],retained_standalone_benchmark=bench,shared_punycode_retained=True,formal_repair=False))
     shutil.copyfile(ctx/"candidate.lock",out/"candidate.lock");shutil.copyfile(ctx/"original-package.json",out/"candidate-package.json")
 def measure(root,ctx,out):
     R((root/"package.json").read_bytes()==(ctx/"original-package.json").read_bytes() and (root/"yarn.lock").read_bytes()==(ctx/"candidate.lock").read_bytes(),"exact candidate frozen inputs")
