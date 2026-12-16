@@ -47,7 +47,7 @@ def prepare(orig,out):
     h=m.prior.verify_archive(orig/"17006964093.zip",4666700,"2b16d364399c9baf2027f1d4e89f23fd43b82f531eec3d1e690a5dbfc1333a2a",146,None)
     j=m.prior.verify_archive(orig/"17015474038.zip",7060058,"1914757b937abb097c4402315b336f5b04f609a64b1ce206aa9c666a50a29e61",453,None)
     i=m.prior.verify_archive(orig/"17021816739.zip",383638,"f58b2675c79d57c8154cef40feaf3643058a9ec5073d537286d8f592e733404c",51,50)
-    review=m.prior.verify_archive(orig/"16951833598.zip",472138,"4fe7ac6fae8539deb8f7914c1cd180b18dcff8f6ee3dd020e8a77273920a7988",14,13)
+    review=m.prior.verify_archive(orig/"17024112777.zip",471668,"b5983284bb00f53c1eaf61cecb496880457382357d864f66e58651053a83fda1",14,13)
     for z,pre,c in ((h,F,25),(h,N,19),(j,J,20)):
         seen=set()
         for line in z.read(pre+"SHA256SUMS").decode().splitlines():
@@ -57,8 +57,9 @@ def prepare(orig,out):
     ids,fs=m.prior.findings(m.prior.load(i,"independent-osv.json"));scope=m.prior.load(h,F+"scope.json")
     R(len(ids)==2282 and len(fs)==152 and (ids,fs)==m.prior.findings(m.prior.load(j,J+"osv-result.json"))==m.prior.findings(m.prior.load(h,F+"osv-result.json")),"three actual accepted48 scans")
     R(ids=={tuple(x) for v in scope.values() for x in v} and OLD in ids and NEW in ids and [k for k,v in scope.items() if list(OLD) in v]==["merged-intelligence"],"exact accepted scope")
+    R(fs=={tuple(x) for x in m.prior.load(review,"baseline-findings.json")} and scope==m.prior.load(review,"baseline-scope.json"),"fresh residual baseline exact")
     row=next(x for x in m.prior.load(review,"candidate-review.json") if (x["name"],x["before"],x["after"])==("uuid","9.0.1","11.1.1"))
-    R(row["candidate_matches"]==0 and row["all_paths_mapped"] and row["original_lock_integrity_bound"] and not row["dependency_field_changes"] and not row["lifecycle_changes"] and not row["all_selectors_allow"],"prior exact prospective publisher record")
+    R(row["candidate_matches"]==0 and row["all_paths_mapped"] and row["original_lock_integrity_bound"] and not row["dependency_field_changes"] and not row["lifecycle_changes"] and not row["all_selectors_allow"],"fresh exact prospective publisher record")
     a=m.graph(h.read(F+"candidate-npm.json"));b=m.graph(j.read(J+"restored-npm.json"))
     R(a==b and len(a)==2177 and sum(v is None for v in a.values())==159 and {k for k,v in a.items() if k[-1]=="uuid" and v=="9.0.1"}==DELTA,"six exact logical target edges")
     inv=m.rows(m.prior.load(h,F+"candidate-physical.json"))
