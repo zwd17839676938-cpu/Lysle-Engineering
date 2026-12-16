@@ -1,0 +1,83 @@
+name: R98 independent repair48 UUID8 native explicit replay and actual joint recovery acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-uuid8-independent-acceptance.yml']
+concurrency:
+  group: r98-uuid8-independent-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 06fba9d2a31988f76982b09c5f948fad4c853182
+          persist-credentials: false
+      - name: Require actual terminal success of both native and original joint runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 r98-acceptance-originals
+          for pair in 49636536124:152871626626:157 49646100504:152905910130:10 49650037264:152920011735:12 49670393860:152992638886:69 49673106322:153002209749:17 49677740078:153018516716:7 49677970360:153025052690:165 49683162645:153037532955:10 49684806812:153043247477:11 49685222641:153044676060:11 49685879182:153046919394:32 49687859511:153053694925:174 49694196641:153075212347:10 49697221558:153085396289:11 49803750612:153442309988:75 49807521819:153455488056:81 49813123075:153475171892:81 49826600761:153523184764:180; do
+            IFS=: read -r run job count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion,head_sha}' > "r98-acceptance-originals/run-$run.json"
+            jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"' "r98-acceptance-originals/run-$run.json"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/$job" --jq '{id,run_id,status,conclusion,steps}' > "r98-acceptance-originals/job-$job.json"
+            jq -e --argjson job "$job" --argjson run "$run" --argjson count "$count" '.id==$job and .run_id==$run and .status=="completed" and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0' "r98-acceptance-originals/job-$job.json"
+          done
+          jq -e '.head_sha=="ee88f2c2338fb85ec2dfaf810d1240009d50d3de"' r98-acceptance-originals/run-49687859511.json
+          jq -e '.head_sha=="4673b2fb041a3965c77cf4f36d13dbc3cb5ef99a"' r98-acceptance-originals/run-49826600761.json
+          jq -e '([.steps[]|select(.conclusion=="skipped")]|length)==1 and ([.steps[]|select(.conclusion=="skipped" and .name=="Collect project and workflow diagnostics on failure")]|length)==1' r98-acceptance-originals/job-153523184764.json
+          for pair in 49805618192:153448821980:70 49816572725:153487341370:108; do
+            IFS=: read -r run job failed <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '{id,status,conclusion,head_sha}' > "r98-acceptance-originals/run-$run.json"
+            jq -e '.status=="completed" and .conclusion=="failure"' "r98-acceptance-originals/run-$run.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" --jq '{id,run_id,status,conclusion,steps}' > "r98-acceptance-originals/job-$job.json"
+            jq -e --argjson failed "$failed" '.conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure" and .number==$failed)]|length)==1' "r98-acceptance-originals/job-$job.json"
+          done
+      - name: Acquire twenty-one exact original archive byte streams
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in 16928720334.zip 16931240717.zip 16929644274.zip 16941945850.zip 16943075627.zip 16945062150.zip 16947426641.zip 16473215176.zip 16691555607.zip 16946782659.zip 16947643768.zip 16945914706.zip 16948472382.zip 16952445250.zip 16951223092.zip 16952848985.zip 17003856930.zip 17004950559.zip 17005961174.zip 17006964093.zip 17015474038.zip; do
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/${n%%.*}/zip" > "r98-acceptance-originals/$n"
+          done
+      - name: Independently recalculate strict actual graph and restored runtime evidence
+        run: |
+          set -euo pipefail
+          python3 scripts/r98-uuid8-independent-acceptance.py prepare r98-acceptance-originals r98-acceptance-output "$RUNNER_TEMP/r98-acceptance-native"
+      - name: Run actual native historical scanner in disconnected namespace and compare all findings
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          work="$RUNNER_TEMP/r98-acceptance-native";out="$PWD/r98-acceptance-output"
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$work/db/db" "$work/scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/independent-osv.json" 2> "$out/independent-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          python3 scripts/r98-uuid8-independent-acceptance.py finish "$out"
+          jq -e '.component_joint_acceptance_candidate and .independent_same_snapshot_scan_passed and .identities_scanned==2282 and .remaining_matches==152 and .actual_dual_native_joint_recovery_verified and .actual_renovate_logical_paths==1208 and .actual_renovate_physical_roots==617 and .actual_renovate_identities==610 and .actual_red_consumer_assertions_each==165 and .actual_ren_consumer_assertions_each==119 and .actual_protected_evolution_files==7 and .actual_protected_evolution_dependencies==65 and .removed_identity_count==1 and .introduced_identity_count==1 and .removed_matches==1 and .actual_uuid_joint_recovery_verified and .actual_uuid_consumer_assertions_each==54 and .actual_uuid_restored_assertions==54 and .actual_uuid_joint_physical_roots==1045 and .actual_uuid_native_physical_roots==1042 and .actual_uuid_logical_paths==2177 and .actual_uuid_identities==922 and .actual_uuid_empty_records==159 and .actual_uuid_manifest_changes==6 and .actual_uuid_logical_changes==3 and .actual_uuid_non_target_tree_entries==67824 and (.ordinary_yarn_strict_gate_passed|not) and .hardened_explicit_placement_verified and .actual_node_red_logical_paths==1715 and .actual_node_red_physical_roots==1013 and .actual_node_red_identities==900 and .actual_intelligence_logical_paths==2177 and .actual_intelligence_physical_roots==1045 and .actual_intelligence_identities==922 and .original_empty_records==159 and .actual_consumer_assertions_each==145 and .actual_signed_os_sources==54 and .actual_os_binary_targets==120 and .explicit_frozen_layout_replay_verified and (.direct_frozen_gate_passed|not) and .actual_import_probes_verified==2 and .actual_filesystem_probes_verified==2 and .introduced_matches==0 and .non_target_graph_differences==0 and .non_target_manifest_differences==0 and (.full_system_acceptance|not)' "$out/summary.json"
+      - name: Preserve limited independent nonsecret acceptance evidence
+        if: always()
+        run: |
+          mkdir -p r98-acceptance-output
+          for p in r98-acceptance-originals/run-*.json r98-acceptance-originals/job-*.json; do
+            if test -f "$p"; then cp "$p" r98-acceptance-output/; fi
+          done
+          (cd r98-acceptance-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-uuid8-independent-acceptance
+          path: r98-acceptance-output/
+          if-no-files-found: error
+          retention-days: 30
