@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """R98 repair51 full native candidate; fail closed on actual graph/physical or
 non-target differences. Never modify the accepted50 control or grant acceptance."""
-import pathlib,sys,importlib.util,json,hashlib,os,shutil,re
+import pathlib,sys,importlib.util,json,hashlib,os,shutil,re,tempfile,stat
 sp=importlib.util.spec_from_file_location("pub51",pathlib.Path(__file__).with_name("r98-multer-repair51-publisher-candidate.py"))
 p=importlib.util.module_from_spec(sp);sp.loader.exec_module(p)
 m=p.m;u=p.u;f=p.f;R=p.R
@@ -9,7 +9,7 @@ T="node_modules/multer"
 ORPHAN={"node_modules/concat-stream","node_modules/buffer-from","node_modules/typedarray"}
 OLD=("npm","multer","2.0.0");NEW=("npm","multer","2.5.0");OTHER=("npm","concat-stream","1.6.2")
 def inside(path,roots):return any(path==r or path.startswith(r+"/") for r in roots)
-def prep(archive,ctx):
+def prep(archive,ctx,failed):
     z=m.prior.verify_archive(archive,594013,"5d1052c518b3f1d25ce2b52bf07b363846910248edea14b64fdbdabacec351a7",41,40)
     v=m.prior.load(z,"fixture-verdict.json")
     R(v["actual_disconnected_loopback_multipart_fixture"] and v["actual_consumer_results_equal"] and v["actual_consumer_assertions_each"]==40 and v["publisher_identities"]==24 and v["original_fixture_physical_roots"]==23 and v["candidate_fixture_physical_roots"]==8 and v["projected_removed_paths"]==17 and v["projected_full_logical_paths"]==2159 and not v["formal_repair"] and not v["full_application_native_install_verified"],"actual bounded publisher fixture")
@@ -17,6 +17,27 @@ def prep(archive,ctx):
     for n in z.namelist():
         R(not n.startswith("/") and ".." not in pathlib.PurePosixPath(n).parts,"safe archive path")
         q=ctx/n;q.parent.mkdir(parents=True,exist_ok=True);q.write_bytes(z.read(n))
+    failed_zip=m.prior.verify_archive(failed,7266829,"b88b78d5d0a9848816b45ff78b0a7e2768e277ae3ba1ad5cd032c1adaee06845",275,None)
+    counts={"SHA256SUMS":267,"r98-ajv8-frozen-replay/SHA256SUMS":37,"r98-ajv8-native/SHA256SUMS":30,"r98-css-native/SHA256SUMS":20,"r98-uuid8-frozen-replay/SHA256SUMS":25,"r98-uuid8-native/SHA256SUMS":19,"r98-uuid9-frozen-replay/SHA256SUMS":32,"r98-uuid9-native/SHA256SUMS":23}
+    for name,count in counts.items():p.p.verify_sums(failed_zip,name,count)
+    R(failed_zip.read("r98-ajv8-frozen-replay/candidate-physical.json")== (ctx/"original-physical.json").read_bytes(),"failed run actual accepted50 physical inventory")
+    R(m.graph(failed_zip.read("r98-ajv8-frozen-replay/candidate-npm.json"))==m.graph((ctx/"original-npm.json").read_bytes()),"failed run actual accepted50 graph")
+    oldrefs=m.prior.load(failed_zip,"r98-multer51-native/orphan-declarations.json")
+    oldsource=m.prior.load(failed_zip,"r98-multer51-native/source-reference-proof.json")
+    R(len(oldrefs["all_actual_incoming"])==8 and not oldrefs["unexpected_remaining_incoming"],"prior actual orphan gate")
+    R(not oldsource["orphan_direct_source_references"] and not oldsource["external_links_to_removed_or_target"] and oldsource["actual_application_multer_importers"]==[{"path":"utils/files/multer.js","sha256":"60778bacdfb86e6a95c2953f0d53e229d5539841a4d3f0980caffa3a913a153d"}],"prior actual source gate")
+    R(not any(k.startswith(T+"/") for k in m.rows(m.read(ctx/"original-physical.json"))),"no registered package nested in original Multer")
+    m.write(ctx/"prior-failure-proof.json",{"artifact":17058500718,"zip_members":275,"hash_records":sum(counts.values()),"orphan_declarations":oldrefs,"source_references":oldsource,"nested_registered_packages":0})
+def nested_snapshot(nested):
+    R(nested.is_dir() and not nested.is_symlink(),"actual nested directory must be a real directory")
+    st=nested.lstat();records=[]
+    for base,dirs,files in os.walk(nested,followlinks=False):
+        for name in sorted(dirs+files):
+            q=pathlib.Path(base)/name
+            if q.is_symlink():
+                records.append({"path":q.relative_to(nested).as_posix(),"target":os.readlink(q),"resolved":str(q.resolve()),"exists":q.exists()})
+    return {"root_mode":st.st_mode,"root_uid":st.st_uid,"root_gid":st.st_gid,"tree":u.tree(nested,set()),"links":sorted(records,key=lambda x:x["path"])}
+
 def package(ctx,n,v):
     rec=m.read(ctx/"publisher-records.json")[n+"@"+v];arc=(ctx/"publisher"/f.keyfile(n,v)).read_bytes()
     R(m.sha(arc)==rec["sha256"] and m.integrity(arc)==rec["integrity"],"exact publisher digest "+n)
@@ -90,13 +111,31 @@ def apply(root,ctx,out):
     R(not direct and not links and consumers,"actual source or symlink blockers "+str(direct)+str(links))
     old,of=package(ctx,"multer","2.0.0");new,nf=package(ctx,"multer","2.5.0")
     R(not old["manifest"].get("bin") and not new["manifest"].get("bin"),"no target binary links")
-    R(not (root/T/"node_modules").exists(),"no unexpected target nested dependency")
+    prior=m.read(ctx/"prior-failure-proof.json")
+    R(m.read(out/"orphan-declarations.json")==prior["orphan_declarations"] and m.read(out/"source-reference-proof.json")==prior["source_references"],"reproduced prior actual gates")
+    R(not any(k.startswith(T+"/") for k in inv),"no registered nested dependency; retain all actual directory contents")
+    nested=root/T/"node_modules";nested_before=nested_snapshot(nested)
+    for link in nested_before["links"]:
+        R(not any(pathlib.Path(link["resolved"]).is_relative_to((root/k).resolve()) for k in ORPHAN),"nested symlink cannot resolve to removed orphan")
+    target_mode=stat.S_IMODE((root/T).lstat().st_mode)
     for k in ORPHAN|{T}:R((root/k).is_dir() and not (root/k).is_symlink(),"actual target directories "+k)
     exclude=roots|{"package.json","yarn.lock"};before=u.tree(root,exclude)
     for k in sorted(ORPHAN):shutil.rmtree(root/k)
-    shutil.rmtree(root/T);(root/T).mkdir()
-    for name,(b,mode) in nf.items():
-        dest=root/T/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(b);dest.chmod(mode)
+    # Move the existing nested tree on the same filesystem; never reconstruct or delete it.
+    with tempfile.TemporaryDirectory(prefix="r98-multer51-preserved-",dir=root.parent) as temp:
+        saved=pathlib.Path(temp)/"node_modules"
+        nested.rename(saved)
+        try:
+            shutil.rmtree(root/T);(root/T).mkdir();(root/T).chmod(target_mode)
+            for name,(b,mode) in nf.items():
+                dest=root/T/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(b);dest.chmod(mode)
+        finally:
+            (root/T).mkdir(exist_ok=True)
+            R(not nested.exists() and not nested.is_symlink(),"no collision restoring original nested tree")
+            saved.rename(nested)
+    nested_after=nested_snapshot(nested)
+    R(nested_after==nested_before,"nested tree bytes, ownership, permissions and link resolution unchanged")
+    m.write(out/"nested-preservation-proof.json",{"before":nested_before,"after":nested_after,"equal":True,"registered_nested_packages":0,"prior_failure_artifact":prior["artifact"]})
     m.original_package(root/T,nf)
     (root/"package.json").write_bytes((ctx/"candidate-package.json").read_bytes())
     (root/"yarn.lock").write_bytes((ctx/"candidate.lock").read_bytes())
@@ -117,6 +156,8 @@ def verify(root,ctx,out):
     R(m.graph(raw)==want,"actual unfiltered logical graph exact; no suppressed extra or invalid package")
     for name in ORPHAN:R(not (root/name).exists(),"actual orphan absent "+name)
     rec,ff=package(ctx,"multer","2.5.0");m.original_package(root/T,ff)
+    nested=m.read(out/"nested-preservation-proof.json")
+    R(nested["equal"] and nested["before"]==nested["after"]==nested_snapshot(root/T/"node_modules"),"actual retained nested tree after application execution")
     for label,version in (("original","2.0.0"),("candidate","2.5.0")):
         x=m.read(out/(label+"-probe.json"));R(x==m.read(ctx/(label+"-probe.json")) and x["version"]==version and x["assertions"]==40,"actual real multipart probe "+label)
     for label in ("ajv","uuid9","uuid8"):
