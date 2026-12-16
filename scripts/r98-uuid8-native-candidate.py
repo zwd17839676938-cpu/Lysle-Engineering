@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """R98 repair48 full native UUID8 candidate. Preserve all accepted47 scope and
 actual accepted46 Intelligence placement. Formal joint/independent acceptance is separate."""
-import pathlib,sys,importlib.util,json,hashlib,os,shutil,re,stat
+import pathlib,sys,importlib.util,json,hashlib,os,shutil,re,stat,csv,shlex
 s=importlib.util.spec_from_file_location("fixture",pathlib.Path(__file__).with_name("r98-uuid8-consumer-candidate.py"))
 f=importlib.util.module_from_spec(s);s.loader.exec_module(f);m=f.m;R=m.R
 N="r98-css-native/";X=f.X;OLD=f.OLD;NEW=f.NEW
@@ -33,6 +33,45 @@ def package(ctx,n,v):
     R(m.sha(raw)==rec["sha256"] and m.integrity(raw)==rec["integrity"],"exact publisher digest")
     return rec,f.publisher_members(raw,n,v)[0]
 def blocks(lock):return re.split(r"\n(?=[^\s#])",lock)
+def block_keys(block):
+    header=block.split("\n",1)[0]
+    return set(next(csv.reader([header[:-1]],skipinitialspace=True))) if header.endswith(":") else set()
+def exact_parent_lock(block,key,old_record,selector,rel,arc):
+    # Parse real Yarn v1 tokens, not one assumed quoting style. Preserve every
+    # non-target line verbatim, including optional and peer dependency sections.
+    R(block_keys(block)=={key},"exact parent block "+key)
+    original=m.pub.lock(block)[key]
+    R(("version",old_record["version"]) in original,"exact parent version "+key)
+    R(("integrity",old_record["integrity"]) in original,"exact original integrity "+key)
+    R(("uuid",selector) in original,"exact original uuid selector "+key)
+    lines=block.splitlines(keepends=True);section=None;seen={"resolved":0,"integrity":0,"uuid":0}
+    expected={}
+    for i,line in enumerate(lines[1:],1):
+        content=line.rstrip("\r\n");eol=line[len(content):]
+        if not content.strip():continue
+        parts=tuple(shlex.split(content.strip()))
+        indent=len(content)-len(content.lstrip(" "))
+        if indent==2:
+            section=parts[0] if len(parts)==1 and parts[0].endswith(":") else None
+        field=parts[0]
+        if indent==2 and field=="resolved":
+            R(len(parts)==2,"resolved token "+key)
+            value="file:./"+rel+"#"+hashlib.sha1(arc).hexdigest()
+        elif indent==2 and field=="integrity":
+            R(parts==("integrity",old_record["integrity"]),"original integrity token "+key)
+            value=m.integrity(arc)
+        elif indent==4 and section=="dependencies:" and field=="uuid":
+            R(parts==("uuid",selector),"original direct uuid token "+key)
+            value="11.1.1"
+        else:continue
+        seen[field]+=1;expected[parts]=(field,value)
+        prefix=re.match(r"^ +\S+ +",content)
+        R(prefix is not None,"exact field whitespace "+key)
+        lines[i]=prefix[0]+(value if field=="integrity" else json.dumps(value))+eol
+    R(all(v==1 for v in seen.values()),"exact three parent lock fields "+key+" "+str(seen))
+    result="".join(lines)
+    R(m.pub.lock(result)[key]==tuple(expected.get(t,t) for t in original),"exact parsed parent delta "+key)
+    return result
 def tree(root,excluded):
     h=hashlib.sha256();count=0
     for d,dirs,files in os.walk(root,followlinks=False):
@@ -76,20 +115,20 @@ def apply(root,ctx,out):
         R(count==1 and json.loads(newraw)==obj and m.sha(raw)==edit["original_manifest_sha256"] and m.sha(newraw)==edit["candidate_manifest_sha256"],"exact proven parent adaptation")
         files["package.json"]=(newraw,mode);arc=m.tar(files);R(arc==(ctx/edit["local_archive"]).read_bytes() and m.sha(arc)==edit["local_sha256"] and m.integrity(arc)==edit["local_integrity"],"exact fixture tar bytes")
         rel="r98-local/"+edit["local_archive"];R(not (root/rel).exists(),"no stable asset overwrite");(root/rel).write_bytes(arc);(p/"package.json").write_bytes(newraw)
-        key=PKEY[n];header='"'+key+'":' if n.startswith("@") else key+":"
-        bb=[b for b in blocks(lock) if b.startswith(header+"\n")];R(len(bb)==1 and ("integrity",rec["integrity"]) in idx[key],"exact original parent lock")
-        b=bb[0];rep,c=re.subn(r'(?m)^  resolved "[^"\n]+"$',lambda _: '  resolved "file:./'+rel+'#'+hashlib.sha1(arc).hexdigest()+'"',b)
-        R(c==1 and b.count("integrity "+rec["integrity"])==1 and b.count('uuid "'+selector+'"')==1,"exact three parent lock fields")
-        rep=rep.replace("integrity "+rec["integrity"],"integrity "+m.integrity(arc)).replace('uuid "'+selector+'"','uuid "11.1.1"');lock=lock.replace(b,rep,1)
+        key=PKEY[n]
+        bb=[b for b in blocks(lock) if block_keys(b)=={key}];R(len(bb)==1 and ("integrity",rec["integrity"]) in idx[key],"exact original parent lock "+key)
+        b=bb[0];rep=exact_parent_lock(b,key,rec,selector,rel,arc);lock=lock.replace(b,rep,1)
     oldkeys={"uuid@^8.3.0","uuid@^8.3.1"};newkey="uuid@11.1.1"
     R(all(k in idx and ("integrity",old["integrity"]) in idx[k] and ("version","8.3.2") in idx[k] for k in oldkeys) and newkey not in idx,"exact original target selectors")
-    oldblock=next(b for b in blocks(lock) if b.startswith("uuid@^8.3.0, uuid@^8.3.1:\n"))
-    replacement=newkey+':\n  version "11.1.1"\n  resolved "'+new["url"]+'"\n  integrity '+new["integrity"]+'\n'
+    oldblocks=[b for b in blocks(lock) if block_keys(b)==oldkeys]
+    R(len(oldblocks)==1,"exact grouped old UUID selectors")
+    oldblock=oldblocks[0]
+    replacement=newkey+':\n  version "11.1.1"\n  resolved "'+new["url"]+'"\n  integrity '+new["integrity"]+oldblock[len(oldblock.rstrip("\n")):]
     lock=lock.replace(oldblock,replacement,1);post=m.pub.lock(lock);parents=set(PKEY.values())
     R(post.keys()==(idx.keys()-oldkeys)|{newkey} and all(post[k]==idx[k] for k in idx if k not in oldkeys|parents),"all non-target lock records exact")
     for k in parents:R({x[0] for x in set(idx[k])-set(post[k])}=={"resolved","integrity","uuid"},"only intended parent lock fields")
     def keep(s):
-        return [b for b in blocks(s) if not b.startswith(("uuid@^8.3.0, uuid@^8.3.1:\n",newkey+":\n",*(('"'+k+'":\n') if k.startswith("@") else k+":\n" for k in parents)))]
+        return [b for b in blocks(s) if block_keys(b)!=oldkeys and block_keys(b)!={newkey} and not any(block_keys(b)=={k} for k in parents)]
     R(keep(original)==keep(lock),"all non-target lock bytes")
     for t in sorted(TARGETS):
         p=root/t;m.original_package(p,oldfiles);shutil.rmtree(p);p.mkdir()
