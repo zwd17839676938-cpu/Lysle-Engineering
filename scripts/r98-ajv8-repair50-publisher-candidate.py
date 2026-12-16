@@ -66,7 +66,12 @@ def prep(orig,out):
         R(integrities=={rec["integrity"]},"historical frozen publisher integrity "+key)
         wanted[path]=v
         deps=rec["manifest"].get("dependencies",{}) or {}
-        R(not rec["manifest"].get("optionalDependencies") and not rec["manifest"].get("peerDependencies"),"unexpected optional/peer closure "+key)
+        R(not rec["manifest"].get("optionalDependencies"),"unexpected optional dependency "+key)
+        peers=rec["manifest"].get("peerDependencies",{}) or {}
+        if peers:
+            R(key=="node-fetch@2.7.0" and peers=={"encoding":"^0.1.0"} and rec["manifest"].get("peerDependenciesMeta")=={"encoding":{"optional":True}},"only exact observed optional encoding peer")
+            pp=resolve(path,"encoding");R(inv[pp]["version"]=="0.1.13","actual installed encoding peer")
+            edges.append({"parent":path,"dependency":"encoding","selector":"^0.1.0","resolved":pp,"version":inv[pp]["version"],"optional_peer":True});todo.append(pp)
         for n,sel in sorted(deps.items()):
             q=resolve(path,n);edges.append({"parent":path,"dependency":n,"selector":sel,"resolved":q,"version":inv[q]["version"]});todo.append(q)
     old=records["ajv@8.13.0"]["manifest"];new=records["ajv@8.18.0"]["manifest"];parent=records["@pinecone-database/pinecone@2.2.0"]["manifest"]
