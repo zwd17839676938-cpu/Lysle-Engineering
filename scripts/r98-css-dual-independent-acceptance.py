@@ -85,8 +85,27 @@ def prepare(orig,out,work):
             R(x==p.load(f,label+"-"+stage+"-probe.json") and x["assertions"]==count,"actual functional results")
         v=p.load(n,q+"verdict.json")
         R(v["actual_logical_paths"]==paths and v["actual_physical_roots"]==roots and v["actual_identities"]==ids and v["actual_target_changes"]==delta_count and v["non_target_graph_differences"]==v["non_target_manifest_differences"]==0,"actual complete native verdict")
-    for name in ("restored-npm.json","restored-physical.json","restored-probe.json","restored-osv-result.json","restored-frozen.sha256","image-config-proof.json","restored-yaml-native.json","restored-image-import-probe.txt","restored-image-filesystem-probe.txt"):
+    for name in ("restored-npm.json","restored-physical.json","restored-probe.json","restored-osv-result.json","restored-frozen.sha256","image-config-proof.json","restored-yaml-native.json"):
         R(j.read(C+name)==b.read(C+name),"retained actual Intelligence "+name)
+    # Only the actual runner-assigned loopback port and mkdtemp suffix differ.
+    # Require exact format, all remaining text and the full assertion JSON.
+    def normalize_probe(raw,name):
+        text=raw.decode()
+        lines=text.splitlines()
+        val=json.loads(lines[-1])
+        R(val.pop("formal_repair") is False and val.pop("version")==("0.6.1" if name=="import" else "8.0.4") and val and all(x is True for x in val.values()),"all actual original probe assertions "+name)
+        if name=="import":
+            pat=r"(?m)^(ImportedPlugin\.importCommunityItemFromUrl - downloading asset from  http://127\.0\.0\.1:)([0-9]{1,5})$"
+            hits=list(re.finditer(pat,text));R(len(hits)==1 and 1<=int(hits[0][2])<=65535,"exact ephemeral loopback port")
+            return re.sub(pat,lambda x:x[1]+"<ephemeral-port>",text)
+        pat=r"/tmp/lysle-diff-joint-([A-Za-z0-9]{6})(?=/)"
+        hits=re.findall(pat,text)
+        R(len(hits)==4 and len(set(hits))==1 and text.count("[validatePath] Access denied - path outside allowed directories:")==1 and text.count("[validatePath] Access denied - symlink target outside allowed directories:")==1,"exact isolated temp prefix and both actual denials")
+        return re.sub(pat,"/tmp/lysle-diff-joint-<ephemeral>",text)
+    for name in ("import","filesystem"):
+        file=C+"restored-image-"+name+"-probe.txt"
+        before=b.read(file);after=j.read(file)
+        R(before.splitlines()[-1]==after.splitlines()[-1] and normalize_probe(before,name)==normalize_probe(after,name),"exact normalized actual Intelligence probe "+name)
     for name in ("anythingllm-actual-dpkg.tsv","llama-actual-dpkg.tsv","envoy-actual-dpkg.tsv","summary.json"):
         R(j.read(E+"r51-os-combined/"+name)==b.read(E+"r51-os-combined/"+name),"actual complete OS inventory")
     for name in ("actual-native-npm.json","actual-physical.json","scope.json","native-stage.json","native-verdict.json","joint-native-comparison.json","osv-result.json"):
