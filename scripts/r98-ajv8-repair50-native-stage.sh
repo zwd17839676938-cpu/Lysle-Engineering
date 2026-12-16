@@ -56,8 +56,11 @@ prepare)
   gh api "repos/$GITHUB_REPOSITORY/actions/runs/49894134368" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="812ae6b1a22cbecbf46f489f7b005305fa232230"'
   gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153762716244" | jq -e '.run_id==49894134368 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.number==80 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.number==81 and .conclusion=="failure")]|length)==1'
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17044621375/zip" > r98-ajv8-originals/17044621375.zip
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/49897455327" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="2fd34e9c98d3db9f0d40eed6992a881a52ed390c"'
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153774696752" | jq -e '.run_id==49897455327 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")]|length)==1 and ([.steps[]|select(.number==80 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.number==81 and .conclusion=="failure")]|length)==1'
+  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17046377258/zip" > r98-ajv8-originals/17046377258.zip
   env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-ajv8-repair50-native-candidate.py" prepare r98-ajv8-originals/17039282710.zip "$input" r98-ajv8-originals/17040992212.zip r98-ajv8-originals/17041868716.zip
-  python3 - "$PWD/r98-ajv8-originals/17044621375.zip" "$PWD/r98-ajv8-previous" <<'PY'
+  python3 - "$PWD/r98-ajv8-originals/17044621375.zip" "$PWD/r98-ajv8-previous" "$PWD/r98-ajv8-originals/17046377258.zip" <<'PY'
 import importlib.util,pathlib,sys
 sp=importlib.util.spec_from_file_location("native50",pathlib.Path("r98-ajv8-engineering/scripts/r98-ajv8-repair50-native-candidate.py"))
 p=importlib.util.module_from_spec(sp);sp.loader.exec_module(p);m=p.m
@@ -71,6 +74,21 @@ for name in z.namelist():
         dest=out/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(z.read(name))
 v=m.read(out/"r98-ajv8-native/summary.json");p.R(v["native_candidate_gate"] and v["actual_original_server_passed"] and v["actual_full_scan_identities"]==2280 and v["actual_remaining_matches"]==150,"actual prior native success")
 v=m.read(out/"r98-ajv8-frozen-replay/ordinary-verdict.json");p.R(v["actual_ordinary_offline_lifecycle"] and not v["strict_ordinary_topology_gate_passed"],"actual prior ordinary failure")
+retry=m.prior.verify_archive(pathlib.Path(sys.argv[3]),6707212,"ee80c36b0896a780c3fc07dbae34b0c8f0916ac05745b77fbde943ed6679656e",242,None)
+p.p.verify_sums(retry,"SHA256SUMS",235)
+for name,num in (("r98-css-native/SHA256SUMS",20),("r98-uuid8-frozen-replay/SHA256SUMS",25),("r98-uuid8-native/SHA256SUMS",19),("r98-uuid9-frozen-replay/SHA256SUMS",32),("r98-uuid9-native/SHA256SUMS",23),("r98-ajv8-native/SHA256SUMS",30)):
+    p.p.verify_sums(retry,name,num)
+prefix="r98-ajv8-native/"
+a=m.prior.load(z,prefix+"patch-proof.json");b=m.prior.load(retry,prefix+"patch-proof.json")
+p.R(a["non_target_tree"]=={"entries":67688,"sha256":"c56776e3d38867f7ffece51018c0724b56e07e414fdfbafedfcd5e210f582002"} and b["non_target_tree"]=={"entries":67688,"sha256":"9d3ff74e7bd5468cd42d2399c7c986cd06b928672efca0ee69c1617830a2d77c"} and a["non_target_tree_equal"] and b["non_target_tree_equal"],"actual two distinct within-run equal tree measurements")
+p.R({k:v for k,v in a.items() if k!="non_target_tree"}=={k:v for k,v in b.items() if k!="non_target_tree"},"only observed cross-run patch proof variation")
+p.R(set(z.namelist())==set(retry.namelist()),"actual repeat archive member coverage")
+for name in z.namelist():
+    if name.startswith(prefix) and name not in {prefix+"SHA256SUMS",prefix+"osv-stderr.txt",prefix+"patch-proof.json"}:
+        p.R(z.read(name)==retry.read(name),"exact native deterministic evidence "+name)
+for name in ("candidate-npm.json","candidate-physical.json","physical-delta.json","logical-delta.json","ordinary-verdict.json","npm-ls-stderr.txt"):
+    n="r98-ajv8-frozen-replay/"+name;p.R(z.read(n)==retry.read(n),"exact ordinary repeat evidence "+n)
+m.write(out/"cross-run-tree-proof.json",{"original_run":49894134368,"repeat_run":49897455327,"original_tree":a["non_target_tree"],"repeat_tree":b["non_target_tree"],"each_within_run_equal":True,"all_other_patch_fields_equal":True,"deterministic_native_evidence_equal":True,"ordinary_topology_evidence_equal":True,"cross_run_tree_bytes_equal":False,"formal_repair":False})
 PY
   ;;
 native)
@@ -140,9 +158,20 @@ PY
   for name in candidate-npm.json candidate-physical.json physical-delta.json logical-delta.json ordinary-verdict.json; do
     cmp "$frozen/$name" "$previous/r98-ajv8-frozen-replay/$name"
   done
-  for name in candidate-npm.json candidate-physical.json candidate.lock candidate-package.json original-probe.json candidate-probe.json original-uuid9-probe.json candidate-uuid9-probe.json original-uuid8-probe.json candidate-uuid8-probe.json scan-verdict.json native-verdict.json patch-proof.json benchmark-reference-proof.json; do
+  for name in candidate-npm.json candidate-physical.json candidate.lock candidate-package.json original-probe.json candidate-probe.json original-uuid9-probe.json candidate-uuid9-probe.json original-uuid8-probe.json candidate-uuid8-probe.json scan-verdict.json native-verdict.json benchmark-reference-proof.json original-server-verdict.json summary.json scope.json scan-input.json osv-result.json; do
     cmp "$native/$name" "$previous/r98-ajv8-native/$name"
   done
+  python3 - "$native/patch-proof.json" "$previous/r98-ajv8-native/patch-proof.json" "$previous/cross-run-tree-proof.json" "$frozen/cross-run-tree-proof.json" <<'PY'
+import json,pathlib,re,sys
+live,prior,record,dest=map(pathlib.Path,sys.argv[1:])
+a=json.loads(live.read_bytes());b=json.loads(prior.read_bytes());r=json.loads(record.read_bytes())
+assert a["non_target_tree_equal"] is True and b["non_target_tree_equal"] is True
+assert a["non_target_tree"]["entries"]==b["non_target_tree"]["entries"]==67688
+assert re.fullmatch(r"[a-f0-9]{64}",a["non_target_tree"]["sha256"])
+assert {k:v for k,v in a.items() if k!="non_target_tree"}=={k:v for k,v in b.items() if k!="non_target_tree"}
+r.update({"fresh_tree":a["non_target_tree"],"fresh_within_run_equal":True,"fresh_other_patch_fields_equal":True,"fresh_cross_run_tree_hash_equal":a["non_target_tree"]==b["non_target_tree"]})
+dest.write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+PY
   for name in candidate-npm.json candidate-physical.json physical-delta.json logical-delta.json ordinary-verdict.json; do cp "$frozen/$name" "$frozen/ordinary-$name"; done
   offline python3 "$scripts/r98-ajv8-repair50-frozen-placement-replay.py" "$replay" "$candidate" "$native" "$frozen" "$scripts/r98-ajv8-repair50-native-candidate.py"
   offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$frozen/candidate-npm.json"
