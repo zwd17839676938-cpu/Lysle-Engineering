@@ -1,0 +1,112 @@
+{
+  "schema": "lysle-component-security-joint-retest-candidate-v1",
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "repair_number": 48,
+  "formal_repair": false,
+  "accepted_control": {
+    "path": "manifests/r98-css-what-repair47-accepted-baseline.json",
+    "blob": "a2c0bacb6b92575147edc976bd96432a131b6e6f",
+    "baseline": [
+      47,
+      481,
+      153,
+      2282
+    ]
+  },
+  "previous_candidate": {
+    "path": "manifests/r98-uuid8-repair48-joint-candidate.json",
+    "blob": "bd7c08b13ee05caf1b378b924274e44850f902e8"
+  },
+  "actual_joint_failure": {
+    "run": 49816572725,
+    "job": 153487341370,
+    "head": "0695d15fac4b287792f5e99032c7e3c997c2ad79",
+    "conclusion": "failure",
+    "success": 125,
+    "failed": 1,
+    "skipped": 55,
+    "failed_step": 108,
+    "reason": "read-only consumer probe line25 incorrect dist-only ESM entry assumption on authentic UUID8.3.2 wrapper.mjs",
+    "node": "24.24.0",
+    "artifact": 17010947326,
+    "bytes": 4163850,
+    "sha256": "cb6bba8dc658cd85278bbb2a3b015e0c3bc95297c10d264837be8bfd3237772b",
+    "zip_members": 272,
+    "available_referenced_hashes_verified": 21,
+    "absent_referenced_files": 77,
+    "available_hash_mismatches": 0,
+    "private_copy_byte_equal": true
+  },
+  "actual_failed_run_image_stage": {
+    "image_id": "sha256:d3a194ddbb3c337215de057b92771738a916db84765c1429d6d309f42a5922fc",
+    "publisher_bytes_verified": true,
+    "old_target_files": 66,
+    "new_target_files": 190,
+    "target_roots": 3,
+    "local_parent_manifests": 3,
+    "non_target_tree_entries": 67824,
+    "non_target_tree_sha256": "0a879bcc737d756fd9f2b8fff17747e5394a69429cf40ebda759361e85ecbc5c",
+    "non_target_bytes_and_metadata_equal": true,
+    "original_root_manifest_unchanged": true,
+    "candidate_lock_sha256": "502f2b6e8269a192fe322c08ff7b32738f90ecc9370f5b61fe3f7c21fe39d010",
+    "actual_logical_paths": 2177,
+    "actual_physical_roots": 1045,
+    "actual_identities": 922,
+    "empty_records": 159,
+    "target_logical_changes": 3,
+    "target_physical_manifest_changes": 6,
+    "non_target_graph_differences": 0,
+    "non_target_manifest_differences": 0,
+    "graph_sha256": "245401a942a65240ecd94a2aeec07357db05a23d5b2615b43d7d82cd265b8e1d",
+    "physical_sha256": "752a448bbed56b05fdd102803fcd21980303e77a24b966e8ca645701f5ac9d15",
+    "image_config_comparison_completed": false,
+    "full_consumer_gate_passed": false
+  },
+  "correction": {
+    "source_commit": "d1c735a500ce0ca8a014be22f1bc648c95286512",
+    "source_blob": "cdd88c137c2a71a7f82c38bbd63af5b3629ed93d",
+    "actual_publisher_fixture_artifact": 16952848985,
+    "local_node": "22.16.0",
+    "actual_module_resolution_cases": 6,
+    "passed": 6,
+    "synthetic_minimal_parent_manifests": true,
+    "full_joint_consumer_test": false,
+    "expected_assertions_each": 54,
+    "expected_exports": {
+      "8.3.2": {
+        "cjs": "./dist/index.js",
+        "esm": "./wrapper.mjs"
+      },
+      "11.1.1": {
+        "cjs": "./dist/cjs/index.js",
+        "esm": "./dist/esm/index.js"
+      }
+    }
+  },
+  "retest": {
+    "workflow": ".github/workflows/r98-uuid8-three-core-joint.yml",
+    "commit": "4673b2fb041a3965c77cf4f36d13dbc3cb5ef99a",
+    "blob": "dd4cc0f5854416d4b0f1ee4e681dcbd94b574787",
+    "run": 49826600761,
+    "job": 153523184764,
+    "status_at_query": "in_progress",
+    "successful_steps": 13,
+    "observed_failed_steps": 0
+  },
+  "private_originals": {
+    "count": 112,
+    "bytes": 1890225962,
+    "previous_111_not_all_rehashed": true
+  },
+  "ordinary_yarn_strict_gate_passed": false,
+  "explicit_frozen_placement_verified": true,
+  "hardened_frozen_placement_verified": true,
+  "actual_joint_runtime_accepted": false,
+  "actual_recovery_accepted": false,
+  "actual_joint_scan_accepted": false,
+  "independent_formal_acceptance": false,
+  "formal_owner": false,
+  "production_clearance": false,
+  "distribution_clearance": false,
+  "full_system_acceptance": false
+}
