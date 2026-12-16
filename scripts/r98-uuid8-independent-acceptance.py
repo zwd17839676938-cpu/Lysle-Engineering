@@ -28,7 +28,7 @@ def prepare(orig,out,work):
     p.prepare(orig,out,work)
     b=m.verify_archive(orig/p.EXTRA["joint"][0],*p.EXTRA["joint"][1:])
     a,f,n,o,e,h,j=(m.verify_archive(orig/v[0],*v[1:]) for v in A.values())
-    for z,pre,num,extra in ((n,"",117,(N+"SHA256SUMS","r98-css-native/SHA256SUMS")),(n,N,19,()),(o,"",123,(F+"SHA256SUMS","r98-css-native/SHA256SUMS")),(e,"",140,(F+"SHA256SUMS",N+"SHA256SUMS","r98-css-native/SHA256SUMS")),(h,"",142,(F+"SHA256SUMS",N+"SHA256SUMS","r98-css-native/SHA256SUMS")),(h,F,25,()),(h,N,19,()),(h,"r98-css-native/",20,()),(j,U,20,()),(j,C,27,()),(j,X,61,()),(j,K,78,())):
+    for z,pre,num,extra in ((n,"",117,(N+"SHA256SUMS","r98-css-native/SHA256SUMS")),(n,N,19,()),(o,"",123,(N+"SHA256SUMS","r98-css-native/SHA256SUMS")),(e,"",140,(F+"SHA256SUMS",N+"SHA256SUMS","r98-css-native/SHA256SUMS")),(h,"",142,(F+"SHA256SUMS",N+"SHA256SUMS","r98-css-native/SHA256SUMS")),(n,"r98-css-native/",20,()),(o,N,19,()),(o,"r98-css-native/",20,()),(e,F,23,()),(e,N,19,()),(e,"r98-css-native/",20,()),(h,F,25,()),(h,N,19,()),(h,"r98-css-native/",20,()),(j,U,20,()),(j,C,27,()),(j,X,61,()),(j,K,78,())):
         coverage(z,pre,num,extra)
     v=load(a,"summary.json")
     R(v["component_joint_acceptance_candidate"] and v["independent_same_snapshot_scan_passed"] and v["identities_scanned"]==2282 and v["remaining_matches"]==153,"accepted47 independent")
