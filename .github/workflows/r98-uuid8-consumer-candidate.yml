@@ -1,0 +1,65 @@
+name: R98 repair48 actual UUID8 consumer compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-uuid8-consumer-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a6f21a1f0544e9920ba0facbebaafc2dc20f2e8f
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Require actual formal47 and full residual terminal gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -e '.repair_number==47 and .acceptance.accepted and .new_baseline.remaining_matches==153 and .new_baseline.identities==2282' manifests/r98-css-what-repair47-accepted-baseline.json
+          mkdir originals
+          for pair in 49687859511:174 49694196641:10 49696212755:11; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.status=="completed" and .conclusion=="success"'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count'
+          done
+          for id in 16952445250 16941945850 16951223092 16951833598; do
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "originals/$id.zip"
+          done
+      - name: Reconstruct exact measured native consumer closures and authenticate publisher packages
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v24.22.3
+          python3 scripts/r98-uuid8-consumer-candidate.py prepare originals r98-uuid-output "$RUNNER_TEMP/r98-uuid-fixture"
+      - name: Execute actual original and candidate consumers with no network or elevated capabilities
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          mkdir -m 0700 "$RUNNER_TEMP/r98-uuid-home"
+          out="$PWD/r98-uuid-output"
+          for stage in original candidate; do
+            root="$RUNNER_TEMP/r98-uuid-fixture/$stage"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-uuid-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > "$out/$stage-npm.json"
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-uuid-home" bash -c 'cd "$1"; node --input-type=module -' _ "$root" < scripts/r98-uuid8-consumer-probe.mjs > "$out/$stage-probe.json"
+          done
+          python3 scripts/r98-uuid8-consumer-candidate.py verify "$out" "$RUNNER_TEMP/r98-uuid-fixture"
+      - name: Preserve limited original evidence
+        if: always()
+        run: |
+          mkdir -p r98-uuid-output
+          (cd r98-uuid-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-uuid8-consumer-evidence
+          path: r98-uuid-output/
+          if-no-files-found: error
+          retention-days: 30
