@@ -1,0 +1,78 @@
+name: R98 repair50 AJV8 exact publisher and frozen-input candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-ajv8-repair50-publisher-candidate.yml']
+concurrency:
+  group: r98-ajv8-repair50-publisher-candidate-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9bc3b662ba58a3206f2603bc15898af5c1f4a993
+          persist-credentials: false
+      - name: Require actual accepted49 and fresh residual review terminal successes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 originals
+          jq -e '.repair_number==49 and .acceptance.accepted and .new_baseline.accepted_repairs==49 and .new_baseline.cumulative_removed_matches==483 and .new_baseline.remaining_matches==151 and .new_baseline.identities==2281' manifests/r98-uuid9-repair49-accepted-baseline.json
+          for pair in 49863382126:153653917546:184 49871797559:153683672756:10 49856499828:153629547472:86 49874135106:153692005582:11; do
+            IFS=: read -r run job count <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.status=="completed" and .conclusion=="success"'
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" | jq -e --argjson run "$run" --argjson count "$count" '.run_id==$run and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0'
+          done
+          for id in 17034391561 17033781953 17028091132 17034892231; do
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "originals/$id.zip"
+          done
+      - name: Authenticate actual Pinecone AJV publisher closure and prepare exact one-selector lock change
+        run: python3 scripts/r98-ajv8-repair50-publisher-candidate.py prepare originals r98-ajv8-publisher-output
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: r98-db
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: r98-scanner
+      - name: Run genuine disconnected historical scanner on complete prospective scope
+        run: |
+          set -euo pipefail
+          for p in r98-db r98-scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          chmod 0555 r98-scanner/osv-scanner
+          test "$(sha256sum r98-scanner/osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          test "$(cut -d' ' -f1 r98-db/scanner.sha256)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          out="$PWD/r98-ajv8-publisher-output"
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/r98-db/db" "$PWD/r98-scanner/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/prospective-osv.json" 2> "$out/prospective-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' "$out/prospective-stderr.txt"; then exit 1; fi
+          python3 scripts/r98-ajv8-repair50-publisher-candidate.py scan "$out"
+          cat "$out/preparation-proof.json" "$out/prospective-verdict.json"
+      - name: Preserve exact publisher and preparation evidence without formal promotion
+        if: always()
+        run: |
+          mkdir -p r98-ajv8-publisher-output
+          (cd r98-ajv8-publisher-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-ajv8-repair50-publisher-candidate
+          path: r98-ajv8-publisher-output/
+          if-no-files-found: error
+          retention-days: 30
