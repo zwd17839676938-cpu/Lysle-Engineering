@@ -1,0 +1,67 @@
+name: R98 repair47 dual native CSS actual consumer fixtures
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-css-what-dual-consumer.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3eae6b03f65bfa868701be98c6085cd68211ed3d
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - name: Require actual accepted repair46 and residual review terminal gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -e '.repair_number==46 and .acceptance.accepted and .new_baseline.remaining_matches==156 and .new_baseline.identities==2283' manifests/r98-css-what-repair46-accepted-baseline.json
+          mkdir originals
+          for pair in 49677970360:165 49683162645:10 49684806812:11; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" | jq -e '.status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count'
+          done
+          for id in 16947426641 16925107062 16946782659 16947643768; do
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "originals/$id.zip"
+          done
+      - name: Authenticate exact publisher closures and adapt only three parent manifests
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v24.22.3
+          python3 scripts/r98-css-what-dual-consumer.py prepare originals r98-dual-output "$RUNNER_TEMP/r98-dual"
+      - name: Execute original and candidate real consumers in disconnected nonroot environment
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          mkdir -m 0700 "$RUNNER_TEMP/r98-dual-home"
+          out="$PWD/r98-dual-output"
+          for label in red ren; do
+            for stage in original candidate; do
+              root="$RUNNER_TEMP/r98-dual/$label-$stage"
+              sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-dual-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > "$out/$label-$stage-npm.json"
+              sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r98-dual-home" bash -c 'cd "$1"; node --input-type=module - "$2"' _ "$root" "$label" < scripts/r98-css-what-dual-consumer.mjs > "$out/$label-$stage-probe.json"
+            done
+          done
+          python3 scripts/r98-css-what-dual-consumer.py verify "$out" "$RUNNER_TEMP/r98-dual"
+      - name: Preserve limited original evidence
+        if: always()
+        run: |
+          mkdir -p r98-dual-output
+          (cd r98-dual-output; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-css-what-dual-consumer-evidence
+          path: r98-dual-output/
+          if-no-files-found: error
+          retention-days: 30
