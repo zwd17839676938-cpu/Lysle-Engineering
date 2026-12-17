@@ -1,0 +1,78 @@
+name: R98 R30 independent public acquisition matrix
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-r30-public-acquisition-matrix.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Bind exact failed original
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p proof
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50164768417" > proof/run.json
+          jq -e '.id==50164768417 and .conclusion=="failure" and .head_sha=="348e3f8983992c97137186717ce4101a2d819a1b"' proof/run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154696915685" > proof/job.json
+          jq -e '.run_id==50164768417 and ([.steps[]|select(.conclusion=="failure")|.number])==[65]' proof/job.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17169060062/zip" > prior.zip
+          echo 'e4f0a4d963c9552c1f13182482cef4b0018e40c92360b0d1651f8b62d5347e71  prior.zip' | sha256sum --strict -c
+          unzip -t prior.zip
+          unzip -q prior.zip -d prior
+          (cd prior && sha256sum --strict -c SHA256SUMS)
+      - name: Acquire public raw bodies through bounded independent request variants
+        run: |
+          set -euo pipefail
+          for rev in 751bff37182d3f1213fa05d7196b954e230abad9 cb3d680149bf9a3209564e1b27ab3bb355b65707; do
+            base="https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/$rev/onnx"
+            for mode in canonical no-cache recursive; do
+              url="$base?expand=true"
+              args=()
+              case "$mode" in
+                no-cache) args=(-H 'Cache-Control: no-cache' -H 'Pragma: no-cache');;
+                recursive) url="$base?recursive=false&expand=true";;
+              esac
+              prefix="proof/$rev-$mode"
+              curl -sS --max-time 25 --proto '=https' -o "$prefix.json" -w '%{http_code}\n' "${args[@]}" "$url" > "$prefix.status" || echo transport-failure >> "$prefix.status"
+            done
+          done
+      - name: Compare exact bytes without acceptance
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('proof')
+          rows=[]
+          for rev in ('751bff37182d3f1213fa05d7196b954e230abad9','cb3d680149bf9a3209564e1b27ab3bb355b65707'):
+              old=(pathlib.Path('prior')/(rev+'-historical-onnx-tree.json')).read_bytes()
+              failed=(pathlib.Path('prior')/(rev+'-fresh-onnx-tree.json')).read_bytes()
+              for mode in ('canonical','no-cache','recursive'):
+                  prefix=p/(rev+'-'+mode)
+                  status=prefix.with_suffix('.status').read_text().strip()
+                  body=prefix.with_suffix('.json')
+                  raw=body.read_bytes() if body.exists() else b''
+                  rows.append(dict(revision=rev,mode=mode,status=status,sha256=hashlib.sha256(raw).hexdigest(),exact_historical=status=='200' and raw==old,exact_failed=raw==failed))
+          report=dict(diagnostic_only=True,formal_repair=False,current_security_scan=False,observations=rows)
+          (p/'matrix.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report))
+          assert len(rows)==6
+          PY
+      - name: Preserve diagnostic evidence
+        if: always()
+        run: |
+          cd proof
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-r30-public-acquisition-matrix
+          path: proof/
+          if-no-files-found: error
+          retention-days: 30
