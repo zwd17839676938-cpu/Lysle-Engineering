@@ -1,0 +1,336 @@
+name: R98 recover complete expired R25 and R30 original public payload manifests
+'on':
+  workflow_dispatch: {}
+  push:
+    branches:
+    - main
+    paths:
+    - .github/workflows/r98-joint-complete-public-input-recovery.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-joint-complete-public-input-recovery
+  cancel-in-progress: false
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - name: Authenticate actual prior joint payload manifest carrier
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: r51-combined-repair-joint-evidence
+        run-id: 48991469766
+        github-token: ${{ github.token }}
+        path: prior-joint
+    - name: Checkout immutable R23 engineering
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: 635e0a7c60924097383b1d71cbfa987b1a252c86
+        path: engineering23
+        persist-credentials: false
+    - name: Checkout immutable R25 engineering
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: bb17dea88e38b51dfdfde9e16a40c7dae89e13a0
+        path: engineering25
+        persist-credentials: false
+    - name: Checkout exact reconstruction metadata and verifier
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: 8c01139325254542eabe4e8417134e48e9e3b5bf
+        path: recovery-engineering
+        persist-credentials: false
+        sparse-checkout: scripts/r98-r25-public-reconstruct-order.py
+        sparse-checkout-cone-mode: false
+    - name: Acquire fixed upstream worktrees and package native Git snapshots
+      run: |
+        set -euo pipefail
+        mkdir -p archive/sources archive/provenance
+        cat > archive/provenance/source-pins.tsv <<'PINS'
+        anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+        llamacpp ggml-org/llama.cpp 0a59041a37667478c8dd35f5b37ed264455372ef
+        authelia authelia/authelia 2c2e5980c5acfbf9dd68583c5194876f8f3fcca3
+        gitea go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e
+        nodered node-red/node-red f613ba109eff360a1c8f8cb9add7b39531c75f12
+        restic restic/restic f6b8187e1065245e3fb86c652e5aae0cb7880dde
+        opa open-policy-agent/opa c8bb7436f4764cda5218d8ef502e567809de984d
+        opa-envoy open-policy-agent/opa-envoy-plugin 8bda54761dbbdca06488ebefc49be98f95e5e4e7
+        envoy envoyproxy/envoy fd6e88216085390a852072ebc946596250e04175
+        PINS
+        while read -r name upstream commit; do
+          dir="$RUNNER_TEMP/r23-source-$name"
+          mkdir "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/$upstream.git" "$commit"
+          git -C "$dir" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = "$commit"
+          test -z "$(git -C "$dir" status --porcelain)"
+          meta="archive/provenance/$name"
+          mkdir -p "$meta/licenses"
+          printf '%s %s\n' "$upstream" "$commit" > "$meta/source.txt"
+          git -C "$dir" rev-parse HEAD^{tree} > "$meta/tree.txt"
+          git -C "$dir" ls-tree -r HEAD > "$meta/git-tree.txt"
+          awk '$1=="160000"' "$meta/git-tree.txt" > "$meta/unmaterialized-gitlinks.txt"
+          git -C "$dir" ls-files | grep -Ei '(^|/)(license[^/]*|copying[^/]*|notice[^/]*)$' > "$meta/license-paths.txt" || true
+          while IFS= read -r p; do case "$p" in */*) ;; *) cp "$dir/$p" "$meta/licenses/";; esac; done < "$meta/license-paths.txt"
+          test "$(find "$meta/licenses" -type f | wc -l)" -gt 0
+          git -C "$dir" ls-files | grep -Ei '(^|/)(go\.mod|go\.sum|yarn\.lock|package-lock\.json|pnpm-lock\.yaml|gradle-wrapper\.properties|libs\.versions\.toml|Cargo\.lock|MODULE\.bazel\.lock)$' > "$meta/lock-paths.txt" || true
+          while IFS= read -r p; do (cd "$dir"; sha256sum "$p"); done < "$meta/lock-paths.txt" > "$meta/locks.sha256"
+          git -C "$dir" archive --format=tar --prefix="$name/" HEAD | gzip -n > "archive/sources/$name.tar.gz"
+          gzip -t "archive/sources/$name.tar.gz"
+          tar -tzf "archive/sources/$name.tar.gz" > "$meta/archive-paths.txt"
+          test -s "$meta/archive-paths.txt"
+          # Git archive respects export-ignore and does not resolve LFS pointers or submodule bodies.
+          git -C "$dir" grep -Il '^version https://git-lfs.github.com/spec/v1$' HEAD -- > "$meta/lfs-pointer-paths.txt" || test "$?" -eq 1
+          rm -rf -- "$dir"
+        done < archive/provenance/source-pins.tsv
+        test "$(find archive/sources -name '*.tar.gz' | wc -l)" = 9
+    - name: Package exact engineering configuration and verify all archive checksums
+      run: |
+        set -euo pipefail
+        git -C engineering23 rev-parse HEAD > archive/provenance/engineering-commit.txt
+        git -C engineering23 rev-parse HEAD^{tree} > archive/provenance/engineering-tree.txt
+        git -C engineering23 archive --format=tar --prefix=engineering/ HEAD | gzip -n > archive/engineering.tar.gz
+        gzip -t archive/engineering.tar.gz
+        tar -tzf archive/engineering.tar.gz | grep -F 'engineering/.github/workflows/r23-source-archive.yml' > archive/provenance/engineering-inclusion.txt
+        (cd archive; find sources provenance -type f -print0 | sort -z | xargs -0 sha256sum; sha256sum engineering.tar.gz) > archive/SHA256SUMS
+        (cd archive; sha256sum --check SHA256SUMS)
+        du -sh archive
+        echo 'Nine fixed Git snapshots and engineering configuration only; not full dependencies, Git history, models, production secrets, installed binaries or a complete license/redistribution verdict.'
+    - name: Keep original parent archive separate from submodule assembly
+      run: |-
+        set -euo pipefail
+        test ! -e parents
+        mv -T -- archive parents
+    - name: Checkout exact public AnythingLLM parent
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+        path: upstream
+        persist-credentials: false
+        repository: Mintplex-Labs/anything-llm
+    - name: Verify native parent gitlinks and exact declared public source URLs
+      working-directory: upstream
+      run: |
+        test "$(git rev-parse HEAD)" = 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+        test "$(git config -f .gitmodules --get submodule.browser-extension.url)" = https://github.com/Mintplex-Labs/anythingllm-extension.git
+        test "$(git config -f .gitmodules --get submodule.embed.url)" = https://github.com/Mintplex-Labs/anythingllm-embed.git
+        test "$(git config -f .gitmodules --get submodule.browser-extension.path)" = browser-extension
+        test "$(git config -f .gitmodules --get submodule.embed.path)" = embed
+        mkdir -p ../archive
+        git ls-tree HEAD -- browser-extension embed | tee ../archive/parent-gitlinks.txt
+        test "$(grep -c '^160000 commit ' ../archive/parent-gitlinks.txt)" = 2
+        git -c credential.helper= -c protocol.file.allow=never submodule update --init --depth 1 -- browser-extension embed
+    - name: Verify exact submodule commits and root license before archiving
+      working-directory: upstream
+      run: |
+        set -euo pipefail
+        for name in browser-extension embed; do
+          expected="$(git ls-tree HEAD -- "$name" | awk '{print $3}')"
+          test "$(git -C "$name" rev-parse HEAD)" = "$expected"
+          test -z "$(git -C "$name" status --porcelain)"
+          test -s "$name/LICENSE"
+          grep -i 'MIT License' "$name/LICENSE"
+          grep -F 'Permission is hereby granted' "$name/LICENSE"
+          mkdir -p "../archive/$name"
+          printf '%s\n' "$expected" > "../archive/$name/commit.txt"
+          git -C "$name" rev-parse HEAD^{tree} > "../archive/$name/tree.txt"
+          git -C "$name" ls-tree -r HEAD | awk '$1=="160000"' > "../archive/$name/nested-gitlinks.txt"
+          git -C "$name" grep -Il '^version https://git-lfs.github.com/spec/v1$' HEAD -- > "../archive/$name/lfs-pointer-paths.txt" || test "$?" -eq 1
+          cp "$name/LICENSE" "../archive/$name/LICENSE"
+          git -C "$name" archive --format=tar --prefix="$name/" HEAD | gzip -n > "../archive/$name.tar.gz"
+          gzip -t "../archive/$name.tar.gz"
+        done
+        cd ../archive
+        find . -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/r24-submodule-sha256
+        mv /tmp/r24-submodule-sha256 SHA256SUMS
+        sha256sum --check SHA256SUMS
+        echo 'Both exact parent gitlink source snapshots archived; full dependencies and nested inventories remain separate.'
+    - name: Keep exact submodule payloads separate
+      run: |-
+        set -euo pipefail
+        test ! -e submodules
+        mv -T -- archive submodules
+    - name: Reverify both source sets and reconstruct native AnythingLLM source tree
+      run: |
+        set -euo pipefail
+        (cd parents; sha256sum --strict --check SHA256SUMS)
+        (cd submodules; sha256sum --strict --check SHA256SUMS)
+        mkdir -p assembled/sources assembled/provenance
+        cp parents/sources/*.tar.gz assembled/sources/
+        cp -a parents/provenance assembled/provenance/parents
+        cp -a submodules assembled/provenance/submodules
+        mkdir reconstructed
+        tar -xzf parents/sources/anythingllm.tar.gz -C reconstructed --no-same-owner --no-same-permissions
+        for name in browser-extension embed; do
+          expected="$(awk -v path="$name" '$4==path {print $3}' submodules/parent-gitlinks.txt)"
+          test -n "$expected"
+          test "$(cat "submodules/$name/commit.txt")" = "$expected"
+          test -z "$(find "reconstructed/anythingllm/$name" -mindepth 1 -print -quit)"
+          tar -xzf "submodules/$name.tar.gz" -C reconstructed/anythingllm --no-same-owner --no-same-permissions
+          test -s "reconstructed/anythingllm/$name/LICENSE"
+          test -s "reconstructed/anythingllm/$name/package.json"
+          test ! -s "submodules/$name/nested-gitlinks.txt"
+          test ! -s "submodules/$name/lfs-pointer-paths.txt"
+        done
+        mkdir -p proof
+        python3 recovery-engineering/scripts/r98-r25-public-reconstruct-order.py reconstructed assembled/sources/anythingllm-with-pinned-submodules.tar.gz proof public_git_workflow
+        gzip -t assembled/sources/anythingllm-with-pinned-submodules.tar.gz
+        tar -tzf assembled/sources/anythingllm-with-pinned-submodules.tar.gz > assembled/provenance/reconstructed-paths.txt
+        grep -Fx anythingllm/browser-extension/LICENSE assembled/provenance/reconstructed-paths.txt
+        grep -Fx anythingllm/embed/LICENSE assembled/provenance/reconstructed-paths.txt
+        git -C engineering25 rev-parse HEAD > assembled/provenance/engineering-commit.txt
+        git -C engineering25 archive --format=tar --prefix=engineering/ HEAD | gzip -n > assembled/engineering.tar.gz
+    - name: Record pinned model acquisition manifest without including model weights
+      run: |
+        cat > assembled/provenance/models.tsv <<'MODELS'
+        Qwen3-0.6B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4
+        model_quantized.onnx https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/cb3d680149bf9a3209564e1b27ab3bb355b65707/onnx/model_quantized.onnx afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1
+        MODELS
+        printf '%s\n' 'Intermediate engineering asset only. Parent snapshots, reconstructed AnythingLLM, source inventories, current configuration and model acquisition references. No complete dependency closure, model weights, binary provenance equivalence, production credentials or installed product. Not final V1.8.0 delivery.' > assembled/README.txt
+        (cd assembled; find . -type f -print0 | sort -z | xargs -0 sha256sum) > /tmp/r25-sha256
+        mv /tmp/r25-sha256 assembled/SHA256SUMS
+        (cd assembled; sha256sum --strict --check SHA256SUMS)
+        du -sh assembled
+    - name: Verify actual complete recovered payload manifest byte identity against retained original and prior joint
+      run: |-
+        set -euo pipefail
+        mkdir -p proof
+        (cd assembled; sha256sum --strict --check SHA256SUMS)
+        cp assembled/SHA256SUMS proof/actual-manifest.sha256
+        echo 'ec5f312e980e8dbcc420dabb628a8ef276a691894949a3619c74ae6309d2a8d8  proof/actual-manifest.sha256' | sha256sum --strict -c
+        python3 - <<'PYVERIFY'
+        import json,pathlib,hashlib
+        p=pathlib.Path("prior-joint"); f=list(p.rglob("archive-file-sha256.txt")); assert len(f)==1
+        raw=pathlib.Path("proof/actual-manifest.sha256").read_bytes()
+        assert raw==f[0].read_bytes()
+        assert len(raw.splitlines())==124
+        pathlib.Path("proof/summary.json").write_text(json.dumps({"complete_actual_original_payload_manifest_equal":True,"actual_verified_files":124,"manifest_sha256":hashlib.sha256(raw).hexdigest(),"private_original_zip_republished":False,"original_zip_wrapper_recreated":False,"formal_repair":False},sort_keys=True)+"\n")
+        PYVERIFY
+    - name: Retain only public-source verification proof, not archives or weights
+      if: always()
+      run: |-
+        set -euo pipefail
+        mkdir -p proof
+        if test -f assembled/SHA256SUMS; then cp assembled/SHA256SUMS proof/actual-manifest.sha256; fi
+        (cd proof; find . -type f ! -name SHA256SUMS ! -name '*.tar' ! -name member-order.txt -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+    - name: Archive proof only
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: r98-r25-complete-public-input-recovery-proof
+        path: |-
+          proof/*.json
+          proof/*.sha256
+          proof/SHA256SUMS
+        if-no-files-found: warn
+        retention-days: 30
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - name: Authenticate actual prior joint payload manifest carrier
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: r51-combined-repair-joint-evidence
+        run-id: 48991469766
+        github-token: ${{ github.token }}
+        path: prior-joint
+    - name: Record exact original and candidate revision license and file metadata before weight download
+      run: |
+        set -euo pipefail
+        mkdir -p evidence
+        repo=Xenova/all-MiniLM-L6-v2
+        original=cb3d680149bf9a3209564e1b27ab3bb355b65707
+        candidate=751bff37182d3f1213fa05d7196b954e230abad9
+        for rev in "$original" "$candidate"; do
+          mkdir -p "evidence/$rev"
+          curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/$repo/resolve/$rev/README.md" -o "evidence/$rev/README.md"
+          curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/revision/$rev?expand[]=sha&expand[]=cardData&expand[]=tags" -g -o "evidence/$rev/model-metadata.json"
+          curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/tree/$rev/onnx?expand=true" -o "evidence/$rev/onnx-tree.json"
+          jq -e --arg rev "$rev" '.sha==$rev' "evidence/$rev/model-metadata.json"
+          jq '{sha,license:.cardData.license,tags:[.tags[]?|select(startswith("license:"))]}' "evidence/$rev/model-metadata.json"
+          jq -e '[.[]|select(.path=="onnx/model_quantized.onnx")]|length==1' "evidence/$rev/onnx-tree.json"
+          jq '[.[]|select(.path=="onnx/model_quantized.onnx")|{path,size,oid,lfs}]' "evidence/$rev/onnx-tree.json"
+        done
+        # Original card may lack metadata. Do not silently rewrite it.
+        # Candidate must have a positive exact-revision declaration and the same LFS weight hash.
+        dir="evidence/$candidate"
+        if ! jq -e '(.cardData.license=="apache-2.0") or ((.tags // [])|index("license:apache-2.0")!=null)' "$dir/model-metadata.json"; then
+          grep -Ei '^[[:space:]]*license:[[:space:]]*["'\'']?apache-2\.0["'\'']?[[:space:]]*$' "$dir/README.md"
+        fi
+        expected=afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1
+        jq -e --arg hash "$expected" 'any(.[];.path=="onnx/model_quantized.onnx" and ((.lfs.oid // .lfs.sha256 // "")==$hash))' "$dir/onnx-tree.json"
+        # Compare actual small runtime files between the two revisions, not just model name.
+        for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt; do
+          for rev in "$original" "$candidate"; do
+            curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/$repo/resolve/$rev/$file" -o "evidence/$rev/$file"
+          done
+          cmp "evidence/$original/$file" "$dir/$file"
+        done
+        printf '%s\n' "$candidate" > evidence/approved-same-byte-candidate.txt
+        echo 'Candidate revision metadata and same known weight hash, identical small runtime files verified; archive still requires actual downloaded bytes.'
+    - name: Stage fresh public provenance for original model workflow
+      run: |-
+        set -euo pipefail
+        mkdir assets
+        mv -T -- evidence assets/provenance
+    - name: Acquire and verify same fixed weight bytes with original and candidate provenance
+      run: |
+        set -euo pipefail
+        rev="$(cat assets/provenance/approved-same-byte-candidate.txt)"
+        test "$rev" = 751bff37182d3f1213fa05d7196b954e230abad9
+        mkdir -p assets/models assets/embedding/Xenova/all-MiniLM-L6-v2/onnx
+        dir=assets/embedding/Xenova/all-MiniLM-L6-v2
+        for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md; do
+          cp "assets/provenance/$rev/$file" "$dir/$file"
+        done
+        curl -fsSL --retry 1 --max-time 180 "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/$rev/onnx/model_quantized.onnx" -o "$dir/onnx/model_quantized.onnx"
+        base=https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519
+        curl -fsSL --retry 1 --max-time 30 "$base/README.md" -o assets/provenance/qwen-gguf-model-card.md
+        grep -Ei '^[[:space:]]*license:[[:space:]]*["'\'']?apache-2\.0["'\'']?[[:space:]]*$' assets/provenance/qwen-gguf-model-card.md
+        curl -fsSL --retry 1 --max-time 300 "$base/Qwen3-0.6B-Q4_0.gguf" -o assets/models/Qwen3-0.6B-Q4_0.gguf
+        curl -fsSL --retry 1 --max-time 30 https://www.apache.org/licenses/LICENSE-2.0.txt -o assets/provenance/Apache-2.0.txt
+        cd assets
+        echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  models/Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
+        echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  embedding/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx' | sha256sum --check
+        test "$(od -An -tx1 -N4 models/Qwen3-0.6B-Q4_0.gguf | tr -d '[:space:]')" = 47475546
+        printf '%s\n' 'Private engineering candidate. Source and converted model Apache-2.0 evidence retained; complete redistribution notice and dependency review still required. No production data.' > provenance/README.txt
+        find . -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/r30-model-sha256
+        mv /tmp/r30-model-sha256 SHA256SUMS
+        sha256sum --strict --check SHA256SUMS
+    - name: Verify actual complete recovered payload manifest byte identity against retained original and prior joint
+      run: |-
+        set -euo pipefail
+        mkdir -p proof
+        (cd assets; sha256sum --strict --check SHA256SUMS)
+        cp assets/SHA256SUMS proof/actual-manifest.sha256
+        echo '7e9f3702b43b3e960b6527311610e02d296cf914d7a02c9b04272ed13f96200d  proof/actual-manifest.sha256' | sha256sum --strict -c
+        python3 - <<'PYVERIFY'
+        import json,pathlib,hashlib
+        p=pathlib.Path("prior-joint"); f=list(p.rglob("r31-model-archive-sha256.txt")); assert len(f)==1
+        raw=pathlib.Path("proof/actual-manifest.sha256").read_bytes()
+        assert raw==f[0].read_bytes()
+        assert len(raw.splitlines())==28
+        pathlib.Path("proof/summary.json").write_text(json.dumps({"complete_actual_original_payload_manifest_equal":True,"actual_verified_files":28,"manifest_sha256":hashlib.sha256(raw).hexdigest(),"private_original_zip_republished":False,"original_zip_wrapper_recreated":False,"formal_repair":False},sort_keys=True)+"\n")
+        PYVERIFY
+    - name: Retain only public-source verification proof, not archives or weights
+      if: always()
+      run: |-
+        set -euo pipefail
+        mkdir -p proof
+        if test -f assets/SHA256SUMS; then cp assets/SHA256SUMS proof/actual-manifest.sha256; fi
+        (cd proof; find . -type f ! -name SHA256SUMS ! -name '*.tar' ! -name member-order.txt -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+    - name: Archive proof only
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: r98-r30-complete-public-input-recovery-proof
+        path: |-
+          proof/*.json
+          proof/*.sha256
+          proof/SHA256SUMS
+        if-no-files-found: warn
+        retention-days: 30
