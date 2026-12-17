@@ -22,7 +22,9 @@ prepare)
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17058500718/zip" > r98-multer51-originals/17058500718.zip
   gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153905427546" | jq -e '.run_id==49934230777 and .conclusion=="failure" and ([.steps[]|select(.number==84 and .conclusion=="failure")]|length)==1'
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17061878583/zip" > r98-multer51-originals/17061878583.zip
-  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-multer-repair51-native-candidate.py" prep r98-multer51-originals/17053109756.zip "$input" r98-multer51-originals/17058500718.zip r98-multer51-originals/17061878583.zip
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153931994704" | jq -e '.run_id==49941955865 and .conclusion=="failure" and ([.steps[]|select(.number==84 and .conclusion=="failure")]|length)==1'
+  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17065432158/zip" > r98-multer51-originals/17065432158.zip
+  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-multer-repair51-native-candidate.py" prep r98-multer51-originals/17053109756.zip "$input" r98-multer51-originals/17058500718.zip r98-multer51-originals/17061878583.zip r98-multer51-originals/17065432158.zip
   ;;
 native)
   test "$(node --version)" = v24.22.3
@@ -33,6 +35,8 @@ native)
   test ! -e "$candidate"
   cp -a --reflink=auto "$old" "$candidate"
   offline python3 "$scripts/r98-multer-repair51-native-candidate.py" apply "$candidate" "$input" "$out"
+  offline python3 "$scripts/r98-multer-repair51-native-candidate.py" edge_proof "$old" "$input" "$out" original
+  offline python3 "$scripts/r98-multer-repair51-native-candidate.py" edge_proof "$candidate" "$input" "$out" candidate
   offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$old" > "$out/original-full-npm.json"
   loopback "$old" > "$out/original-probe.json"
   loopback "$candidate" > "$out/candidate-probe.json"
@@ -58,6 +62,9 @@ native)
   jq -e '.original_server_entrypoint and .sqlite_integrity and .disconnected_loopback and .ping and .unauthorized_workspace_403' "$out/original-server-verdict.json"
   cp "$out/candidate-npm.json" "$out/before-server-npm.json"
   cp "$out/candidate-physical.json" "$out/before-server-physical.json"
+  cp "$out/candidate-resolution-proof.json" "$out/before-server-resolution-proof.json"
+  offline python3 "$scripts/r98-multer-repair51-native-candidate.py" edge_proof "$candidate" "$input" "$out" candidate
+  cmp "$out/candidate-resolution-proof.json" "$out/before-server-resolution-proof.json"
   offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$candidate" > "$out/candidate-npm.json"
   python3 "$scripts/r98-multer-repair51-native-candidate.py" verify "$candidate" "$input" "$out"
   cmp "$out/candidate-npm.json" "$out/before-server-npm.json"
