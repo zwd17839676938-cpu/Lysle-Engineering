@@ -657,14 +657,23 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154355346566" | jq -e '.run_id==50067892556 and .conclusion=="failure" and ([.steps[]|select(.number==7 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.number==8 and .conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure")]|length)==1'
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17123051928/zip" > failed-original/model-proof2.zip
           echo '97f082d7937582f2887ee2ca99b661c6b3c029223e43ab56eda2b3b5fb6e19b3  failed-original/model-proof2.zip' | sha256sum --strict -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50070779359" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="73f44c974d6e8a81a247c99c3501017901bd0715"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154365409858" | jq -e '.run_id==50070779359 and .conclusion=="failure" and ([.steps[]|select(.number==61 and .conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure")]|length)==1'
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17125781508/zip" > failed-original/joint-failure.zip
+          echo '6da8dcc3813c1b6c30f93fe8181f15985f16beeb0ad295cd2d15cb236ab7e43c  failed-original/joint-failure.zip' | sha256sum --strict -c
+          unzip -t failed-original/joint-failure.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50079243815" | jq -e '.status=="completed" and .conclusion=="success" and .head_sha=="bcac39c70ebbf4f2d691811528513415f6144b6e"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154395156315" | jq -e '.run_id==50079243815 and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==11 and ([.steps[]|select(.conclusion=="failure")]|length)==0'
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17128277722/zip" > failed-original/live-diagnostic.zip
+          echo 'b2e549d476f72053229def4054b4eec1924db67667cd88a2bdadd9822ccc6ac5  failed-original/live-diagnostic.zip' | sha256sum --strict -c
         working-directory: r98-public-recovery/model
       - name: 'Recover model: Checkout immutable historical public provenance reconstruction source'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 34c8caf143122d70e6818afe946af8244c7bdefd
+          ref: ef58556e609b451c404119438f660d0cfdb40917
           path: r98-public-recovery/model/recovery-engineering
           persist-credentials: false
-          sparse-checkout: scripts/r98-r30-historical-public-provenance.py
+          sparse-checkout: scripts/r98-r30-historical-public-provenance-joint.py
           sparse-checkout-cone-mode: false
       - name: 'Recover model: Authenticate actual prior joint payload manifest carrier'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -676,7 +685,7 @@ jobs:
       - name: 'Recover model: Record exact original and candidate revision license and file metadata before weight download'
         run: |
           set -euo pipefail
-          mkdir -p evidence
+          mkdir -p evidence proof
           repo=Xenova/all-MiniLM-L6-v2
           original=cb3d680149bf9a3209564e1b27ab3bb355b65707
           candidate=751bff37182d3f1213fa05d7196b954e230abad9
@@ -685,6 +694,7 @@ jobs:
             curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/$repo/resolve/$rev/README.md" -o "evidence/$rev/README.md"
             curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/revision/$rev?expand[]=sha&expand[]=cardData&expand[]=tags" -g -o "evidence/$rev/model-metadata.json"
             curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/tree/$rev/onnx?expand=true" -o "evidence/$rev/onnx-tree.json"
+            cp "evidence/$rev/onnx-tree.json" "proof/$rev-fresh-onnx-tree.json"
             jq -e --arg rev "$rev" '.sha==$rev' "evidence/$rev/model-metadata.json"
             jq '{sha,license:.cardData.license,tags:[.tags[]?|select(startswith("license:"))]}' "evidence/$rev/model-metadata.json"
             jq -e '[.[]|select(.path=="onnx/model_quantized.onnx")]|length==1' "evidence/$rev/onnx-tree.json"
@@ -747,7 +757,7 @@ jobs:
           for rev in 751bff37182d3f1213fa05d7196b954e230abad9 cb3d680149bf9a3209564e1b27ab3bb355b65707; do
             cp "assets/provenance/$rev/onnx-tree.json" "proof/$rev-fresh-onnx-tree.json"
           done
-          python3 recovery-engineering/scripts/r98-r30-historical-public-provenance.py assets failed-original/model-proof.zip failed-original/model-proof2.zip recovered-assets proof
+          python3 recovery-engineering/scripts/r98-r30-historical-public-provenance-joint.py assets failed-original/model-proof.zip failed-original/model-proof2.zip failed-original/live-diagnostic.zip recovered-assets proof
           (cd recovered-assets; sha256sum --strict -c SHA256SUMS)
         working-directory: r98-public-recovery/model
       - name: 'Recover model: Verify actual complete recovered payload manifest byte identity against retained original and prior joint'
@@ -766,6 +776,22 @@ jobs:
           pathlib.Path("proof/summary.json").write_text(json.dumps({"complete_actual_original_payload_manifest_equal":True,"actual_verified_files":28,"manifest_sha256":hashlib.sha256(raw).hexdigest(),"private_original_zip_republished":False,"original_zip_wrapper_recreated":False,"formal_repair":False},sort_keys=True)+"\n")
           PYVERIFY
         working-directory: r98-public-recovery/model
+      - name: Preserve complete raw public provenance and recursive diff even if strict joint model gate fails
+        if: ${{ always() && hashFiles('r98-public-recovery/model/proof/*') != '' }}
+        run: |
+          set -euo pipefail
+          cd r98-public-recovery/model/proof
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - name: Upload distinct actual public model provenance checkpoint even if strict gate fails
+        if: ${{ always() && hashFiles('r98-public-recovery/model/proof/*') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-multer51-joint-r30-raw-provenance
+          path: r98-public-recovery/model/proof/
+          if-no-files-found: error
+          retention-days: 30
       - name: Stage exact recovered R25 R30 payload sets and original verification evidence
         run: |-
           set -euo pipefail
