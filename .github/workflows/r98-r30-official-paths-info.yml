@@ -1,0 +1,77 @@
+name: R98 R30 official paths-info independent diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-r30-official-paths-info.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Authenticate previous original matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir proof prior
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17171746712/zip" > prior.zip
+          echo 'c216d3f2cdb1fc1cdc03d6a5fb7f43f3c7969e44df3ed8804b06023306fbab19  prior.zip' | sha256sum --strict -c
+          unzip -t prior.zip
+          unzip -q prior.zip -d prior
+          (cd prior && sha256sum --strict -c SHA256SUMS)
+      - name: Query official per-path endpoint and original tree independently
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,urllib.request,urllib.parse,urllib.error
+          p=pathlib.Path('proof')
+          revisions={'751bff37182d3f1213fa05d7196b954e230abad9':'998ceab2e6e612038392e8fda9b5192bc3eb513af2722d61f4d6c75f0e829b13','cb3d680149bf9a3209564e1b27ab3bb355b65707':'faa330de674439db844c1b5089308ea5c6ef160b4d67671e66f68183f4522a1f'}
+          rows=[]
+          for rev,expected in revisions.items():
+              prior=json.loads(pathlib.Path('prior',rev+'-canonical.json').read_bytes())
+              paths=[x['path'] for x in prior]
+              assert len(paths)==len(set(paths)) and all(x.startswith('onnx/') for x in paths)
+              base='https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2'
+              for mode in ('paths-info','tree'):
+                  if mode=='paths-info':
+                      data=urllib.parse.urlencode([('paths',x) for x in paths]+[('expand','true')]).encode()
+                      req=urllib.request.Request(base+'/paths-info/'+rev,data=data,headers={'Content-Type':'application/x-www-form-urlencoded'})
+                  else:
+                      req=urllib.request.Request(base+'/tree/'+rev+'/onnx?expand=true')
+                  try:
+                      with urllib.request.urlopen(req,timeout=30) as r:
+                          status=r.status; raw=r.read(2000000)
+                  except urllib.error.HTTPError as e:
+                      status=e.code; raw=e.read(2000000)
+                  except OSError as e:
+                      status=0; raw=str(e).encode()
+                  (p/(rev+'-'+mode+'.raw')).write_bytes(raw)
+                  digest=hashlib.sha256(raw).hexdigest()
+                  try: obj=json.loads(raw)
+                  except ValueError: obj=None
+                  entries=obj if isinstance(obj,list) and all(isinstance(x,dict) for x in obj) else []
+                  actual=[x.get('path') for x in entries]
+                  rows.append(dict(revision=rev,mode=mode,status=status,sha256=digest,exact_historical=mode=='tree' and status==200 and digest==expected,expected_paths=paths,actual_paths=actual,complete_path_set=len(actual)==len(paths) and set(actual)==set(paths),security_objects=sum(isinstance(x.get('securityFileStatus'),dict) and bool(x['securityFileStatus']) for x in entries),entries=len(entries)))
+          report=dict(diagnostic_only=True,formal_repair=False,current_security_scan=False,observations=rows)
+          (p/'report.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report))
+          assert len(rows)==4
+          PY
+      - name: Hash all raw evidence
+        if: always()
+        run: |
+          mkdir -p proof
+          cd proof
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-r30-official-paths-info
+          path: proof/
+          retention-days: 30
+          if-no-files-found: error
