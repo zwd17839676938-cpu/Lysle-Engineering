@@ -1,0 +1,71 @@
+name: R98 independent native Owner policy matrix
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-independent-owner-policy-matrix.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r41-security-offline-package
+          run-id: 48631834025
+          github-token: ${{ github.token }}
+          path: security
+      - name: Verify retained image and extract unchanged fixture policy
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          (cd security; sha256sum --strict -c SHA256SUMS)
+          gzip -dc security/security-images.tar.gz | docker load
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > evidence/image-identities.txt
+          cmp security/image-identities.txt evidence/image-identities.txt
+          python3 - <<'PY'
+          import pathlib,re
+          s=pathlib.Path('.github/workflows/r98-device-owner-opa-recovery.yml').read_text()
+          m=re.search(r"cat > .*policy.rego.*<<'REGO'\n(.*?)\n          REGO",s,re.S)
+          assert m
+          pathlib.Path('evidence/policy.rego').write_text('\n'.join(x[10:] for x in m[1].splitlines())+'\n')
+          PY
+      - name: Execute native OPA positive and negative policy matrix offline
+        run: |
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          p=pathlib.Path('evidence').resolve()
+          cases=[('owner-get','GET','/projects','owner',True),('nonowner','GET','/projects','probe',False),('case','GET','/projects','Owner',False),('empty','GET','/projects','',False),('missing','GET','/projects',None,False),('post','POST','/projects','owner',False),('put','PUT','/projects','owner',False),('delete','DELETE','/projects','owner',False),('head','HEAD','/projects','owner',False),('other','GET','/admin','owner',False),('suffix','GET','/projects/','owner',False),('query','GET','/projects?x=1','owner',False)]
+          rows=[]
+          for name,method,path,user,expected in cases:
+              h={} if user is None else {'remote-user':user}
+              obj={'attributes':{'request':{'http':{'method':method,'path':path,'headers':h}}}}
+              raw=subprocess.check_output(['docker','run','--rm','--pull=never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','-i','-v',str(p)+':/evidence:ro','lysle-r41/opa:offline','eval','--format=json','--stdin-input','--data','/evidence/policy.rego','data.envoy.authz.allow'],input=json.dumps(obj).encode())
+              (p/(name+'.json')).write_bytes(raw)
+              actual=json.loads(raw)['result'][0]['expressions'][0]['value']
+              rows.append(dict(case=name,expected=expected,actual=actual))
+          (p/'summary.json').write_text(json.dumps(dict(cases=rows,formal_owner=False,production_clearance=False,fixture_policy_only=True),indent=2))
+          assert all(x['actual'] is x['expected'] for x in rows)
+          PY
+      - name: Hash nonsecret evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-independent-owner-policy-matrix
+          path: evidence/
+          retention-days: 30
