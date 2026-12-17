@@ -1,0 +1,73 @@
+name: R98 repair51 R30 public metadata drift diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-r30-live-metadata-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-r30-live-metadata-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout diagnostic source from actual triggering commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/r98-r30-live-metadata-diagnostic.py
+          sparse-checkout-cone-mode: false
+      - name: Checkout immutable historical public metadata reconstruction source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 34c8caf143122d70e6818afe946af8244c7bdefd
+          path: historical-source
+          persist-credentials: false
+          sparse-checkout: scripts/r98-r30-historical-public-provenance.py
+          sparse-checkout-cone-mode: false
+      - name: Verify actual failed joint run, job and both original archived proofs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 proof prior
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50070779359" > proof/joint-run.json
+          jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="73f44c974d6e8a81a247c99c3501017901bd0715"' proof/joint-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154365409858" > proof/joint-job.json
+          jq -e '.run_id==50070779359 and .conclusion=="failure" and ([.steps[]|select(.number==61 and .conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure")]|length)==1' proof/joint-job.json
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17125781508/zip" > prior/joint.zip
+          echo '6da8dcc3813c1b6c30f93fe8181f15985f16beeb0ad295cd2d15cb236ab7e43c  prior/joint.zip' | sha256sum --strict -c
+          unzip -t prior/joint.zip
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17123051928/zip" > prior/model.zip
+          echo '97f082d7937582f2887ee2ca99b661c6b3c029223e43ab56eda2b3b5fb6e19b3  prior/model.zip' | sha256sum --strict -c
+      - name: Capture unmodified actual live public API response bodies
+        run: |
+          set -euo pipefail
+          for rev in 751bff37182d3f1213fa05d7196b954e230abad9 cb3d680149bf9a3209564e1b27ab3bb355b65707; do
+            curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/$rev/onnx?expand=true" -o "proof/$rev-fresh-onnx-tree.json"
+            jq -e 'type=="array"' "proof/$rev-fresh-onnx-tree.json"
+          done
+      - name: Record full recursive actual historical and fresh differences without modifying any response
+        run: |
+          set -euo pipefail
+          python3 scripts/r98-r30-live-metadata-diagnostic.py historical-source/scripts/r98-r30-historical-public-provenance.py prior/model.zip proof
+      - name: Preserve exact raw and diagnostic evidence even when verification fails
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p proof
+          cd proof
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          if test -s SHA256SUMS; then sha256sum --strict -c SHA256SUMS; fi
+      - name: Upload diagnostic evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-r30-live-metadata-diagnostic
+          path: proof/
+          if-no-files-found: error
+          retention-days: 30
