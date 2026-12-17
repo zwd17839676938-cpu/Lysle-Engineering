@@ -1948,6 +1948,34 @@ jobs:
               for n in ("verified-requests.json","snapshot.list","verdict.json"):
                   pathlib.Path("r98-noble-"+n).write_bytes(z.read(n))
           PY
+      - name: Require actual successful Resolute snapshot and authenticate all 24 original debs
+        env:
+          GH_${{ github.token }}: TOKEN
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/50096361847" | jq -e '.id==50096361847 and .status=="completed" and .conclusion=="success" and .head_sha=="fbdf5008b3afd75e3418f795f3a2baa139f5bbc6"'
+          gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/154456021423" | jq -e '.run_id==50096361847 and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==9'
+          gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/17135019156/zip" > r98-resolute-verified.zip
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile
+          p=pathlib.Path("r98-resolute-verified.zip")
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert p.stat().st_size==13650369 and sha(p.read_bytes())=="b7f4ff59be2c4888b5c1a8788071874079f65bbe634b960daddb155b5419d4c4"
+          with zipfile.ZipFile(p) as z:
+              names=z.namelist();assert len(names)==len(set(names))==87 and z.testzip() is None
+              checked=set()
+              for l in z.read("SHA256SUMS").decode().splitlines():
+                  h,n=l.split("  ",1);n=n.removeprefix("./")
+                  assert n not in checked and sha(z.read(n))==h;checked.add(n)
+              assert len(checked)==86 and checked|{"SHA256SUMS"}==set(names)
+              v=json.loads(z.read("verdict.json"));r=json.loads(z.read("verified-requests.json"))
+              assert v["snapshot"]=="20261216T210000Z" and v["verified_exact_requests"]==len(r)==24 and v["signed_index_checks_passed"] and not v["formal_repair"] and not v["full_joint_gate_passed"]
+              assert len({x["request"] for x in r})==24
+              for x in r:
+                  b=z.read("debs/"+x["local_file"]);assert len(b)==x["size"] and sha(b)==x["sha256"]
+              for n in ("verified-requests.json","snapshot.list","verdict.json"):
+                  pathlib.Path("r98-resolute-"+n).write_bytes(z.read(n))
+          PY
       - name: Reapply all 54 signed source versions and require byte-identical actual measured scope
         run: |
           set -euo pipefail
@@ -2027,6 +2055,29 @@ jobs:
                   dockerfile=dockerfile.replace("RUN --network=none apt-get",check+"RUN --network=none apt-get",1)
                   (p/"anythingllm-snapshot-source.list").write_text(sources)
                   (p/"anythingllm-snapshot-proof.json").write_text(json.dumps({"snapshot":snapshot,"last_successful_run":49636536124,"last_successful_patch_download":"2026-12-15T20:25:42Z","failed_live_index_run":49673800872,"failed_later_snapshot_preflight":49677550483,"verified_snapshot_run":49677740078,"verified_snapshot_artifact":16945062150,"verified_patch_sha256":patch["sha256"],"exact_requested_versions":sorted(set(args)),"original_sources_unchanged":True,"signature_checks_preserved":True,"historical_snapshot_only_not_current_security_clearance":True},indent=2))
+              if key=="llama":
+                  snapshot="20261216T210000Z"
+                  sources="".join("deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg snapshot="+snapshot+"] http://"+host+"/ubuntu/ "+suite+" main restricted universe multiverse\n" for host,suite in (("archive.ubuntu.com","resolute"),("archive.ubuntu.com","resolute-updates"),("security.ubuntu.com","resolute-security"),("archive.ubuntu.com","resolute-backports")))
+                  verified=json.load(open("r98-resolute-verified-requests.json"))
+                  assert sorted(set(args))==sorted(r["request"] for r in verified) and len(verified)==24
+                  assert sources==pathlib.Path("r98-resolute-snapshot.list").read_text()
+                  (d/"r98-resolute-snapshot.list").write_text(sources)
+                  sourceopts=" -o Dir::Etc::sourcelist=/tmp/r98-resolute-snapshot.list -o Dir::Etc::sourceparts=- "
+                  dockerfile=dockerfile.replace("USER 0:0\n","USER 0:0\nCOPY r98-resolute-snapshot.list /tmp/r98-resolute-snapshot.list\n",1)
+                  dockerfile=dockerfile.replace("apt-get ","apt-get"+sourceopts)
+                  dockerfile=dockerfile.replace("&& apt-get"+sourceopts+"clean","&& apt-get"+sourceopts+"clean && rm /tmp/r98-resolute-snapshot.list")
+                  assert all(x in dockerfile for x in ("AllowUnauthenticated=false","AllowInsecureRepositories=false","AllowDowngradeToInsecureRepositories=false"))
+                  checks=[]
+                  for r in verified:
+                      assert re.fullmatch("[a-f0-9]{64}",r["sha256"])
+                      name=pathlib.PurePosixPath(r["local_file"]).name
+                      assert name==r["local_file"]
+                      checks.append(r["sha256"]+"  /var/cache/apt/archives/"+name)
+                  check="RUN --network=none printf '%s\\n' "+" ".join(shlex.quote(x) for x in checks)+" | sha256sum --strict --check -\n"
+                  assert dockerfile.count("RUN --network=none apt-get")==1
+                  dockerfile=dockerfile.replace("RUN --network=none apt-get",check+"RUN --network=none apt-get",1)
+                  (p/"llama-snapshot-source.list").write_text(sources)
+                  (p/"llama-snapshot-proof.json").write_text(json.dumps({"snapshot":snapshot,"verified_snapshot_run":50096361847,"verified_snapshot_artifact":17135019156,"exact_requested_versions":sorted(set(args)),"verified_payloads":verified,"original_sources_unchanged":True,"signature_checks_preserved":True,"historical_snapshot_only_not_current_security_clearance":True},indent=2))
               if key=="envoy":
                   # Exact snapshot time from last successful R80 signed installation.
                   snapshot="20261214T133449Z"
