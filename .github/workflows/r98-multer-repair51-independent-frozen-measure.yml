@@ -1,8 +1,10 @@
 name: R98 repair51 independent ordinary frozen topology measurement
 on:
-  workflow_run:
-    workflows: ["R98 repair51 Multer full native candidate on strict accepted50 replay"]
-    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/r98-multer-repair51-independent-frozen-measure.yml"
+  workflow_dispatch:
 concurrency:
   group: r98-multer-repair51-independent-frozen-${{ github.ref }}
   cancel-in-progress: false
@@ -11,7 +13,7 @@ permissions:
   actions: read
 jobs:
   audit:
-    if: github.event.workflow_run.id == 49934230777 && github.event.workflow_run.head_sha == '911bb2c3ade76eb573a663b8f3df4284c7c6bc54' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -86,7 +88,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 7a0c2b9be7ccbf8adc9fc3a13022468da4199be5
+          ref: e5fb81ce9ee4eaabc0d8da4b808fa80b1febda3d
           persist-credentials: false
           path: r98-multer51-engineering
           sparse-checkout: |
@@ -111,11 +113,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49934230777" | jq -e '.status=="completed" and .conclusion=="success" and .head_sha=="911bb2c3ade76eb573a663b8f3df4284c7c6bc54"'
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153905427546" | jq -e '.run_id==49934230777 and .conclusion=="success" and ([.steps[]|select(.number==84 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.conclusion=="failure")]|length)==0'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49949465046" | jq -e '.id==49949465046 and .status=="completed" and .conclusion=="success" and .head_sha=="fd63738f5b9d54e41b893bfcc07a18e687f41fa6" and .head_branch=="main" and .event=="push"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153957403430" | jq -e '.id==153957403430 and .run_id==49949465046 and .status=="completed" and .conclusion=="success" and (.steps|length)==95 and ([.steps[]|select(.status=="completed" and .conclusion=="success")]|length)==95 and ([.steps[]|select(.number==84 and .conclusion=="success")]|length)==1'
           mkdir -m 0700 r98-multer51-native-archive
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49934230777/artifacts" | jq -e '[.artifacts[]|select(.name=="r98-multer-repair51-native-candidate-evidence" and (.expired|not))]|if length==1 then .[0] else error("exactly one native artifact required") end' > r98-multer51-native-archive/meta.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49949465046/artifacts" | jq -e '[.artifacts[]|select(.name=="r98-multer-repair51-native-candidate-evidence" and (.expired|not))]|if length==1 then .[0] else error("exactly one native artifact required") end' > r98-multer51-native-archive/meta.json
           id="$(jq -er '.id' r98-multer51-native-archive/meta.json)"
+          test "$id" = 17069876284
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > r98-multer51-native-archive/native.zip
           env -u GH_TOKEN -u GITHUB_TOKEN python3 r98-multer51-engineering/scripts/r98-multer-repair51-frozen-measure.py bind r98-multer51-native-archive/native.zip r98-multer51-native-archive/meta.json r98-multer51-prior-native
       - name: Require actual accepted50 and authentic repair51 publisher and multipart fixture
