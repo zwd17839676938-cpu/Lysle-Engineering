@@ -84,8 +84,16 @@ def public(work,out):
     subprocess.run(["git","init","-q",str(git)],env=env,check=True)
     subprocess.run(["git","-C",str(git),"-c","credential.helper=","fetch","--no-tags","--depth=1","https://github.com/ggml-org/llama.cpp.git",LLAMA_COMMIT],env=env,check=True)
     require(subprocess.check_output(["git","-C",str(git),"rev-parse","FETCH_HEAD"],env=env,text=True).strip()==LLAMA_COMMIT,"pinned public commit")
+    # Actual run49958165433 proved the public uncompressed tar and complete
+    # tree exact, but git's gzip produced different bytes. Local private-original
+    # recompression reproduced the original gzip -n -6 byte for byte.
+    raw=work/"llama.tar"
+    with raw.open("xb") as f: subprocess.run(["git","-C",str(git),"archive","--format=tar","--prefix=llamacpp/",LLAMA_COMMIT],env=env,stdout=f,check=True)
+    with raw.open("rb") as f: actual_tar=filehash(f)
+    write(out/"raw-tar-verdict.json",{"actual_tar_sha256":actual_tar,"expected_tar_sha256":LLAMA_TAR,"exact":actual_tar==LLAMA_TAR,"prior_failed_artifact":17071818040})
+    require(actual_tar==LLAMA_TAR,"public uncompressed tar byte identity")
     p=work/"llama.tar.gz"
-    with p.open("xb") as f: subprocess.run(["git","-C",str(git),"archive","--format=tar.gz","--prefix=llamacpp/",LLAMA_COMMIT],env=env,stdout=f,check=True)
+    with p.open("xb") as f: subprocess.run(["gzip","-n","-6","-c",str(raw)],env=env,stdout=f,check=True)
     lr=llama(p);write(out/"llama-verdict.json",lr)
     require(lr["exact_archive"] and lr["exact_tar"] and lr["exact_tree"],"public llama source archive not byte exact")
     opener=urllib.request.build_opener(Redirect()); models=[]
