@@ -231,20 +231,35 @@ def require(v,label):
 def sha(b):return hashlib.sha256(b).hexdigest()
 def digest(p):
     with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
-def restore(fresh,priorzip,out,proof):
+def restore(fresh,priorzip,priorzip2,out,proof):
     require(priorzip.stat().st_size==1354 and digest(priorzip)=="d2ebfad52a076af10e84e236253ab9e10fe62cafefc7fade2e362c987e9d221c","exact actual failed recovery original")
     with zipfile.ZipFile(priorzip) as z:
         require(set(z.namelist())=={"SHA256SUMS","actual-manifest.sha256"} and len(z.namelist())==2 and z.testzip() is None,"original ZIP CRC")
         failed=z.read("actual-manifest.sha256")
         require(sha(failed)==FAILED_MANIFEST and z.read("SHA256SUMS").decode()==FAILED_MANIFEST+"  ./actual-manifest.sha256\n","prior actual manifest integrity")
+    require(priorzip2.stat().st_size==4766 and digest(priorzip2)=="97f082d7937582f2887ee2ca99b661c6b3c029223e43ab56eda2b3b5fb6e19b3","exact second actual failed recovery original")
+    with zipfile.ZipFile(priorzip2) as z:
+        names=set(z.namelist());require(len(names)==len(z.namelist())==4 and z.testzip() is None,"second CRC gate")
+        seen=set()
+        for line in z.read("SHA256SUMS").decode().splitlines():
+            h,n=line.split(maxsplit=1);n=n.removeprefix("./");require(n not in seen and sha(z.read(n))==h,"second original internal integrity");seen.add(n)
+        require(seen==names-{"SHA256SUMS"},"second complete original manifest")
+        failed2=z.read("fresh-manifest.sha256")
+        require(sha(failed2)=="8b2e9ec64cfa7f2ca44cee1608184c0affc30541bb0f78393a7e4534fe4d619a","exact second fresh manifest")
+        second_snapshots={rev:z.read(rev+"-fresh-onnx-tree.json") for rev in EXPECTED}
     manifest=(fresh/"SHA256SUMS").read_bytes()
-    require(manifest==failed,"fresh actual public input manifest must reproduce prior exact observed drift")
+    def manifest_rows(raw):
+        return {n.removeprefix("./"):h for h,n in (line.split(maxsplit=1) for line in raw.decode().splitlines())}
+    previous,previous2=manifest_rows(failed),manifest_rows(failed2)
+    dynamic={"provenance/"+rev+"/onnx-tree.json" for rev in EXPECTED}
+    require(len(previous)==len(previous2)==28 and set(previous)==set(previous2) and all(previous[k]==previous2[k] for k in previous if k not in dynamic),"actual 26 stable input hashes equal across both failures")
     entries={}
     for line in manifest.decode().splitlines():
         h,name=line.split(maxsplit=1);name=name.removeprefix("./");q=pathlib.PurePosixPath(name)
         require(not q.is_absolute() and ".." not in q.parts and name not in entries,"safe exact manifest path");entries[name]=h
         require(digest(fresh/name)==h,"actual fresh independent input "+name)
     require(len(entries)==28 and {p.relative_to(fresh).as_posix() for p in fresh.rglob("*") if p.is_file()}==set(entries)|{"SHA256SUMS"},"exact complete fresh input set")
+    require(set(entries)==set(previous) and all(entries[name]==previous[name] for name in entries if name not in dynamic),"actual all 26 stable bytes still exact")
     # Verify both actual live API responses and keep their original raw bytes.
     expected_paths=set()
     snapshots={}
@@ -253,7 +268,7 @@ def restore(fresh,priorzip,out,proof):
         name="provenance/"+rev+"/onnx-tree.json";expected_paths.add(name)
         old=base64.b64decode(HISTORICAL[rev],validate=True)
         new=(fresh/name).read_bytes()
-        require(sha(old)==old_hash and sha(new)==new_hash and entries[name]==new_hash,"exact historical/current raw API bytes")
+        require(sha(old)==old_hash and previous[name]==new_hash and sha(new)==entries[name] and sha(second_snapshots[rev])==previous2[name],"exact historical/current and two actual failed raw API byte hashes")
         a,b=json.loads(old),json.loads(new)
         require(isinstance(a,list) and isinstance(b,list) and len(a)==len(b),"exact public API entry count")
         diffs=[]
@@ -269,10 +284,14 @@ def restore(fresh,priorzip,out,proof):
                 else:
                     for i,(x,y) in enumerate(zip(a,b)):walk(x,y,p+(str(i),))
             elif a!=b:diffs.append(list(p))
+        second=json.loads(second_snapshots[rev]);require(len(a)==len(second),"second actual public API entry count")
+        walk(a,second)
+        require(diffs and all(len(d)==3 and d[1:]==["securityFileStatus","jFrogScan"] and "jFrogScan" not in second[int(d[0])]["securityFileStatus"] for d in diffs),"second actual drift must be only historical jFrogScan field omission")
+        diffs.clear()
         walk(a,b)
-        require(diffs and all(len(d)>=2 and d[1]=="securityFileStatus" for d in diffs),"unexplained non-security-status public metadata drift")
+        require(diffs and all(len(d)==3 and d[1:]==["securityFileStatus","jFrogScan"] and "jFrogScan" not in b[int(d[0])]["securityFileStatus"] for d in diffs),"unexplained fresh public metadata drift; only observed jFrogScan omission is permitted for historical restoration")
         snapshots[name]=old
-        deltas.append({"revision":rev,"historical_sha256":old_hash,"fresh_sha256":new_hash,"actual_changed_json_paths":diffs,"other_fields_exact":True})
+        deltas.append({"revision":rev,"historical_sha256":old_hash,"fresh_sha256":sha(new),"previous_failed_sha256":new_hash,"second_failed_sha256":previous2[name],"actual_changed_json_paths":diffs,"other_fields_exact":True})
         (proof/(rev+"-fresh-onnx-tree.json")).write_bytes(new)
     require(len(expected_paths)==2,"exact two historical public API responses")
     shutil.copytree(fresh,out)
@@ -283,6 +302,6 @@ def restore(fresh,priorzip,out,proof):
     (out/"SHA256SUMS").write_bytes(restored)
     (proof/"fresh-manifest.sha256").write_bytes(manifest)
     (proof/"actual-manifest.sha256").write_bytes(restored)
-    (proof/"historical-provenance-verdict.json").write_text(json.dumps({"actual_fresh_files_verified":28,"actual_fresh_matching_original_files":26,"historical_public_api_snapshots_restored":2,"actual_delta":deltas,"complete_original_manifest_hash_exact":True,"fresh_live_metadata_preserved":True,"historical_status_not_current_security_scan":True,"private_model_or_source_payload_republished":False,"formal_repair":False},sort_keys=True,indent=2)+"\n")
+    (proof/"historical-provenance-verdict.json").write_text(json.dumps({"actual_fresh_files_verified":28,"actual_fresh_matching_original_files":26,"both_actual_failed_archives_authenticated":True,"historical_public_api_snapshots_restored":2,"actual_delta":deltas,"complete_original_manifest_hash_exact":True,"fresh_live_metadata_preserved":True,"historical_status_not_current_security_scan":True,"private_model_or_source_payload_republished":False,"formal_repair":False},sort_keys=True,indent=2)+"\n")
 if __name__=="__main__":
     restore(*map(pathlib.Path,sys.argv[1:]))
