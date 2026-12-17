@@ -9,7 +9,7 @@ T="node_modules/multer"
 ORPHAN={"node_modules/concat-stream","node_modules/buffer-from","node_modules/typedarray"}
 OLD=("npm","multer","2.0.0");NEW=("npm","multer","2.5.0");OTHER=("npm","concat-stream","1.6.2")
 def inside(path,roots):return any(path==r or path.startswith(r+"/") for r in roots)
-def prep(archive,ctx,failed):
+def prep(archive,ctx,failed,retry):
     z=m.prior.verify_archive(archive,594013,"5d1052c518b3f1d25ce2b52bf07b363846910248edea14b64fdbdabacec351a7",41,40)
     v=m.prior.load(z,"fixture-verdict.json")
     R(v["actual_disconnected_loopback_multipart_fixture"] and v["actual_consumer_results_equal"] and v["actual_consumer_assertions_each"]==40 and v["publisher_identities"]==24 and v["original_fixture_physical_roots"]==23 and v["candidate_fixture_physical_roots"]==8 and v["projected_removed_paths"]==17 and v["projected_full_logical_paths"]==2159 and not v["formal_repair"] and not v["full_application_native_install_verified"],"actual bounded publisher fixture")
@@ -27,6 +27,13 @@ def prep(archive,ctx,failed):
     R(len(oldrefs["all_actual_incoming"])==8 and not oldrefs["unexpected_remaining_incoming"],"prior actual orphan gate")
     R(not oldsource["orphan_direct_source_references"] and not oldsource["external_links_to_removed_or_target"] and oldsource["actual_application_multer_importers"]==[{"path":"utils/files/multer.js","sha256":"60778bacdfb86e6a95c2953f0d53e229d5539841a4d3f0980caffa3a913a153d"}],"prior actual source gate")
     R(not any(k.startswith(T+"/") for k in m.rows(m.read(ctx/"original-physical.json"))),"no registered package nested in original Multer")
+    r=m.prior.verify_archive(retry,7267438,"84b999b7423df5551b0db2c1fd8527d853dc3c3daa65fb9b1d4c49f9dd28a0c5",276,None)
+    for name,count in counts.items():p.p.verify_sums(r,name,count+(1 if name=="SHA256SUMS" else 0))
+    n=m.prior.load(r,"r98-multer51-native/nested-preservation-proof.json")
+    R(n["equal"] and n["before"]==n["after"] and n["registered_nested_packages"]==0 and n["before"]["tree"]=={"entries":2,"sha256":"6e3b46eb8a6a581735b42c141be72e841063bcdde29c86294f28651c58ebbbfb"},"actual prior nested preservation")
+    R(len(n["before"]["links"])==1 and n["before"]["links"][0]["path"]==".bin/mkdirp" and n["before"]["links"][0]["target"]=="../../../mkdirp/bin/cmd.js" and n["before"]["links"][0]["exists"],"actual retained mkdirp link")
+    R(r.read("r98-ajv8-frozen-replay/candidate-physical.json")== (ctx/"original-physical.json").read_bytes() and m.prior.load(r,"r98-multer51-native/orphan-declarations.json")==oldrefs and m.prior.load(r,"r98-multer51-native/source-reference-proof.json")==oldsource,"prior retry actual control and reference evidence")
+    m.write(ctx/"prior-nested-proof.json",n)
     m.write(ctx/"prior-failure-proof.json",{"artifact":17058500718,"zip_members":275,"hash_records":sum(counts.values()),"orphan_declarations":oldrefs,"source_references":oldsource,"nested_registered_packages":0})
 def nested_snapshot(nested):
     R(nested.is_dir() and not nested.is_symlink(),"actual nested directory must be a real directory")
@@ -53,6 +60,16 @@ def expected(ctx):
     _,nf=package(ctx,"multer","2.5.0")
     after={k:dict(v) for k,v in inv.items() if k not in removed_ph}
     after[T].update(version="2.5.0",manifest_sha256=m.sha(nf["package.json"][0]),license=json.loads(nf["package.json"][0]).get("license"))
+    # The inventory includes the application root. Its authenticated exact
+    # dependency selector changes, but its name/version/license do not.
+    oldraw=(ctx/"original-package.json").read_bytes();newraw=(ctx/"candidate-package.json").read_bytes()
+    R(m.sha(oldraw)==inv["."]["manifest_sha256"]=="fbc041371db68502c9add3fd5df960c7d2f803ba60a1312811fe087c1646a739" and m.sha(newraw)=="e2a545fa2941cca377203c44057d0a917349098d92eacb7ea604ee6b857ddca2","authenticated exact root manifest hashes")
+    oldroot=json.loads(oldraw);newroot=json.loads(newraw)
+    R(oldroot["dependencies"]["multer"]=="2.0.0" and newroot["dependencies"]["multer"]=="2.5.0","exact root selector transition")
+    oldroot["dependencies"]["multer"]="2.5.0"
+    R(oldroot==newroot and (newroot["name"],newroot["version"],newroot.get("license"))==(inv["."]["name"],inv["."]["version"],inv["."]["license"]),"only authenticated root selector change")
+    after["."]["manifest_sha256"]=m.sha(newraw)
+    R({k for k in inv.keys()&after.keys() if inv[k]!=after[k]}=={".",T},"only root selector and target publisher manifest change")
     R(len(after)==1034 and len(m.ids(after))==916,"projected exact physical inventory")
     scope=m.read(ctx/"control-scope.json");before_ids={tuple(x) for v in scope.values() for x in v}
     scope["merged-intelligence"]=sorted(m.ids(after))
@@ -115,6 +132,8 @@ def apply(root,ctx,out):
     R(m.read(out/"orphan-declarations.json")==prior["orphan_declarations"] and m.read(out/"source-reference-proof.json")==prior["source_references"],"reproduced prior actual gates")
     R(not any(k.startswith(T+"/") for k in inv),"no registered nested dependency; retain all actual directory contents")
     nested=root/T/"node_modules";nested_before=nested_snapshot(nested)
+    previous=m.read(ctx/"prior-nested-proof.json")["before"]
+    R(nested_before["tree"]["entries"]==previous["tree"]["entries"] and [(x["path"],x["target"],x["exists"]) for x in nested_before["links"]]==[(x["path"],x["target"],x["exists"]) for x in previous["links"]],"reproduce actual retained nested link structure")
     for link in nested_before["links"]:
         R(not any(pathlib.Path(link["resolved"]).is_relative_to((root/k).resolve()) for k in ORPHAN),"nested symlink cannot resolve to removed orphan")
     target_mode=stat.S_IMODE((root/T).lstat().st_mode)
@@ -140,7 +159,11 @@ def apply(root,ctx,out):
     (root/"package.json").write_bytes((ctx/"candidate-package.json").read_bytes())
     (root/"yarn.lock").write_bytes((ctx/"candidate.lock").read_bytes())
     R(u.tree(root,exclude)==before,"all unrelated actual file bytes and metadata exact")
-    R(m.rows(m.inventory(root))==after,"exact candidate installed physical delta")
+    observed=m.inventory(root);m.write(out/"actual-post-graft-physical.json",observed)
+    actual=m.rows(observed)
+    delta={"expected_count":len(after),"actual_count":len(actual),"missing":sorted(after.keys()-actual.keys()),"extra":sorted(actual.keys()-after.keys()),"changed":[{"path":k,"expected":after[k],"actual":actual[k]} for k in sorted(after.keys()&actual.keys()) if after[k]!=actual[k]],"root_before":inv["."],"root_expected":after["."],"root_actual":actual.get(".")}
+    m.write(out/"actual-post-graft-physical-delta.json",delta)
+    R(actual==after,"exact candidate installed physical delta; complete diagnostic preserved")
     for k,v in m.read(ctx/"physical-closure.json").items():
         if k in removed or k==T:continue
         rec,ff=package(ctx,v["name"],v["version"]);m.original_package(root/k,ff)
