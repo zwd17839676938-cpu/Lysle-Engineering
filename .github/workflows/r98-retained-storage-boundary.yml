@@ -63,11 +63,14 @@ jobs:
           jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' repaired/restic/rescan-summary.json
           test "$(cat repaired/restic/osv-exit.txt)" = 0
           mkdir "$RUNNER_TEMP/storage-fixture"
-          sudo unshare --net -- bash -euc '
+          sudo unshare --net --mount --propagation private -- bash -euc '
             umask 077
             cd "$1"
             ip link set lo up
-            test "$(ls /sys/class/net)" = lo
+            ip -json link show > "$3/storage-links.json"
+            jq -e "length==1 and .[0].ifname==\"lo\" and (.[0].flags|index(\"UP\"))" "$3/storage-links.json"
+            ip -json route show default > "$3/storage-routes.json"
+            jq -e "length==0" "$3/storage-routes.json"
             export RESTIC_REPOSITORY="$PWD/repo" RESTIC_PASSWORD="$(openssl rand -hex 32)" RESTIC_CACHE_DIR="$PWD/cache"
             mkdir state restored
             python3 -c "import sqlite3; c=sqlite3.connect(\"state/fixture.db\"); c.execute(\"create table fixture (id integer primary key, value text)\"); c.execute(\"insert into fixture values (1, ? )\", (\"synthetic persistence probe\",)); c.commit(); c.close()"
@@ -80,6 +83,9 @@ jobs:
             printf "%s\\n" "{\"native_sqlite_exact_restore\":true,\"network_isolated\":true,\"five_layer_memory_verified\":false,\"eight_centers_verified\":false,\"formal_owner\":false}" > "$3/storage-summary.json"
           ' bash "$RUNNER_TEMP/storage-fixture" "$PWD/repaired/restic/restic" "$PWD/evidence"
           sudo chown -R "$(id -u):$(id -g)" evidence
+      - name: Restore evidence ownership
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" evidence
       - name: Preserve limited evidence
         if: always()
         run: |
