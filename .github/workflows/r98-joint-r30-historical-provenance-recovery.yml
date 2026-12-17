@@ -1,0 +1,150 @@
+name: R98 restore exact historical R30 public provenance and verify fresh current input
+'on':
+  workflow_dispatch: {}
+  push:
+    branches:
+    - main
+    paths:
+    - .github/workflows/r98-joint-r30-historical-provenance-recovery.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-joint-r30-historical-provenance-recovery
+  cancel-in-progress: false
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - name: Bind actual failed model recovery run and exact original proof
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |-
+        set -euo pipefail
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/50067070529" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="8943799043573793b317649e50be3ed1bb2b5db7"'
+        gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154352494257" | jq -e '.run_id==50067070529 and .conclusion=="failure" and ([.steps[]|select(.number==5 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.number==6 and .conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure")]|length)==1'
+        mkdir -m 0700 failed-original
+        gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17123355860/zip" > failed-original/model-proof.zip
+        echo 'd2ebfad52a076af10e84e236253ab9e10fe62cafefc7fade2e362c987e9d221c  failed-original/model-proof.zip' | sha256sum --strict -c
+    - name: Checkout immutable historical public provenance reconstruction source
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: eb5a95cbdef24ddeaf1b68e73a599f366811c3f8
+        path: recovery-engineering
+        persist-credentials: false
+        sparse-checkout: scripts/r98-r30-historical-public-provenance.py
+        sparse-checkout-cone-mode: false
+    - name: Authenticate actual prior joint payload manifest carrier
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: r51-combined-repair-joint-evidence
+        run-id: 48991469766
+        github-token: ${{ github.token }}
+        path: prior-joint
+    - name: Record exact original and candidate revision license and file metadata before weight download
+      run: |
+        set -euo pipefail
+        mkdir -p evidence
+        repo=Xenova/all-MiniLM-L6-v2
+        original=cb3d680149bf9a3209564e1b27ab3bb355b65707
+        candidate=751bff37182d3f1213fa05d7196b954e230abad9
+        for rev in "$original" "$candidate"; do
+          mkdir -p "evidence/$rev"
+          curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/$repo/resolve/$rev/README.md" -o "evidence/$rev/README.md"
+          curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/revision/$rev?expand[]=sha&expand[]=cardData&expand[]=tags" -g -o "evidence/$rev/model-metadata.json"
+          curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/tree/$rev/onnx?expand=true" -o "evidence/$rev/onnx-tree.json"
+          jq -e --arg rev "$rev" '.sha==$rev' "evidence/$rev/model-metadata.json"
+          jq '{sha,license:.cardData.license,tags:[.tags[]?|select(startswith("license:"))]}' "evidence/$rev/model-metadata.json"
+          jq -e '[.[]|select(.path=="onnx/model_quantized.onnx")]|length==1' "evidence/$rev/onnx-tree.json"
+          jq '[.[]|select(.path=="onnx/model_quantized.onnx")|{path,size,oid,lfs}]' "evidence/$rev/onnx-tree.json"
+        done
+        # Original card may lack metadata. Do not silently rewrite it.
+        # Candidate must have a positive exact-revision declaration and the same LFS weight hash.
+        dir="evidence/$candidate"
+        if ! jq -e '(.cardData.license=="apache-2.0") or ((.tags // [])|index("license:apache-2.0")!=null)' "$dir/model-metadata.json"; then
+          grep -Ei '^[[:space:]]*license:[[:space:]]*["'\'']?apache-2\.0["'\'']?[[:space:]]*$' "$dir/README.md"
+        fi
+        expected=afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1
+        jq -e --arg hash "$expected" 'any(.[];.path=="onnx/model_quantized.onnx" and ((.lfs.oid // .lfs.sha256 // "")==$hash))' "$dir/onnx-tree.json"
+        # Compare actual small runtime files between the two revisions, not just model name.
+        for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt; do
+          for rev in "$original" "$candidate"; do
+            curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/$repo/resolve/$rev/$file" -o "evidence/$rev/$file"
+          done
+          cmp "evidence/$original/$file" "$dir/$file"
+        done
+        printf '%s\n' "$candidate" > evidence/approved-same-byte-candidate.txt
+        echo 'Candidate revision metadata and same known weight hash, identical small runtime files verified; archive still requires actual downloaded bytes.'
+    - name: Stage fresh public provenance for original model workflow
+      run: |-
+        set -euo pipefail
+        mkdir assets
+        mv -T -- evidence assets/provenance
+    - name: Acquire and verify same fixed weight bytes with original and candidate provenance
+      run: |
+        set -euo pipefail
+        rev="$(cat assets/provenance/approved-same-byte-candidate.txt)"
+        test "$rev" = 751bff37182d3f1213fa05d7196b954e230abad9
+        mkdir -p assets/models assets/embedding/Xenova/all-MiniLM-L6-v2/onnx
+        dir=assets/embedding/Xenova/all-MiniLM-L6-v2
+        for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json vocab.txt README.md; do
+          cp "assets/provenance/$rev/$file" "$dir/$file"
+        done
+        curl -fsSL --retry 1 --max-time 180 "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/$rev/onnx/model_quantized.onnx" -o "$dir/onnx/model_quantized.onnx"
+        base=https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519
+        curl -fsSL --retry 1 --max-time 30 "$base/README.md" -o assets/provenance/qwen-gguf-model-card.md
+        grep -Ei '^[[:space:]]*license:[[:space:]]*["'\'']?apache-2\.0["'\'']?[[:space:]]*$' assets/provenance/qwen-gguf-model-card.md
+        curl -fsSL --retry 1 --max-time 300 "$base/Qwen3-0.6B-Q4_0.gguf" -o assets/models/Qwen3-0.6B-Q4_0.gguf
+        curl -fsSL --retry 1 --max-time 30 https://www.apache.org/licenses/LICENSE-2.0.txt -o assets/provenance/Apache-2.0.txt
+        cd assets
+        echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  models/Qwen3-0.6B-Q4_0.gguf' | sha256sum --check
+        echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  embedding/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx' | sha256sum --check
+        test "$(od -An -tx1 -N4 models/Qwen3-0.6B-Q4_0.gguf | tr -d '[:space:]')" = 47475546
+        printf '%s\n' 'Private engineering candidate. Source and converted model Apache-2.0 evidence retained; complete redistribution notice and dependency review still required. No production data.' > provenance/README.txt
+        find . -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/r30-model-sha256
+        mv /tmp/r30-model-sha256 SHA256SUMS
+        sha256sum --strict --check SHA256SUMS
+    - name: Verify actual live public metadata drift then reconstruct exact historical manifest from independent payloads plus two historical public API responses
+      run: |-
+        set -euo pipefail
+        mkdir -p proof
+        cp assets/SHA256SUMS proof/fresh-manifest.sha256
+        for rev in 751bff37182d3f1213fa05d7196b954e230abad9 cb3d680149bf9a3209564e1b27ab3bb355b65707; do
+          cp "assets/provenance/$rev/onnx-tree.json" "proof/$rev-fresh-onnx-tree.json"
+        done
+        python3 recovery-engineering/scripts/r98-r30-historical-public-provenance.py assets failed-original/model-proof.zip recovered-assets proof
+        (cd recovered-assets; sha256sum --strict -c SHA256SUMS)
+    - name: Verify actual complete recovered payload manifest byte identity against retained original and prior joint
+      run: |-
+        set -euo pipefail
+        mkdir -p proof
+        (cd recovered-assets; sha256sum --strict --check SHA256SUMS)
+        cp recovered-assets/SHA256SUMS proof/actual-manifest.sha256
+        echo '7e9f3702b43b3e960b6527311610e02d296cf914d7a02c9b04272ed13f96200d  proof/actual-manifest.sha256' | sha256sum --strict -c
+        python3 - <<'PYVERIFY'
+        import json,pathlib,hashlib
+        p=pathlib.Path("prior-joint"); f=list(p.rglob("r31-model-archive-sha256.txt")); assert len(f)==1
+        raw=pathlib.Path("proof/actual-manifest.sha256").read_bytes()
+        assert raw==f[0].read_bytes()
+        assert len(raw.splitlines())==28
+        pathlib.Path("proof/summary.json").write_text(json.dumps({"complete_actual_original_payload_manifest_equal":True,"actual_verified_files":28,"manifest_sha256":hashlib.sha256(raw).hexdigest(),"private_original_zip_republished":False,"original_zip_wrapper_recreated":False,"formal_repair":False},sort_keys=True)+"\n")
+        PYVERIFY
+    - name: Retain only public-source verification proof, not archives or weights
+      if: always()
+      run: |-
+        set -euo pipefail
+        mkdir -p proof
+        if test -f recovered-assets/SHA256SUMS; then cp recovered-assets/SHA256SUMS proof/actual-manifest.sha256; fi
+        (cd proof; find . -type f ! -name SHA256SUMS ! -name '*.tar' ! -name member-order.txt -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+    - name: Archive proof only
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: r98-r30-historical-public-provenance-recovery-proof
+        path: |-
+          proof/*.json
+          proof/*.sha256
+          proof/SHA256SUMS
+        if-no-files-found: warn
+        retention-days: 30
