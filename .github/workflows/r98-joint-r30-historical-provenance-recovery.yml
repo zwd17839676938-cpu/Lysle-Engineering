@@ -27,10 +27,14 @@ jobs:
         mkdir -m 0700 failed-original
         gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17123355860/zip" > failed-original/model-proof.zip
         echo 'd2ebfad52a076af10e84e236253ab9e10fe62cafefc7fade2e362c987e9d221c  failed-original/model-proof.zip' | sha256sum --strict -c
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/50067892556" | jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="e78ec75c4f9cc0fc93f90c557e5124a60c9eef71"'
+        gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154355346566" | jq -e '.run_id==50067892556 and .conclusion=="failure" and ([.steps[]|select(.number==7 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.number==8 and .conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure")]|length)==1'
+        gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17123051928/zip" > failed-original/model-proof2.zip
+        echo '97f082d7937582f2887ee2ca99b661c6b3c029223e43ab56eda2b3b5fb6e19b3  failed-original/model-proof2.zip' | sha256sum --strict -c
     - name: Checkout immutable historical public provenance reconstruction source
       uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        ref: eb5a95cbdef24ddeaf1b68e73a599f366811c3f8
+        ref: 34c8caf143122d70e6818afe946af8244c7bdefd
         path: recovery-engineering
         persist-credentials: false
         sparse-checkout: scripts/r98-r30-historical-public-provenance.py
@@ -113,7 +117,7 @@ jobs:
         for rev in 751bff37182d3f1213fa05d7196b954e230abad9 cb3d680149bf9a3209564e1b27ab3bb355b65707; do
           cp "assets/provenance/$rev/onnx-tree.json" "proof/$rev-fresh-onnx-tree.json"
         done
-        python3 recovery-engineering/scripts/r98-r30-historical-public-provenance.py assets failed-original/model-proof.zip recovered-assets proof
+        python3 recovery-engineering/scripts/r98-r30-historical-public-provenance.py assets failed-original/model-proof.zip failed-original/model-proof2.zip recovered-assets proof
         (cd recovered-assets; sha256sum --strict -c SHA256SUMS)
     - name: Verify actual complete recovered payload manifest byte identity against retained original and prior joint
       run: |-
