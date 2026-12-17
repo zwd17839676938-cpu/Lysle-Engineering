@@ -1,0 +1,113 @@
+name: R98 signed Resolute exact historical package availability
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-resolute-snapshot-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 24a514e679b22fcf482f0732b6bbd33c1e131dc2
+          persist-credentials: false
+      - name: Receive exact accepted signed OS installation records
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r60-os-ten-fresh-native-install-evidence
+          run-id: 49031561039
+          github-token: ${{ github.token }}
+          path: os-install
+      - name: Validate original records and derive all exact Resolute requests
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 r98-resolute-proof
+          cat > installed.sha256 <<'SUMS'
+          d8166fd939ec338a0bea7dfb81193a8a13bfd8521f17935775ddf5f2170f9de8  anythingllm-apt-simulation.txt
+          a70f5786ac2124d710139b10083fca39a2a7c2a3b0b61ffdb8d76eef2edd6aa4  anythingllm-post-install-dpkg.tsv
+          915f23fed8943671b5253f8fb1b21d4894a8e8b35c21b682dc105f74d23983eb  envoy-apt-simulation.txt
+          f4433ecbb5302f477d1cb62a114225d5b42074ddd5fa338ee7725be6c4f34dbc  envoy-post-install-dpkg.tsv
+          eb72da0e75a499e532d02d57d31bbc1260ab4ce9c1cb56b04cd55f036ed6a351  fresh-candidate-advisory-delta.json
+          d960fae4be46ca5fd292d3ebc9a8cc08fcf62a894c416fdcb2aed6f6d5ae617c  fresh-transitions.json
+          60b48674f280c7ead3d4423fdd53f8dce920747e9d9311e608f55e65fe6b361e  install-results.json
+          a636fab393a50ac35a3eeac64191ffee127c6d1a4f4377a9bade1f39b97e3556  intelligence-image-identities.txt
+          8e3cbc4302b3a98d5c2b3125cee842a369ceecf3a72883a789b4b32a5e4ea3d5  llama-apt-simulation.txt
+          ede923bd2455e5ca419d57438fc6218517f9e033bec6635ff4dc659401486df5  llama-post-install-dpkg.tsv
+          8287334d258390a0347bad91f8b4f11c9b156cffe372798ebec84fb6c2c4e722  security-image-identities.txt
+          97bb91d21a539afafc06821a64b3445549bb649594a651fdf4560ef336d7ccb5  selected-source-candidates.json
+          6baa4f16e766777600a6c4bf86906ad4bc04850ff76d8a8c340148b886ab0e68  summary.json
+          cff97a7209c8bcc164521728c4333b5b1735b615894a7ef6a56a809d9b0f0852  targets.json
+          SUMS
+          (cd os-install; sha256sum --strict --check ../installed.sha256; diff -u <(awk '{print $2}' ../installed.sha256 | sort) <(find . -type f -printf '%P\n' | sort))
+          python3 - <<'PY'
+          import json,pathlib,re,hashlib
+          p=pathlib.Path("os-install")
+          raw=(p/"install-results.json").read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=="60b48674f280c7ead3d4423fdd53f8dce920747e9d9311e608f55e65fe6b361e"
+          rows=json.loads(raw);assert len(rows)==120 and all(r["status"]=="installed_exact_source_version" for r in rows)
+          group=[r for r in rows if r["image"]=="llama"]
+          assert len(group)==24 and all(r["distro_version"]=="26.04" for r in group)
+          specs=[]
+          for r in group:
+              n,a,v=r["binary_name"],r["architecture"],r["selected_binary_version"]
+              assert re.fullmatch(r"[a-z0-9][a-z0-9+.-]*",n) and re.fullmatch(r"[a-z0-9]+",a) and re.fullmatch(r"[0-9A-Za-z.+:~_-]+",v)
+              specs.append((n if a=="all" else n+":"+a)+"="+v)
+          assert {"login.defs=1:4.17.4-2ubuntu3.1","passwd:amd64=1:4.17.4-2ubuntu3.1","perl-base:amd64=5.40.1-7ubuntu0.5"}<=set(specs)
+          out=pathlib.Path("r98-resolute-proof");(out/"exact-requests.txt").write_text("\n".join(sorted(set(specs)))+"\n")
+          snapshot="20261216T210000Z"
+          sources="".join("deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg snapshot="+snapshot+"] http://"+host+"/ubuntu/ "+suite+" main restricted universe multiverse\n" for host,suite in (("archive.ubuntu.com","resolute"),("archive.ubuntu.com","resolute-updates"),("security.ubuntu.com","resolute-security"),("archive.ubuntu.com","resolute-backports")))
+          (out/"snapshot.list").write_text(sources)
+          PY
+      - name: Acquire only isolated signed historical indexes and verify every exact version
+        run: |
+          set -euo pipefail
+          out="$PWD/r98-resolute-proof"
+          state="$RUNNER_TEMP/r98-resolute-apt"
+          mkdir -p "$state/lists/partial" "$state/cache/archives/partial"
+          chmod 0755 "$state" "$state/lists" "$state/cache" "$state/cache/archives"
+          # No changes to host sources or installed packages.
+          opts=(-o "Dir::Etc::sourcelist=$out/snapshot.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$state/lists" -o "Dir::Cache=$state/cache" -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any)
+          chmod 0755 "$out"
+          sudo apt-get "${opts[@]}" update > "$out/apt-update.log" 2>&1 || { tail -n 60 "$out/apt-update.log"; exit 1; }
+          mkdir "$out/signed-release" "$out/package-records"
+          find "$state/lists" -maxdepth 1 -type f -name '*InRelease' -exec cp {} "$out/signed-release/" \;
+          test -n "$(find "$out/signed-release" -type f -print -quit)"
+          for f in "$out"/signed-release/*; do
+            gpgv --keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg "$f"
+          done
+          missing=0
+          while IFS= read -r spec; do
+            name="${spec%%=*}"
+            safe="${name//:/_}"
+            if ! apt-cache "${opts[@]}" show "$spec" > "$out/package-records/$safe.txt" 2> "$out/package-records/$safe.stderr"; then
+              printf '%s\n' "$spec" >> "$out/missing-requests.txt"; cat "$out/package-records/$safe.stderr"; missing=1
+            elif ! test -s "$out/package-records/$safe.txt"; then
+              printf '%s\n' "$spec" >> "$out/missing-requests.txt"; missing=1
+            fi
+          done < "$out/exact-requests.txt"
+          if test "$missing" != 0; then cat "$out/missing-requests.txt"; exit 1; fi
+          mkdir "$out/debs"
+          (
+            cd "$out/debs"
+            while IFS= read -r spec; do
+              apt-get "${opts[@]}" download "$spec"
+            done < "$out/exact-requests.txt"
+          ) > "$out/deb-download.log" 2>&1 || { cat "$out/deb-download.log"; exit 1; }
+          python3 scripts/r98-resolute-snapshot-verify.py
+      - name: Preserve limited historical source diagnostics
+        if: always()
+        run: |
+          mkdir -p r98-resolute-proof
+          (cd r98-resolute-proof; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-resolute-snapshot-preflight-evidence
+          path: r98-resolute-proof/
+          if-no-files-found: error
+          retention-days: 30
