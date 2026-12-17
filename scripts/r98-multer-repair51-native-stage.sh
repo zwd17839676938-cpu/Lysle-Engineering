@@ -20,7 +20,9 @@ prepare)
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17053109756/zip" > r98-multer51-originals/17053109756.zip
   gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153862852854" | jq -e '.run_id==49922012859 and .conclusion=="failure" and ([.steps[]|select(.number==84 and .conclusion=="failure")]|length)==1'
   gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17058500718/zip" > r98-multer51-originals/17058500718.zip
-  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-multer-repair51-native-candidate.py" prep r98-multer51-originals/17053109756.zip "$input" r98-multer51-originals/17058500718.zip
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153905427546" | jq -e '.run_id==49934230777 and .conclusion=="failure" and ([.steps[]|select(.number==84 and .conclusion=="failure")]|length)==1'
+  gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17061878583/zip" > r98-multer51-originals/17061878583.zip
+  env -u GH_TOKEN -u GITHUB_TOKEN python3 "$scripts/r98-multer-repair51-native-candidate.py" prep r98-multer51-originals/17053109756.zip "$input" r98-multer51-originals/17058500718.zip r98-multer51-originals/17061878583.zip
   ;;
 native)
   test "$(node --version)" = v24.22.3
