@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """R98 repair51 full native candidate; fail closed on actual graph/physical or
 non-target differences. Never modify the accepted50 control or grant acceptance."""
-import pathlib,sys,importlib.util,json,hashlib,os,shutil,re,tempfile,stat
+import pathlib,sys,importlib.util,json,hashlib,os,shutil,re,tempfile,stat,subprocess
 sp=importlib.util.spec_from_file_location("pub51",pathlib.Path(__file__).with_name("r98-multer-repair51-publisher-candidate.py"))
 p=importlib.util.module_from_spec(sp);sp.loader.exec_module(p)
 m=p.m;u=p.u;f=p.f;R=p.R
 T="node_modules/multer"
 ORPHAN={"node_modules/concat-stream","node_modules/buffer-from","node_modules/typedarray"}
 OLD=("npm","multer","2.0.0");NEW=("npm","multer","2.5.0");OTHER=("npm","concat-stream","1.6.2")
+EXPANDED=("exceljs","unzipper","fstream","mkdirp","minimist")
 def inside(path,roots):return any(path==r or path.startswith(r+"/") for r in roots)
-def prep(archive,ctx,failed,retry):
+def prep(archive,ctx,failed,retry,logical_failure):
     z=m.prior.verify_archive(archive,594013,"5d1052c518b3f1d25ce2b52bf07b363846910248edea14b64fdbdabacec351a7",41,40)
     v=m.prior.load(z,"fixture-verdict.json")
     R(v["actual_disconnected_loopback_multipart_fixture"] and v["actual_consumer_results_equal"] and v["actual_consumer_assertions_each"]==40 and v["publisher_identities"]==24 and v["original_fixture_physical_roots"]==23 and v["candidate_fixture_physical_roots"]==8 and v["projected_removed_paths"]==17 and v["projected_full_logical_paths"]==2159 and not v["formal_repair"] and not v["full_application_native_install_verified"],"actual bounded publisher fixture")
@@ -33,6 +34,23 @@ def prep(archive,ctx,failed,retry):
     R(n["equal"] and n["before"]==n["after"] and n["registered_nested_packages"]==0 and n["before"]["tree"]=={"entries":2,"sha256":"6e3b46eb8a6a581735b42c141be72e841063bcdde29c86294f28651c58ebbbfb"},"actual prior nested preservation")
     R(len(n["before"]["links"])==1 and n["before"]["links"][0]["path"]==".bin/mkdirp" and n["before"]["links"][0]["target"]=="../../../mkdirp/bin/cmd.js" and n["before"]["links"][0]["exists"],"actual retained mkdirp link")
     R(r.read("r98-ajv8-frozen-replay/candidate-physical.json")== (ctx/"original-physical.json").read_bytes() and m.prior.load(r,"r98-multer51-native/orphan-declarations.json")==oldrefs and m.prior.load(r,"r98-multer51-native/source-reference-proof.json")==oldsource,"prior retry actual control and reference evidence")
+    latest=m.prior.verify_archive(logical_failure,7585723,"c7a192d59e32faac0e5d2693091879b1f59eda531b49e98a8a643ede2821e36f",291,None)
+    for name,count in counts.items():p.p.verify_sums(latest,name,283 if name=="SHA256SUMS" else count)
+    pre="r98-multer51-native/"
+    physical=m.prior.load(latest,pre+"actual-post-graft-physical-delta.json")
+    R(physical["expected_count"]==physical["actual_count"]==1034 and not physical["missing"] and not physical["extra"] and not physical["changed"],"actual corrected physical gate")
+    R(latest.read(pre+"actual-post-graft-physical.json")==latest.read(pre+"candidate-physical.json"),"actual physical inventory repeated")
+    R(latest.read(pre+"npm-ls-exit.txt")==b"0\n" and latest.read(pre+"npm-ls-stderr.txt")==b"","actual unfiltered npm output successful")
+    oldgraph=m.graph(latest.read(pre+"original-full-npm.json"));actualgraph=m.graph(latest.read(pre+"candidate-npm.json"))
+    R(oldgraph==m.graph((ctx/"original-npm.json").read_bytes()),"actual old logical graph")
+    predicted={k:v for k,v in oldgraph.items() if not (k[0]=="multer" and len(k)>1 and k[1] not in p.NEWDEPS)};predicted[("multer",)]="2.5.0"
+    R(len(predicted)==2159 and len(actualgraph)==2160 and actualgraph==predicted|{EXPANDED:"1.2.8"},"sole measured logical expansion")
+    R(oldgraph[("multer","mkdirp","minimist")]=="1.2.8" and EXPANDED not in oldgraph and oldgraph[EXPANDED[:-1]]=="0.5.6","prior raw tree expansion location")
+    for k in ("original-probe.json","candidate-probe.json"):
+        R(latest.read(pre+k)==(ctx/k).read_bytes(),"actual previous multipart proof "+k)
+    for k in ("candidate-npm.json","candidate-physical.json","patch-proof.json","nested-preservation-proof.json"):
+        (ctx/("prior-measured-"+k)).write_bytes(latest.read(pre+k))
+    m.write(ctx/"prior-logical-delta.json",{"artifact":17065432158,"physical_count":1034,"prior_projection":2159,"actual_paths":2160,"missing":[],"changed":[],"extra":[{"path":list(EXPANDED),"version":"1.2.8"}],"formal_repair":False})
     m.write(ctx/"prior-nested-proof.json",n)
     m.write(ctx/"prior-failure-proof.json",{"artifact":17058500718,"zip_members":275,"hash_records":sum(counts.values()),"orphan_declarations":oldrefs,"source_references":oldsource,"nested_registered_packages":0})
 def nested_snapshot(nested):
@@ -53,7 +71,10 @@ def expected(ctx):
     g=m.graph((ctx/"original-npm.json").read_bytes());removed={tuple(k):v for k,v in m.read(ctx/"projected-removed-paths.json")}
     R(removed=={k:v for k,v in g.items() if k[0]=="multer" and len(k)>1 and k[1] not in p.NEWDEPS} and len(removed)==17 and len(g)==2176,"exact authenticated old target subtree")
     want={k:v for k,v in g.items() if k not in removed};want[("multer",)]="2.5.0"
-    R(len(want)==2159 and sum(v is None for v in want.values())==159,"projected logical paths")
+    R(len(want)==2159 and sum(v is None for v in want.values())==159,"original projected logical paths")
+    R(EXPANDED not in want and g[("multer","mkdirp","minimist")]=="1.2.8" and g[EXPANDED[:-1]]=="0.5.6","exact observed dedup expansion precondition")
+    want[EXPANDED]="1.2.8"
+    R(len(want)==2160 and m.graph((ctx/"prior-measured-candidate-npm.json").read_bytes())==want,"exact unfiltered measured graph; no suppression")
     inv=m.rows(m.read(ctx/"original-physical.json"));R(len(inv)==1041 and len(m.ids(inv))==919,"exact old inventory")
     removed_ph={k for k in inv if inside(k,ORPHAN)}
     R(removed_ph==ORPHAN|{"node_modules/concat-stream/node_modules/"+n for n in ("isarray","readable-stream","safe-buffer","string_decoder")},"exact seven orphan candidate records")
@@ -76,6 +97,41 @@ def expected(ctx):
     after_ids={tuple(x) for v in scope.values() for x in v}
     R(len(before_ids)==2280 and len(after_ids)==2278 and before_ids-after_ids=={OLD,OTHER} and not after_ids-before_ids,"exact projected complete scope identities")
     return g,want,inv,after,scope,removed_ph
+def edge_proof(root,ctx,out,label):
+    # Prove actual Node resolution, not merely version-set equality. Both roots
+    # must resolve every retained chain edge to the same physical manifest.
+    g,want,inv,after,scope,removed=expected(ctx)
+    physical=inv if label.name=="original" else after
+    R(label.name in ("original","candidate"),"proof label")
+    js="""const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{createRequire}=require('node:module');
+const root=fs.realpathSync(process.argv[1]), mode=process.argv[2];
+function chain(names){let parent=path.join(root,'package.json');return names.map(name=>{
+ const manifest=JSON.parse(fs.readFileSync(parent));const declaration=manifest.dependencies?.[name];
+ if(typeof declaration!=='string')throw Error('missing runtime declaration '+name);
+ const child=fs.realpathSync(createRequire(parent).resolve(name+'/package.json'));
+ if(!child.startsWith(root+path.sep))throw Error('resolution outside root');
+ const raw=fs.readFileSync(child),m=JSON.parse(raw);
+ if(m.name!==name)throw Error('resolved name mismatch');
+ const row={parent:path.relative(root,parent),name,selector:declaration,path:path.relative(root,path.dirname(child)),version:m.version,manifest_sha256:crypto.createHash('sha256').update(raw).digest('hex')};parent=child;return row;
+});}
+const result={retained:chain(['exceljs','unzipper','fstream','mkdirp','minimist'])};
+if(mode==='original')result.old_target=chain(['multer','mkdirp','minimist']);
+process.stdout.write(JSON.stringify(result));"""
+    raw=subprocess.check_output(["node","-e",js,str(root),label.name],cwd=root)
+    result=json.loads(raw)
+    for key,chain in result.items():
+        for row in chain:
+            item=physical[row["path"]]
+            R((row["name"],row["version"],row["manifest_sha256"])==(item["name"],item["version"],item["manifest_sha256"]),"actual Node resolved inventory identity "+row["path"])
+    expected_paths=["node_modules/"+k for k in EXPANDED]
+    R([row["path"] for row in result["retained"]]==expected_paths,"exact retained actual physical chain")
+    if label.name=="original":
+        R([row["path"] for row in result["old_target"]]==["node_modules/multer","node_modules/mkdirp","node_modules/minimist"],"original Multer shared physical chain")
+        R(result["old_target"][-1]==result["retained"][-1],"same actual minimist declaration and resolution")
+    else:
+        original=m.read(out/"original-resolution-proof.json")
+        R(original["retained"]==result["retained"],"all retained actual parent declarations and resolutions identical")
+    m.write(out/(label.name+"-resolution-proof.json"),result)
 def apply(root,ctx,out):
     out.mkdir(mode=0o700)
     g,want,inv,after,scope,removed=expected(ctx)
@@ -176,7 +232,11 @@ def verify(root,ctx,out):
     R(m.rows(actual)==after,"actual exact full physical inventory")
     R(m.graph((out/"original-full-npm.json").read_bytes())==g,"actual original graph exact")
     raw=(out/"candidate-npm.json").read_bytes()
-    R(m.graph(raw)==want,"actual unfiltered logical graph exact; no suppressed extra or invalid package")
+    measured=m.graph(raw)
+    m.write(out/"logical-delta-proof.json",{"original_paths":len(g),"actual_paths":len(measured),"missing":[list(k) for k in sorted(want.keys()-measured.keys())],"extra":[list(k) for k in sorted(measured.keys()-want.keys())],"changed":[list(k) for k in sorted(want.keys()&measured.keys()) if want[k]!=measured[k]],"exact_measured_expansion":list(EXPANDED),"expansion_version":"1.2.8","formal_repair":False})
+    R(measured==want and raw==(ctx/"prior-measured-candidate-npm.json").read_bytes(),"actual unfiltered logical graph exact; no suppressed extra or invalid package")
+    original_resolution=m.read(out/"original-resolution-proof.json");candidate_resolution=m.read(out/"candidate-resolution-proof.json")
+    R(original_resolution["retained"]==candidate_resolution["retained"] and original_resolution["old_target"][-1]==candidate_resolution["retained"][-1],"actual shared retained edge resolution invariant")
     for name in ORPHAN:R(not (root/name).exists(),"actual orphan absent "+name)
     rec,ff=package(ctx,"multer","2.5.0");m.original_package(root/T,ff)
     nested=m.read(out/"nested-preservation-proof.json")
@@ -190,12 +250,12 @@ def verify(root,ctx,out):
     scope["merged-intelligence"]=sorted(m.ids(m.rows(actual)));ids={tuple(x) for v in scope.values() for x in v}
     R(len(ids)==2278,"actual full scope identities")
     m.write(out/"scope.json",scope);m.write(out/"scan-input.json",{"results":[{"packages":[{"package":{"ecosystem":a,"name":b,"version":c}} for a,b,c in sorted(ids)]}]})
-    m.write(out/"native-verdict.json",{"actual_physical_roots":1034,"actual_logical_paths":2159,"actual_app_identities":916,"original_empty_records":159,"target_version_changes":1,"target_removed_logical_paths":17,"target_removed_physical_roots":7,"non_target_graph_differences":0,"non_target_manifest_differences":0,"actual_consumer_assertions_each":40,"retained_ajv_uuid_consumers_equal":True,"ordinary_yarn_only_gate_passed":False,"formal_repair":False})
+    m.write(out/"native-verdict.json",{"actual_physical_roots":1034,"actual_logical_paths":2160,"actual_app_identities":916,"original_empty_records":159,"target_version_changes":1,"target_removed_logical_paths":17,"target_removed_physical_roots":7,"non_target_graph_differences":0,"raw_non_target_expansion_paths":1,"retained_actual_resolution_equal":True,"non_target_manifest_differences":0,"actual_consumer_assertions_each":40,"retained_ajv_uuid_consumers_equal":True,"ordinary_yarn_only_gate_passed":False,"formal_repair":False})
 def scan(ctx,out):
     ids,fs=m.prior.findings(m.read(out/"osv-result.json"));scope=m.read(out/"scope.json");before={tuple(t) for t in m.read(ctx/"control-findings.json")}
     target={t for t in before if t[:3]==OLD}
     R(len(target)==11 and ids=={tuple(t) for v in scope.values() for t in v} and len(ids)==2278 and len(fs)==139 and before-fs==target and not fs-before,"actual full installed same snapshot exact delta")
     m.write(out/"scan-verdict.json",{"actual_identities":len(ids),"remaining_matches":len(fs),"removed":sorted(before-fs),"introduced":sorted(fs-before),"formal_repair":False})
 if __name__=="__main__":
-    if sys.argv[1] not in ("prep","apply","verify","scan"):raise ValueError("mode")
+    if sys.argv[1] not in ("prep","apply","verify","scan","edge_proof"):raise ValueError("mode")
     globals()[sys.argv[1]](*map(pathlib.Path,sys.argv[2:]))
