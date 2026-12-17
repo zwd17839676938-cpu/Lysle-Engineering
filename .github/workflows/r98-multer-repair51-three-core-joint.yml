@@ -749,6 +749,7 @@ jobs:
           mv /tmp/r30-model-sha256 SHA256SUMS
           sha256sum --strict --check SHA256SUMS
         working-directory: r98-public-recovery/model
+      # Independent diagnostic run50135221462/job154592826817 artifact17153688835: both live rounds for both revisions exactly historical raw bytes. Diagnostic only; keep original strict live-response gate and all scan/installation gates unchanged.
       - name: 'Recover model: Verify actual live public metadata drift then reconstruct exact historical manifest from independent payloads plus two historical public API responses'
         run: |-
           set -euo pipefail
