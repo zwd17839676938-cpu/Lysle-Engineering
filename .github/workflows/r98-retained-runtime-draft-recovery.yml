@@ -1,6 +1,5 @@
 name: R98 exact retained native and security evolution draft recovery preflight
 on:
-  workflow_dispatch:
   push:
     branches: [main]
     paths: ['.github/workflows/r98-retained-runtime-draft-recovery.yml']
@@ -12,6 +11,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    permissions:
+      contents: write
+      actions: read
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
