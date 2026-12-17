@@ -88,7 +88,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 9a9247ab2de8b286fdde86c645728a1fd98b8915
+          ref: 0ad187edb27cd282c1cf3dd16c65d99685fad5bd
           persist-credentials: false
           path: r98-multer51-engineering
           sparse-checkout: |
@@ -96,6 +96,7 @@ jobs:
             scripts/r98-multer-repair51-original-wrapper-probe.cjs
             scripts/r98-multer-repair51-frozen-measure.py
             scripts/r98-multer-repair51-frozen-placement-replay.py
+            scripts/r98-multer-repair51-relocation-proof.py
             scripts/r98-multer-repair51-native-stage.sh
             scripts/r98-multer-repair51-native-candidate.py
             scripts/r98-multer-repair51-publisher-candidate.py
@@ -159,6 +160,17 @@ jobs:
               if n.startswith((d,"r98-multer51-original-wrappers/")):
                   dst=p/n;dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(z.read(n))
           PY
+      - name: Require actual explicit89 success and explicit90 failure, bind exact original relocation diagnosis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49959154439" | jq -e '.id==49959154439 and .status=="completed" and .conclusion=="failure" and .head_sha=="08a24072dcb6be9260f7f4d18f8b1dabfdbbf335" and .head_branch=="main" and .event=="push"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153989812841" | jq -e '.id==153989812841 and .run_id==49959154439 and .status=="completed" and .conclusion=="failure" and ([.steps[]|select(.number==89 and .conclusion=="success")]|length)==1 and ([.steps[]|select(.number==90 and .conclusion=="failure")]|length)==1 and ([.steps[]|select(.conclusion=="failure")]|length)==1'
+          mkdir -m 0700 r98-multer51-explicit-original
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49959154439/artifacts" | jq -e '[.artifacts[]|select(.id==17073569609 and .name=="r98-multer-repair51-explicit-frozen-replay-evidence" and (.expired|not) and .size_in_bytes==8236802 and .digest=="sha256:1744d4bc72cd4d53b80344369c72b76073e7f7ad0f0a245ede5d2b3f948b4c1e")]|if length==1 then .[0] else error("exact prior explicit artifact required") end' > r98-multer51-explicit-original/meta.json
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17073569609/zip" > r98-multer51-explicit-original/actual.zip
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 r98-multer51-engineering/scripts/r98-multer-repair51-relocation-proof.py bind r98-multer51-explicit-original/actual.zip r98-multer51-explicit-original/bound
       - name: Require actual accepted50 and authentic repair51 publisher and multipart fixture
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1637,6 +1649,63 @@ jobs:
           out="$PWD/evidence/r98-multer51-frozen-measure"
           s="$PWD/r98-multer51-engineering/scripts"
           offline() { sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" "$@"; }
+          fresh="$replay"
+          target="$PWD/source/anythingllm/server-r98-multer51-candidate"
+          preserved="$PWD/source/anythingllm/server-r98-multer51-native-preserved"
+          prior="$PWD/r98-multer51-explicit-original/bound"
+          # Reproduce the original raw failure before changing the actual disposable root.
+          offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$fresh" > "$out/pre-relocation-npm.json"
+          cmp "$out/pre-relocation-npm.json" "$prior/candidate-npm.json"
+          cmp "$out/placement-proof.json" "$prior/placement-proof.json"
+          cmp "$out/nested-preservation-proof.json" "$prior/nested-preservation-proof.json"
+          cp "$out/nested-preservation-proof.json" "$out/pre-relocation-nested-preservation-proof.json"
+          cp "$prior/relocation-diagnosis.json" "$out/"
+          for p in "$fresh" "$target"; do test -d "$p" && test ! -L "$p"; done
+          test ! -e "$preserved" && test ! -L "$preserved"
+          test "$(stat -c %d "$fresh")" = "$(stat -c %d "$target")"
+          test "$(stat -c %d "$target")" = "$(stat -c %d "$(dirname "$target")")"
+          fresh_inode="$(stat -c '%d:%i' "$fresh")"
+          native_inode="$(stat -c '%d:%i' "$target")"
+          test "$fresh_inode" != "$native_inode"
+          moved_native=0
+          moved_fresh=0
+          restore_paths() {
+            if test "$moved_fresh" = 1; then
+              test ! -e "$fresh" && test ! -L "$fresh" || return 1
+              test "$(stat -c '%d:%i' "$target")" = "$fresh_inode" || return 1
+              mv -T --no-clobber -- "$target" "$fresh" || return 1
+              test "$(stat -c '%d:%i' "$fresh")" = "$fresh_inode" || return 1
+              moved_fresh=0
+            fi
+            if test "$moved_native" = 1; then
+              test ! -e "$target" && test ! -L "$target" || return 1
+              test "$(stat -c '%d:%i' "$preserved")" = "$native_inode" || return 1
+              mv -T --no-clobber -- "$preserved" "$target" || return 1
+              test "$(stat -c '%d:%i' "$target")" = "$native_inode" || return 1
+              moved_native=0
+            fi
+            test ! -e "$preserved" && test ! -L "$preserved"
+          }
+          on_exit() {
+            local rc=$?
+            trap - EXIT
+            restore_paths || rc=1
+            exit "$rc"
+          }
+          trap on_exit EXIT
+          mv -T --no-clobber -- "$target" "$preserved"
+          moved_native=1
+          test "$(stat -c '%d:%i' "$preserved")" = "$native_inode"
+          test ! -e "$target" && test ! -L "$target"
+          mv -T --no-clobber -- "$fresh" "$target"
+          moved_fresh=1
+          test "$(stat -c '%d:%i' "$target")" = "$fresh_inode"
+          test ! -e "$fresh" && test ! -L "$fresh"
+          replay="$target"
+          offline python3 "$s/r98-multer-repair51-relocation-proof.py" remap "$replay" "$out" "$native" "$s/r98-multer-repair51-native-candidate.py"
+          offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$out/relocated-npm.json"
+          cmp "$out/relocated-npm.json" "$native/candidate-npm.json"
+          cmp "$out/relocated-npm.json" "$input/prior-measured-candidate-npm.json"
           cp "$native/original-full-npm.json" "$out/original-full-npm.json"
           cp "$native/original-probe.json" "$out/original-probe.json"
           cp "$native/original-resolution-proof.json" "$out/original-resolution-proof.json"
@@ -1665,6 +1734,12 @@ jobs:
           offline bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$out/candidate-npm.json"
           python3 "$s/r98-multer-repair51-native-candidate.py" verify "$replay" "$input" "$out"
           for name in candidate-npm.json candidate-physical.json candidate-resolution-proof.json; do cmp "$out/$name" "$native/$name"; done
+          cmp "$out/candidate-npm.json" "$out/relocated-npm.json"
+          restore_paths
+          trap - EXIT
+          test "$(stat -c '%d:%i' "$target")" = "$native_inode"
+          test "$(stat -c '%d:%i' "$fresh")" = "$fresh_inode"
+          jq -n --arg fresh "$fresh" --arg target "$target" --arg fresh_inode "$fresh_inode" --arg native_inode "$native_inode" --arg raw_sha256 "$(sha256sum "$out/candidate-npm.json" | cut -d' ' -f1)" '{prior_failure_artifact:17073569609,pre_relocation_raw_failure_reproduced:true,actual_fresh_root:$fresh,actual_measured_root:$target,actual_fresh_root_inode:$fresh_inode,actual_reference_root_inode:$native_inode,raw_npm_sha256:$raw_sha256,exact_raw_bytes_equal:true,post_application_raw_bytes_equal:true,both_disposable_roots_restored:true,formal_repair:false}' > "$out/path-relocation-proof.json"
           printf '%s\n' '{"ordinary_frozen_candidate_reinstall_verified":false,"explicit_frozen_placement_reconstruction_verified":true,"actual_offline_lifecycle":true,"actual_original_server_passed":true,"actual_original_middleware_exports":6,"assertions_each":46,"actual_full_scan_identities":2278,"actual_remaining_matches":139,"formal_repair":false,"joint_and_independent_acceptance_required":true}' > "$out/summary.json"
           (cd "$out"; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - name: Preserve candidate evidence without accepting release
