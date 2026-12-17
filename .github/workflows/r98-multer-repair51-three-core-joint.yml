@@ -789,7 +789,16 @@ jobs:
             mkdir -p "evidence/$rev"
             curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/$repo/resolve/$rev/README.md" -o "evidence/$rev/README.md"
             curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/revision/$rev?expand[]=sha&expand[]=cardData&expand[]=tags" -g -o "evidence/$rev/model-metadata.json"
-            curl -fsSL --retry 1 --max-time 40 "https://huggingface.co/api/models/$repo/tree/$rev/onnx?expand=true" -o "evidence/$rev/onnx-tree.json"
+            for attempt in 1 2 3; do
+              raw="proof/$rev-attempt-$attempt.json"
+              curl -fsSL --retry 1 --max-time 40 -H 'Cache-Control: no-cache' "https://huggingface.co/api/models/$repo/tree/$rev/onnx?expand=true" -o "$raw"
+              cp "$raw" "evidence/$rev/onnx-tree.json"
+              case "$rev:$(sha256sum "$raw" | cut -d' ' -f1)" in
+                751bff37182d3f1213fa05d7196b954e230abad9:43d23d519a81c6c4c35459bed493f5418c901a3b1b070db45ffd0d045b41e42e|cb3d680149bf9a3209564e1b27ab3bb355b65707:658766e5d42f1e4cbbcb64285666328bb6bb24b3e3f85dbae72b3578daa5e304)
+                  if test "$attempt" -lt 3; then sleep 5; fi ;;
+                *) break ;;
+              esac
+            done
             cp "evidence/$rev/onnx-tree.json" "proof/$rev-fresh-onnx-tree.json"
             jq -e --arg rev "$rev" '.sha==$rev' "evidence/$rev/model-metadata.json"
             jq '{sha,license:.cardData.license,tags:[.tags[]?|select(startswith("license:"))]}' "evidence/$rev/model-metadata.json"
