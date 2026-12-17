@@ -1,0 +1,65 @@
+name: R98 exact retained native and security evolution draft recovery preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-retained-runtime-draft-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-retained-runtime-draft-recovery
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact recovery verification source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/r98-retained-runtime-draft-recovery.py
+          sparse-checkout-cone-mode: false
+      - name: Require existing unpublished draft and download original asset without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 private proof
+          fetch() {
+            local rel="$1" id="$2" name="$3" size="$4" hash="$5" out="$6"
+            gh api "repos/$GITHUB_REPOSITORY/releases/$rel" | jq -e --argjson rel "$rel" --argjson id "$id" --arg name "$name" --argjson size "$size" --arg hash "sha256:$hash" '.id==$rel and .draft==true and any(.assets[]; .id==$id and .name==$name and .size==$size and .digest==$hash and .state=="uploaded")' > "proof/asset-$id-verified.txt"
+            curl --fail --silent --show-error --location --retry 1 --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id" -o "$out"
+            test "$(stat -c %s "$out")" = "$size"
+            echo "$hash  $out" | sha256sum --strict -c
+          }
+          fetch 477163408 861870199 native-runtime.tar.gz 239737110 d37511e340546136222775f4d0fb4447935073dcb9ed74bd2d8392ad1e51d535 private/native-runtime.tar.gz
+          fetch 477233514 862045094 security-runtime.zip 107369616 e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4 private/security-runtime.zip
+          fetch 477234853 862050076 evolution-runtime.tar.gz 101584886 2bb178b573be7dbf57215623eee13238a3ea6d4eed7c2fd791eabaf820b01efc private/evolution-runtime.tar.gz
+          fetch 477234853 862050148 original-package-SHA256SUMS 91 14c7ca6b2e62b751e92795c42bab391746c923871f685bf57b2c0fbe1d191dfc private/evolution-manifest
+      - name: Reconstruct exact R39 ZIP and verify complete R41 payload manifests
+        run: |
+          set -euo pipefail
+          python3 scripts/r98-retained-runtime-draft-recovery.py native private/native-runtime.tar.gz private/r39-original.zip proof/native-verdict.json
+          python3 scripts/r98-retained-runtime-draft-recovery.py security private/security-runtime.zip private/security proof/security-verdict.json
+          python3 scripts/r98-retained-runtime-draft-recovery.py evolution private/evolution-runtime.tar.gz private/evolution-manifest private/evolution proof/evolution-verdict.json
+          (cd private/security; sha256sum --strict -c SHA256SUMS)
+          (cd private/evolution; sha256sum --strict -c SHA256SUMS)
+      - name: Preserve only verification metadata never original contents
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p proof
+          cd proof
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - name: Upload verification records only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-retained-runtime-draft-recovery-proof
+          path: proof/
+          if-no-files-found: error
+          retention-days: 30
