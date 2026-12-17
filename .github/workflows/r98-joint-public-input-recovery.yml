@@ -1,0 +1,39 @@
+name: R98 joint expired public runtime input recovery preflight
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-joint-public-input-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: r98-joint-public-input-recovery
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 45ca4e6a7f7d838cddfdb36e4b4bb0fbcfb68eb3
+          persist-credentials: false
+          sparse-checkout: scripts/r98-joint-public-input-recovery.py
+          sparse-checkout-cone-mode: false
+      - name: Recover pinned public llama source and exact original public model payloads
+        run: |
+          set -euo pipefail
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" python3 scripts/r98-joint-public-input-recovery.py recover-public "$RUNNER_TEMP/r98-public-inputs" "$GITHUB_WORKSPACE/public-input-proof"
+      - name: Verify proof only without publishing any source or model payload
+        if: always()
+        run: |
+          mkdir -p public-input-proof
+          (cd public-input-proof; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-joint-public-input-recovery-proof
+          path: public-input-proof/
+          retention-days: 30
+          if-no-files-found: warn
