@@ -1950,7 +1950,7 @@ jobs:
           PY
       - name: Require actual successful Resolute snapshot and authenticate all 24 original debs
         env:
-          GH_${{ github.token }}: TOKEN
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/50096361847" | jq -e '.id==50096361847 and .status=="completed" and .conclusion=="success" and .head_sha=="fbdf5008b3afd75e3418f795f3a2baa139f5bbc6"'
