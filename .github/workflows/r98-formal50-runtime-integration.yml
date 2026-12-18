@@ -1,0 +1,1513 @@
+name: R98 formal50 reconstructed runtime integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-formal50-runtime-integration.yml']
+concurrency:
+  group: r98-formal50-runtime-integration-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        label: [accepted-control]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CANDIDATE: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 1e1d7df8986078ca1fced9521def8e620afb07e1
+          persist-credentials: false
+          path: engineering
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5a662cebf87b9bdf032c80b12ac7a43b08f7b105
+          persist-credentials: false
+          path: r98-css-engineering
+          sparse-checkout: |
+            scripts/r98-css-what-native-candidate.py
+            scripts/r98-css-what-consumer-probe.mjs
+            scripts/r98-repair46-residual-review.py
+            scripts/r98-repair45-publisher-review.py
+            scripts/r98-adm-independent-acceptance.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 811ca792ee213c774f10aafdd61b8e5d48af68cd
+          persist-credentials: false
+          path: r98-uuid9-engineering
+          sparse-checkout: |
+            scripts/r98-uuid9-native-stage.sh
+            scripts/r98-uuid9-frozen-placement-replay.py
+            scripts/r98-uuid9-native-candidate.py
+            scripts/r98-uuid9-native-consumer-probe.mjs
+            scripts/r98-uuid9-publisher-candidate.py
+            scripts/r98-uuid8-native-candidate.py
+            scripts/r98-uuid8-consumer-candidate.py
+            scripts/r98-css-what-native-candidate.py
+            scripts/r98-repair46-residual-review.py
+            scripts/r98-repair45-publisher-review.py
+            scripts/r98-adm-independent-acceptance.py
+            manifests/r98-uuid8-repair48-accepted-baseline.json
+          sparse-checkout-cone-mode: false
+      - name: Require actual accepted48 and verified UUID9 prospective publisher inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash r98-uuid9-engineering/scripts/r98-uuid9-native-stage.sh prepare
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4552f597cc3fd6a329ff6c8aca8af182de52b31c
+          persist-credentials: false
+          path: r98-ajv8-engineering
+          sparse-checkout: |
+            scripts/r98-ajv8-repair50-native-stage.sh
+            scripts/r98-ajv8-repair50-frozen-placement-replay.py
+            scripts/r98-ajv8-repair50-native-candidate.py
+            scripts/r98-ajv8-repair50-consumer-probe.mjs
+            scripts/r98-ajv8-repair50-publisher-candidate.py
+            scripts/r98-uuid8-native-candidate.py
+            scripts/r98-uuid8-consumer-candidate.py
+            scripts/r98-css-what-native-candidate.py
+            scripts/r98-repair46-residual-review.py
+            scripts/r98-repair45-publisher-review.py
+            scripts/r98-adm-independent-acceptance.py
+            manifests/r98-uuid9-repair49-accepted-baseline.json
+          sparse-checkout-cone-mode: false
+      - name: Require actual accepted49 and verified AJV50 publisher inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash r98-ajv8-engineering/scripts/r98-ajv8-repair50-native-stage.sh prepare
+      - name: Require actual accepted repair45 and exact source-adapted consumer compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 r98-css-originals
+          for pair in 49635086136:152866438881:25 49636536124:152871626626:157 49646100504:152905910130:10 49648740246:152915330675:11 49650037264:152920011735:12; do
+            IFS=: read -r run job count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/$job" | jq -e --argjson run "$run" --argjson count "$count" '.run_id==$run and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0'
+          done
+          for id in 16910953457 16925107062 16931240717 16929644274; do
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "r98-css-originals/$id.zip"
+          done
+      - name: Reacquire exact authenticated CSS target and parent publisher archives
+        run: |
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 r98-css-engineering/scripts/r98-css-what-native-candidate.py prepare r98-css-originals r98-css-input
+      - name: Require accepted repair43 terminal gates and acquire authentic diff publisher archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in 49597915971:152732857074:134 49603265860:152752100083:10 49585122344:152686861322:54; do
+            IFS=: read -r run job count <<< "$pair"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+            gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/$job" | jq -e --argjson run "$run" --argjson count "$count" '.run_id==$run and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==$count and ([.steps[]|select(.conclusion=="failure")]|length)==0'
+          done
+          jq -e '.repair_number==43 and .acceptance.accepted and .new_baseline.remaining_matches==161 and .new_baseline.identities==2284' engineering/manifests/r98-adm-repair43-accepted-baseline.json
+          python3 engineering/scripts/r98-diff-publisher-acquire.py diff-review
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r98-adm-zip-direct-root-repair
+          run-id: 49585122344
+          github-token: ${{ github.token }}
+          path: adm43
+      - name: Validate exact retained native baseline and publisher lock before rebuild
+        run: |
+          set -euo pipefail
+          (cd adm43; sha256sum --strict --check SHA256SUMS)
+          test "$(sha256sum adm43/adm-candidate.lock | cut -d' ' -f1)" = 183faae557e636a874c4cbc686086f61cfc900ab822e4038049f205d14d5af5d
+          test "$(sha256sum adm43/adm-findings.json | cut -d' ' -f1)" = 07921ba41168adc09b42f71bb082de4594eb1d71ccee68562d2f283ec39180e7
+          python3 - <<'PY'
+          import json,pathlib,re
+          p=pathlib.Path("adm43");r=json.load(open("diff-review/publisher-records.json"))
+          root=json.load(open(p/"adm-candidate-package.json"));assert root["dependencies"]["diff"]=="7.0.0"
+          lock=(p/"adm-candidate.lock").read_text();block=next(x for x in re.split(r"\n(?=[^\s#])",lock) if x.startswith("diff@7.0.0:"))
+          assert r["diff@7.0.0"]["integrity"] in block
+          scope=json.load(open(p/"adm-scope.json"));assert ["npm","diff","8.0.4"] in scope["Node-RED native archive"]
+          old={tuple(x) for x in json.load(open(p/"adm-findings.json"))}
+          assert len(old)==161 and {x for x in old if x[1]=="diff"}=={("npm","diff","7.0.0","GHSA-73rr-hh4g-fpgx")}
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r73-zod-three-native-root-only-evidence
+          run-id: 49177339173
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r70-zod-four-native-evidence
+          run-id: 49157907042
+          github-token: ${{ github.token }}
+          path: native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r25-integrated-source-candidate
+          run-id: 48415078084
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r67-intelligence-form-data-dompurify-evidence
+          run-id: 49144347476
+          github-token: ${{ github.token }}
+          path: metadata
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r76-zod-control-graph-difference-evidence
+          run-id: 49184409397
+          github-token: ${{ github.token }}
+          path: diagnosis
+      - name: Verify original source and exact candidate root declarations and locks
+        run: |
+          set -euo pipefail
+          for p in candidate native original; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          grep -Fx 'anythingllm Mintplex-Labs/anything-llm 6addb45d6659a573e35d7b33794d2e9e81c7e0ba' original/provenance/parents/source-pins.tsv
+          mkdir evidence source
+          python3 - <<'PY'
+          import json,os,pathlib,tarfile,shutil,hashlib
+          p=pathlib.Path("evidence");c=pathlib.Path("candidate");label=os.environ["CANDIDATE"]
+          if label=="accepted-control":
+              row={"label":label,"root_versions":{"zod":"3.23.8","openai":"4.95.1"}}
+          else:
+              row=next(x for x in json.load(open(c/"review.json")) if x["label"]==label)
+              assert row["install_succeeded"] and row["native_npm_exit"]==0 and row["graph_problems"]==0 and row["zod4_retained"]
+          with tarfile.open("original/sources/anythingllm-with-pinned-submodules.tar.gz") as t:
+              t.extractall("source",filter="data")
+          root=pathlib.Path("source/anythingllm/server");assert root.is_dir()
+          m=json.load(open("native/r69-zod-four/package.json"));assert m["dependencies"]["zod"]=="3.23.8" and m["dependencies"]["openai"]=="4.95.1"
+          m["dependencies"].update(row["root_versions"])
+          assert m["dependencies"]["zod"]==("3.23.8" if label=="accepted-control" else "3.25.76") and m["dependencies"]["openai"] in ("4.95.1","6.0.0")
+          (root/"package.json").write_text(json.dumps(m,indent=2))
+          shutil.copyfile(pathlib.Path("native/r69-zod-four/after-yarn.lock") if label=="accepted-control" else c/(label+"-yarn.lock"),root/"yarn.lock")
+          shutil.copyfile(root/"package.json",p/"package.json")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          (p/"selected.json").write_text(json.dumps(row,indent=2))
+          files={str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob("*") if f.is_file() and not f.is_symlink() and f.suffix in (".js",".cjs",".mjs",".ts",".tsx") and "node_modules" not in f.parts}
+          assert files
+          (p/"source-files.json").write_text(json.dumps(files,sort_keys=True))
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r71-zod-four-three-offline-joint-evidence
+          run-id: 49160165771
+          github-token: ${{ github.token }}
+          path: joint
+      - name: Restore exact historical prepatch lock and publisher bytes
+        run: |
+          set -euo pipefail
+          mkdir -p patch
+          python3 - <<'PY'
+          import pathlib,json,shutil,hashlib
+          p=pathlib.Path("joint");root=pathlib.Path("source/anythingllm/server")
+          def one(name):
+              x=list(p.rglob("r70-zod-four/"+name));assert len(x)==1,(name,len(x));return x[0]
+          final=one("candidate-yarn.lock");before=one("prepatch-yarn.lock")
+          assert final.read_bytes()==(root/"yarn.lock").read_bytes()
+          assert before.read_bytes()!=final.read_bytes()
+          shutil.copyfile(before,"patch/accepted-yarn.lock")
+          shutil.copyfile(final,"patch/candidate-yarn.lock")
+          shutil.copyfile(before,root/"yarn.lock")
+          shutil.copyfile(before,"evidence/yarn.lock")
+          PY
+          python3 - <<'PY'
+          import base64,hashlib,io,json,pathlib,tarfile,urllib.parse,urllib.request
+          p=pathlib.Path("patch");proof=json.load(open("metadata/protobuf-publisher-pair.json"))
+          for label,version in [("old","7.6.4"),("new","7.6.6")]:
+              url="https://registry.npmjs.org/protobufjs/"+version
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  meta=json.load(f)
+              dist=meta["dist"];url=dist["tarball"];u=urllib.parse.urlsplit(url)
+              assert u.scheme=="https" and u.hostname=="registry.npmjs.org" and not u.query and not u.fragment
+              with urllib.request.urlopen(url,timeout=60) as f:
+                  assert urllib.parse.urlsplit(f.geturl()).hostname=="registry.npmjs.org"
+                  raw=f.read(32000001)
+              assert len(raw)<=32000000 and hashlib.sha256(raw).hexdigest()==proof[label+"_sha256"]
+              alg,encoded=dist["integrity"].split("-",1)
+              assert alg=="sha512" and hashlib.sha512(raw).digest()==base64.b64decode(encoded,validate=True)
+              assert hashlib.sha1(raw).hexdigest()==dist["shasum"]
+              out=p/label;out.mkdir()
+              with tarfile.open(fileobj=io.BytesIO(raw),mode="r:gz") as t:
+                  for member in t:
+                      q=pathlib.PurePosixPath(member.name)
+                      assert q.parts and q.parts[0]=="package" and not q.is_absolute() and ".." not in q.parts
+                      if member.isdir():continue
+                      assert member.isfile() and len(q.parts)>1
+                      rel=pathlib.Path(*q.parts[1:]);assert rel.parts[0]!="node_modules"
+                      target=out/rel;assert not target.exists()
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      target.write_bytes(t.extractfile(member).read());target.chmod(member.mode & 0o777)
+              m=json.loads((out/"package.json").read_text());assert (m["name"],m["version"])==("protobufjs",version)
+          assert json.load(open(p/"old/package.json")).get("scripts")==json.load(open(p/"new/package.json")).get("scripts")
+          PY
+
+          cat > patch/replace.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+          const root=path.resolve('source/anythingllm/server'),stage=path.resolve('patch'),modules=path.join(root,'node_modules');
+          const sha=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          const targets=[],unchanged=[];
+          function packages(dir){
+            if(!fs.existsSync(dir))return;
+            for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+              if(!e.isDirectory()||e.name.startsWith('.'))continue;
+              const p=path.join(dir,e.name);
+              if(e.name.startsWith('@')){
+                for(const child of fs.readdirSync(p,{withFileTypes:true}))if(child.isDirectory())visit(path.join(p,child.name));
+              }else visit(p);
+            }
+          }
+          function visit(p){
+            const mf=path.join(p,'package.json');
+            if(fs.existsSync(mf)){
+              const m=JSON.parse(fs.readFileSync(mf,'utf8'));
+              if(m.name==='protobufjs'){
+                if(m.version==='7.6.4')targets.push(p);
+                else unchanged.push({path:path.relative(root,p),version:m.version,sha256:sha(mf)});
+              }
+            }
+            packages(path.join(p,'node_modules'));
+          }
+          packages(modules);
+          assert(targets.length>0&&unchanged.some(x=>x.version==='7.6.6'));
+          function files(dir){
+            const out=new Map();
+            function walk(p){
+              for(const e of fs.readdirSync(p,{withFileTypes:true})){
+                const f=path.join(p,e.name),rel=path.relative(dir,f);
+                if(e.isDirectory())walk(f);
+                else{assert(e.isFile());out.set(rel,f)}
+              }
+            }
+            walk(dir);return out;
+          }
+          const old=files(path.join(stage,'old')),fresh=files(path.join(stage,'new'));
+          assert(old.has('package.json')&&fresh.has('package.json'));
+          assert.equal(sha(path.join(root,'yarn.lock')),sha(path.join(stage,'accepted-yarn.lock')));
+          // Hash the entire pre-existing server tree, excluding only the exact
+          // upstream package file paths that are authorized to change and yarn.lock.
+          const allowed=new Set([path.join(root,'yarn.lock')]);
+          for(const d of targets)for(const rel of new Set([...old.keys(),...fresh.keys()]))allowed.add(path.join(d,rel));
+          function snapshot(){
+            const h=crypto.createHash('sha256');let count=0;
+            function walk(dir){
+              for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
+                const p=path.join(dir,e.name);if(allowed.has(p))continue;
+                if(e.isDirectory()){walk(p);continue}
+                const st=fs.lstatSync(p);h.update(JSON.stringify([path.relative(root,p),st.mode,st.size,e.isSymbolicLink()?fs.readlinkSync(p):e.isFile()?sha(p):'special'])+'\n');count++;
+              }
+            }
+            walk(root);return {sha256:h.digest('hex'),files:count};
+          }
+          const before=snapshot(),rows=[];
+          for(const d of targets){
+            // Every file of the old publisher archive must already exist and
+            // match exactly. Preserve all nested dependencies and unrelated files.
+            for(const [rel,src] of old){
+              const dst=path.join(d,rel);assert(fs.lstatSync(dst).isFile());assert.equal(sha(dst),sha(src),rel);
+            }
+            for(const [rel,src] of fresh){
+              const dst=path.join(d,rel);if(!old.has(rel))assert(!fs.existsSync(dst),rel);
+              fs.mkdirSync(path.dirname(dst),{recursive:true});
+              fs.copyFileSync(src,dst);fs.chmodSync(dst,fs.statSync(src).mode&0o777);
+              assert.equal(sha(dst),sha(src),rel);
+            }
+            for(const rel of old.keys())if(!fresh.has(rel))fs.unlinkSync(path.join(d,rel));
+            const m=JSON.parse(fs.readFileSync(path.join(d,'package.json'),'utf8'));
+            assert.equal(m.version,'7.6.6');
+            rows.push({existing_directory:path.relative(root,d),old_files:old.size,new_files:fresh.size});
+          }
+          fs.copyFileSync(path.join(stage,'candidate-yarn.lock'),path.join(root,'yarn.lock'));
+          const after=snapshot();assert.deepEqual(before,after);
+          for(const x of unchanged)assert.equal(sha(path.join(root,x.path,'package.json')),x.sha256);
+          fs.writeFileSync('evidence/protobuf-topology-patch.json',JSON.stringify({patched:rows,preserved_existing_protobuf_directories:unchanged,non_target_file_tree_before:before,non_target_file_tree_after:after,standard_yarn_reinstall_equivalence_proven:false,new_dependency_directories_created:false},null,2));
+          JS
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-tar-fs-native-3.1.1-evidence
+          run-id: 49187866864
+          github-token: ${{ github.token }}
+          path: tar-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-tar-fs-rescan-3.1.1-evidence
+          run-id: 49187866864
+          github-token: ${{ github.token }}
+          path: tar-scan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r77-protobuf-native-topology-evidence
+          run-id: 49185512323
+          github-token: ${{ github.token }}
+          path: strict-control
+      - name: Integrate only verified tar-fs closure into both historical prepatch and final locks
+        run: |
+          set -euo pipefail
+          for p in tar-native tar-scan strict-control; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          python3 - <<'PY'
+          import json,pathlib,re,csv,shlex,shutil
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server");patch=pathlib.Path("patch")
+          scan=json.load(open("tar-scan/summary.json"))
+          assert scan["identities_scanned"]==2280 and scan["remaining_matches"]==212 and scan["removed_matches"]==3 and scan["introduced_matches"]==0 and scan["same_snapshot"]
+          proof=json.load(open("tar-native/tar-fs-lock-proof.json"));assert proof["after"]=="3.1.1"
+          targets={x for g in proof["groups"] for x in g}
+          def blocks(path):
+              out={};rows=[]
+              for b in re.split(r"\n(?=[^\s#])",path.read_text()):
+                  ls=b.splitlines()
+                  if not ls or not ls[0].endswith(":"):continue
+                  sels=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+                  body=tuple(tuple(shlex.split(x.strip())) for x in ls[1:] if x.strip())
+                  row={"selectors":sels,"raw":b,"body":body};rows.append(row)
+                  for sel in sels:
+                      assert sel not in out
+                      out[sel]=row
+              return out,rows
+          original,_=blocks(patch/"candidate-yarn.lock");pre,pre_rows=blocks(patch/"accepted-yarn.lock")
+          candidate,candidate_rows=blocks(pathlib.Path("tar-native/yarn.lock"))
+          assert (patch/"candidate-yarn.lock").read_bytes()==pathlib.Path("tar-native/before-yarn.lock").read_bytes()
+          assert original.keys()<=candidate.keys()
+          assert {k for k in original if original[k]["body"]!=candidate[k]["body"]}==targets
+          added=candidate.keys()-original.keys()
+          assert len(added)==14 and not added&pre.keys()
+          assert targets<=pre.keys() and all(pre[k]["body"]==original[k]["body"] for k in targets)
+          pre_text=(patch/"accepted-yarn.lock").read_text()
+          for row in pre_rows:
+              if not set(row["selectors"])&targets:continue
+              assert set(row["selectors"])<=targets
+              replacement=candidate[row["selectors"][0]]
+              assert set(replacement["selectors"])==set(row["selectors"])
+              assert pre_text.count(row["raw"])==1
+              pre_text=pre_text.replace(row["raw"],replacement["raw"],1)
+          pre_text=pre_text.rstrip()+"\n"
+          for row in candidate_rows:
+              if not set(row["selectors"])&added:continue
+              assert set(row["selectors"])<=added
+              pre_text+="\n"+row["raw"].rstrip()+"\n"
+          (patch/"accepted-yarn.lock").write_text(pre_text)
+          actual,_=blocks(patch/"accepted-yarn.lock")
+          assert actual.keys()==pre.keys()|added
+          assert all(actual[k]["body"]==pre[k]["body"] for k in pre.keys()-targets)
+          assert all(actual[k]["body"]==candidate[k]["body"] for k in targets|added)
+          shutil.copyfile("tar-native/yarn.lock",patch/"candidate-yarn.lock")
+          shutil.copyfile(patch/"accepted-yarn.lock",root/"yarn.lock")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          shutil.copyfile("tar-native/tar-fs-lock-proof.json",p/"tar-fs-lock-proof.json")
+          (p/"strict-lock-integration.json").write_text(json.dumps({"target_selector_count":len(targets),"added_closure_selectors":len(added),"unrelated_prepatch_selectors_preserved":True,"candidate_scan_gate_previously_passed":True},indent=2))
+          print(json.dumps({"target_selector_count":len(targets),"added_closure_selectors":len(added)}))
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r79-residual-native-axios-1.20.0-evidence
+          run-id: 49190958075
+          github-token: ${{ github.token }}
+          path: axios-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r79-residual-rescan-axios-1.20.0-evidence
+          run-id: 49190958075
+          github-token: ${{ github.token }}
+          path: axios-scan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r78-tar-fs-strict-topology-evidence
+          run-id: 49188595548
+          github-token: ${{ github.token }}
+          path: tar-strict
+      - name: Integrate exact independently verified axios selector closure into both tar-fs locks
+        run: |
+          set -euo pipefail
+          for p in axios-native axios-scan tar-strict; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          python3 - <<'PY'
+          import json,pathlib,re,csv,shlex,shutil
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server");patch=pathlib.Path("patch")
+          def load(f):return json.load(open(f))
+          scan=load("axios-scan/summary.json");assert scan["remaining_matches"]==184 and scan["removed_matches"]==31 and scan["introduced_matches"]==0 and scan["same_snapshot"]
+          assert (patch/"candidate-yarn.lock").read_bytes()==pathlib.Path("tar-strict/yarn.lock").read_bytes()
+          assert pathlib.Path("axios-native/before-yarn.lock").read_bytes()==pathlib.Path("tar-native/before-yarn.lock").read_bytes()
+          proof=load("axios-native/target-lock-proof.json");assert proof["only_target"]=="axios" and proof["before"]=="1.6.8" and proof["after"]=="1.20.0"
+          targets={x for g in proof["groups"] for x in g}
+          def blocks(path):
+              out={};rows=[]
+              for b in re.split(r"\n(?=[^\s#])",path.read_text()):
+                  ls=b.splitlines()
+                  if not ls or not ls[0].endswith(":"):continue
+                  sels=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+                  body=tuple(tuple(shlex.split(x.strip())) for x in ls[1:] if x.strip())
+                  row={"selectors":sels,"raw":b,"body":body};rows.append(row)
+                  for sel in sels:
+                      assert sel not in out
+                      out[sel]=row
+              return out,rows
+          original,_=blocks(pathlib.Path("axios-native/before-yarn.lock"));candidate,candidate_rows=blocks(pathlib.Path("axios-native/yarn.lock"))
+          assert original.keys()<=candidate.keys()
+          assert {k for k in original if original[k]["body"]!=candidate[k]["body"]}==targets
+          added=candidate.keys()-original.keys()
+          assert len(added)==5
+          for name in ("accepted-yarn.lock","candidate-yarn.lock"):
+              file=patch/name;pre,pre_rows=blocks(file)
+              assert targets<=pre.keys() and all(pre[k]["body"]==original[k]["body"] for k in targets)
+              overlap=added&pre.keys()
+              assert all(pre[k]["body"]==candidate[k]["body"] for k in overlap),"conflicting shared closure"
+              text=file.read_text()
+              for row in pre_rows:
+                  if not set(row["selectors"])&targets:continue
+                  assert set(row["selectors"])<=targets
+                  replacement=candidate[row["selectors"][0]]
+                  assert set(replacement["selectors"])==set(row["selectors"])
+                  assert text.count(row["raw"])==1
+                  text=text.replace(row["raw"],replacement["raw"],1)
+              text=text.rstrip()+"\n"
+              for row in candidate_rows:
+                  take=set(row["selectors"])&(added-pre.keys())
+                  if not take:continue
+                  assert take==set(row["selectors"])
+                  text+="\n"+row["raw"].rstrip()+"\n"
+              file.write_text(text)
+              actual,_=blocks(file)
+              assert actual.keys()==pre.keys()|added
+              assert all(actual[k]["body"]==pre[k]["body"] for k in pre.keys()-targets)
+              assert all(actual[k]["body"]==candidate[k]["body"] for k in targets|added)
+          shutil.copyfile(patch/"accepted-yarn.lock",root/"yarn.lock")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          shutil.copyfile(patch/"accepted-yarn.lock",p/"prepatch-yarn.lock")
+          shutil.copyfile("axios-native/target-lock-proof.json",p/"axios-lock-proof.json")
+          print(json.dumps({"axios_target_selectors":len(targets),"axios_closure_selectors":len(added),"both_locks_preserved":True}))
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r80-six-residual-native-msal-2.9.2-evidence
+          run-id: 49296814915
+          github-token: ${{ github.token }}
+          path: msal-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r80-six-residual-rescan-msal-2.9.2-evidence
+          run-id: 49296814915
+          github-token: ${{ github.token }}
+          path: msal-scan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r80-six-residual-native-body-parser-2.4.0-evidence
+          run-id: 49296814915
+          github-token: ${{ github.token }}
+          path: body-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r80-six-residual-rescan-body-parser-2.4.0-evidence
+          run-id: 49296814915
+          github-token: ${{ github.token }}
+          path: body-scan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r80-axios-tar-fs-strict-topology-evidence
+          run-id: 49295133225
+          github-token: ${{ github.token }}
+          path: axios-strict
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r81-accepted-axios-evidence
+          run-id: 49337419432
+          github-token: ${{ github.token }}
+          path: formal38
+      - name: Integrate exact independently verified MSAL and body-parser closures into both accepted axios locks
+        run: |
+          set -euo pipefail
+          for p in msal-native msal-scan body-native body-scan axios-strict; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          python3 - <<'PY'
+          import json,pathlib,re,csv,shlex,shutil
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server");patch=pathlib.Path("patch")
+          def load(f):return json.load(open(f))
+          assert (patch/"candidate-yarn.lock").read_bytes()==pathlib.Path("axios-strict/yarn.lock").read_bytes()
+          assert (patch/"accepted-yarn.lock").read_bytes()==pathlib.Path("axios-strict/prepatch-yarn.lock").read_bytes()
+          def blocks(path):
+              out={};rows=[]
+              for b in re.split(r"\n(?=[^\s#])",path.read_text()):
+                  ls=b.splitlines()
+                  if not ls or not ls[0].endswith(":"):continue
+                  sels=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+                  body=tuple(tuple(shlex.split(x.strip())) for x in ls[1:] if x.strip())
+                  row={"selectors":sels,"raw":b,"body":body};rows.append(row)
+                  for sel in sels:
+                      assert sel not in out
+                      out[sel]=row
+              return out,rows
+          results=[]
+          for label,name,old,new,removed in (("msal","@azure/msal-node","2.8.1","2.9.2",1),("body","body-parser","2.2.1","2.4.0",2)):
+              scan=load(label+"-scan/summary.json")
+              assert scan["remaining_matches"]==215-removed and scan["removed_matches"]==removed and scan["introduced_matches"]==0 and scan["same_snapshot"]
+              proof=load(label+"-native/target-lock-proof.json");assert (proof["only_target"],proof["before"],proof["after"])==(name,old,new)
+              targets={x for g in proof["groups"] for x in g}
+              assert pathlib.Path(label+"-native/before-yarn.lock").read_bytes()==pathlib.Path("tar-native/before-yarn.lock").read_bytes()
+              original,_=blocks(pathlib.Path(label+"-native/before-yarn.lock"));candidate,candidate_rows=blocks(pathlib.Path(label+"-native/yarn.lock"))
+              assert original.keys()<=candidate.keys()
+              assert {k for k in original if original[k]["body"]!=candidate[k]["body"]}==targets
+              added=candidate.keys()-original.keys()
+              assert added
+              for name in ("accepted-yarn.lock","candidate-yarn.lock"):
+                  file=patch/name;pre,pre_rows=blocks(file)
+                  assert targets<=pre.keys() and all(pre[k]["body"]==original[k]["body"] for k in targets)
+                  overlap=added&pre.keys()
+                  assert all(pre[k]["body"]==candidate[k]["body"] for k in overlap),"conflicting shared closure"
+                  text=file.read_text()
+                  for row in pre_rows:
+                      if not set(row["selectors"])&targets:continue
+                      assert set(row["selectors"])<=targets
+                      replacement=candidate[row["selectors"][0]]
+                      assert set(replacement["selectors"])==set(row["selectors"])
+                      assert text.count(row["raw"])==1
+                      text=text.replace(row["raw"],replacement["raw"],1)
+                  text=text.rstrip()+"\n"
+                  for row in candidate_rows:
+                      take=set(row["selectors"])&(added-pre.keys())
+                      if not take:continue
+                      assert take==set(row["selectors"])
+                      text+="\n"+row["raw"].rstrip()+"\n"
+                  file.write_text(text)
+                  actual,_=blocks(file)
+                  assert actual.keys()==pre.keys()|added
+                  assert all(actual[k]["body"]==pre[k]["body"] for k in pre.keys()-targets)
+                  assert all(actual[k]["body"]==candidate[k]["body"] for k in targets|added)
+              shutil.copyfile(label+"-native/target-lock-proof.json",p/(label+"-lock-proof.json"))
+              results.append({"name":name,"target_selectors":len(targets),"closure_selectors":len(added)})
+          shutil.copyfile(patch/"accepted-yarn.lock",root/"yarn.lock")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          shutil.copyfile(patch/"accepted-yarn.lock",p/"prepatch-yarn.lock")
+          print(json.dumps(results))
+          print(json.dumps({"both_locks_preserved":True}))
+          PY
+      - name: Restore exact verified public ripgrep archive before running package lifecycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd metadata; sha256sum --strict --check SHA256SUMS)
+          asset=ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz
+          digest="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' metadata/ripgrep-release.json)"
+          asset_id="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.id|select(type=="number")' metadata/ripgrep-release.json)"
+          size="$(jq -er --arg asset "$asset" '.assets[]|select(.name==$asset)|.size|select(type=="number")' metadata/ripgrep-release.json)"
+          cache=/tmp/vscode-ripgrep-cache-1.17.1
+          mkdir -m 0700 "$cache"
+          if ! curl -fsSL --retry 2 --max-time 120 "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v15.0.1/$asset" -o "$cache/$asset"; then
+            rm -f "$cache/$asset"
+            gh api --method GET "repos/microsoft/ripgrep-prebuilt/releases/assets/$asset_id" -H 'Accept: application/octet-stream' > "$cache/$asset"
+          fi
+          test "$(stat -c %s "$cache/$asset")" = "$size"
+          echo "$digest  $cache/$asset" > evidence/ripgrep-publisher.sha256
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Acquire frozen CPU dependencies and independently reinstall without network
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          test "$(yarn --version | cut -d. -f1)" = 1
+          mkdir -m 0700 "$RUNNER_TEMP/r74-yarn-cache" "$RUNNER_TEMP/r74-home"
+          mkdir -m 0700 "$RUNNER_TEMP/r75-native-npm-cache"
+          # The exact ONNX 1.21 publisher installer documents this CPU-only
+          # configuration. Do not ignore lifecycle scripts or claim CUDA support.
+          export ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 --cache-folder "$2"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache"
+          # The installed publisher sharp lifecycle already verifies libvips
+          # integrity. Preserve the actual acquired native cache byte hashes.
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"],"r75-native-npm-cache")
+          entries={}
+          for d in ("_libvips","_prebuilds"):
+              for f in (p/d).rglob("*"):
+                  if f.is_file() and not f.is_symlink():entries[str(f.relative_to(p))]=hashlib.sha256(f.read_bytes()).hexdigest()
+          assert any(n.startswith("_libvips/") for n in entries), "sharp native archive missing"
+          pathlib.Path("evidence/acquired-native-cache.json").write_text(json.dumps(entries,indent=2))
+          print(json.dumps({"native_cache_files":len(entries)}))
+          PY
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+          rm -rf -- "$root/node_modules"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder "$2"; npm ls --all --omit=dev --json > "$3"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache" "$PWD/evidence/actual-npm.json"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"],"r75-native-npm-cache")
+          entries=json.load(open("evidence/acquired-native-cache.json"))
+          assert entries and all((p/n).is_file() and hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in entries.items())
+          PY
+          cmp "$root/package.json" evidence/package.json
+          cmp "$root/yarn.lock" evidence/yarn.lock
+          sha256sum --strict --check evidence/ripgrep-publisher.sha256
+      - name: Replay exact historical publisher patch inside isolated network and verify resulting frozen lock
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          mv evidence/actual-npm.json evidence/prepatch-actual-npm.json
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" node patch/replace.cjs
+          cmp "$root/yarn.lock" patch/candidate-yarn.lock
+          cp "$root/yarn.lock" evidence/yarn.lock
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > evidence/actual-npm.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-owned-native-mcp-1.32.0-evidence
+          run-id: 49344337921
+          github-token: ${{ github.token }}
+          path: mcp-native
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-owned-rescan-mcp-1.32.0-evidence
+          run-id: 49344337921
+          github-token: ${{ github.token }}
+          path: mcp-scan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r81-next-strict-closures-evidence
+          run-id: 49337739907
+          github-token: ${{ github.token }}
+          path: r81-strict
+      - name: Reproduce actual verified R81 topology and acquire exact standalone MCP publisher closure before isolated graft
+        run: |
+          set -euo pipefail
+          for p in mcp-native mcp-scan r81-strict; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          root="$PWD/source/anythingllm/server"
+          cmp "$root/package.json" mcp-native/package.json
+          cmp "$root/yarn.lock" r81-strict/yarn.lock
+          cmp patch/accepted-yarn.lock r81-strict/prepatch-yarn.lock
+          cmp mcp-native/before-yarn.lock tar-native/before-yarn.lock
+          python3 - <<'PY'
+          import json
+          def graph(p):
+              rows={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);rows[k]=c.get("version");walk(c,k)
+              walk(json.load(open(p)));return rows
+          a=graph("evidence/actual-npm.json");b=graph("r81-strict/actual-npm.json");assert len(a)==2160 and a==b
+          m=json.load(open("mcp-scan/summary.json"));assert m["remaining_matches"]==205 and m["removed_matches"]==10 and m["introduced_matches"]==0 and m["same_snapshot"]
+          assert json.load(open("mcp-native/target-owned-orphan-proof.json"))["non_target_file_tree_equal"]
+          PY
+          cp evidence/actual-npm.json evidence/replayed-control-npm.json
+          mv evidence/prepatch-actual-npm.json evidence/pre-mcp-prepatch-actual-npm.json
+          cp mcp-native/target-lock-proof.json evidence/target-lock-proof.json
+          mv "$root/node_modules" "$RUNNER_TEMP/r82-combined-node-modules"
+          cp mcp-native/yarn.lock "$root/yarn.lock"
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --production --frozen-lockfile --non-interactive --network-timeout 100000 --cache-folder "$2"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache"
+          rm -rf "$root/node_modules"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder "$2"; npm ls --all --omit=dev --json > "$3"' _ "$root" "$RUNNER_TEMP/r74-yarn-cache" "$PWD/evidence/mcp-standard-native-npm.json"
+          cmp "$root/yarn.lock" mcp-native/yarn.lock
+          mv "$root/node_modules" "$RUNNER_TEMP/r80-candidate-node-modules"
+          mv "$RUNNER_TEMP/r82-combined-node-modules" "$root/node_modules"
+          cp r81-strict/yarn.lock "$root/yarn.lock"
+          cat > isolate-closure.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+          const root=path.resolve('source/anythingllm/server'),base=path.join(root,'node_modules'),candidate=path.resolve(process.env.RUNNER_TEMP,'r80-candidate-node-modules');
+          const manifest=p=>JSON.parse(fs.readFileSync(path.join(p,'package.json'),'utf8'));
+          const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          function list(dir){const out=[];function scan(d){if(!fs.existsSync(d))return;for(const e of fs.readdirSync(d,{withFileTypes:true})){if(e.name.startsWith('.'))continue;assert(!e.isSymbolicLink());if(!e.isDirectory())continue;const q=path.join(d,e.name);if(e.name.startsWith('@')){for(const t of fs.readdirSync(q,{withFileTypes:true})){assert(!t.isSymbolicLink());if(t.isDirectory())visit(path.join(q,t.name))}}else visit(q)}}function visit(p){assert(fs.existsSync(path.join(p,'package.json')));out.push(p);scan(path.join(p,'node_modules'))}scan(dir);return out}
+          const proof=JSON.parse(fs.readFileSync('evidence/target-lock-proof.json','utf8'));
+          const oldRoots=list(base).filter(p=>{const m=manifest(p);return m.name===proof.only_target&&m.version===proof.before});
+          const newRoots=list(candidate).filter(p=>{const m=manifest(p);return m.name===proof.only_target&&m.version===proof.after});
+          assert(oldRoots.length>0&&newRoots.length>0);
+          assert(proof.only_target==='@modelcontextprotocol/sdk'&&proof.before==='1.24.3'&&proof.after==='1.32.0');
+          const orphan=path.join(base,'jose');
+          assert(fs.statSync(orphan).isDirectory());
+          const orphanManifest=manifest(orphan);assert(orphanManifest.name==='jose'&&orphanManifest.version==='6.1.3');
+          const oldOwner=p=>oldRoots.some(r=>p===r||p.startsWith(r+path.sep));
+          const oldGraph=JSON.parse(fs.readFileSync('evidence/replayed-control-npm.json','utf8'));
+          const ownerPaths=[];
+          function findOrphan(x,chain=[]){for(const [n,c] of Object.entries(x.dependencies||{})){const k=[...chain,n];if(n==='jose'&&c.version==='6.1.3')ownerPaths.push(k);findOrphan(c,k)}}
+          findOrphan(oldGraph);
+          assert(ownerPaths.length&&ownerPaths.every(k=>k.slice(0,-1).includes(proof.only_target)),'root jose not exclusively target-owned in original logical graph');
+          function incoming(p,dep){const m=manifest(p);const fields=['dependencies','optionalDependencies','peerDependencies','bundledDependencies','bundleDependencies'];return fields.some(k=>Array.isArray(m[k])?m[k].includes(dep):Object.hasOwn(m[k]||{},dep))}
+          const oldConsumers=[root,...list(base)].filter(p=>incoming(p,'jose')&&resolveBase(p,'jose')===orphan);
+          assert(oldConsumers.length&&oldConsumers.every(oldOwner),'root jose has a non-target physical consumer');
+          const mutableRoots=[...oldRoots,orphan];
+          const fresh=newRoots[0];
+
+          function resolveFrom(p,n){let d=p;while(d===candidate||d.startsWith(candidate+path.sep)){const q=path.join(d,'node_modules',n);if(fs.existsSync(path.join(q,'package.json')))return q;d=path.dirname(d)}
+            const q=path.join(candidate,n);assert(fs.existsSync(path.join(q,'package.json')),n);return q}
+          const paths=[];
+          function closure(p,stack=[]){const m=manifest(p),id=m.name+'@'+m.version;assert(!stack.includes(id),'cycle requires separate topology proof');
+            const deps={...(m.dependencies||{}),...(m.optionalDependencies||{})};return {source:p,name:m.name,version:m.version,children:Object.keys(deps).sort().map(n=>closure(resolveFrom(p,n),[...stack,id]))}}
+          const tree=closure(fresh);
+          function treeIdentity(t){return [t.name,t.version,t.children.map(treeIdentity)]}
+          for(const n of newRoots)assert.deepEqual(treeIdentity(closure(n)),treeIdentity(tree));
+          function snapshot(){const h=crypto.createHash('sha256');let count=0;function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){const q=path.join(d,e.name);if(mutableRoots.some(r=>q===r||q.startsWith(r+path.sep)))continue;if(e.isDirectory())walk(q);else{const st=fs.lstatSync(q);h.update(JSON.stringify([path.relative(base,q),st.mode,st.size,e.isSymbolicLink()?fs.readlinkSync(q):e.isFile()?hash(q):'special'])+'\n');count++}}}walk(base);return {files:count,sha256:h.digest('hex')}}
+          function resolveBase(p,n){let d=p;while(d===root||d.startsWith(root+path.sep)){const q=path.join(d,'node_modules',n);if(fs.existsSync(path.join(q,'package.json')))return q;d=path.dirname(d)}return null}
+          function packageBytes(p){const h=crypto.createHash('sha256');function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){if(e.name==='node_modules')continue;const q=path.join(d,e.name);assert(!e.isSymbolicLink());if(e.isDirectory())walk(q);else{assert(e.isFile());h.update(JSON.stringify([path.relative(p,q),fs.statSync(q).mode&0o777,hash(q)])+'\n')}}}walk(p);return h.digest('hex')}
+          const byteCache=new Map();const bytes=p=>{if(!byteCache.has(p))byteCache.set(p,packageBytes(p));return byteCache.get(p)};
+          function equivalent(t,d,stack=[]){if(!d)return false;const m=manifest(d);if(m.name!==t.name||m.version!==t.version||bytes(t.source)!==bytes(d))return false;
+            const key=d+'|'+t.source;assert(!stack.includes(key),'cycle requires separate proof');
+            return t.children.every(c=>equivalent(c,resolveBase(d,c.name),[...stack,key]))}
+          const reused=[];
+          function copyPackage(t,d){assert(!fs.existsSync(d));fs.mkdirSync(d,{recursive:true});
+            function copy(src,dst){for(const e of fs.readdirSync(src,{withFileTypes:true})){if(e.name==='node_modules')continue;assert(!e.isSymbolicLink());const a=path.join(src,e.name),b=path.join(dst,e.name);if(e.isDirectory()){fs.mkdirSync(b);copy(a,b)}else{assert(e.isFile());fs.copyFileSync(a,b);fs.chmodSync(b,fs.statSync(a).mode&0o777);assert.equal(hash(a),hash(b))}}}copy(t.source,d);
+            const m=manifest(d);assert.equal(m.name,t.name);assert.equal(m.version,t.version);paths.push({path:path.relative(base,d),name:m.name,version:m.version,manifest_sha256:hash(path.join(d,'package.json'))});
+            for(const c of t.children){const found=resolveBase(d,c.name);if(equivalent(c,found)){reused.push({parent:path.relative(base,d),path:path.relative(base,found),name:c.name,version:c.version});continue}
+              copyPackage(c,path.join(d,'node_modules',c.name))}
+          }
+          const before=snapshot();for(const r of oldRoots){fs.rmSync(r,{recursive:true});byteCache.clear();copyPackage(tree,r)}
+          for(const r of oldRoots)assert(equivalent(tree,r),'actual dependency closure differs');
+          const liveConsumers=[root,...list(base)].filter(p=>p!==orphan&&incoming(p,'jose')&&resolveBase(p,'jose')===orphan);
+          assert(liveConsumers.length===0,'new closure still resolves root jose');
+          const originalOrphanSha=packageBytes(orphan);
+          const retained=path.join(process.env.RUNNER_TEMP,'r82-retained-original-jose');
+          assert(!fs.existsSync(retained));fs.renameSync(orphan,retained);assert(packageBytes(retained)===originalOrphanSha);
+          byteCache.clear();for(const r of oldRoots)assert(equivalent(tree,r),'candidate closure changed on orphan retirement');
+          const after=snapshot();assert.deepEqual(before,after);
+          fs.writeFileSync('evidence/target-owned-orphan-proof.json',JSON.stringify({name:'jose',version:'6.1.3',old_owner_paths:ownerPaths,old_physical_consumers:oldConsumers.map(p=>path.relative(root,p)),current_consumers:liveConsumers.length,original_package_tree_sha256:originalOrphanSha,original_retained_outside_disposable_tree:true,non_target_file_tree_equal:true},null,2));
+          console.log(JSON.stringify({retired_target_owned_orphan:true,original_consumers:oldConsumers.length,new_consumers:0,non_target_bytes_equal:true}));
+
+          fs.writeFileSync('evidence/isolated-topology-proof.json',JSON.stringify({target_roots:oldRoots.map(x=>path.relative(base,x)),copied_package_roots:paths,reused_exact_closure_roots:reused,non_target_file_tree_before:before,non_target_file_tree_after:after,standard_yarn_reinstall_equivalence_proven:false,explicit_native_topology_patch:true},null,2));
+          console.log(JSON.stringify({physical_target_roots:oldRoots.length,copied_package_roots:paths.length,reused_exact_closure_roots:reused.length,non_target_bytes_equal:true}))
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" RUNNER_TEMP="$RUNNER_TEMP" node isolate-closure.cjs
+          python3 - <<'PY'
+          import json,pathlib,re,csv,shlex,shutil
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server");patch=pathlib.Path("patch")
+          proof=json.load(open("mcp-native/target-lock-proof.json"))
+          assert (proof["only_target"],proof["before"],proof["after"])==("@modelcontextprotocol/sdk","1.24.3","1.32.0")
+          targets={x for g in proof["groups"] for x in g}
+          def blocks(path):
+              out={};rows=[]
+              for b in re.split(r"\n(?=[^\s#])",path.read_text()):
+                  ls=b.splitlines()
+                  if not ls or not ls[0].endswith(":"):continue
+                  sels=next(csv.reader([ls[0][:-1]],skipinitialspace=True))
+                  body=tuple(tuple(shlex.split(x.strip())) for x in ls[1:] if x.strip())
+                  row={"selectors":sels,"raw":b,"body":body};rows.append(row)
+                  for sel in sels:
+                      assert sel not in out
+                      out[sel]=row
+              return out,rows
+          original,_=blocks(pathlib.Path("mcp-native/before-yarn.lock"));candidate,candidate_rows=blocks(pathlib.Path("mcp-native/yarn.lock"))
+          assert original.keys()<=candidate.keys()
+          assert {k for k in original if original[k]["body"]!=candidate[k]["body"]}==targets
+          added=candidate.keys()-original.keys()
+          assert added
+          for name in ("accepted-yarn.lock","candidate-yarn.lock"):
+              file=patch/name;pre,pre_rows=blocks(file)
+              assert targets<=pre.keys() and all(pre[k]["body"]==original[k]["body"] for k in targets)
+              overlap=added&pre.keys()
+              assert all(pre[k]["body"]==candidate[k]["body"] for k in overlap),"conflicting shared closure"
+              text=file.read_text()
+              for row in pre_rows:
+                  if not set(row["selectors"])&targets:continue
+                  assert set(row["selectors"])<=targets
+                  replacement=candidate[row["selectors"][0]]
+                  assert set(replacement["selectors"])==set(row["selectors"])
+                  assert text.count(row["raw"])==1
+                  text=text.replace(row["raw"],replacement["raw"],1)
+              text=text.rstrip()+"\n"
+              for row in candidate_rows:
+                  take=set(row["selectors"])&(added-pre.keys())
+                  if not take:continue
+                  assert take==set(row["selectors"])
+                  text+="\n"+row["raw"].rstrip()+"\n"
+              file.write_text(text)
+              actual,_=blocks(file)
+              assert actual.keys()==pre.keys()|added
+              assert all(actual[k]["body"]==pre[k]["body"] for k in pre.keys()-targets)
+              assert all(actual[k]["body"]==candidate[k]["body"] for k in targets|added)
+          shutil.copyfile(patch/"candidate-yarn.lock",root/"yarn.lock")
+          shutil.copyfile(root/"yarn.lock",p/"yarn.lock")
+          shutil.copyfile(patch/"accepted-yarn.lock",p/"prepatch-yarn.lock")
+          print(json.dumps({"mcp_target_selectors":len(targets),"mcp_added_selectors":len(added),"explicit_mcp_native_graft_required":True,"standard_yarn_install_equivalence_proven":False}))
+          PY
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > evidence/actual-npm.json
+      - name: Run real native ripgrep and ONNX CPU inference offline
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server"
+          rg="$root/node_modules/@vscode/ripgrep/bin/rg"
+          test -x "$rg"
+          sha256sum "$rg" > evidence/ripgrep-installed.sha256
+          "$rg" --version | tee evidence/ripgrep-version.txt
+          grep -Fx 'ripgrep 15.0.0 (rev 3a612f88b8)' evidence/ripgrep-version.txt
+          printf '%s\n' 'native search positive' 'unrelated' | "$rg" -Fx 'native search positive'
+          cat > cpu-probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          // Original ONNX CPU runtime executes a tiny generated Identity test model,
+          // not a replacement application, and requires no network/model download.
+          const B=Buffer,cat=(...xs)=>B.concat(xs);
+          function vi(n){const a=[];while(n>127){a.push((n&127)|128);n>>>=7}a.push(n);return B.from(a)}
+          const i=(n,v)=>cat(vi(n*8),vi(v)),b=(n,v)=>{v=B.isBuffer(v)?v:B.from(v);return cat(vi(n*8+2),vi(v.length),v)};
+          const valueInfo=n=>cat(b(1,n),b(2,b(1,cat(i(1,1),b(2,b(1,i(1,1)))))));
+          const node=cat(b(1,'x'),b(2,'y'),b(4,'Identity'));
+          const graph=cat(b(1,node),b(2,'cpu_identity'),b(11,valueInfo('x')),b(12,valueInfo('y')));
+          const model=cat(i(1,8),b(7,graph),b(8,i(2,13)));
+          const root=path.resolve('source/anythingllm/server'),r=createRequire(path.join(root,'package.json'));
+          const transformer=r.resolve('@huggingface/transformers'),ort=createRequire(transformer)('onnxruntime-node');
+          (async()=>{const session=await ort.InferenceSession.create(model,{executionProviders:['cpu']});
+            const out=await session.run({x:new ort.Tensor('float32',Float32Array.from([42]),[1])});
+            assert.equal(out.y.data[0],42); await session.release();
+            console.log(JSON.stringify({nativeCpuInferencePassed:true,gpuVerified:false,model:'generated identity fixture'}));
+          })().catch(e=>{console.error(e.name);process.exitCode=1});
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node cpu-probe.cjs > evidence/native-cpu.json
+          jq -e '.nativeCpuInferencePassed and (.gpuVerified|not)' evidence/native-cpu.json
+          cat > sharp-probe.cjs <<'JS'
+          const path=require('node:path'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          const r=createRequire(path.resolve('source/anythingllm/server/package.json')),sharp=r('sharp');
+          (async()=>{const out=await sharp({create:{width:2,height:2,channels:3,background:{r:10,g:20,b:30}}}).png().toBuffer();const m=await sharp(out).metadata();assert.equal(m.width,2);assert.equal(m.height,2);assert.equal(m.format,'png');console.log(JSON.stringify({nativeSharpPassed:true,vips:sharp.versions.vips}));})().catch(e=>{console.error(e.name);process.exitCode=1});
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node sharp-probe.cjs > evidence/native-sharp.json
+          jq -e '.nativeSharpPassed' evidence/native-sharp.json
+      - name: Verify full native graph and original source import and schema surface in isolated network
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,hashlib,os
+          p=pathlib.Path("evidence");root=pathlib.Path("source/anythingllm/server")
+          for n,h in json.load(open(p/"source-files.json")).items():assert hashlib.sha256((root/n).read_bytes()).hexdigest()==h,n
+          def graph(file):
+              out={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);out[k]=c.get("version");walk(c,k)
+              walk(json.load(open(file)));return out
+          label=os.environ["CANDIDATE"]
+          a=graph("native/r69-zod-four/actual-npm.json" if label=="accepted-control" else "candidate/"+label+"-npm.json");b=graph(p/"actual-npm.json")
+          a=graph("r81-strict/actual-npm.json");c=graph("mcp-native/actual-npm.json")
+          assert len(a)==2160 and len(c)==2133
+          roots={k for k,v in a.items() if k[-1]=="@modelcontextprotocol/sdk" and v=="1.24.3"}
+          assert len(roots)==1 and all(b.get(k)=="1.32.0" for k in roots)
+          def target(k):return any(k[:len(r)]==r for r in roots)
+          assert {k:v for k,v in a.items() if not target(k)}=={k:v for k,v in b.items() if not target(k)}
+          assert {k:v for k,v in c.items() if target(k)}=={k:v for k,v in b.items() if target(k)}
+          (p/"native-graph-diff.json").write_text(json.dumps({"old_target_paths":[{"path":k,"version":v} for k,v in a.items() if target(k)],"new_target_paths":[{"path":k,"version":v} for k,v in b.items() if target(k)]},indent=2))
+          print(json.dumps({"previous_paths":len(a),"actual_paths":len(b),"outside_mcp_target_unchanged":True,"verified_mcp_subtree_equal":True}))
+          assert any(k[-1]=="zod" and v=="4.6.6" for k,v in b.items())
+          print(json.dumps({"actual_graph_paths":len(b),"source_bytes_unchanged":True}))
+          PY
+          cat > probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+          const root=path.resolve('source/anythingllm/server'),r=createRequire(path.join(root,'package.json'));
+          const files=Object.keys(JSON.parse(fs.readFileSync('evidence/source-files.json')));
+          const imports=[];
+          for(const file of files){
+            const src=fs.readFileSync(path.join(root,file),'utf8'),local=createRequire(path.join(root,file));
+            for(const m of src.matchAll(/(?:require\s*\(\s*|from\s+|import\s*\(\s*)["']((?:openai|zod-to-json-schema|zod)(?:\/[^"']*)?)["']/g)){
+              let ok=true;try{local.resolve(m[1])}catch(e){ok=false}
+              imports.push({file,specifier:m[1],resolves:ok});
+            }
+          }
+          const sdk=r('openai'),OpenAI=sdk.default||sdk.OpenAI||sdk;
+          const client=new OpenAI({apiKey:'local-disposable-probe',baseURL:'http://127.0.0.1:9'});
+          const z=r('zod'),f=r('zod-to-json-schema'),convert=f.zodToJsonSchema||f.default||f;
+          const schema=z.object({answer:z.string()}),converted=convert(schema);
+          const checks={imports:imports.length>0&&imports.every(x=>x.resolves),openai:['chat.completions.create','embeddings.create','models.list'].every(k=>typeof k.split('.').reduce((x,n)=>x?.[n],client)==='function'),schema:schema.safeParse({answer:'probe'}).success&&!schema.safeParse({answer:123}).success&&converted.type==='object'&&converted.properties?.answer?.type==='string'&&converted.required?.includes('answer')};
+          console.log(JSON.stringify({imports,checks,allProbesPassed:Object.values(checks).every(Boolean),fullApplicationBuildVerified:false,advisoryReductionVerified:false}));
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" LANG=C.UTF-8 node probe.cjs > evidence/native-api.json
+          jq -e '.allProbesPassed' evidence/native-api.json
+      - name: Measure real installed package roots without assuming logical names or excluding fixtures
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          root=pathlib.Path("source/anythingllm/server").resolve();rows=[];gaps=[]
+          def package(p):
+              mf=p/"package.json"
+              if not mf.is_file():
+                  gaps.append({"path":str(p.relative_to(root)),"reason":"missing-manifest"});return
+              try:
+                  m=json.loads(mf.read_bytes());n=m.get("name");v=m.get("version")
+                  assert isinstance(n,str) and n and isinstance(v,str) and v
+                  rows.append({"path":str(p.relative_to(root)),"name":n,"version":v,"license":m.get("license"),"manifest_sha256":hashlib.sha256(mf.read_bytes()).hexdigest()})
+              except (OSError,ValueError,AssertionError):gaps.append({"path":str(p.relative_to(root)),"reason":"invalid-manifest"})
+              modules(p/"node_modules")
+          def modules(p):
+              if not p.exists():return
+              for x in sorted(p.iterdir()):
+                  if x.name.startswith("."):continue
+                  if x.is_symlink():gaps.append({"path":str(x.relative_to(root)),"reason":"symlink"});continue
+                  if not x.is_dir():continue
+                  if x.name.startswith("@"):
+                      for c in sorted(x.iterdir()):
+                          if c.is_symlink():gaps.append({"path":str(c.relative_to(root)),"reason":"symlink"})
+                          elif c.is_dir():package(c)
+                  else:package(x)
+          package(root)
+          assert len(rows)>100
+          out={"rows":rows,"gaps":gaps,"physical_roots":len(rows),"physical_identities":len({(r["name"],r["version"]) for r in rows})}
+          pathlib.Path("evidence/physical-inventory.json").write_text(json.dumps(out,indent=2))
+          print(json.dumps({k:v for k,v in out.items() if k not in ("rows","gaps")}|{"gaps":len(gaps)}))
+          assert not gaps
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r72-accepted-zod-four-evidence
+          run-id: 49175253559
+          github-token: ${{ github.token }}
+          path: accepted
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r68-fresh-advisory-npm-go-evidence
+          run-id: 49149619029
+          github-token: ${{ github.token }}
+          path: fresh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r45-public-osv-db
+          run-id: 48682016228
+          github-token: ${{ github.token }}
+          path: scanner
+      - name: Rescan actual strict topology candidate physical identities against exact retained database
+        run: |
+          set -euo pipefail
+          for p in accepted fresh scanner; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          cp scanner/osv-scanner ./osv-scanner
+          chmod 0555 osv-scanner
+          cmp fresh/scanner.sha256 <(sha256sum osv-scanner)
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");scope=json.load(open("accepted/combined-identity-input.json"));key="merged-intelligence"
+          def identities(path):
+              x=json.load(open(path));assert not x["gaps"]
+              return {("npm",r["name"],r["version"]) for r in x["rows"]}
+          a=identities("strict-control/physical-inventory.json");b=identities(p/"physical-inventory.json");t=identities("r81-strict/physical-inventory.json");m=identities("mcp-native/physical-inventory.json")
+          assert a=={tuple(x) for x in scope[key]} and len(a)==901 and len(t)==919 and len(m)==911
+          assert not ((a-t)&(m-a) or (a-m)&(t-a))
+          expected=(a-(a-t)-(a-m))|(t-a)|(m-a)
+          assert b==expected,{"missing":sorted(expected-b),"extra":sorted(b-expected)}
+          scope[key]=[list(k) for k in sorted(b)]
+          ids={tuple(k) for rows in scope.values() for k in rows}
+          (p/"combined-identity-input.json").write_text(json.dumps(scope,indent=2))
+          (p/"expected.json").write_text(json.dumps(sorted(ids)))
+          (p/"input.json").write_text(json.dumps({"results":[{"packages":[{"package":{"ecosystem":e,"name":n,"version":v}} for e,n,v in sorted(ids)]}]}))
+          PY
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/input.json" > evidence/osv-result.json 2> evidence/osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"expected.json"))}
+          old={tuple(x) for x in json.load(open("accepted/findings.json"))};assert len(old)==215
+          seen=set();new=set()
+          for r in json.load(open(p/"osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected
+          prior={tuple(x) for x in json.load(open("r81-strict/findings.json"))};m={tuple(x) for x in json.load(open("mcp-scan/findings.json"))}
+          assert len(prior)==178 and len(m)==205 and not prior-old and not m-old
+          assert new==prior&m
+          summary={"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(prior-new),"introduced_matches":len(new-prior),"same_snapshot":True,"historical_protobuf_topology_retained":True,"explicit_mcp_native_graft_required":True,"joint_runtime_passed":False,"candidate_promotion":False}
+          (p/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          (p/"findings.json").write_text(json.dumps(sorted(new)))
+          assert len(prior-new)>0 and not new-prior and not new-old
+          PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r82-mcp-strict-combined-topology-evidence
+          run-id: 49345507207
+          github-token: ${{ github.token }}
+          path: latest
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r98-yaml-publisher-repair
+          run-id: 49554311207
+          github-token: ${{ github.token }}
+          path: yaml42
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r98-repair43-publisher-review
+          run-id: 49584003887
+          github-token: ${{ github.token }}
+          path: adm-review
+      - name: Require accepted YAML42 joint and independent evidence before new root adaptation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 49554311207 49557594644 49564865201 49584003887; do
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run" --jq '{id,status,conclusion}' | jq -e --argjson id "$run" '.id==$id and .status=="completed" and .conclusion=="success"'
+          done
+          for p in latest yaml42 adm-review; do (cd "$p"; sha256sum --strict --check SHA256SUMS); done
+          jq -e '.repair_number==42 and .acceptance.accepted and .new_baseline.remaining_matches==169' engineering/manifests/r98-yaml-repair42-accepted-baseline.json
+          for n in package.json yarn.lock actual-npm.json physical-inventory.json combined-identity-input.json findings.json; do cmp "latest/$n" "yaml42/$n"; done
+          cmp latest/findings.json evidence/findings.json
+          test "$(sha256sum yaml42/yaml-candidate.lock | cut -d' ' -f1)" = c57e48fa5baa1721a5cff1840dc6cabc82b88ae173547ed08216fa859e432554
+          test "$(sha256sum yaml42/yaml-findings.json | cut -d' ' -f1)" = fff40594524ffd3fadf5ea4d86461b389ec44416db30489b30e60e9cfd5d3ded
+          python3 engineering/scripts/r98-latest-transplant-proof.py before source/anythingllm/server latest evidence
+          mkdir evidence/yaml42-apply
+          cp yaml42/yaml-publisher-proof.json yaml42/yaml-2.4.2.tgz yaml42/yaml-2.8.3.tgz yaml42/yaml-candidate.lock evidence/yaml42-apply/
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 engineering/scripts/r98-yaml-publisher-repair.py apply source/anythingllm/server latest evidence/yaml42-apply
+          root="$PWD/source/anythingllm/server"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > evidence/repair42-native-npm.json
+      - name: Adapt only direct adm-zip declaration and exact official publisher bytes in disconnected namespace
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 engineering/scripts/r98-adm-zip-direct-root-repair.py apply source/anythingllm/server yaml42 adm-review evidence
+          root="$PWD/source/anythingllm/server"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > evidence/adm-candidate-npm.json
+          python3 engineering/scripts/r98-adm-zip-direct-root-repair.py verify "$root" yaml42 adm-review evidence > evidence/adm-graph-verdict.json
+          cat evidence/adm-graph-verdict.json
+      - name: Independently scan actual new publisher scope with original frozen database
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/adm-input.json" > evidence/adm-osv-result.json 2> evidence/adm-osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/adm-osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"adm-expected.json"))};old={tuple(x) for x in json.load(open("yaml42/yaml-findings.json"))}
+          seen=set();new=set()
+          for r in json.load(open(p/"adm-osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          assert seen==expected and len(old)==169 and len(seen)==2284
+          v={"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"scanner_records_unsuppressed":True,"formal_repair":False}
+          (p/"adm-scan-verdict.json").write_text(json.dumps(v,indent=2))
+          (p/"adm-scan-delta.json").write_text(json.dumps({"removed":sorted(old-new),"introduced":sorted(new-old)},indent=2))
+          (p/"adm-findings.json").write_text(json.dumps(sorted(new)));print(json.dumps(v))
+          assert len(old-new)==8 and all(x[:3]==("npm","adm-zip","0.5.16") for x in old-new) and not new-old and len(new)==161
+          PY
+      - name: Verify native archive APIs and actual application source import
+        run: |
+          set -euo pipefail
+          cat > adm-probe.cjs <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
+          const root=path.resolve('source/anythingllm/server'),r=createRequire(path.join(root,'package.json')),Zip=r('adm-zip');
+          assert.equal(r('adm-zip/package.json').version,'0.6.1');assert.equal(r('yaml/package.json').version,'2.8.3');
+          const z=new Zip(),bytes=Buffer.from('Lysle synthetic project fixture\n');
+          z.addFile('notes/readme.txt',bytes);z.addFile('state.json',Buffer.from('{"revision":7}'));
+          const b=new Zip(z.toBuffer());assert.deepEqual(b.getEntries().map(x=>x.entryName).sort(),['notes/readme.txt','state.json']);assert.deepEqual(b.readFile('notes/readme.txt'),bytes);assert.equal(b.readAsText('state.json'),'{"revision":7}');
+          const d=fs.mkdtempSync(path.join(os.tmpdir(),'lysle-adm-'));
+          try{b.extractAllTo(d,true);assert.deepEqual(fs.readFileSync(path.join(d,'notes/readme.txt')),bytes);b.updateFile('state.json',Buffer.from('{"revision":8}'));assert.equal(b.readAsText('state.json'),'{"revision":8}');b.deleteFile('state.json');assert.equal(b.getEntry('state.json'),null);assert.throws(()=>new Zip(Buffer.from('not a zip')))}finally{fs.rmSync(d,{recursive:true})}
+          console.log(JSON.stringify({version:'0.6.1',yaml42_retained:true,native_archive_assertions:7,formal_repair:false}));
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" node adm-probe.cjs > evidence/adm-native.json
+          cat evidence/adm-native.json
+          python3 - <<'PY'
+          import pathlib,re,json
+          root=pathlib.Path("source/anythingllm/server");rows=[]
+          for p in sorted(root.rglob("*.js")):
+              if "node_modules" in p.parts or "storage" in p.parts:continue
+              s=p.read_text(errors="replace")
+              if re.search(r'(?:require\(\s*["\']adm-zip["\']|from\s+["\']adm-zip["\'])',s):rows.append(str(p.relative_to(root)))
+          assert rows,"original app import not found"
+          pathlib.Path("evidence/adm-original-consumers.json").write_text(json.dumps(rows,indent=2))
+          print(json.dumps({"original_app_import_paths":rows,"business_flow_verified":False}))
+          PY
+      - name: Reconcile actual accepted repair43 native reconstruction before adapting diff
+        run: |
+          set -euo pipefail
+          cmp evidence/adm-candidate-package.json adm43/adm-candidate-package.json
+          cmp evidence/adm-candidate.lock adm43/adm-candidate.lock
+          cmp evidence/adm-findings.json adm43/adm-findings.json
+          cp evidence/adm-candidate-npm.json evidence/repair43-native-npm.json
+          mkdir evidence/diff-publisher
+          cp diff-review/* evidence/diff-publisher/
+      - name: Adapt only direct diff dependency and genuine publisher bytes in disconnected namespace
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 engineering/scripts/r98-diff-direct-root-repair.py apply source/anythingllm/server adm43 diff-review evidence
+          root="$PWD/source/anythingllm/server"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$root" > evidence/diff-candidate-npm.json
+          python3 engineering/scripts/r98-diff-direct-root-repair.py verify "$root" adm43 diff-review evidence > evidence/diff-graph-verdict.json
+          cat evidence/diff-graph-verdict.json
+      - name: Scan actual candidate inventory on exact historical snapshot
+        run: |
+          set -euo pipefail
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$PWD/evidence/diff-input.json" > evidence/diff-osv-result.json 2> evidence/diff-osv-stderr.txt
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' evidence/diff-osv-stderr.txt; then exit 1; fi
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("evidence");expected={tuple(k) for k in json.load(open(p/"diff-expected.json"))};old={tuple(x) for x in json.load(open("adm43/adm-findings.json"))}
+          seen=set();new=set()
+          for r in json.load(open(p/"diff-osv-result.json"))["results"]:
+              for x in r["packages"]:
+                  q=x["package"];k=(q["ecosystem"],q["name"],q["version"]);seen.add(k)
+                  for a in x.get("vulnerabilities") or []:
+                      if not a.get("withdrawn"):new.add((*k,a["id"]))
+          prior={tuple(x) for x in json.load(open("adm43/adm-expected.json"))}
+          assert len(prior)==2284 and prior-seen=={("npm","diff","7.0.0")} and not seen-prior
+          assert seen==expected and len(old)==161 and len(seen)==2283
+          v={"identities_scanned":len(seen),"remaining_matches":len(new),"removed_matches":len(old-new),"introduced_matches":len(new-old),"same_snapshot":True,"scanner_records_unsuppressed":True,"formal_repair":False}
+          (p/"diff-scan-verdict.json").write_text(json.dumps(v,indent=2))
+          (p/"diff-scan-delta.json").write_text(json.dumps({"removed":sorted(old-new),"introduced":sorted(new-old)},indent=2))
+          (p/"diff-findings.json").write_text(json.dumps(sorted(new)));print(json.dumps(v))
+          assert old-new=={("npm","diff","7.0.0","GHSA-73rr-hh4g-fpgx")} and not new-old and len(new)==160
+          PY
+      - name: Exercise actual diff APIs and identify pinned original consumers
+        run: |
+          set -euo pipefail
+          cat > diff-probe.cjs <<'JS'
+          const assert=require('node:assert/strict'),path=require('node:path'),{createRequire}=require('node:module');
+          const r=createRequire(path.resolve('source/anythingllm/server/package.json')),d=r('diff');
+          assert.equal(r('diff/package.json').version,'8.0.4');
+          assert.equal(r('yaml/package.json').version,'2.8.3');assert.equal(r('adm-zip/package.json').version,'0.6.1');
+          const a='alpha\nbeta\n',b='alpha\ngamma\n';
+          const p=d.createPatch('fixture.txt',a,b);assert.equal(d.applyPatch(a,p),b);
+          assert.equal(d.applyPatch(b,d.reversePatch(d.parsePatch(p))),a);
+          assert.equal(d.diffLines(a,b).filter(x=>!x.removed).map(x=>x.value).join(''),b);
+          assert.equal(d.diffChars('cat','car').filter(x=>!x.removed).map(x=>x.value).join(''),'car');
+          assert.equal(d.diffWords('one two','one three').filter(x=>!x.removed).map(x=>x.value).join(''),'one three');
+          assert.equal(d.structuredPatch('a','b',a,b).hunks.length,1);
+          console.log(JSON.stringify({version:'8.0.4',accepted_yaml_retained:true,accepted_adm_zip_retained:true,native_assertions:6,formal_repair:false}));
+          JS
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" node diff-probe.cjs > evidence/diff-native.json
+          cat evidence/diff-native.json
+          python3 - <<'PY'
+          import pathlib,re,json
+          root=pathlib.Path("source/anythingllm/server");rows=[]
+          for p in sorted(root.rglob("*.js")):
+              if "node_modules" in p.parts or "storage" in p.parts:continue
+              s=p.read_text(errors="replace")
+              if re.search(r'(?:require\(\s*["\']diff["\']|from\s+["\']diff["\'])',s):rows.append(str(p.relative_to(root)))
+          assert rows,"original app import not found"
+          pathlib.Path("evidence/diff-original-consumers.json").write_text(json.dumps(rows,indent=2))
+          print(json.dumps({"original_app_import_paths":rows,"business_flow_verified":False}))
+          PY
+      - name: Run actual original application server with retained YAML42 and new direct archive library
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$PWD/source/anythingllm/server" "$PWD/evidence"
+      - name: Preserve strict component candidate gate, no full-system promotion
+        run: |
+          set -euo pipefail
+          jq -e '.strict_graph_passed and .non_target_graph_differences==0 and .accepted_yaml_retained' evidence/adm-graph-verdict.json
+          jq -e '.remaining_matches==161 and .removed_matches==8 and .introduced_matches==0' evidence/adm-scan-verdict.json
+          jq -e '.version=="0.6.1" and .yaml42_retained and .native_archive_assertions==7' evidence/adm-native.json
+          jq -e '.original_server_entrypoint and .sqlite_integrity and .yaml_publisher_version=="2.8.3"' evidence/original-server-verdict.json
+      - name: Require strict diff candidate and retain all preceding repair43 gates
+        run: |
+          set -euo pipefail
+          jq -e '.strict_graph_passed and .logical_paths==2177 and .physical_roots==1042 and .non_target_graph_differences==0 and .accepted_yaml_retained and .accepted_adm_zip_retained' evidence/diff-graph-verdict.json
+          jq -e '.identities_scanned==2283 and .remaining_matches==160 and .removed_matches==1 and .introduced_matches==0' evidence/diff-scan-verdict.json
+          jq -e '.version=="8.0.4" and .native_assertions==6 and .accepted_yaml_retained and .accepted_adm_zip_retained' evidence/diff-native.json
+      - name: Checkout immutable UUID8 native candidate verification programs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 967f9c87b3fad3c78806a6639831934dd03983bb
+          path: r98-uuid-engineering
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/r98-uuid8-native-candidate.py
+            scripts/r98-uuid8-consumer-candidate.py
+            scripts/r98-uuid8-consumer-probe.mjs
+            scripts/r98-css-what-native-candidate.py
+            scripts/r98-repair46-residual-review.py
+            scripts/r98-repair45-publisher-review.py
+            scripts/r98-adm-independent-acceptance.py
+            manifests/r98-css-what-repair47-accepted-baseline.json
+          sparse-checkout-cone-mode: false
+      - name: Require actual accepted47 and complete UUID8 consumer prerequisite evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -e '.repair_number==47 and .acceptance.accepted and .new_baseline.remaining_matches==153 and .new_baseline.identities==2282' r98-uuid-engineering/manifests/r98-css-what-repair47-accepted-baseline.json
+          mkdir -m 0700 r98-uuid-originals
+          for pair in 49687859511:174 49694196641:10 49696212755:11 49697221558:11; do
+            IFS=: read -r run count <<< "$pair"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.status=="completed" and .conclusion=="success"'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e --argjson count "$count" '(.jobs|length)==1 and .jobs[0].conclusion=="success" and ([.jobs[0].steps[]|select(.conclusion=="success")]|length)==$count'
+          done
+          for id in 16952848985 16941945850 16952445250 16951223092; do
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "r98-uuid-originals/$id.zip"
+          done
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py prepare r98-uuid-originals r98-uuid-input
+      - name: Stage full native intelligence candidate in separate disposable source root
+        run: |
+          set -euo pipefail
+          old="$PWD/source/anythingllm/server"
+          candidate="$PWD/source/anythingllm/server-r98-css-candidate"
+          input="$PWD/r98-css-input"
+          out="$PWD/evidence/r98-css-native"
+          scripts="$PWD/r98-css-engineering/scripts"
+          test "$(node --version)" = v24.22.3
+          cmp "$old/package.json" "$input/diff-candidate-package.json"
+          cmp "$old/yarn.lock" "$input/diff-candidate.lock"
+          test ! -e "$candidate"
+          cp -a --reflink=auto "$old" "$candidate"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 "$scripts/r98-css-what-native-candidate.py" apply "$candidate" "$input" "$out"
+          (cd "$old"; npm ls --all --omit=dev --json) > "$out/original-full-npm.json"
+          python3 - "$input" "$out" <<'PY'
+          import json,pathlib,sys
+          p,q=map(pathlib.Path,sys.argv[1:])
+          def graph(f):
+              r={}
+              def walk(x,chain=()):
+                  assert not x.get("invalid") and not x.get("problems")
+                  for n,c in (x.get("dependencies") or {}).items():
+                      k=chain+(n,);assert k not in r and ("version" in c or c=={});r[k]=c.get("version");walk(c,k)
+              walk(json.loads(f.read_bytes()));return r
+          a=graph(p/"diff-candidate-npm.json");b=graph(q/"original-full-npm.json")
+          assert a==b and len(b)==2177 and sum(v is None for v in b.values())==159
+          assert (p/"diff-candidate-npm.json").read_bytes()==(q/"original-full-npm.json").read_bytes()
+          PY
+          for label in original candidate; do
+            root="$old";if test "$label" = candidate; then root="$candidate";fi
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; node --input-type=module -' _ "$root" < "$scripts/r98-css-what-consumer-probe.mjs" > "$out/$label-probe.json" 2> "$out/$label-probe-stderr.txt" || { cat "$out/$label-probe-stderr.txt"; exit 1; }
+          done
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; npm ls --all --omit=dev --json' _ "$candidate" > "$out/candidate-npm.json"
+          python3 "$scripts/r98-css-what-native-candidate.py" verify "$candidate" "$input" "$out"
+          cmp "$old/package.json" "$input/diff-candidate-package.json"
+          cmp "$old/yarn.lock" "$input/diff-candidate.lock"
+      - name: Scan actual full native CSS candidate inventory on exact repair45 historical snapshot
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/r98-css-native"
+          test "$(sha256sum osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/osv-result.json" 2> "$out/osv-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' "$out/osv-stderr.txt"; then exit 1; fi
+          python3 r98-css-engineering/scripts/r98-css-what-native-candidate.py scan r98-css-input "$out"
+          cat "$out/scan-verdict.json"
+      - name: Require actual original application server on the exact separate CSS candidate
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server-r98-css-candidate"
+          out="$PWD/evidence/r98-css-native"
+          input="$PWD/r98-css-input"
+          scripts="$PWD/r98-css-engineering/scripts"
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$root" "$out"
+          jq -e '.original_server_entrypoint and .sqlite_integrity and .disconnected_loopback and .ping and .unauthorized_workspace_403' "$out/original-server-verdict.json"
+          cp "$out/candidate-npm.json" "$out/before-server-npm.json"
+          cp "$out/candidate-physical.json" "$out/before-server-physical.json"
+          (cd "$root"; npm ls --all --omit=dev --json) > "$out/candidate-npm.json"
+          python3 "$scripts/r98-css-what-native-candidate.py" verify "$root" "$input" "$out"
+          cmp "$out/candidate-npm.json" "$out/before-server-npm.json"
+          cmp "$out/candidate-physical.json" "$out/before-server-physical.json"
+          jq -e '.identities==2283 and .remaining_matches==156 and (.removed|length)==3 and (.introduced|length)==0 and .same_snapshot and (.formal_repair|not)' "$out/scan-verdict.json"
+          jq -e '.actual_logical_paths==2177 and .actual_physical_roots==1042 and .actual_app_identities==922 and .non_target_graph_differences==0 and .non_target_manifest_differences==0' "$out/native-verdict.json"
+          printf '%s\n' '{"native_candidate_gate":true,"original_repair44_intelligence_retained":true,"accepted_repair45_scope_retained":true,"full_native_source_graft":true,"frozen_candidate_reinstall_verified":false,"actual_original_server_passed":true,"same_snapshot_matches":156,"independent_and_full_joint_acceptance_required":true,"formal_repair":false,"production_clearance":false}' > "$out/summary.json"
+          (cd "$out"; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Stage UUID8 full native candidate in a separate disposable copy of verified CSS native root
+        run: |
+          set -euo pipefail
+          old="$PWD/source/anythingllm/server-r98-css-candidate"
+          candidate="$PWD/source/anythingllm/server-r98-uuid8-candidate"
+          input="$PWD/r98-uuid-input"
+          out="$PWD/evidence/r98-uuid8-native"
+          scripts="$PWD/r98-uuid-engineering/scripts"
+          test "$(node --version)" = v24.22.3
+          cmp "$old/package.json" "$input/original-package.json"
+          cmp "$old/yarn.lock" "$input/original.lock"
+          test ! -e "$candidate"
+          cp -a --reflink=auto "$old" "$candidate"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 "$scripts/r98-uuid8-native-candidate.py" apply "$candidate" "$input" "$out"
+          (cd "$old"; npm ls --all --omit=dev --json) > "$out/original-full-npm.json"
+          cmp "$out/original-full-npm.json" "$input/original-npm.json"
+          for label in original candidate; do
+            root="$old";if test "$label" = candidate; then root="$candidate";fi
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; node --input-type=module -' _ "$root" < "$scripts/r98-uuid8-consumer-probe.mjs" > "$out/$label-probe.json" 2> "$out/$label-probe-stderr.txt" || { cat "$out/$label-probe-stderr.txt"; exit 1; }
+          done
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; npm ls --all --omit=dev --json' _ "$candidate" > "$out/candidate-npm.json"
+          python3 "$scripts/r98-uuid8-native-candidate.py" verify "$candidate" "$input" "$out"
+          cmp "$old/package.json" "$input/original-package.json"
+          cmp "$old/yarn.lock" "$input/original.lock"
+      - name: Independently scan actual full native UUID8 candidate against accepted47 historical scope
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/r98-uuid8-native"
+          test "$(sha256sum osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/osv-result.json" 2> "$out/osv-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' "$out/osv-stderr.txt"; then exit 1; fi
+          python3 r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py scan r98-uuid-input "$out"
+          cat "$out/scan-verdict.json"
+      - name: Execute original application server on exact UUID8 native candidate and reverify full inventory
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server-r98-uuid8-candidate"
+          out="$PWD/evidence/r98-uuid8-native"
+          input="$PWD/r98-uuid-input"
+          scripts="$PWD/r98-uuid-engineering/scripts"
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$root" "$out"
+          jq -e '.original_server_entrypoint and .sqlite_integrity and .disconnected_loopback and .ping and .unauthorized_workspace_403' "$out/original-server-verdict.json"
+          cp "$out/candidate-npm.json" "$out/before-server-npm.json"
+          cp "$out/candidate-physical.json" "$out/before-server-physical.json"
+          (cd "$root"; npm ls --all --omit=dev --json) > "$out/candidate-npm.json"
+          python3 "$scripts/r98-uuid8-native-candidate.py" verify "$root" "$input" "$out"
+          cmp "$out/candidate-npm.json" "$out/before-server-npm.json"
+          cmp "$out/candidate-physical.json" "$out/before-server-physical.json"
+          jq -e '.actual_identities==2282 and .remaining_matches==152 and (.removed|length)==1 and (.introduced|length)==0 and (.formal_repair|not)' "$out/scan-verdict.json"
+          jq -e '.actual_logical_paths==2177 and .actual_physical_roots==1042 and .actual_app_identities==922 and .original_empty_records==159 and .target_logical_changes==3 and .target_physical_manifest_changes==6 and .non_target_graph_differences==0 and .non_target_manifest_differences==0 and .actual_consumer_assertions_each==51' "$out/native-verdict.json"
+          printf '%s\n' '{"native_candidate_gate":true,"accepted47_other_scopes_retained":true,"full_native_source_graft":true,"frozen_candidate_reinstall_verified":false,"actual_original_server_passed":true,"same_snapshot_matches":152,"independent_and_full_joint_acceptance_required":true,"formal_repair":false,"production_clearance":false}' > "$out/summary.json"
+          (cd "$out"; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Require actual successful UUID8 native original and authenticate exact evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49803750612" | jq -e '.status=="completed" and .conclusion=="success" and .head_sha=="53f67edfbfb9be62d375e312eb9892f7268fdb20"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/153442309988" | jq -e '.run_id==49803750612 and .conclusion=="success" and ([.steps[]|select(.conclusion=="success")]|length)==75'
+          mkdir -m 0700 r98-uuid-native-original
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17003856930/zip" > r98-uuid-native-original/17003856930.zip
+          echo 'cf7b5fa0aaa7806f364e7e24a52fd6c9cc3087d4d573bd41eb53190852cf4075  r98-uuid-native-original/17003856930.zip' | sha256sum --strict -c
+          python3 - <<'PY'
+          import zipfile,pathlib,hashlib,json
+          p=pathlib.Path("r98-uuid-native-original");z=zipfile.ZipFile(p/"17003856930.zip")
+          assert len(z.namelist())==120 and len(set(z.namelist()))==120 and z.testzip() is None
+          prefix="r98-uuid8-native/"
+          for row in z.read(prefix+"SHA256SUMS").decode().splitlines():
+              h,n=row.split(maxsplit=1);assert n.startswith("./") and ".." not in pathlib.PurePosixPath(n).parts
+              assert hashlib.sha256(z.read(prefix+n[2:])).hexdigest()==h
+          for n in ("candidate.lock","candidate-npm.json","candidate-physical.json","scope.json","original-probe.json","candidate-probe.json","scan-verdict.json","native-verdict.json","summary.json"):
+              (p/n).write_bytes(z.read(prefix+n))
+          assert json.loads((p/"summary.json").read_bytes())["native_candidate_gate"] is True
+          PY
+      - name: Checkout immutable exact placement reconstruction source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a15fa7fcf72b4fd47cf5b9e31f6943716d91b0cf
+          persist-credentials: false
+          path: r98-placement-engineering
+          sparse-checkout: scripts/r98-uuid8-frozen-placement-replay.py
+          sparse-checkout-cone-mode: false
+      - name: Independently reinstall and reproduce the observed ordinary frozen topology failure
+        run: |
+          set -euo pipefail
+          original="$PWD/source/anythingllm/server-r98-uuid8-candidate"
+          replay="$PWD/source/anythingllm/server-r98-uuid8-frozen-replay"
+          out="$PWD/evidence/r98-uuid8-frozen-replay"
+          expected="$PWD/r98-uuid-native-original"
+          mkdir -m 0700 "$out"
+          cmp "$original/yarn.lock" "$expected/candidate.lock"
+          cmp "$PWD/evidence/r98-uuid8-native/candidate-npm.json" "$expected/candidate-npm.json"
+          cmp "$PWD/evidence/r98-uuid8-native/candidate-physical.json" "$expected/candidate-physical.json"
+          test ! -e "$replay"
+          cp -a --reflink=auto "$original" "$replay"
+          rm -rf -- "$replay/node_modules"
+          test ! -e "$replay/node_modules"
+          # Acquisition only. Actual independent installation runs all lifecycles offline.
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --production --frozen-lockfile --ignore-scripts --non-interactive --network-timeout 100000 --cache-folder "$2"' _ "$replay" "$RUNNER_TEMP/r74-yarn-cache" > "$out/acquisition.log" 2>&1 || { tail -n 60 "$out/acquisition.log"; exit 1; }
+          cmp "$replay/yarn.lock" "$expected/candidate.lock"
+          rm -rf -- "$replay/node_modules"
+          test ! -e "$replay/node_modules"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" CI=true LANG=C.UTF-8 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm_config_cache="$RUNNER_TEMP/r75-native-npm-cache" SHARP_IGNORE_GLOBAL_LIBVIPS=1 bash -c 'set -euo pipefail; cd "$1"; yarn install --offline --production --frozen-lockfile --non-interactive --cache-folder "$2"' _ "$replay" "$RUNNER_TEMP/r74-yarn-cache" > "$out/offline-install.log" 2>&1 || { tail -n 60 "$out/offline-install.log"; exit 1; }
+          cmp "$replay/yarn.lock" "$expected/candidate.lock"
+          cmp "$replay/package.json" "$original/package.json"
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$out/candidate-npm.json" 2> "$out/npm-ls-stderr.txt"
+          rc=$?
+          set -e
+          python3 - "$replay" "$out" "$expected" "$rc" <<'PY'
+          import sys,pathlib,json,importlib.util
+          root,out,expected=map(pathlib.Path,sys.argv[1:4])
+          p=pathlib.Path("r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py")
+          spec=importlib.util.spec_from_file_location("uuid_native",p);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          actual=m.m.inventory(root);m.m.write(out/"candidate-physical.json",actual)
+          a=m.m.rows(json.loads((expected/"candidate-physical.json").read_bytes()));b=m.m.rows(actual)
+          delta={"npm_ls_exit":int(sys.argv[4]),"expected_physical":len(a),"actual_physical":len(b),"missing":sorted(a.keys()-b.keys()),"extra":sorted(b.keys()-a.keys()),"changed":[{"path":k,"expected":a[k],"actual":b[k]} for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]}
+          m.m.write(out/"physical-delta.json",delta)
+          print(json.dumps({k:(len(v) if isinstance(v,list) else v) for k,v in delta.items()}))
+          assert len(delta["missing"])==42 and len(delta["extra"])==28 and len(delta["changed"])==2 and delta["npm_ls_exit"]==0,"reproduce measured ordinary Yarn-only topology failure"
+          PY
+          printf '%s\n' '{"ordinary_frozen_candidate_reinstall_verified":false,"actual_ordinary_offline_lifecycle":true,"strict_ordinary_topology_gate_passed":false,"formal_repair":false}' > "$out/ordinary-verdict.json"
+          echo 'a26c75e5f6ddb773c256b9ebc4c41aac00f52d8826323a9356e9a9a39e3ee218  '"$out/physical-delta.json" | sha256sum --strict -c
+          echo '1b061753067524ca429d504a1a3e37e76de647160f6efbe8a8f4c94604bca286  '"$out/candidate-npm.json" | sha256sum --strict -c
+          cp "$out/candidate-npm.json" "$out/ordinary-candidate-npm.json"
+          cp "$out/candidate-physical.json" "$out/ordinary-candidate-physical.json"
+      - name: Explicitly reconstruct exact measured topology using only fresh offline installed payloads
+        run: |
+          set -euo pipefail
+          original="$PWD/source/anythingllm/server-r98-uuid8-candidate"
+          replay="$PWD/source/anythingllm/server-r98-uuid8-frozen-replay"
+          out="$PWD/evidence/r98-uuid8-frozen-replay"
+          expected="$PWD/r98-uuid-native-original"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" python3 "$PWD/r98-placement-engineering/scripts/r98-uuid8-frozen-placement-replay.py" "$replay" "$original" "$expected" "$out" "$PWD/r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py"
+          jq -e '(.ordinary_yarn_only_gate_passed|not) and .explicit_placement_reconstruction and .ordinary_payload_sources_only and .physical_inventory_equal and .all_untouched_payloads_equal and .reference_payloads_unchanged and (.exact_installed_payloads|length)==44 and (.removed_extra|length)==28 and .new_dangling_bin_links==0' "$out/placement-proof.json"
+          cmp "$replay/yarn.lock" "$expected/candidate.lock"
+          cmp "$replay/package.json" "$original/package.json"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; npm ls --all --omit=dev --json' _ "$replay" > "$out/candidate-npm.json" 2> "$out/reconstructed-npm-ls-stderr.txt"
+          cp "$PWD/evidence/r98-uuid8-native/patch-proof.json" "$out/patch-proof.json"
+          cp "$expected/original-probe.json" "$out/original-probe.json"
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$PATH" HOME="$RUNNER_TEMP/r74-home" bash -c 'set -euo pipefail; cd "$1"; node --input-type=module -' _ "$replay" < "$PWD/r98-uuid-engineering/scripts/r98-uuid8-consumer-probe.mjs" > "$out/candidate-probe.json" 2> "$out/candidate-probe-stderr.txt"
+          python3 r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py verify "$replay" r98-uuid-input "$out"
+          cmp "$out/candidate-probe.json" "$expected/candidate-probe.json"
+          cmp "$out/candidate-physical.json" "$expected/candidate-physical.json"
+          cmp "$out/scope.json" "$expected/scope.json"
+      - name: Execute original application and fresh historical scan on explicit placement replay
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server-r98-uuid8-frozen-replay"
+          out="$PWD/evidence/r98-uuid8-frozen-replay"
+          expected="$PWD/r98-uuid-native-original"
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$root" "$out"
+          jq -e '.original_server_entrypoint and .sqlite_integrity and .disconnected_loopback and .ping and .unauthorized_workspace_403' "$out/original-server-verdict.json"
+          (cd "$root"; npm ls --all --omit=dev --json) > "$out/candidate-npm.json"
+          python3 r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py verify "$root" r98-uuid-input "$out"
+          cmp "$root/yarn.lock" "$expected/candidate.lock"
+          cmp "$out/candidate-physical.json" "$expected/candidate-physical.json"
+          cmp "$out/scope.json" "$expected/scope.json"
+          test "$(sha256sum osv-scanner | cut -d' ' -f1)" = fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          set +e
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY="$PWD/fresh/db" "$PWD/osv-scanner" scan source --offline --all-packages --format=json -L "osv-scanner:$out/scan-input.json" > "$out/osv-result.json" 2> "$out/osv-stderr.txt"
+          rc=$?
+          set -e
+          test "$rc" = 0 || test "$rc" = 1
+          if grep -Ei 'could not load db|Error during extraction|failed to load' "$out/osv-stderr.txt"; then exit 1; fi
+          python3 r98-uuid-engineering/scripts/r98-uuid8-native-candidate.py scan r98-uuid-input "$out"
+          cmp "$out/scan-verdict.json" "$expected/scan-verdict.json"
+          printf '%s\n' '{"ordinary_frozen_candidate_reinstall_verified":false,"explicit_frozen_placement_reconstruction_verified":true,"actual_offline_lifecycle":true,"actual_original_server_passed":true,"actual_remaining_matches":152,"formal_repair":false,"joint_and_independent_acceptance_required":true}' > "$out/summary.json"
+          (cd "$out"; find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Build and verify full UUID9 native candidate on actual reconstructed accepted48 baseline
+        run: bash r98-uuid9-engineering/scripts/r98-uuid9-native-stage.sh native
+      - name: Reproduce actual ordinary UUID9 failure and explicitly reconstruct exact topology from fresh offline payloads
+        run: bash r98-uuid9-engineering/scripts/r98-uuid9-native-stage.sh frozen
+      - name: Build and verify full AJV50 native candidate on reconstructed accepted49 baseline
+        run: bash r98-ajv8-engineering/scripts/r98-ajv8-repair50-native-stage.sh native
+      - name: Reproduce ordinary AJV50 topology failure and reconstruct exact placement from fresh offline payloads
+        run: bash r98-ajv8-engineering/scripts/r98-ajv8-repair50-native-stage.sh frozen
+      - name: Integrate reconstructed dependency tree into isolated runtime staging
+        run: |
+          set -euo pipefail
+          root="$PWD/source/anythingllm/server-r98-ajv8-frozen-replay"
+          proof="$PWD/evidence/r98-ajv8-frozen-replay"
+          jq -e '.explicit_frozen_placement_reconstruction_verified and .actual_original_server_passed and .actual_full_scan_identities==2280 and .actual_remaining_matches==150 and (.ordinary_frozen_candidate_reinstall_verified|not)' "$proof/summary.json"
+          stage="$RUNNER_TEMP/r98-formal50-runtime"
+          test ! -e "$stage"
+          cp -a --reflink=auto "$root" "$stage"
+          out="$PWD/evidence/formal50-runtime-integration"
+          mkdir "$out"
+          cmp "$root/yarn.lock" "$stage/yarn.lock"
+          cmp "$root/package.json" "$stage/package.json"
+          (cd "$root"; find node_modules -type f -print0 | sort -z | xargs -0 sha256sum) > "$out/source-files.sha256"
+          (cd "$stage"; sha256sum --strict -c "$out/source-files.sha256") > "$RUNNER_TEMP/formal50-file-check.log"
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$stage" "$out"
+          jq -e '.original_server_entrypoint and .sqlite_integrity and .disconnected_loopback and .ping and .unauthorized_workspace_403' "$out/original-server-verdict.json"
+          (cd "$stage"; sha256sum --strict -c "$out/source-files.sha256") > "$RUNNER_TEMP/formal50-post-check.log"
+          printf '%s\n' '{"explicit_reconstruction_runtime_staged":true,"native_server_verified":true,"formal_joint_equivalence":false,"production_clearance":false}' > "$out/integration.json"
+      - name: Preserve candidate evidence without accepting release
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-formal50-runtime-integration-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
