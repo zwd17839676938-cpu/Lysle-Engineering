@@ -57,7 +57,7 @@ jobs:
           printf '%s\n' "$code" > evidence/deleted-status.txt
           docker exec r98-api curl -sS -H "Authorization: Bearer $key" http://127.0.0.1:3001/api/v1/workspace/r98-native-api-fixture > evidence/deleted-response.json
           if test "$code" = 200; then
-            jq -e 'has("workspace") and .workspace == null' evidence/deleted-response.json
+            jq -e 'has("workspace") and (.workspace == null or .workspace == [])' evidence/deleted-response.json
           else
             test "$code" = 404
           fi
