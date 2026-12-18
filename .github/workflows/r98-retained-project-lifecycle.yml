@@ -151,18 +151,23 @@ jobs:
             sed -e "s/^RUN_USER = runner$/RUN_USER = lysler98tasks/" -e "s|^APP_DATA_PATH = data$|APP_DATA_PATH = $d/state/data|" -e "s|^PATH = data/gitea.db$|PATH = $d/state/data/gitea.db|" "$src" > app.ini
             printf "\n[repository]\nROOT = %s/state/data/gitea-repositories\n[log]\nROOT_PATH = %s/state/log\n" "$d" "$d" >> app.ini
             chown lysler98tasks:lysler98tasks app.ini
-            g=(runuser -u lysler98tasks -- "$d/gitea" --work-path "$d/state" --custom-path "$d/state/custom" --config "$d/state/app.ini")
+            chmod 0700 "$d/state"
+            g=(setpriv --reuid "$(id -u lysler98tasks)" --regid "$(id -g lysler98tasks)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$d/state" "$d/gitea" --work-path "$d/state" --custom-path "$d/state/custom" --config "$d/state/app.ini")
             "${g[@]}" web > "$d/private.log" 2>&1 & pid=$!
             trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
             base=http://127.0.0.1:3002/api/v1
-            curl -fsS --retry 30 --retry-connrefused --retry-delay 2 "$base/version" >/dev/null
+            curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e ".status==\"pass\""
+            echo "Native health passed"
             "${g[@]}" admin user create --username fixture --email fixture@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false >/dev/null
+            echo "Native fixture user created"
             w=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-write --scopes write:repository,write:issue,write:user --raw)
             r=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-read --scopes read:repository,read:issue,read:user --raw)
             curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"name\":\"tasks\",\"private\":true,\"auto_init\":true}" "$base/user/repos" | jq -e ".private==true" >/dev/null
+            echo "Private repository created"
             repo="$base/repos/fixture/tasks"
             project=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"title\":\"R98 project\",\"template_type\":\"basic_kanban\",\"card_type\":\"images_and_text\"}" "$repo/projects" | jq -er .id)
             issue=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --argjson p "$project" "{title:\"R98 task\",projects:[\$p]}")" "$repo/issues" | jq -er .number)
+            echo "Native project and issue created"
             url="$repo/issues/$issue"
             test "$(curl -sS -o /dev/null -w "%{http_code}" -X PATCH -H "Authorization: token $r" -H "Content-Type: application/json" -d "{\"state\":\"closed\"}" "$url")" = 403
             for state in closed open closed; do
