@@ -116,14 +116,14 @@ jobs:
           sudo systemd-run --unit=lysle-r98-candidate --wait --pipe --property=User=lysleevolution --property=Group=lysleevolution --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=ReadWritePaths="$base/scratch" /bin/bash -euc '
             cd /srv/lysle-r41-evolution/scratch/candidate
             cp ../../input/renovate.json baseline.json
-            cp baseline.json active.json
+            install -m 0600 baseline.json active.json
             jq ". + {prHourlyLimit:1}" baseline.json > proposed.json
             test ! -w ../../input/renovate.json
             test ! -r ../../protected/identity-test
             apply() {
               test -f approval.sha256 || return 77
               sha256sum --strict -c approval.sha256 || return 78
-              cp proposed.json active.json
+              install -m 0600 proposed.json active.json
             }
             if apply; then exit 1; else test "$?" = 77; fi
             cmp baseline.json active.json
