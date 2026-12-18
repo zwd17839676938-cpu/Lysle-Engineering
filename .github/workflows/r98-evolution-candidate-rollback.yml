@@ -1,0 +1,152 @@
+name: R98 isolated synthetic candidate approval and rollback
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-evolution-candidate-rollback.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Recover exact retained evolution draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/releases/477234853" | jq -e '.draft==true and any(.assets[]; .id==862050076 and .size==101584886) and any(.assets[]; .id==862050148 and .size==91)' >/dev/null
+          for pair in 862050076:runtime.tar.gz 862050148:manifest; do
+            curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/${pair%%:*}" -o "$RUNNER_TEMP/${pair#*:}"
+          done
+          python3 engineering/scripts/r98-retained-runtime-draft-recovery.py evolution "$RUNNER_TEMP/runtime.tar.gz" "$RUNNER_TEMP/manifest" package "$RUNNER_TEMP/evolution-proof.json"
+      - name: Reverify package and establish distinct nonlogin account, read-only tools and inputs
+        run: |
+          set -euo pipefail
+          (cd package; sha256sum --strict --check SHA256SUMS)
+          tar -xzf package/evolution-runtime.tar.gz --no-same-owner --no-same-permissions
+          (cd runtime; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          mkdir evidence
+          cp "$RUNNER_TEMP/evolution-proof.json" evidence/
+          cp runtime/evidence/frozen-inputs.sha256 evidence/
+          cp package/SHA256SUMS evidence/original-package-SHA256SUMS
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysleevolution
+          base=/srv/lysle-r41-evolution
+          sudo install -d -m 0755 "$base" "$base/input" "$base/input/.github" "$base/input/.github/workflows" "$base/tools"
+          sudo install -d -o lysleevolution -g lysleevolution -m 0700 "$base/scratch"
+          sudo install -d -o root -g root -m 0700 "$base/protected"
+          printf '%s\n' 'synthetic identity isolation fixture, not a real key' | sudo tee "$base/protected/identity-test" >/dev/null
+          sudo chmod 0600 "$base/protected/identity-test"
+          for file in r9-intelligence-runtime.yml r9-gateway-runtime.yml r11-gitea-project-tests.yml r12-node-red-tests.yml r31-archive-install-runtime.yml r34-unified-isolated-evolution.yml r35-five-edge-unified.yml; do
+            sudo install -o root -g root -m 0444 "engineering/.github/workflows/$file" "$base/input/.github/workflows/$file"
+          done
+          sudo install -o root -g root -m 0444 engineering/integrations/evolution/renovate.discovery-test.json "$base/input/renovate.json"
+          sudo cp -a runtime/. "$base/tools/"
+          sudo chown -R root:root "$base/tools"
+          sudo chmod -R a+rX,go-w "$base/tools"
+          (cd "$base/tools"; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          (cd "$base/input"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/input-before.sha256
+          jq -e '.automerge==false and .enabledManagers==["github-actions"]' "$base/input/renovate.json"
+      - name: Execute actual packaged native dependency extraction without npm install or network
+        run: |
+          set -euo pipefail
+          base=/srv/lysle-r41-evolution
+          sudo systemd-run --unit=lysle-r41-evolution --wait --pipe \
+            --property=User=lysleevolution --property=Group=lysleevolution \
+            --property=WorkingDirectory="$base/input" --property=NoNewPrivileges=yes \
+            --property=ProtectSystem=strict --property=ProtectHome=yes \
+            --property=PrivateTmp=yes --property=PrivateDevices=yes --property=PrivateNetwork=yes \
+            --property=RestrictSUIDSGID=yes --property=ReadWritePaths="$base/scratch" \
+            --setenv=HOME="$base/scratch" --setenv=PATH="$base/tools/bin:/usr/bin:/bin" \
+            --setenv=RENOVATE_BASE_DIR="$base/scratch/base" --setenv=RENOVATE_CACHE_DIR="$base/scratch/cache" \
+            --setenv=LOG_LEVEL=debug --setenv=LOG_FORMAT=json \
+            /bin/bash -euc '
+              test "$(id -un)" = lysleevolution
+              test ! -w .
+              test ! -w /etc
+              test ! -r ../protected/identity-test
+              test ! -w ../tools
+              test -w ../scratch
+              grep -E "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+              test "$(ls /sys/class/net | sort | tr "\n" " ")" = "lo "
+              test -z "${GITHUB_TOKEN:-}${GH_TOKEN:-}${RENOVATE_TOKEN:-}"
+              test "$(node --version)" = v24.22.3
+              test "$(../tools/tool/node_modules/.bin/renovate --version)" = 45.23.1
+              ../tools/tool/node_modules/.bin/renovate-config-validator --strict
+              exec ../tools/tool/node_modules/.bin/renovate --platform=local --dry-run=extract
+            ' 2>&1 | tee evidence/native-extract.log
+          grep -E 'depCount|packageFileCount|Dependency extraction complete' evidence/native-extract.log
+          grep -Ei 'NoNewPrivs:[[:space:]]+1' evidence/native-extract.log
+          (cd "$base/input"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/input-after.sha256
+          cmp evidence/input-before.sha256 evidence/input-after.sha256
+          (cd "$base/tools"; sha256sum --strict --check evidence/frozen-inputs.sha256)
+          test -z "$(git -C engineering status --porcelain --untracked-files=all)"
+          printf '%s\n' 'Actual independent native extraction from locked runtime, no network/credential/write access to inputs, no installation at verification. Does not authorize autonomous upgrades or production repository access.' > evidence/result.txt
+      - name: Generate review-only candidate inventory from actual native extraction
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence")
+          rows=[]
+          for line in (p/"native-extract.log").read_text().splitlines():
+              try: obj=json.loads(line)
+              except ValueError: continue
+              if obj.get("msg")=="Dependency extraction complete": rows.append(obj)
+          assert rows, "native extraction summary missing"
+          result={"source_log_sha256":hashlib.sha256((p/"native-extract.log").read_bytes()).hexdigest(),"native_extraction":rows,"state":"review_required","automerge":False,"execution_authorized":False,"formal_owner":False}
+          (p/"candidate-review.json").write_text(json.dumps(result,sort_keys=True)+"\n")
+          PY
+          jq -e '.state=="review_required" and .automerge==false and .execution_authorized==false and .formal_owner==false' evidence/candidate-review.json
+          cmp evidence/input-before.sha256 evidence/input-after.sha256
+      - name: Exercise isolated candidate approval denial and exact rollback
+        run: |
+          set -euo pipefail
+          base=/srv/lysle-r41-evolution
+          sudo install -d -o lysleevolution -g lysleevolution -m 0700 "$base/scratch/candidate"
+          sudo systemd-run --unit=lysle-r98-candidate --wait --pipe --property=User=lysleevolution --property=Group=lysleevolution --property=PrivateNetwork=yes --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes --property=ReadWritePaths="$base/scratch" /bin/bash -euc '
+            cd /srv/lysle-r41-evolution/scratch/candidate
+            cp ../../input/renovate.json baseline.json
+            cp baseline.json active.json
+            jq ". + {prHourlyLimit:1}" baseline.json > proposed.json
+            test ! -w ../../input/renovate.json
+            test ! -r ../../protected/identity-test
+            apply() {
+              test -f approval.sha256 || return 77
+              sha256sum --strict -c approval.sha256 || return 78
+              cp proposed.json active.json
+            }
+            if apply; then exit 1; else test "$?" = 77; fi
+            cmp baseline.json active.json
+            printf "%064d  proposed.json\n" 0 > approval.sha256
+            if apply; then exit 1; else test "$?" = 78; fi
+            cmp baseline.json active.json
+            sha256sum proposed.json > approval.sha256
+            apply
+            cmp proposed.json active.json
+            jq -e ".automerge==false and .prHourlyLimit==1" active.json
+            PATH=/srv/lysle-r41-evolution/tools/bin:/usr/bin:/bin /srv/lysle-r41-evolution/tools/tool/node_modules/.bin/renovate-config-validator --strict active.json
+            cp baseline.json active.json
+            cmp baseline.json active.json
+            sha256sum baseline.json active.json proposed.json
+          ' | tee evidence/candidate-rollback.log
+          (cd "$base/input"; find . -type f -print0 | sort -z | xargs -0 sha256sum) > evidence/input-after-rollback.sha256
+          cmp evidence/input-before.sha256 evidence/input-after-rollback.sha256
+          jq -n '{synthetic_approval:true,missing_approval_denied:true,wrong_digest_denied:true,isolated_config_apply:true,exact_rollback:true,formal_owner:false,production_execution:false}' > evidence/rollback-summary.json
+      - name: Preserve independent actual runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-evolution-candidate-rollback
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
