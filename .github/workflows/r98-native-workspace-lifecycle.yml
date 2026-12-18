@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           git apply ../engineering/patches/anythingllm-local-restrictions.patch
-          docker build -f docker/Dockerfile -t r98-model-free:fixture .
+          docker build --progress=plain -f docker/Dockerfile -t r98-model-free:fixture . 2>&1 | tee ../evidence/build.log
       - name: Start isolated native application and test workspace API without model inference
         run: |
           set -euo pipefail
