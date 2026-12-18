@@ -1,0 +1,96 @@
+name: R98 retained native flow execution
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-flow-execution.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - name: Recover pinned original R41 and R46 assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/releases/477233514" | jq -e '.draft==true and any(.assets[]; .id==862045094 and .name=="security-runtime.zip" and .size==107369616 and .digest=="sha256:e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4")' >/dev/null
+          curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/862045094" -o "$RUNNER_TEMP/security.zip"
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  $RUNNER_TEMP/security.zip" | sha256sum --strict -c
+          python3 engineering/scripts/r98-retained-runtime-draft-recovery.py security "$RUNNER_TEMP/security.zip" security "$RUNNER_TEMP/security-proof.json"
+          rm "$RUNNER_TEMP/security.zip"
+          mkdir repaired
+          jq -c '.assets[]' engineering/manifests/r98-owner-r46-repaired-binary-originals.json | while read -r row; do
+            id=$(jq -r .id <<< "$row")
+            name=$(jq -r .binary <<< "$row")
+            hash=$(jq -r .sha256 <<< "$row")
+            size=$(jq -r .bytes <<< "$row")
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$name.zip"
+            test "$(stat -c %s "$RUNNER_TEMP/$name.zip")" = "$size"
+            echo "$hash  $RUNNER_TEMP/$name.zip" | sha256sum --strict -c
+            unzip -t "$RUNNER_TEMP/$name.zip"
+            unzip -q "$RUNNER_TEMP/$name.zip" -d "repaired/$name"
+            echo "$(jq -r .binary_sha256 <<< "$row")  repaired/$name/$name" | sha256sum --strict -c
+            rm "$RUNNER_TEMP/$name.zip"
+          done
+      - name: Recover exact original native package and inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir evidence
+          gh api "repos/$GITHUB_REPOSITORY/releases/477163408" | jq -e '.draft==true and any(.assets[]; .id==861870199 and .size==239737110)' >/dev/null
+          curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/861870199" -o "$RUNNER_TEMP/native.tar.gz"
+          python3 engineering/scripts/r98-retained-runtime-draft-recovery.py native "$RUNNER_TEMP/native.tar.gz" "$RUNNER_TEMP/native-original.zip" evidence/native-proof.json
+          tar -tzf "$RUNNER_TEMP/native.tar.gz" > evidence/native-inventory.txt
+      - name: Exercise retained native Node RED flow inventory in isolated namespace
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/flow-native"
+          tar -xzf "$RUNNER_TEMP/native.tar.gz" -C "$RUNNER_TEMP/flow-native"
+          root="$RUNNER_TEMP/flow-native/native"
+          (cd "$root"; sha256sum --strict -c evidence/native-files.sha256)
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all "$root/bin/node" "$root/node-red/packages/node_modules/node-red/red.js" --help > evidence/node-red-help.txt
+          jq -e 'type=="array"' "$root/config/flows.json" > evidence/flow-array-valid.json
+          jq '[.[]|{id,type}]' "$root/config/flows.json" > evidence/flow-inventory.json
+      - name: Execute isolated native Node RED fixture flow
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/flow-native/native"
+          mkdir "$RUNNER_TEMP/flow-user"
+          printf '%s\n' '[{"id":"fixture","type":"tab","label":"R98 fixture"},{"id":"input","type":"http in","z":"fixture","url":"/r98","method":"get","wires":[["change"]]},{"id":"change","type":"change","z":"fixture","rules":[{"t":"set","p":"payload","pt":"msg","to":"R98 native flow","tot":"str"}],"wires":[["response"]]},{"id":"response","type":"http response","z":"fixture","wires":[]}]' > "$RUNNER_TEMP/flow-user/flows.json"
+          sudo unshare --net bash -euc '
+            ip link set lo up
+            setpriv --reuid "$4" --regid "$5" --clear-groups --no-new-privs --bounding-set=-all "$1/bin/node" "$1/node-red/packages/node_modules/node-red/red.js" --userDir "$2" --port 1880 > "$3/flow-runtime.log" 2>&1 &
+            pid=$!
+            trap "kill $pid || true" EXIT
+            for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:1880/r98 > "$3/flow-response.txt"; then break; fi; sleep 1; done
+            test "$(cat "$3/flow-response.txt")" = "R98 native flow"
+          ' bash "$root" "$RUNNER_TEMP/flow-user" "$PWD/evidence" "$(id -u)" "$(id -g)"
+      - name: Restore evidence ownership
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" evidence
+      - name: Preserve limited evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-flow-execution
+          path: evidence/
+          retention-days: 30
