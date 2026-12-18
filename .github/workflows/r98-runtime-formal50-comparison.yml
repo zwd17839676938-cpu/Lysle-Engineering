@@ -1,0 +1,50 @@
+# R18 actual four-service runtime after successful R17 network config test.
+# Reuses R16 known-good native test paths and original demo authorization. Synthetic only.
+name: R98 new runtime formal50 component comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r98-runtime-formal50-comparison.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Initialize nonsecret run evidence
+        run: mkdir -p evidence; printf '%s\n' "$GITHUB_SHA" > evidence/engineering-commit.txt
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Build pinned upstream application without model assets
+        working-directory: anything-llm
+        run: |
+          set -euo pipefail
+          git apply ../engineering/patches/anythingllm-local-restrictions.patch
+          docker build -f docker/Dockerfile -t r98-model-free:fixture .
+      - name: Measure actual installed formal repair target
+        run: |
+          set -euo pipefail
+          test "$(git -C engineering hash-object manifests/r98-ajv8-repair50-accepted-baseline.json)" = 56433d14710966e77d6f7c963d7167e9a91727c2
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint node r98-model-free:fixture -e 'const fs=require("fs");const p="/app/server/node_modules/@pinecone-database/pinecone/node_modules/ajv/package.json";const version=fs.existsSync(p)?JSON.parse(fs.readFileSync(p)).version:null;console.log(JSON.stringify({actual:version,expected:"8.18.0",target_equal:version==="8.18.0",full_runtime_equivalence:false}));' > evidence/formal-target.json
+          jq -e '.target_equal' evidence/formal-target.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-runtime-formal50-comparison
+          path: evidence/
+          if-no-files-found: warn
