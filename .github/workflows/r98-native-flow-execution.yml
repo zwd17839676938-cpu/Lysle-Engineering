@@ -71,13 +71,14 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/flow-native/native"
           mkdir "$RUNNER_TEMP/flow-user"
-          printf '%s\n' '[{"id":"fixture","type":"tab","label":"R98 fixture"},{"id":"input","type":"http in","z":"fixture","url":"/r98","method":"get","wires":[["change"]]},{"id":"change","type":"change","z":"fixture","rules":[{"t":"set","p":"payload","pt":"msg","to":"R98 native flow","tot":"str"}],"wires":[["response"]]},{"id":"response","type":"http response","z":"fixture","wires":[]}]' > "$RUNNER_TEMP/flow-user/flows.json"
+          printf '%s\n' '[{"id":"fixture","type":"tab","label":"R98 fixture"},{"id":"fixture-input-01","type":"http in","z":"fixture","url":"/r98","method":"get","wires":[["fixture-change-01"]]},{"id":"fixture-change-01","type":"change","z":"fixture","rules":[{"t":"set","p":"payload","pt":"msg","to":"R98 native flow","tot":"str"}],"wires":[["fixture-response-01"]]},{"id":"fixture-response-01","type":"http response","z":"fixture","wires":[]}]' > "$RUNNER_TEMP/flow-user/flows.json"
           sudo unshare --net bash -euc '
             ip link set lo up
             setpriv --reuid "$4" --regid "$5" --clear-groups --no-new-privs --bounding-set=-all "$1/bin/node" "$1/node-red/packages/node_modules/node-red/red.js" --userDir "$2" --port 1880 > "$3/flow-runtime.log" 2>&1 &
             pid=$!
             trap "kill $pid || true" EXIT
-            for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:1880/r98 > "$3/flow-response.txt"; then break; fi; sleep 1; done
+            for i in $(seq 1 30); do if curl --connect-timeout 2 --max-time 3 -fsS http://127.0.0.1:1880/r98 > "$3/flow-response.txt"; then break; fi; sleep 1; done
+            ! grep -F "Circular config node dependency" "$3/flow-runtime.log"
             test "$(cat "$3/flow-response.txt")" = "R98 native flow"
           ' bash "$root" "$RUNNER_TEMP/flow-user" "$PWD/evidence" "$(id -u)" "$(id -g)"
       - name: Restore evidence ownership
