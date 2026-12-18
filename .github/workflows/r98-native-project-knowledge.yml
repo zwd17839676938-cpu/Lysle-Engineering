@@ -1,0 +1,200 @@
+name: R98 native project document management
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-project-knowledge.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - name: Recover pinned original R41 and R46 assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/releases/477233514" | jq -e '.draft==true and any(.assets[]; .id==862045094 and .name=="security-runtime.zip" and .size==107369616 and .digest=="sha256:e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4")' >/dev/null
+          curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/862045094" -o "$RUNNER_TEMP/security.zip"
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  $RUNNER_TEMP/security.zip" | sha256sum --strict -c
+          python3 engineering/scripts/r98-retained-runtime-draft-recovery.py security "$RUNNER_TEMP/security.zip" security "$RUNNER_TEMP/security-proof.json"
+          rm "$RUNNER_TEMP/security.zip"
+          mkdir repaired
+          jq -c '.assets[]' engineering/manifests/r98-owner-r46-repaired-binary-originals.json | while read -r row; do
+            id=$(jq -r .id <<< "$row")
+            name=$(jq -r .binary <<< "$row")
+            hash=$(jq -r .sha256 <<< "$row")
+            size=$(jq -r .bytes <<< "$row")
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$name.zip"
+            test "$(stat -c %s "$RUNNER_TEMP/$name.zip")" = "$size"
+            echo "$hash  $RUNNER_TEMP/$name.zip" | sha256sum --strict -c
+            unzip -t "$RUNNER_TEMP/$name.zip"
+            unzip -q "$RUNNER_TEMP/$name.zip" -d "repaired/$name"
+            echo "$(jq -r .binary_sha256 <<< "$row")  repaired/$name/$name" | sha256sum --strict -c
+            rm "$RUNNER_TEMP/$name.zip"
+          done
+      - name: Load exact retained native security images and NGINX
+        run: |
+          set -euo pipefail
+          (cd security; sha256sum --strict --check SHA256SUMS)
+          gzip -dc security/security-images.tar.gz | docker load
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > "$RUNNER_TEMP/r98-image-identities"
+          cmp security/image-identities.txt "$RUNNER_TEMP/r98-image-identities"
+          chmod 0555 security/nginx
+          ldd security/nginx | tee "$RUNNER_TEMP/r98-nginx-ldd"
+          ! grep -F 'not found' "$RUNNER_TEMP/r98-nginx-ldd"
+          security/nginx -V > "$RUNNER_TEMP/r98-nginx-version" 2>&1
+          cmp security/nginx-build-version.txt "$RUNNER_TEMP/r98-nginx-version"
+      - name: Verify accepted repaired binary bytes and assemble temporary portable payload
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/r95-payload" "$RUNNER_TEMP/r95-installed"
+          p="$RUNNER_TEMP/r95-payload"
+          mkdir "$p/bin" "$p/notices"
+          for name in restic gitea authelia; do
+            (cd "repaired/$name"; sha256sum --strict --check SHA256SUMS)
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "repaired/$name/rescan-summary.json"
+            test "$(cat "repaired/$name/osv-exit.txt")" = 0
+            grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0.64.0[[:space:]]' "repaired/$name/actual-go-build-info.txt"
+            test -s "repaired/$name/net-LICENSE"
+            install -m 0555 "repaired/$name/$name" "$p/bin/$name"
+            cmp "repaired/$name/$name" "$p/bin/$name"
+            install -m 0444 "repaired/$name/net-LICENSE" "$p/notices/$name-net-LICENSE"
+          done
+          install -m 0555 security/nginx "$p/bin/nginx"
+          cmp security/nginx "$p/bin/nginx"
+          (cd "$p"; find bin notices -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cp "$p/SHA256SUMS" evidence/payload-SHA256SUMS
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$p" -cf - . | gzip -n > "$RUNNER_TEMP/r95-native.tar.gz"
+          sha256sum "$RUNNER_TEMP/r95-native.tar.gz" | cut -d' ' -f1 > evidence/archive-sha256.txt
+          stat -c '%s' "$RUNNER_TEMP/r95-native.tar.gz" > evidence/archive-bytes.txt
+          gzip -t "$RUNNER_TEMP/r95-native.tar.gz"
+          rm -rf "$p"
+      - name: Start native joint business chain and recover stopped databases in disconnected namespace
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/security-proof.json" evidence/security-proof.json
+          cp engineering/scripts/r98-device-owner-opa-recovery-test.sh evidence/service-test.sh
+          cp engineering/scripts/r98-device-owner-opa-chain-functions.sh evidence/chain-functions.sh
+          bash -n evidence/chain-functions.sh
+          bash -n evidence/service-test.sh
+          echo "External native fixture script syntax verified"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for name in lysler97project lysler97identity; do
+            sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$name"
+          done
+          dst="$(sudo mktemp -d /srv/lysle-r97.XXXXXXXX)"
+          policy="$(mktemp -d)"
+          chmod 0700 "$policy"
+          cat > "$policy/opa.yaml" <<'OPA'
+          plugins:
+            envoy_ext_authz_grpc:
+              addr: 127.0.0.1:19191
+              path: envoy/authz/allow
+          OPA
+          cat > "$policy/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["remote-user"] == "owner"
+          }
+          REGO
+          cleanup(){ docker unpause r98-joint-opa >/dev/null 2>&1 || true; docker rm -f r98-joint-envoy r98-joint-opa >/dev/null 2>&1 || true; sudo rm -rf -- "$dst" "$policy"; }
+          trap cleanup EXIT
+          docker run --pull=never -d --name r98-joint-opa --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$policy,target=/chain,readonly" lysle-r41/opa:offline run --server --addr=127.0.0.1:18181 --config-file=/chain/opa.yaml /chain/policy.rego
+          pid="$(docker inspect --format '{{.State.Pid}}' r98-joint-opa)"
+          test "$pid" -gt 0
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' r98-joint-opa)" = none
+          for i in $(seq 1 30); do
+            if sudo nsenter --target "$pid" --net ss -ltn | grep -q '127.0.0.1:19191'; then break; fi
+            sleep 1
+          done
+          sudo nsenter --target "$pid" --net ss -ltn | grep -F '127.0.0.1:19191'
+          sudo nsenter --target "$pid" --net env -i PATH=/usr/bin:/bin HOME=/root bash "$PWD/evidence/service-test.sh" "$RUNNER_TEMP/r95-native.tar.gz" "$dst" "$PWD/evidence" "$PWD/engineering" "$(id -u)" "$(id -g)"
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.native_device_mfa_opa_business_chain and .device_revocation_with_valid_mfa and .device_revocation_after_database_recovery and .opa_outage_denied_and_recovered and .separate_device_internal_ca and .actual_directory_creation_denied and .actual_open_denial and .all_uid_gid_slots_and_groups_verified and .old_recovery_state_root_only and .backup_state_access_denied and .mfa_before_after_recovery and (.formal_owner|not) and (.production_clearance|not) and (.distribution_clearance|not)' evidence/summary.json
+          cat evidence/summary.json
+          rm -rf "$RUNNER_TEMP/r95-installed" "$RUNNER_TEMP/r95-native.tar.gz"
+      - name: Verify native project task lifecycle independently of intelligence model acquisition
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98tasks
+          dst="$(sudo mktemp -d /srv/lysle-r98-tasks.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$dst"' EXIT
+          sudo chmod 0755 "$dst"
+          sudo install -m 0555 repaired/gitea/gitea "$dst/gitea"
+          sudo mkdir "$dst/state"
+          sudo chown lysler98tasks:lysler98tasks "$dst/state"
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            test "$(ip -json link show | jq length)" = 1
+            d="$1"; out="$2"; src="$3"
+            cd "$d/state"
+            sed -e "s/^RUN_USER = runner$/RUN_USER = lysler98tasks/" -e "s|^APP_DATA_PATH = data$|APP_DATA_PATH = $d/state/data|" -e "s|^PATH = data/gitea.db$|PATH = $d/state/data/gitea.db|" "$src" > app.ini
+            printf "\n[repository]\nROOT = %s/state/data/gitea-repositories\n[log]\nROOT_PATH = %s/state/log\n" "$d" "$d" >> app.ini
+            chown lysler98tasks:lysler98tasks app.ini
+            chmod 0700 "$d/state"
+            g=(setpriv --reuid "$(id -u lysler98tasks)" --regid "$(id -g lysler98tasks)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$d/state" "$d/gitea" --work-path "$d/state" --custom-path "$d/state/custom" --config "$d/state/app.ini")
+            "${g[@]}" web > "$d/private.log" 2>&1 & pid=$!
+            trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
+            base=http://127.0.0.1:3002/api/v1
+            curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e ".status==\"pass\""
+            echo "Native health passed"
+            "${g[@]}" admin user create --username fixture --email fixture@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false >/dev/null
+            echo "Native fixture user created"
+            w=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-write --scopes write:repository,write:issue,write:user --raw)
+            r=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-read --scopes read:repository,read:issue,read:user --raw)
+            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"name\":\"tasks\",\"private\":true,\"auto_init\":true}" "$base/user/repos" | jq -e ".private==true" >/dev/null
+            echo "Private repository created"
+            repo="$base/repos/fixture/tasks"
+            project=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"title\":\"R98 project\",\"template_type\":\"basic_kanban\",\"card_type\":\"images_and_text\"}" "$repo/projects" | jq -er .id)
+            issue=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --argjson p "$project" "{title:\"R98 task\",projects:[\$p]}")" "$repo/issues" | jq -er .number)
+            echo "Native project and issue created"
+            doc="$repo/contents/knowledge.md"
+            body=$(printf "%s" "R98 synthetic project knowledge" | base64 -w0)
+            curl -fsS -X POST -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg b "$body" "{content:\$b,message:\"Create knowledge document\"}")" "$doc" | jq -e ".content.path==\"knowledge.md\"" >/dev/null
+            curl -fsS -H "Authorization: token $r" "$doc" | jq -er .content | base64 -d > "$out/knowledge-document.txt"
+            test "$(cat "$out/knowledge-document.txt")" = "R98 synthetic project knowledge"
+            test "$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Authorization: token $r" -H "Content-Type: application/json" -d "$(jq -nc --arg b "$body" "{content:\$b,message:\"Denied\"}")" "$repo/contents/denied.md")" = 403
+            url="$repo/issues/$issue"
+            test "$(curl -sS -o /dev/null -w "%{http_code}" -X PATCH -H "Authorization: token $r" -H "Content-Type: application/json" -d "{\"state\":\"closed\"}" "$url")" = 403
+            for state in closed open closed; do
+              curl -fsS -X PATCH -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg s "$state" "{state:\$s,body:\"Synthetic saved result\"}")" "$url" | jq -e --arg s "$state" ".state==\$s" >/dev/null
+            done
+            curl -fsS -H "Authorization: token $r" "$url" | jq -e --argjson p "$project" "select(.state==\"closed\" and .body==\"Synthetic saved result\" and any(.projects[];.id==\$p)) | {number,title,state,body}" > "$out/task-result.json"
+          ' bash "$dst" "$PWD/evidence" "$PWD/engineering/integrations/project/r13-test/app.ini"
+          sudo chown -R "$(id -u):$(id -g)" evidence
+      - name: Restore evidence ownership even on failed fixture
+        if: always()
+        run: |
+          if test -d evidence; then sudo chown -R "$(id -u):$(id -g)" evidence; fi
+      - name: Preserve limited nonsecret evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-project-knowledge
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
