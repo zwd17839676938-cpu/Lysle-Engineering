@@ -1,0 +1,67 @@
+name: R98 strict public source recovery retry
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-r30-public-status-recovery-retry.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r98-r30-public-status-repeat-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout actual diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/r98-r30-public-status-repeat-diagnostic.py
+          sparse-checkout-cone-mode: false
+      - name: Authenticate exact failed run and both raw proof archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 proof prior
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50106417979" > proof/joint-run.json
+          jq -e '.id==50106417979 and .status=="completed" and .conclusion=="failure" and .head_sha=="7cad8cfaf4141d23d75e2726d473871c60e0f5e0"' proof/joint-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/154491468989" > proof/joint-job.json
+          jq -e '.run_id==50106417979 and .conclusion=="failure" and ([.steps[]|select(.conclusion=="failure")|.number])==[61]' proof/joint-job.json
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17141950274/zip" > prior/failure.zip
+          echo '584281b839451bbd254364d65e8fc5c8b7a9e496156cabec71c5c8805c691d79  prior/failure.zip' | sha256sum --strict -c
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17137353891/zip" > prior/success.zip
+          echo '8852e0ae73cb0d3ef9b73f1dff151a629d0c04f688fd4f0cde2e18737d5a4ba1  prior/success.zip' | sha256sum --strict -c
+      - name: Capture two independent complete raw responses per exact revision
+        run: |
+          set -euo pipefail
+          for round in round1 round2; do
+            for rev in 751bff37182d3f1213fa05d7196b954e230abad9 cb3d680149bf9a3209564e1b27ab3bb355b65707; do
+              curl -fsSL --retry 1 --max-time 40 -H "Accept: application/json" "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/$rev/onnx?expand=true" -o "proof/$rev-$round.json"
+              jq -e 'type=="array"' "proof/$rev-$round.json"
+            done
+          done
+      - name: Record every actual field difference and exact raw equality without acceptance
+        run: |
+          set -euo pipefail
+          python3 scripts/r98-r30-public-status-repeat-diagnostic.py prior/failure.zip prior/success.zip proof
+      - name: Preserve complete raw proof including failure
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p proof
+          cd proof
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - name: Upload diagnostic original only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-r30-public-status-repeat-diagnostic
+          path: proof/
+          if-no-files-found: error
+          retention-days: 30
