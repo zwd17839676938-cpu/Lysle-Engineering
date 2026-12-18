@@ -16,13 +16,15 @@ jobs:
     env:
       LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
     steps:
+      - name: Initialize nonsecret run evidence
+        run: mkdir -p evidence; printf '%s\n' "$GITHUB_SHA" > evidence/engineering-commit.txt
       - name: Checkout engineering configuration
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: engineering
           persist-credentials: false
       - name: Checkout pinned AnythingLLM
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: Mintplex-Labs/anything-llm
           ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
@@ -37,7 +39,7 @@ jobs:
       - name: Exercise actual native LanceDB fixed-vector storage in disconnected container
         run: |
           set -euo pipefail
-          mkdir evidence
+          mkdir -p evidence
           docker image inspect r98-model-free:fixture --format '{{.Id}}' > evidence/image-id.txt
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint node r98-model-free:fixture -e '
             const assert=require("node:assert/strict");
