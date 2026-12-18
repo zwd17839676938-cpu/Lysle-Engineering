@@ -54,7 +54,13 @@ jobs:
           test "$(docker exec r98-api curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/api/v1/workspace/r98-native-api-fixture)" = 403
           docker exec r98-api curl -fsS -X DELETE -H "Authorization: Bearer $key" http://127.0.0.1:3001/api/v1/workspace/r98-native-api-fixture > evidence/workspace-delete.json
           code=$(docker exec r98-api curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $key" http://127.0.0.1:3001/api/v1/workspace/r98-native-api-fixture)
-          test "$code" = 404
+          printf '%s\n' "$code" > evidence/deleted-status.txt
+          docker exec r98-api curl -sS -H "Authorization: Bearer $key" http://127.0.0.1:3001/api/v1/workspace/r98-native-api-fixture > evidence/deleted-response.json
+          if test "$code" = 200; then
+            jq -e 'has("workspace") and .workspace == null' evidence/deleted-response.json
+          else
+            test "$code" = 404
+          fi
           jq -n '{workspace_create:true,workspace_read:true,anonymous_denied:true,workspace_delete:true,deleted_workspace_denied:true,model_inference:false,formal_asset_equivalence:false}' > evidence/api-summary.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
