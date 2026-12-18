@@ -1,0 +1,61 @@
+# R18 actual four-service runtime after successful R17 network config test.
+# Reuses R16 known-good native test paths and original demo authorization. Synthetic only.
+name: R98 native application model free API fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r98-native-api-model-free.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Initialize nonsecret run evidence
+        run: mkdir -p evidence; printf '%s\n' "$GITHUB_SHA" > evidence/engineering-commit.txt
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Build pinned upstream application without model assets
+        working-directory: anything-llm
+        run: |
+          set -euo pipefail
+          git apply ../engineering/patches/anythingllm-local-restrictions.patch
+          docker build -f docker/Dockerfile -t r98-model-free:fixture .
+      - name: Start isolated native application and test workspace API without model inference
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker run -d --name r98-api --network none --cap-drop ALL --security-opt no-new-privileges -e STORAGE_DIR=/app/server/storage -e JWT_SECRET=synthetic-fixture-only-not-production -e LLM_PROVIDER=generic-openai -e GENERIC_OPEN_AI_BASE_PATH=http://127.0.0.1:9 -e GENERIC_OPEN_AI_API_KEY=synthetic-only -e EMBEDDING_ENGINE=native -e VECTOR_DB=lancedb r98-model-free:fixture
+          trap 'docker rm -f r98-api >/dev/null' EXIT
+          for i in $(seq 1 60); do
+            if docker exec r98-api curl -fsS http://127.0.0.1:3001/api/ping > evidence/ping.json; then break; fi
+            sleep 2
+          done
+          test -s evidence/ping.json
+          key=$(docker exec r98-api curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"R98 fixture"}' http://127.0.0.1:3001/api/system/generate-api-key | jq -er .apiKey.secret)
+          echo "::add-mask::$key"
+          docker exec r98-api curl -fsS -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{"name":"R98 Native API Fixture"}' http://127.0.0.1:3001/api/v1/workspace/new | jq -e '.workspace.slug=="r98-native-api-fixture"' > evidence/workspace-created.json
+          docker exec r98-api curl -fsS -H "Authorization: Bearer $key" http://127.0.0.1:3001/api/v1/workspace/r98-native-api-fixture | jq -e '.workspace != null' > evidence/workspace-read.json
+          test "$(docker exec r98-api curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/api/v1/workspace/r98-native-api-fixture)" = 403
+          jq -n '{workspace_create:true,workspace_read:true,anonymous_denied:true,model_inference:false,formal_asset_equivalence:false}' > evidence/api-summary.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-api-model-free
+          path: evidence/
+          if-no-files-found: warn
