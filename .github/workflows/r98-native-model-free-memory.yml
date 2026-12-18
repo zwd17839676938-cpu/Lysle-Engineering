@@ -1,0 +1,67 @@
+# R18 actual four-service runtime after successful R17 network config test.
+# Reuses R16 known-good native test paths and original demo authorization. Synthetic only.
+name: R98 independent native application and vector storage fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r98-native-model-free-memory.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      LYSLE_TEST_LLM_KEY: synthetic-test-only-not-a-real-credential
+    steps:
+      - name: Checkout engineering configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: engineering
+          persist-credentials: false
+      - name: Checkout pinned AnythingLLM
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Mintplex-Labs/anything-llm
+          ref: 6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          path: anything-llm
+          persist-credentials: false
+      - name: Build pinned upstream application without model assets
+        working-directory: anything-llm
+        run: |
+          set -euo pipefail
+          git apply ../engineering/patches/anythingllm-local-restrictions.patch
+          docker build -f docker/Dockerfile -t r98-model-free:fixture .
+      - name: Exercise actual native LanceDB fixed-vector storage in disconnected container
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          docker image inspect r98-model-free:fixture --format '{{.Id}}' > evidence/image-id.txt
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint node r98-model-free:fixture -e '
+            const assert=require("node:assert/strict");
+            const fs=require("node:fs");
+            const os=require("node:os");
+            const path=require("node:path");
+            const root=fs.mkdtempSync(path.join(os.tmpdir(),"r98-vector-"));
+            const lance=require(require.resolve("@lancedb/lancedb",{paths:["/app/server","/app","/usr/src/app/server"]}));
+            (async()=>{
+              let db=await lance.connect(root);
+              await db.createTable("workspace_a",[{id:"a1",vector:[1,0,0]},{id:"a2",vector:[0,1,0]}]);
+              await db.createTable("workspace_b",[{id:"b1",vector:[1,0,0]}]);
+              db=await lance.connect(root);
+              const a=await db.openTable("workspace_a");
+              const b=await db.openTable("workspace_b");
+              const ar=await a.vectorSearch([1,0,0]).limit(1).toArray();
+              const br=await b.vectorSearch([1,0,0]).limit(1).toArray();
+              assert.equal(ar[0].id,"a1");assert.equal(br[0].id,"b1");
+              console.log(JSON.stringify({fixed_vector_rank:true,separate_tables:true,reopen:true,semantic_model_verified:false,formal_asset_equivalence:false}));
+            })().catch(e=>{console.error(e);process.exit(1)});
+          ' | tee evidence/vector-fixture.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-model-free-memory
+          path: evidence/
+          if-no-files-found: warn
