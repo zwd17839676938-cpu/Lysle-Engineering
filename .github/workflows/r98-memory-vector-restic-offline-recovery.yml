@@ -1,0 +1,235 @@
+name: R98 retained SQLite-vec and Restic offline combined index recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-vector-restic-offline-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Acquire retained exact SQLite-vec original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/r98-memory-vec-original"
+          out="$RUNNER_TEMP/r98-memory-vector-restic-evidence"
+          mkdir -m 0755 "$dest" "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 130351
+          echo "e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==24 and len(set(z.namelist()))==24 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  $dest/upstream/vec0.so" | sha256sum --strict -c
+          test "$(git hash-object "$dest/upstream/sqlite-vec.c")" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          jq -e '.actual_native_vec0_knn and .sqlite_backup_restored_index and (.r30_current_file_gate_satisfied|not) and (.complete_semantic_index_accepted|not)' "$dest/vector-summary.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-restic-scope-verify.py > "$out/source-sha256.txt"
+          sha256sum "$dest/original.zip" "$dest/upstream/vec0.so" "$RUNNER_TEMP/r98-memory-restic-original/original.zip" "$RUNNER_TEMP/r98-memory-restic-original/restic" > "$out/retained-assets-sha256.txt"
+      - name: Verify native encrypted offline restore of binary and three retrieval paths
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-restic-evidence"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" "$RUNNER_TEMP/r98-memory-vec-original/upstream" <<'PY'
+          import contextlib,hashlib,json,math,os,secrets,shutil,sqlite3,stat,subprocess,sys,tempfile,time
+          from pathlib import Path
+          source,out,restic,upstream=map(Path,sys.argv[1:])
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          vecsha='e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2'
+          assert digest(upstream/'vec0.so')==vecsha
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          def inventory(root):
+              result={}
+              for p in sorted(root.rglob('*')):
+                  s=p.lstat()
+                  assert not p.is_symlink() and (p.is_dir() or p.is_file())
+                  result[str(p.relative_to(root))]=[s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode),digest(p) if p.is_file() else None]
+              return result
+          def connect(path,ext=None,mode='rw'):
+              db=sqlite3.connect(path.as_uri()+'?mode='+mode,uri=True)
+              if ext:
+                  assert digest(ext)==vecsha
+                  db.enable_load_extension(True)
+                  try:db.load_extension(str(ext))
+                  finally:db.enable_load_extension(False)
+                  assert db.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+              return contextlib.closing(db)
+          probe="""import hashlib,json,math,os,sqlite3,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);ext=root/'operational/vec0.so';op=root/'operational/memory.sqlite';gov=root/'governance/governance.sqlite'
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and status['NoNewPrivs'].strip()=='1'
+          assert hashlib.sha256(ext.read_bytes()).hexdigest()=='e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2'
+          db=sqlite3.connect(op.as_uri()+'?mode=ro',uri=True)
+          db.enable_load_extension(True)
+          try:db.load_extension(str(ext))
+          finally:db.enable_load_extension(False)
+          assert db.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+          assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          q='[1,0,0,0]'
+          ranking=db.execute('SELECT m.record_id,m.version,m.trust,m.source_ref,v.distance FROM fixture_vec v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH ? AND v.k=3 AND v.project_id=1 ORDER BY v.distance',(q,)).fetchall()
+          assert [r[:4] for r in ranking]==[('a',2,'verified_source','fixture:a'),('b',1,'untrusted','fixture:b'),('c',1,'verified_source','fixture:c')]
+          scalar=db.execute('SELECT m.record_id,vec_distance_cosine(v.embedding,vec_f32(?)) AS d FROM memory_current m JOIN fixture_vectors v ON v.version_rowid=m.version_rowid WHERE m.project_ref=? ORDER BY d',(q,'1')).fetchall()
+          assert [r[0] for r in scalar]==[r[0] for r in ranking] and all(math.isclose(a[1],b[4],abs_tol=1e-6) for a,b in zip(scalar,ranking))
+          other=db.execute('SELECT m.record_id FROM fixture_vec v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH ? AND v.k=1 AND v.project_id=2 ORDER BY v.distance',(q,)).fetchall()
+          assert other==[('other',)]
+          fts=db.execute("SELECT m.record_id FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'currentword'").fetchall()
+          assert fts==[('a',)]
+          assert db.execute("SELECT m.record_id FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'oldword'").fetchall()==[]
+          graph=db.execute('''WITH RECURSIVE reachable(id) AS (SELECT record_id FROM memory_current WHERE project_ref='1' AND record_id='a' UNION SELECT target.record_id FROM reachable r JOIN memory_current origin ON origin.record_id=r.id AND origin.project_ref='1' JOIN memory_current target ON target.record_id=origin.conflict_ref AND target.project_ref=origin.project_ref) SELECT id FROM reachable ORDER BY id''').fetchall()
+          assert graph==[('a',),('b',),('c',)]
+          for sql,args in [('ATTACH DATABASE ? AS governance',(str(gov),)),('SELECT load_extension(?)',(str(ext),))]:
+              try:db.execute(sql,args).fetchall()
+              except sqlite3.Error:pass
+              else:raise AssertionError('unexpectedly allowed operation')
+          db.close()
+          for p,mode in ((gov,'rb'),(gov,'r+b'),(ext,'r+b'),(root/'operational/LICENSE-MIT','r+b')):
+              try:open(p,mode)
+              except PermissionError:pass
+              else:raise AssertionError('unexpectedly allowed file access')
+          print(json.dumps(dict(ranking=ranking,scalar=scalar,fts=fts,graph=graph,other=other),sort_keys=True))
+          """
+          with tempfile.TemporaryDirectory(prefix='r98-vector-restic-') as name:
+              base=Path(name);base.chmod(0o711)
+              live=base/'live';live.mkdir(mode=0o755)
+              opdir=live/'operational';opdir.mkdir(mode=0o755)
+              govdir=live/'governance';govdir.mkdir(mode=0o700)
+              op=opdir/'memory.sqlite';gov=govdir/'governance.sqlite';ext=opdir/'vec0.so'
+              # Root-controlled extension and notices in a directory not writable by the runtime.
+              for n in ('vec0.so','LICENSE-MIT','LICENSE-APACHE'):
+                  shutil.copyfile(upstream/n,opdir/n);(opdir/n).chmod(0o444)
+              for p,sql in ((op,'r98-operational-memory.sql'),(gov,'r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(p)) as c:c.executescript((source/'integrations/memory'/sql).read_text())
+              with connect(op,ext) as c:
+                  c.execute('CREATE TABLE fixture_vectors(version_rowid INTEGER PRIMARY KEY,embedding BLOB NOT NULL)')
+                  c.execute('CREATE VIRTUAL TABLE fixture_vec USING vec0(embedding float[4] distance_metric=cosine,project_id integer partition key)')
+                  now=int(time.time())
+                  def add(r,v,project,ref,vector,body,state='active',expired=False,kind='internal_execution',trust='verified_source'):
+                      cur=c.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,conflict_ref,created_at,expires_at,state,body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(r,v,'M3','knowledge',kind,'fixture:'+r,trust,str(project),ref,now-10,now-1 if expired else None,state,body))
+                      if vector is not None:c.execute('INSERT INTO fixture_vectors VALUES(?,vec_f32(?))',(cur.lastrowid,json.dumps(vector)))
+                  add('a',1,1,'other',[1,0,0,0],'oldword')
+                  add('a',2,1,'b',[.95,.2,0,0],'currentword')
+                  add('b',1,1,'c',[.7,.7,0,0],'secondword',kind='external_document',trust='untrusted')
+                  add('c',1,1,'a',[0,1,0,0],'thirdword')
+                  add('other',1,2,'a',[1,0,0,0],'otherword')
+                  add('dead',1,1,'a',[1,0,0,0],'deadword')
+                  add('dead',2,1,None,None,'','deleted')
+                  add('archive',1,1,'a',[1,0,0,0],'archiveword','archived')
+                  add('expired',1,1,'a',[1,0,0,0],'expireword',expired=True)
+                  c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) SELECT m.version_rowid,v.embedding,CAST(m.project_ref AS INTEGER) FROM memory_current m JOIN fixture_vectors v ON v.version_rowid=m.version_rowid')
+                  assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(4,)
+                  c.commit()
+              with connect(gov) as c:
+                  for v in (1,2):c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',?,'goal',?,'fixture-owner','active',?)",(v,'fixture-approval-'+str(v),'epoch-'+str(v)))
+                  c.commit()
+              os.chown(op,0,65534);op.chmod(0o440);gov.chmod(0o600)
+              def check(root):
+                  result=json.loads(subprocess.check_output(['setpriv','--reuid','65534','--regid','65534','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B','-c',probe,str(root)],timeout=30))
+                  with connect(root/'governance/governance.sqlite',mode='ro') as c:
+                      assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+                      assert c.execute('SELECT version,body FROM governance_current').fetchall()==[(2,'epoch-2')]
+                      assert c.execute('SELECT count(*) FROM governance_version').fetchone()==(2,)
+                  return result
+              first=check(live);before=inventory(live)
+              assert len(before)==7 and all(not n.endswith(('-wal','-shm','-journal')) for n in before)
+              vault=base/'vault';vault.mkdir(mode=0o700)
+              password=vault/'password';password.write_text(secrets.token_hex(32)+'\n');password.chmod(0o600)
+              wrong=vault/'wrong';wrong.write_text(secrets.token_hex(32)+'\n');wrong.chmod(0o600)
+              repo=vault/'repo'
+              excluded=base/'excluded-client';excluded.mkdir(mode=0o700);(excluded/'synthetic.key').write_text('not a real key')
+              roots=[str(opdir),str(govdir)]
+              def rc(*args,repository=repo,passfile=password,check=True):
+                  return subprocess.run([str(restic),'--no-cache','--repo',str(repository),'--password-file',str(passfile),*args],check=check,timeout=120,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              rc('init');rc('backup',*roots)
+              snaps=json.loads(rc('snapshots','--json').stdout)
+              assert len(snaps)==1 and set(snaps[0]['paths'])==set(roots)
+              sid=snaps[0]['id'];assert len(sid)==64
+              def scope(snap):
+                  raw=vault/'snapshot.jsonl';raw.write_text(rc('ls','--json',snap).stdout)
+                  return subprocess.run(['/usr/bin/python3','-B',str(source/'scripts/r98-restic-scope-verify.py'),str(raw),str(excluded),*roots],timeout=30,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              proof=scope(sid);assert proof.returncode==0,proof.stderr
+              scope_report=json.loads(proof.stdout)
+              assert scope_report['exact_snapshot_roots'] and scope_report['exact_snapshot_members'] and scope_report['client_directory_and_descendants_absent']
+              assert scope_report['roots']==2 and scope_report['files']==5
+              rc('check','--read-data')
+              assert rc('snapshots','--json',passfile=wrong,check=False).returncode!=0
+              rc('backup',*roots,str(excluded))
+              bad=[s['id'] for s in json.loads(rc('snapshots','--json').stdout) if str(excluded) in s['paths']]
+              assert len(bad)==1 and scope(bad[0]).returncode!=0
+              restored=base/'restored';restored.mkdir(mode=0o755)
+              rc('restore',sid,'--target',str(restored),'--verify')
+              restored_live=restored/live.relative_to('/')
+              assert inventory(restored_live)==before and inventory(live)==before
+              assert not (restored/excluded.relative_to('/')).exists()
+              assert check(restored_live)==first
+              assert inventory(restored_live)==before
+              damaged=vault/'damaged';shutil.copytree(repo,damaged)
+              packs=sorted(p for p in (damaged/'data').rglob('*') if p.is_file())
+              assert packs and packs[0].stat().st_size>1
+              with packs[0].open('r+b') as f:
+                  f.seek(-1,os.SEEK_END);b=f.read(1);f.seek(-1,os.SEEK_END);f.write(bytes([b[0]^1]))
+              assert rc('check','--read-data',repository=damaged,check=False).returncode!=0
+              rc('check','--read-data');assert inventory(live)==before
+              report=dict(sqlite_version=sqlite3.sqlite_version,vec_version='v0.1.9',retained_vec_sha256=vecsha,retained_restic_sha256=digest(restic),retained_binary_loaded_without_rebuild=True,encrypted_stopped_pair_restored=True,restored_binary_and_licenses_byte_equal=True,restored_ownership_modes_equal=True,vector_scalar_ranking_equal=True,fts_history_restored=True,relation_cycle_restored=True,project_partition_preserved=True,untrusted_provenance_preserved=True,restored_governance_history=True,nonroot_m5_and_binary_write_denied=True,extension_loading_disabled=True,wrong_password_denied=True,tampered_pack_denied=True,excluded_scope_negative_denied=True,original_unchanged=True,network_isolated=True,native_restic_check_read_data=True,synthetic_data_only=True,inventory_entries=len(before),exact_snapshot_scope=scope_report,real_embedding_model_verified=False,r30_current_file_gate_satisfied=False,production_index_integrated=False,complete_semantic_index_accepted=False,persistent_graph_application_integrated=False,atomic_production_restore_publication_verified=False,full_five_layer_memory_acceptance=False,formal_owner=False,production_clearance=False)
+              (out/'offline-recovery.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+              (out/'restored-query-results.json').write_text(json.dumps(first,indent=2,sort_keys=True)+'\n')
+              (out/'inventory.json').write_text(json.dumps(before,indent=2,sort_keys=True)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.retained_binary_loaded_without_rebuild and .encrypted_stopped_pair_restored and .restored_binary_and_licenses_byte_equal and .restored_ownership_modes_equal and .vector_scalar_ranking_equal and .fts_history_restored and .relation_cycle_restored and .project_partition_preserved and .untrusted_provenance_preserved and .restored_governance_history and .nonroot_m5_and_binary_write_denied and .extension_loading_disabled and .wrong_password_denied and .tampered_pack_denied and .excluded_scope_negative_denied and .original_unchanged and .network_isolated and .native_restic_check_read_data and .exact_snapshot_scope.exact_snapshot_members and (.real_embedding_model_verified|not) and (.r30_current_file_gate_satisfied|not) and (.production_index_integrated|not) and (.full_five_layer_memory_acceptance|not)' "$out/offline-recovery.json"
+      - name: Retain limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-restic-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-vector-restic-offline-recovery
+          path: ${{ runner.temp }}/r98-memory-vector-restic-evidence/
+          retention-days: 30
