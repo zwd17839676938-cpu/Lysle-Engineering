@@ -1701,7 +1701,13 @@ jobs:
           (cd "$stage"; sha256sum --strict -c "$out/source-files.sha256") > "$RUNNER_TEMP/formal50-file-check.log"
           sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$stage" "$out"
           jq -e '.original_server_entrypoint and .sqlite_integrity and .disconnected_loopback and .ping and .unauthorized_workspace_403' "$out/original-server-verdict.json"
-          (cd "$stage"; sha256sum --strict -c "$out/source-files.sha256") > "$RUNNER_TEMP/formal50-post-check.log"
+          # Preserve the exact failed paths and expected/observed digests before enforcing the unchanged gate.
+          post_status=0
+          (cd "$stage"; sha256sum --strict -c "$out/source-files.sha256") > "$out/post-check.log" 2>&1 || post_status=$?
+          (cd "$stage"; find node_modules -type f -print0 | sort -z | xargs -0 sha256sum) > "$out/post-files.sha256"
+          diff -u "$out/source-files.sha256" "$out/post-files.sha256" > "$out/post-files.diff" || test "$?" = 1
+          test "$post_status" = 0
+          cmp "$out/source-files.sha256" "$out/post-files.sha256"
           printf '%s\n' '{"explicit_reconstruction_runtime_staged":true,"native_server_verified":true,"formal_joint_equivalence":false,"production_clearance":false}' > "$out/integration.json"
       - name: Preserve candidate evidence without accepting release
         if: always()
