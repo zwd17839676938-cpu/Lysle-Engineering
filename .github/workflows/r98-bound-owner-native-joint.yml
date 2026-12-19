@@ -132,6 +132,9 @@ jobs:
           sudo nsenter --target "$pid" --net env -i PATH=/usr/bin:/bin HOME=/root bash "$PWD/evidence/service-test.sh" "$RUNNER_TEMP/r95-native.tar.gz" "$dst" "$PWD/evidence" "$PWD/engineering" "$(id -u)" "$(id -g)"
           sudo chown -R "$(id -u):$(id -g)" evidence
           jq -e '.native_device_mfa_opa_business_chain and .device_revocation_with_valid_mfa and .device_revocation_after_database_recovery and .opa_outage_denied_and_recovered and .separate_device_internal_ca and .actual_directory_creation_denied and .actual_open_denial and .all_uid_gid_slots_and_groups_verified and .old_recovery_state_root_only and .backup_state_access_denied and .mfa_before_after_recovery and (.formal_owner|not) and (.production_clearance|not) and (.distribution_clearance|not)' evidence/summary.json
+          test -s evidence/revoked-registry-sha256.txt
+          grep -Ex '[0-9a-f]{64}' evidence/revoked-registry-sha256.txt
+          test "$(grep -Fc 'actual untrusted service socket connect denied' evidence/binding-checks.txt)" = 1
           cat evidence/summary.json
           rm -rf "$RUNNER_TEMP/r95-installed" "$RUNNER_TEMP/r95-native.tar.gz"
       - name: Restore evidence ownership even on failed fixture
