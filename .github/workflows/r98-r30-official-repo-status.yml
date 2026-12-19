@@ -1,0 +1,57 @@
+name: R98 independent official model revision security status diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-r30-official-repo-status.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Acquire two fixed public model-info responses once without credentials
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY'
+          import datetime,hashlib,json,pathlib,urllib.error,urllib.request
+          p=pathlib.Path('evidence')
+          revisions=['751bff37182d3f1213fa05d7196b954e230abad9','cb3d680149bf9a3209564e1b27ab3bb355b65707']
+          rows=[]
+          for rev in revisions:
+              url='https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/revision/'+rev+'?securityStatus=true&blobs=true'
+              req=urllib.request.Request(url,headers={'Accept':'application/json','User-Agent':'Lysle-R98-read-only-provenance','Cache-Control':'no-cache','Accept-Encoding':'identity'})
+              row={'revision':rev,'url':url,'observed_utc':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+              try:
+                  try:r=urllib.request.urlopen(req,timeout=30)
+                  except urllib.error.HTTPError as e:r=e
+                  with r:
+                      raw=r.read(2*1024*1024+1)
+                      if len(raw)>2*1024*1024:raise ValueError('response size exceeded')
+                      row.update(http_status=r.status,response_sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),final_url=r.url)
+                      (p/(rev+'.json')).write_bytes(raw)
+                  try:obj=json.loads(raw)
+                  except ValueError:obj=None
+                  if isinstance(obj,dict):
+                      row.update(reported_revision=obj.get('sha'),revision_exact=obj.get('sha')==rev,repository_status_present='securityRepoStatus' in obj,repository_status_type=type(obj.get('securityRepoStatus')).__name__)
+                      siblings=obj.get('siblings')
+                      row['onnx_sibling_count']=sum(isinstance(x,dict) and str(x.get('rfilename','')).startswith('onnx/') for x in siblings) if isinstance(siblings,list) else None
+              except (OSError,ValueError) as e:
+                  row['acquisition_error']=type(e).__name__
+              rows.append(row)
+          (p/'summary.json').write_text(json.dumps({'diagnostic_only':True,'file_level_gate_satisfied':False,'current_security_scan_verified':False,'formal_repair':False,'revisions':rows},sort_keys=True,indent=2)+'\n')
+          PY
+      - name: Verify evidence integrity
+        if: always()
+        run: |
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-r30-official-repo-status
+          path: evidence/
+          retention-days: 30
