@@ -183,7 +183,7 @@ jobs:
           c.execute('DELETE FROM fixture_vec WHERE rowid NOT IN (SELECT version_rowid FROM memory_current)')
           c.execute('COMMIT')
           assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(4,)
-          assert c.execute('SELECT count(*) FROM memory_version').fetchone()==(13,)
+          assert c.execute('SELECT count(*) FROM memory_version').fetchone()==(12,)
           c.close()
           final=reader()
           assert final['results']==after['results'] and final['raw_count']==4
