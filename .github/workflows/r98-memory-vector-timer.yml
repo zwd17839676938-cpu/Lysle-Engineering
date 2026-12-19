@@ -44,14 +44,22 @@ jobs:
           out="$RUNNER_TEMP/r98-memory-vector-timer-evidence"
           fixture="$(sudo mktemp -d /tmp/r98-vector-timer.XXXXXXXX)"
           unit="r98-vector-timer-$GITHUB_RUN_ID"
+          created_group=""
           cleanup() {
             sudo journalctl --no-pager -o cat -u "$unit.service" > "$out/timer-final-journal.txt" 2>&1 || true
             sudo systemctl show "$unit.service" "$unit.timer" -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainCode -p LastTriggerUSec > "$out/timer-final-state.txt" 2>&1 || true
             sudo systemctl stop "$unit.timer" "$unit.service" || true
             sudo systemctl reset-failed "$unit.service" || true
             sudo rm -rf -- "$fixture"
+            if [ -n "$created_group" ]; then sudo groupdel "$created_group"; fi
           }
           trap cleanup EXIT
+          if ! getent group 65533 >/dev/null; then
+            created_group="r98vec-$GITHUB_RUN_ID"
+            sudo groupadd --gid 65533 "$created_group"
+          fi
+          getent group 65533
+          getent passwd 65534
           sudo chmod 0755 "$fixture"
           sudo install -d -m 0755 "$fixture/component"
           sudo install -d -m 2750 -o 65534 -g 65533 "$fixture/operational"
