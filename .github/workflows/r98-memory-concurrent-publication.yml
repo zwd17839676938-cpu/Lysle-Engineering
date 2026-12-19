@@ -1,0 +1,304 @@
+name: R98 concurrent paired memory generation publication fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-concurrent-publication.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Retain native memory classification and governance regression
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-concurrent-publication-evidence"
+          mkdir -m 0755 "$out"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-native-memory-boundary-test.py .github/workflows/r98-memory-native-relation-index.yml .github/workflows/r98-memory-generation-publication.yml > "$out/source-sha256.txt"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B "$PWD/scripts/r98-native-memory-boundary-test.py" "$PWD" "$out"
+          jq -e '.operational_layers==4 and .categories==8 and .runtime_governance_read_write_denied and .governance_unchanged_after_runtime and .native_independent_sqlite_backup_restore and (.full_five_layer_memory_acceptance|not)' "$out/summary.json"
+      - name: Exercise independent publisher locking and stale-generation rejection
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$RUNNER_TEMP/r98-memory-concurrent-publication-evidence" <<'PY'
+          import errno,fcntl,hashlib,json,os,signal,sqlite3,stat,subprocess,sys,tempfile
+          from pathlib import Path
+          source,out=map(Path,sys.argv[1:])
+          assert os.geteuid()==0
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          def digest(p):
+              return hashlib.sha256(p.read_bytes()).hexdigest()
+          def db(p,mode='ro'):
+              return sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True,isolation_level=None,timeout=.1)
+          def epoch(p,governance=False):
+              with db(p) as c:
+                  assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+                  table='governance_current' if governance else 'memory_current'
+                  r=c.execute('SELECT version,body FROM '+table+' WHERE record_id=?',('fixture-epoch',)).fetchone()
+                  assert r and r[1]=='epoch-'+str(r[0])
+                  if not governance:
+                      assert c.execute('SELECT c.version FROM memory_fts JOIN memory_current c ON c.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?',('epoch',)).fetchall()==[(r[0],)]
+                  return r[0]
+          def pair(p):
+              return (epoch(p/'operational.sqlite'),epoch(p/'governance.sqlite',True))
+          def fsync(p,directory=False):
+              f=os.open(p,os.O_RDONLY|(os.O_DIRECTORY if directory else 0))
+              try:os.fsync(f)
+              finally:os.close(f)
+          def reject(f):
+              try:f()
+              except (AssertionError,OSError,sqlite3.Error,ValueError):return
+              raise AssertionError('unexpectedly admitted invalid generation')
+          def wait(pid,code):
+              got,s=os.waitpid(pid,0)
+              assert got==pid and os.WIFEXITED(s) and os.WEXITSTATUS(s)==code,(got,s,code)
+          with tempfile.TemporaryDirectory(prefix='r98-generation-') as name:
+              base=Path(name);base.chmod(0o755)
+              live=base/'live';live.mkdir(mode=0o700)
+              pub=base/'published';pub.mkdir(mode=0o755)
+              op=live/'operational.sqlite';gov=live/'governance.sqlite'
+              for p,sql in ((op,'r98-operational-memory.sql'),(gov,'r98-governance-memory.sql')):
+                  with sqlite3.connect(p) as c:
+                      c.executescript((source/'integrations/memory'/sql).read_text())
+                      assert c.execute('PRAGMA journal_mode=WAL').fetchone()==('wal',)
+              def write(n):
+                  with db(op,'rw') as c:
+                      c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('fixture-epoch',?,'M3','knowledge','internal_execution','fixture','verified_source','active',?)",(n,'epoch-'+str(n)))
+                  with db(gov,'rw') as c:
+                      c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('fixture-epoch',?,'goal',?,'fixture-owner','active',?)",(n,'fixture-approval-'+str(n),'epoch-'+str(n)))
+              def backup_generation(label,n):
+                  p=pub/label;p.mkdir(mode=0o755)
+                  barrier=db(op,'rw')
+                  barrier.execute('ATTACH DATABASE ? AS governance',(str(gov),))
+                  barrier.execute('BEGIN IMMEDIATE')
+                  try:
+                      for src,dst in ((op,p/'operational.sqlite'),(gov,p/'governance.sqlite')):
+                          a=db(src);b=sqlite3.connect(dst,isolation_level=None)
+                          try:
+                              a.backup(b)
+                              assert b.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+                              assert b.execute('PRAGMA integrity_check').fetchone()==('ok',)
+                          finally:a.close();b.close()
+                      assert pair(p)==(n,n)
+                  finally:barrier.execute('ROLLBACK');barrier.close()
+                  os.chown(p/'operational.sqlite',0,65534);(p/'operational.sqlite').chmod(0o440)
+                  (p/'governance.sqlite').chmod(0o400)
+                  manifest=p/'manifest.json'
+                  manifest.write_text(json.dumps({'generation':label,'epoch':n,'files':{x:digest(p/x) for x in ('operational.sqlite','governance.sqlite')}},sort_keys=True))
+                  manifest.chmod(0o400)
+                  for x in p.iterdir():fsync(x)
+                  fsync(p,True);fsync(pub,True)
+                  return p
+              def validate(label):
+                  assert label in ('generation-one','generation-two','generation-three','generation-four','incomplete','invalid')
+                  p=pub/label
+                  assert p.is_dir() and not p.is_symlink()
+                  assert set(x.name for x in p.iterdir())=={'operational.sqlite','governance.sqlite','manifest.json'}
+                  m=json.loads((p/'manifest.json').read_text())
+                  assert m['generation']==label and set(m['files'])=={'operational.sqlite','governance.sqlite'}
+                  for x,h in m['files'].items():
+                      f=p/x;st=f.lstat()
+                      assert stat.S_ISREG(st.st_mode) and st.st_uid==0 and digest(f)==h
+                      assert stat.S_IMODE(st.st_mode)==(0o440 if x=='operational.sqlite' else 0o400)
+                  assert pair(p)==(m['epoch'],m['epoch'])
+                  return m['epoch']
+              current=pub/'current'
+              def publish(label,exit_at=None):
+                  validate(label)
+                  tmp=pub/('next-'+str(os.getpid()))
+                  tmp.symlink_to(label,target_is_directory=True)
+                  fsync(pub,True)
+                  if exit_at=='before':os._exit(73)
+                  os.replace(tmp,current)
+                  if exit_at=='after':os._exit(74)
+                  fsync(pub,True)
+              def pin():
+                  return os.open(current,os.O_RDONLY|os.O_DIRECTORY)
+              def pinned_pair(fd):
+                  return pair(Path('/proc/self/fd')/str(fd))
+              # Fixture only: reuse the prior validated generation publication primitive,
+              # with Linux flock on one immutable lock inode and exact expected-generation checks.
+              lockpath=pub/'publish.lock'
+              lockpath.touch(mode=0o600)
+              lockpath.chmod(0o600)
+              lock_identity=lockpath.stat()
+              fsync(lockpath);fsync(pub,True)
+              def acquire(nonblocking=False):
+                  fd=os.open(lockpath,os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC)
+                  try:
+                      st=os.fstat(fd)
+                      assert stat.S_ISREG(st.st_mode) and st.st_uid==0 and stat.S_IMODE(st.st_mode)==0o600
+                      assert (st.st_dev,st.st_ino)==(lock_identity.st_dev,lock_identity.st_ino)
+                      fcntl.flock(fd,fcntl.LOCK_EX|(fcntl.LOCK_NB if nonblocking else 0))
+                      return fd
+                  except BaseException:
+                      os.close(fd);raise
+              def busy():
+                  try: fd=acquire(True)
+                  except BlockingIOError as e:
+                      assert e.errno in (errno.EAGAIN,errno.EACCES);return
+                  else:
+                      os.close(fd);raise AssertionError('concurrent lock acquired')
+              def guarded(expected,label):
+                  # Called while the caller owns the independently opened lock.
+                  # No unprivileged process can replace the lock inode or current pointer.
+                  assert os.readlink(current)==expected, 'stale expected generation'
+                  assert validate(label)>validate(expected), 'non-increasing epoch'
+                  publish(label)
+              def serial(expected,label):
+                  fd=acquire()
+                  try:guarded(expected,label)
+                  finally:os.close(fd)
+              write(1);one=backup_generation('generation-one',1)
+              write(2);two=backup_generation('generation-two',2)
+              write(3);three=backup_generation('generation-three',3)
+              write(4);four=backup_generation('generation-four',4)
+              original={p.name:{x.name:digest(x) for x in p.iterdir()} for p in (one,two,three,four)}
+              first=acquire()
+              try:publish('generation-one')
+              finally:os.close(first)
+              assert pair(current)==(1,1)
+              # Publisher A holds the lock; independent publisher B opens another
+              # file description, observes EWOULDBLOCK, then waits for its own lock.
+              first=acquire()
+              ready_r,ready_w=os.pipe()
+              pid=os.fork()
+              if pid==0:
+                  os.close(ready_r);os.close(first)
+                  busy()
+                  os.write(ready_w,b'B')
+                  os.close(ready_w)
+                  second=acquire()
+                  try:
+                      assert pair(current)==(2,2)
+                      try:guarded('generation-one','generation-three')
+                      except AssertionError as e:assert str(e)=='stale expected generation'
+                      else:raise AssertionError('stale publisher allowed')
+                      assert pair(current)==(2,2)
+                  finally:os.close(second)
+                  os._exit(0)
+              os.close(ready_w)
+              try:
+                  assert os.read(ready_r,1)==b'B'
+                  guarded('generation-one','generation-two')
+              finally:os.close(first);os.close(ready_r)
+              wait(pid,0)
+              assert pair(current)==(2,2)
+              # Reject replay and implicit rollback even with the correct expected pointer.
+              for candidate in ('generation-two','generation-one'):
+                  try:serial('generation-two',candidate)
+                  except AssertionError as e:assert str(e)=='non-increasing epoch'
+                  else:raise AssertionError('replay or downgrade accepted')
+              assert pair(current)==(2,2)
+              # Wrong/incomplete candidate must not advance the current pointer.
+              incomplete=pub/'incomplete';incomplete.mkdir()
+              (incomplete/'operational.sqlite').write_bytes((three/'operational.sqlite').read_bytes())
+              reject(lambda:serial('generation-two','incomplete'))
+              invalid=pub/'invalid';invalid.mkdir()
+              for f in three.iterdir():
+                  (invalid/f.name).write_bytes(f.read_bytes())
+                  (invalid/f.name).chmod(stat.S_IMODE(f.stat().st_mode))
+              m=json.loads((invalid/'manifest.json').read_text());m['generation']='invalid'
+              (invalid/'manifest.json').chmod(0o600);(invalid/'manifest.json').write_text(json.dumps(m));(invalid/'manifest.json').chmod(0o400)
+              (invalid/'governance.sqlite').chmod(0o600)
+              with (invalid/'governance.sqlite').open('ab') as f:f.write(b'tampered')
+              (invalid/'governance.sqlite').chmod(0o400)
+              reject(lambda:serial('generation-two','invalid'))
+              assert pair(current)==(2,2)
+              # A separate publisher dies while holding the lock, before any rename.
+              ready_r,ready_w=os.pipe()
+              pid=os.fork()
+              if pid==0:
+                  os.close(ready_r)
+                  held=acquire()
+                  assert pair(current)==(2,2)
+                  os.write(ready_w,b'L');os.close(ready_w)
+                  signal.pause()
+                  os._exit(99)
+              os.close(ready_w)
+              assert os.read(ready_r,1)==b'L';os.close(ready_r)
+              busy()
+              os.kill(pid,signal.SIGKILL)
+              got,s=os.waitpid(pid,0)
+              assert got==pid and os.WIFSIGNALED(s) and os.WTERMSIG(s)==signal.SIGKILL
+              assert pair(current)==(2,2)
+              fd=acquire(True)
+              try:guarded('generation-two','generation-three')
+              finally:os.close(fd)
+              assert pair(current)==(3,3)
+              # Prior generation pinned by a real independent reader across the next
+              # publication; publisher exits without an explicit unlock after rename.
+              ready_r,ready_w=os.pipe();go_r,go_w=os.pipe()
+              reader=os.fork()
+              if reader==0:
+                  os.close(ready_r);os.close(go_w)
+                  f=pin()
+                  try:
+                      assert pinned_pair(f)==(3,3)
+                      os.write(ready_w,b'R')
+                      assert os.read(go_r,1)==b'G'
+                      assert pinned_pair(f)==(3,3)
+                      assert pair(current)==(4,4)
+                  finally:os.close(f)
+                  os._exit(0)
+              os.close(ready_w);os.close(go_r)
+              assert os.read(ready_r,1)==b'R'
+              child=os.fork()
+              if child==0:
+                  held=acquire()
+                  guarded('generation-three','generation-four')
+                  os._exit(75)
+              wait(child,75)
+              fd=acquire(True)
+              try:assert pair(current)==(4,4)
+              finally:os.close(fd)
+              os.write(go_w,b'G');wait(reader,0)
+              os.close(ready_r);os.close(go_w)
+              probe="""import os,sqlite3,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          with sqlite3.connect((p/'current/operational.sqlite').as_uri()+'?mode=ro',uri=True) as c:
+              assert c.execute('SELECT version FROM memory_current').fetchone()==(4,)
+              try:c.execute('ATTACH DATABASE ? AS governance',(str(p/'current/governance.sqlite'),))
+              except sqlite3.Error:pass
+              else:raise AssertionError('M5 attach allowed')
+          for path,mode in ((p/'current/governance.sqlite','rb'),(p/'current/governance.sqlite','r+b'),(p/'current/operational.sqlite','r+b'),(p/'publish.lock','r+b')):
+              try:open(path,mode)
+              except PermissionError:pass
+              else:raise AssertionError('forbidden file access')
+          for path in (p/'publish.lock',p/'current'):
+              try:os.replace(path,p/'runtime-old')
+              except PermissionError:pass
+              else:raise AssertionError('runtime mutation permitted')
+          """
+              subprocess.run(['setpriv','--reuid','65534','--regid','65534','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B','-c',probe,str(pub)],check=True,timeout=20)
+              assert original=={p.name:{x.name:digest(x) for x in p.iterdir()} for p in (one,two,three,four)}
+              assert (lockpath.stat().st_dev,lockpath.stat().st_ino)==(lock_identity.st_dev,lock_identity.st_ino)
+              assert pair(live)==(4,4) and pair(current)==(4,4)
+              report=dict(sqlite_version=sqlite3.sqlite_version,native_paired_online_backup=True,four_verified_generations=True,independent_publisher_lock_contention=True,stale_expected_generation_rejected=True,replay_and_implicit_downgrade_rejected=True,incomplete_and_tampered_generation_rejected=True,sigkill_before_publish_preserves_pair=True,lock_released_after_sigkill=True,lock_released_after_post_publish_exit=True,old_reader_pinned_pair=True,new_reader_consistent_pair=True,nonroot_operational_read=True,nonroot_governance_attach_and_read_write_denied=True,nonroot_lock_pointer_and_snapshot_mutation_denied=True,original_generation_bytes_unchanged=True,lock_inode_unchanged=True,network_isolated=True,synthetic_data_only=True,distributed_lock_verified=False,uncooperative_privileged_writer_excluded=False,power_loss_durability_verified=False,crash_atomic_cross_store_commit_verified=False,atomic_production_restore_publication_verified=False,live_business_services_integrated=False,formal_owner=False,production_clearance=False,full_five_layer_memory_acceptance=False,semantic_model_verified=False,persistent_graph_application_integrated=False)
+              (out/'concurrency.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          PY
+          jq -e '.native_paired_online_backup and .four_verified_generations and .independent_publisher_lock_contention and .stale_expected_generation_rejected and .replay_and_implicit_downgrade_rejected and .incomplete_and_tampered_generation_rejected and .sigkill_before_publish_preserves_pair and .lock_released_after_sigkill and .lock_released_after_post_publish_exit and .old_reader_pinned_pair and .new_reader_consistent_pair and .nonroot_operational_read and .nonroot_governance_attach_and_read_write_denied and .nonroot_lock_pointer_and_snapshot_mutation_denied and .original_generation_bytes_unchanged and .lock_inode_unchanged and .network_isolated and (.distributed_lock_verified|not) and (.power_loss_durability_verified|not) and (.crash_atomic_cross_store_commit_verified|not) and (.atomic_production_restore_publication_verified|not) and (.full_five_layer_memory_acceptance|not)' "$RUNNER_TEMP/r98-memory-concurrent-publication-evidence/concurrency.json"
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-concurrent-publication-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-concurrent-publication
+          path: ${{ runner.temp }}/r98-memory-concurrent-publication-evidence/
+          retention-days: 30
