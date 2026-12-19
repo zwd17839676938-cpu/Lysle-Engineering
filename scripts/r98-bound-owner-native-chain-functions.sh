@@ -162,6 +162,16 @@ PY
   "${identity_exec[@]}" test ! -w "$chain/binding-registry/registry.json"
   "${project_exec[@]}" test ! -w "$chain/gateway/binding.sock"
   "${identity_exec[@]}" test ! -w "$chain/gateway/binding.sock"
+  for account in lysler97project lysler97identity; do
+    setpriv --reuid "$(id -u "$account")" --regid "$(id -g "$account")" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp python3 - "$chain/gateway/binding.sock" <<'PY'
+import errno,socket,sys
+with socket.socket(socket.AF_UNIX) as s:
+    try:s.connect(sys.argv[1])
+    except OSError as e:assert e.errno in (errno.EACCES,errno.EPERM),e
+    else:raise AssertionError('untrusted service unexpectedly connected to binding socket')
+PY
+  done
+  printf '%s\n' 'actual untrusted service socket connect denied' >> "$out/binding-checks.txt"
   cat > "$chain/gateway/nginx.conf" <<NGINX
 worker_processes 1;
 pid $chain/gateway/nginx.pid;
@@ -255,6 +265,13 @@ business_deny(){
   if test "$rc" = 0; then printf '%s\n' "$code" | grep -Ex '400|401|403|500|502|503|504' >/dev/null
   else case "$rc" in 35|56) ;; *) echo "Unexpected request error $rc" >&2; return 1;; esac; fi
 }
+# New enrollment tests must return an explicit auth denial, not an outage.
+business_bound_deny(){
+  local device="$1"; shift
+  local code
+  code="$(business "$device" "$@" -o /dev/null -w '%{http_code}')"
+  test "$code" = 403
+}
 joint_firstfactor(){ business_deny b -b "$jar"; business_deny b -H 'Remote-User: owner' -H 'Remote-Groups: lysle-owner'; }
 joint_mfa(){
   local who="$1"
@@ -264,8 +281,8 @@ joint_mfa(){
     return
   fi
   business_allow b
-  business_deny c -b "$jar"
-  business_deny c -b "$jar" -H 'X-Lysle-TLS-Verify: SUCCESS' -H 'Remote-User: owner' -H 'X-Lysle-TLS-Cert: forged'
+  business_bound_deny c -b "$jar"
+  business_bound_deny c -b "$jar" -H 'X-Lysle-TLS-Verify: SUCCESS' -H 'Remote-User: owner' -H 'X-Lysle-TLS-Cert: forged'
   business_deny none -b "$jar"
   business_deny b -b "$jar" -X POST
   if test "$revoked" = false; then
@@ -283,8 +300,9 @@ d=json.loads(r.read_text()); fp=hashlib.sha256(ssl.PEM_cert_to_DER_cert((p/'clie
 d['devices'][fp]['state']='revoked'
 t=r.with_name('registry.new');t.write_text(json.dumps(d));t.chmod(0o444);t.replace(r)
 PY
-    business_deny a -b "$jar"
+    business_bound_deny a -b "$jar"
     business_allow b
+    sha256sum "$chain/binding-registry/registry.json" | cut -d' ' -f1 > "$out/revoked-registry-sha256.txt"
     printf '%s\n' 'registry-only revocation with valid MFA passed' >> "$out/binding-checks.txt"
     stop_gateway
     openssl ca -config "$chain/ca/openssl.cnf" -revoke "$chain/clients/a.crt" >/dev/null 2>&1
@@ -293,6 +311,7 @@ PY
     start_gateway
     revoked=true
   fi
+  test "$(sha256sum "$chain/binding-registry/registry.json" | cut -d' ' -f1)" = "$(cat "$out/revoked-registry-sha256.txt")"
   business_deny a -b "$jar"
   business_allow b
   printf '%s\n' 'MFA owner bound, unregistered cert and forged headers denied; revoked device denied, valid device allowed' >> "$out/binding-checks.txt"
