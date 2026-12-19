@@ -1,0 +1,42 @@
+name: R98 native managed device task selective termination
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-managed-device-task.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run actual managed upstream process and child termination
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(cat /proc/1/comm)" = systemd
+          test -f /sys/fs/cgroup/cgroup.controllers
+          mkdir evidence
+          python3 -m py_compile scripts/r98-managed-device-task.py scripts/r98-managed-device-task-test.py
+          sha256sum scripts/r98-managed-device-task.py scripts/r98-managed-device-task-test.py scripts/r98-owner-device-enrollment.py scripts/r98-owner-device-binding.py > evidence/source-sha256.txt
+          systemd --version > evidence/systemd-version.txt
+          # root is required only for this disposable fixture's system manager and administrator approval.
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B "$PWD/scripts/r98-managed-device-task-test.py" "$PWD/evidence"
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.native_systemd_managed_task and .target_main_and_child_processes_exited and .target_cgroup_empty and .other_device_task_unchanged_until_its_own_revocation and .control_client_already_exited_before_revoke and .revoked_start_denied and .unregistered_start_denied and .duplicate_start_denied and .retry_stop_idempotent and .nonroot_zero_effective_caps_no_new_privileges and (.native_http_request_binding|not) and (.gitea_or_model_task_termination_verified|not) and (.formal_owner|not) and (.production_clearance|not)' evidence/summary.json
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-managed-device-task
+          path: evidence/
+          retention-days: 30
