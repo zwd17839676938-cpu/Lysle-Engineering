@@ -1,0 +1,224 @@
+name: R98 retained SQLite-vec native systemd timer and distinct reader fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-vector-timer.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire retained exact SQLite-vec original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/r98-memory-vec-original"
+          out="$RUNNER_TEMP/r98-memory-vector-timer-evidence"
+          mkdir -m 0755 "$dest" "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 130351
+          echo "e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==24 and len(set(z.namelist()))==24 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  $dest/upstream/vec0.so" | sha256sum --strict -c
+          test "$(git hash-object "$dest/upstream/sqlite-vec.c")" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          jq -e '.actual_native_vec0_knn and .sqlite_backup_restored_index and (.r30_current_file_gate_satisfied|not) and (.complete_semantic_index_accepted|not)' "$dest/vector-summary.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-restic-scope-verify.py > "$out/source-sha256.txt"
+          sha256sum "$dest/original.zip" "$dest/upstream/vec0.so" > "$out/retained-assets-sha256.txt"
+      - name: Exercise automatic index expiry maintenance and separate runtime permissions
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-timer-evidence"
+          fixture="$(sudo mktemp -d /tmp/r98-vector-timer.XXXXXXXX)"
+          unit="r98-vector-timer-$GITHUB_RUN_ID"
+          cleanup() {
+            sudo systemctl stop "$unit.timer" "$unit.service" || true
+            sudo systemctl reset-failed "$unit.service" || true
+            sudo rm -rf -- "$fixture"
+          }
+          trap cleanup EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component"
+          sudo install -d -m 2750 -o 65534 -g 65533 "$fixture/operational"
+          sudo install -d -m 0700 "$fixture/governance"
+          sudo install -m 0444 "$RUNNER_TEMP/r98-memory-vec-original/upstream/vec0.so" "$fixture/component/vec0.so"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-operational-memory.sql" "$fixture/component/operational.sql"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-governance-memory.sql" "$fixture/component/governance.sql"
+          sudo tee "$fixture/component/maintain.py" >/dev/null <<'PY'
+          # Disposable test harness, not a production service.
+          import hashlib,json,os,sqlite3,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);ext=root/'component/vec0.so'
+          assert os.geteuid()==65534 and os.getegid()==65533
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          assert hashlib.sha256(ext.read_bytes()).hexdigest()=='e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2'
+          c=sqlite3.connect(root/'operational/memory.sqlite',isolation_level=None,timeout=.2)
+          c.enable_load_extension(True)
+          try:c.load_extension(str(ext))
+          finally:c.enable_load_extension(False)
+          assert c.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+          for path,mode in ((root/'governance/governance.sqlite','rb'),(root/'governance/governance.sqlite','r+b'),(ext,'r+b'),(Path(__file__),'r+b')):
+              try:open(path,mode)
+              except PermissionError:pass
+              else:raise AssertionError('forbidden maintenance access')
+          try:
+              c.execute('BEGIN IMMEDIATE')
+          except sqlite3.OperationalError as e:
+              assert e.sqlite_errorcode==sqlite3.SQLITE_BUSY
+              print('R98_FIXTURE_BUSY',flush=True)
+              sys.exit(75)
+          try:
+              stale=c.execute('SELECT count(*) FROM fixture_vec WHERE rowid NOT IN (SELECT version_rowid FROM memory_current)').fetchone()[0]
+              c.execute('DELETE FROM fixture_vec WHERE rowid NOT IN (SELECT version_rowid FROM memory_current)')
+              assert c.execute('SELECT count(*) FROM fixture_vec WHERE rowid NOT IN (SELECT version_rowid FROM memory_current)').fetchone()==(0,)
+              c.execute('COMMIT')
+          except BaseException:c.execute('ROLLBACK');raise
+          print('R98_FIXTURE_MAINTAINED '+str(stale),flush=True)
+          c.close()
+          PY
+          sudo chmod 0444 "$fixture/component/maintain.py"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$fixture" "$unit" "$out" <<'PY'
+          import hashlib,json,math,os,sqlite3,subprocess,sys,time
+          from pathlib import Path
+          root=Path(sys.argv[1]);unit=sys.argv[2];out=Path(sys.argv[3])
+          ext=root/'component/vec0.so';p=root/'operational/memory.sqlite';gov=root/'governance/governance.sqlite'
+          def run(*a,**kw):return subprocess.run(a,check=True,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,**kw).stdout
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          def conn(path=p,mode='rw'):
+              db=sqlite3.connect(path.as_uri()+'?mode='+mode,uri=True,isolation_level=None,timeout=.3)
+              db.enable_load_extension(True)
+              try:db.load_extension(str(ext))
+              finally:db.enable_load_extension(False)
+              assert db.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+              return db
+          with sqlite3.connect(gov) as g:
+              g.executescript((root/'component/governance.sql').read_text())
+              g.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',1,'goal','fixture-approval','fixture-owner','active','governance')")
+          os.chmod(gov,0o600);govsha=digest(gov)
+          sqlite3.connect(p).close()
+          c=conn()
+          c.executescript((root/'component/operational.sql').read_text())
+          assert c.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+          c.executescript("""
+          CREATE TABLE fixture_vectors(version_rowid INTEGER PRIMARY KEY,embedding BLOB NOT NULL);
+          CREATE VIRTUAL TABLE fixture_vec USING vec0(embedding float[4] distance_metric=cosine,project_id integer partition key);
+          CREATE TRIGGER fixture_invalidate AFTER INSERT ON memory_version BEGIN
+            DELETE FROM fixture_vec WHERE rowid IN (SELECT rowid FROM memory_version WHERE record_id=NEW.record_id AND version<NEW.version);
+          END;
+          CREATE TRIGGER fixture_index AFTER INSERT ON fixture_vectors BEGIN
+            INSERT INTO fixture_vec(rowid,embedding,project_id)
+              SELECT m.version_rowid,NEW.embedding,CAST(m.project_ref AS INTEGER)
+              FROM memory_current m WHERE m.version_rowid=NEW.version_rowid;
+          END;
+          """)
+          def append(db,r,proj,vec,expires=None):
+              now=int(time.time())
+              db.execute('BEGIN IMMEDIATE')
+              cur=db.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,created_at,expires_at,state,body) VALUES(?,1,?,?,?,?,?,?,?,?,?,?)',(r,'M3','knowledge','internal_execution','fixture:'+r,'verified_source',str(proj),now-10,expires,'active',r))
+              db.execute('INSERT INTO fixture_vectors VALUES(?,vec_f32(?))',(cur.lastrowid,json.dumps(vec)))
+              db.execute('COMMIT')
+          append(c,'stable',1,[.7,.7,0,0]);append(c,'other',2,[1,0,0,0])
+          deadline=int(time.time())+4
+          append(c,'expire',1,[1,0,0,0],deadline)
+          c.close();os.chown(p,65534,65533);os.chmod(p,0o640)
+          protected={str(x.relative_to(root)):digest(x) for x in (ext,gov,root/'component/maintain.py',root/'component/operational.sql',root/'component/governance.sql')}
+          probe="""import json,os,sqlite3,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);ext=root/'component/vec0.so';p=root/'operational/memory.sqlite'
+          assert os.geteuid()==65533 and os.getegid()==65533 and not os.getgroups()
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          c=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+          c.enable_load_extension(True)
+          try:c.load_extension(str(ext))
+          finally:c.enable_load_extension(False)
+          q='[1,0,0,0]'
+          ranking=c.execute('SELECT m.record_id FROM fixture_vec v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH ? AND v.k=1 AND v.project_id=1 ORDER BY v.distance',(q,)).fetchall()
+          exact=c.execute('SELECT m.record_id FROM memory_current m JOIN fixture_vectors v ON m.version_rowid=v.version_rowid WHERE m.project_ref=? ORDER BY vec_distance_cosine(v.embedding,vec_f32(?)) LIMIT 1',('1',q)).fetchall()
+          other=c.execute('SELECT m.record_id FROM fixture_vec v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH ? AND v.k=1 AND v.project_id=2 ORDER BY v.distance',(q,)).fetchall()
+          assert other==[('other',)]
+          for stmt,args in [('DELETE FROM fixture_vec',()),('ATTACH DATABASE ? AS governance',(str(root/'governance/governance.sqlite'),)),('SELECT load_extension(?)',(str(ext),))]:
+              try:c.execute(stmt,args).fetchall()
+              except sqlite3.Error:pass
+              else:raise AssertionError('forbidden SQL')
+          c.close()
+          for f,mode in ((p,'r+b'),(root/'governance/governance.sqlite','rb'),(root/'governance/governance.sqlite','r+b'),(ext,'r+b'),(root/'component/maintain.py','r+b')):
+              try:open(f,mode)
+              except PermissionError:pass
+              else:raise AssertionError('forbidden file access')
+          try:(p.parent/'injected').write_text('denied')
+          except PermissionError:pass
+          else:raise AssertionError('reader may write directory')
+          print(json.dumps({'ranking':ranking,'exact':exact,'other':other}))
+          """
+          def reader():
+              return json.loads(run('unshare','--net','--mount','--propagation','private','--','setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B','-c',probe,str(root)))
+          initial=reader();assert initial['ranking']==initial['exact']==[['expire']]
+          while time.time()<deadline:time.sleep(.1)
+          expired=reader();assert expired['ranking']==[] and expired['exact']==[['stable']]
+          lock=conn();lock.execute('BEGIN IMMEDIATE')
+          def journal():return run('journalctl','--no-pager','-o','cat','-u',unit+'.service')
+          def wait_for(pred,seconds=25):
+              stop=time.monotonic()+seconds
+              while time.monotonic()<stop:
+                  if pred():return
+                  time.sleep(.15)
+              raise AssertionError('timer condition not met')
+          # A real native timer activates the fixed fixture service; no manual
+          # service starts are used, including the retry after SQLITE_BUSY.
+          run('systemd-run','--unit='+unit,'--on-active=1s','--on-unit-inactive=2s','--timer-property=AccuracySec=100ms','--property=Type=oneshot','--property=User=65534','--property=Group=65533','--property=UMask=0027','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=AmbientCapabilities=','--property=PrivateNetwork=yes','--property=ProtectSystem=strict','--property=ReadWritePaths='+str(p.parent),'--property=TimeoutStartSec=10s','/usr/bin/python3','-B',str(root/'component/maintain.py'),str(root))
+          try:
+              wait_for(lambda:'R98_FIXTURE_BUSY' in journal())
+              assert reader()['ranking']==[]
+              assert run('systemctl','show',unit+'.service','-p','ExecMainStatus','--value').strip()=='75'
+          finally:lock.execute('ROLLBACK');lock.close()
+          wait_for(lambda:'R98_FIXTURE_MAINTAINED 1' in journal())
+          after=reader();assert after['ranking']==after['exact']==[['stable']]
+          wait_for(lambda:'R98_FIXTURE_MAINTAINED 0' in journal())
+          run('systemctl','stop',unit+'.timer')
+          run('systemctl','stop',unit+'.service')
+          log=journal();(out/'timer-journal.txt').write_text(log)
+          assert log.count('R98_FIXTURE_BUSY')>=1 and 'R98_FIXTURE_MAINTAINED 1' in log and 'R98_FIXTURE_MAINTAINED 0' in log
+          assert all(digest(root/n)==h for n,h in protected.items()) and digest(gov)==govsha
+          c=conn(mode='ro')
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          assert c.execute('SELECT count(*) FROM memory_version').fetchone()==(3,)
+          assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(2,)
+          assert c.execute("SELECT count(*) FROM memory_version WHERE record_id='expire'").fetchone()==(1,)
+          c.close()
+          report=dict(sqlite_version=sqlite3.sqlite_version,systemd_version=run('systemctl','--version').splitlines()[0],retained_vec_binary=True,native_timer_automatic_activation=True,real_sqlite_busy_failure=True,native_timer_retry_after_lock_release=True,expired_vector_removed=True,repeated_maintenance_idempotent=True,distinct_reader_uid_read_only=True,reader_sql_and_raw_write_denied=True,reader_and_maintainer_m5_denied=True,maintainer_root_code_write_denied=True,maintainer_private_network_zero_caps=True,history_retained=True,project_partition_preserved=True,protected_assets_unchanged=True,integrity_check=True,synthetic_data_only=True,continuous_topk_correctness_between_ticks=False,untrusted_same_uid_sql_writer_excluded=False,production_timer_deployed=False,real_embedding_model_verified=False,r30_current_file_gate_satisfied=False,production_index_integrated=False,complete_semantic_index_accepted=False,full_five_layer_memory_acceptance=False,formal_owner=False,production_clearance=False)
+          (out/'timer-summary.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          (out/'timer-query-results.json').write_text(json.dumps(dict(initial=initial,expired=expired,after=after),indent=2,sort_keys=True)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_timer_automatic_activation and .real_sqlite_busy_failure and .native_timer_retry_after_lock_release and .expired_vector_removed and .repeated_maintenance_idempotent and .distinct_reader_uid_read_only and .reader_sql_and_raw_write_denied and .reader_and_maintainer_m5_denied and .maintainer_root_code_write_denied and .maintainer_private_network_zero_caps and .history_retained and .protected_assets_unchanged and .integrity_check and (.continuous_topk_correctness_between_ticks|not) and (.production_timer_deployed|not) and (.r30_current_file_gate_satisfied|not) and (.full_five_layer_memory_acceptance|not)' "$out/timer-summary.json"
+      - name: Retain limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-timer-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-vector-timer
+          path: ${{ runner.temp }}/r98-memory-vector-timer-evidence/
+          retention-days: 30
