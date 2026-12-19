@@ -39,9 +39,11 @@ jobs:
       - name: Authorized memory plan isolated systemd worker and device revocation
         run: |
           set -euo pipefail
-          fixture="$(sudo mktemp -d /run/r98-owner-memory-worker.XXXXXXXX)"
+          fixture="$(sudo mktemp -d /opt/r98-owner-memory-worker.XXXXXXXX)"
           trap 'sudo rm -rf -- "$fixture"' EXIT
           sudo chmod 0755 "$fixture"
+          findmnt -T "$fixture" -no TARGET,OPTIONS
+          if findmnt -T "$fixture" -no OPTIONS | tr , '\n' | grep -qx noexec; then echo "Fixture filesystem is noexec"; exit 1; fi
           sudo install -d -m 0755 "$fixture/component"
           sudo install -d -m 2750 -o 0 -g 65534 "$fixture/snapshots"
           sudo install -d -m 0755 -o 65534 -g 65534 "$fixture/socket"
