@@ -1,0 +1,180 @@
+name: R98 native SQLite relationship retrieval and coordinated online backup fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-native-relation-index.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Retain prior native memory classification and governance regression
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-relation-evidence"
+          mkdir -m 0755 "$out"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-native-memory-boundary-test.py > "$out/source-sha256.txt"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B "$PWD/scripts/r98-native-memory-boundary-test.py" "$PWD" "$out"
+          jq -e '.operational_layers==4 and .categories==8 and .runtime_governance_read_write_denied and .governance_unchanged_after_runtime and .native_independent_sqlite_backup_restore and (.full_five_layer_memory_acceptance|not)' "$out/summary.json"
+      - name: Verify native relation retrieval and simultaneous WAL write barrier
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$RUNNER_TEMP/r98-memory-relation-evidence" <<'PY'
+          import hashlib,json,os,pathlib,sqlite3,subprocess,sys,tempfile,time
+          from pathlib import Path
+          source,out=map(Path,sys.argv[1:])
+          assert os.geteuid()==0
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          def connect(path,mode='rw'):
+              db=sqlite3.connect(path.as_uri()+'?mode='+mode,uri=True,isolation_level=None,timeout=.1)
+              db.execute('PRAGMA foreign_keys=ON')
+              return db
+          def insert(db,r,v,project,ref,body,state='active',expired=False,kind='internal_execution',trust='verified_source'):
+              now=int(time.time())
+              db.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,conflict_ref,created_at,expires_at,state,body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(r,v,'M3','knowledge',kind,'fixture:'+r,trust,project,ref,now-10,now-1 if expired else None,state,body))
+          def gov_insert(db,v,body):
+              db.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('fixture-goal',?,'goal',?,'fixture-owner','active',?)",(v,'fixture-approval-'+str(v),body))
+          # Test-only query on the unchanged native relational store. No new application logic or persistent schema.
+          query="""WITH RECURSIVE reachable(id) AS (
+            SELECT record_id FROM memory_current WHERE project_ref=? AND record_id=?
+            UNION
+            SELECT target.record_id FROM reachable r
+            JOIN memory_current origin ON origin.record_id=r.id AND origin.project_ref=?
+            JOIN memory_current target ON target.record_id=origin.conflict_ref AND target.project_ref=origin.project_ref
+          ) SELECT c.record_id,c.version,c.trust,c.source_ref FROM reachable r
+            JOIN memory_current c ON c.record_id=r.id AND c.project_ref=? ORDER BY c.record_id"""
+          def graph(db,root,project='alpha'):
+              return db.execute(query,(project,root,project,project)).fetchall()
+          def ids(db,root,project='alpha'):
+              return [x[0] for x in graph(db,root,project)]
+          def fts(db,word):
+              return db.execute('SELECT c.record_id FROM memory_fts JOIN memory_current c ON c.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ? ORDER BY c.record_id',(word,)).fetchall()
+          def locked(action):
+              try: action()
+              except sqlite3.OperationalError as e:
+                  assert e.sqlite_errorcode & 255 == sqlite3.SQLITE_BUSY, (str(e),e.sqlite_errorcode)
+                  return
+              raise AssertionError('writer unexpectedly allowed')
+          def check(db):
+              assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          def backup(path,dest):
+              with connect(path,'ro') as a,sqlite3.connect(dest) as b:
+                  a.backup(b,pages=1,sleep=.01)
+                  check(b)
+          with tempfile.TemporaryDirectory(prefix='r98-relation-') as name:
+              base=Path(name);base.chmod(0o755)
+              opdir=base/'operational';opdir.mkdir(mode=0o700)
+              govdir=base/'governance';govdir.mkdir(mode=0o700)
+              recovery=base/'recovery';recovery.mkdir(mode=0o700)
+              op=opdir/'memory.sqlite';gov=govdir/'governance.sqlite'
+              for p,sql in ((op,'r98-operational-memory.sql'),(gov,'r98-governance-memory.sql')):
+                  with sqlite3.connect(p) as db:
+                      db.executescript((source/'integrations/memory'/sql).read_text())
+                      assert db.execute('PRAGMA journal_mode=WAL').fetchone()==('wal',)
+              op.chmod(0o600);gov.chmod(0o600)
+              os.chown(opdir,65534,65534);os.chown(op,65534,65534)
+              with connect(op) as a,connect(gov) as g:
+                  insert(a,'a',1,'alpha','other','oldword')
+                  insert(a,'a',2,'alpha','b','currentword')
+                  insert(a,'b',1,'alpha','c','bword')
+                  insert(a,'c',1,'alpha','a','cword',kind='external_document',trust='untrusted')
+                  insert(a,'other',1,'beta','a','otherword')
+                  insert(a,'cross',1,'alpha','other','crossword')
+                  insert(a,'dead',1,'alpha','a','deadword')
+                  insert(a,'dead',2,'alpha','a','','deleted')
+                  insert(a,'archive',1,'alpha','a','archiveword','archived')
+                  insert(a,'expired',1,'alpha','a','expireword',expired=True)
+                  insert(a,'dangling',1,'alpha','missing','danglingword')
+                  insert(a,'dead-edge',1,'alpha','dead','deadedgeword')
+                  insert(a,'archive-edge',1,'alpha','archive','archiveedgeword')
+                  insert(a,'expired-edge',1,'alpha','expired','expirededgeword')
+                  gov_insert(g,1,'epoch-one')
+                  assert ids(a,'a')==['a','b','c']
+                  assert graph(a,'a')[-1]==('c',1,'untrusted','fixture:c')
+                  assert ids(a,'cross')==['cross'] and ids(a,'other','beta')==['other']
+                  assert ids(a,'dead')==ids(a,'archive')==ids(a,'expired')==[]
+                  assert ids(a,'dangling')==['dangling']
+                  assert ids(a,'dead-edge')==['dead-edge']
+                  assert ids(a,'archive-edge')==['archive-edge']
+                  assert ids(a,'expired-edge')==['expired-edge']
+                  assert fts(a,'currentword')==[('a',)] and fts(a,'oldword')==[]
+                  plan=a.execute('EXPLAIN QUERY PLAN '+query,('alpha','a','alpha','alpha')).fetchall()
+                  assert any('INDEX' in row[3] for row in plan),plan
+                  assert a.execute('SELECT count(*) FROM memory_version WHERE record_id="a"').fetchone()==(2,)
+                  # WAL online backup needs a single interval that prohibits both independent writers.
+                  barrier=connect(op)
+                  barrier.execute('ATTACH DATABASE ? AS governance',(str(gov),))
+                  barrier.execute('BEGIN IMMEDIATE')
+                  assert barrier.in_transaction
+                  try:
+                      locked(lambda:insert(a,'a',3,'alpha','other','afterword'))
+                      locked(lambda:gov_insert(g,2,'epoch-two'))
+                      assert ids(a,'a')==['a','b','c']
+                      assert g.execute('SELECT body FROM governance_current').fetchone()==('epoch-one',)
+                      backup(op,recovery/'memory.sqlite')
+                      backup(gov,recovery/'governance.sqlite')
+                      locked(lambda:insert(a,'a',3,'alpha','other','afterword'))
+                      locked(lambda:gov_insert(g,2,'epoch-two'))
+                  finally:
+                      barrier.execute('ROLLBACK')
+                      barrier.close()
+                  insert(a,'a',3,'alpha','other','afterword')
+                  gov_insert(g,2,'epoch-two')
+                  assert ids(a,'a')==['a'] and fts(a,'afterword')==[('a',)]
+                  assert g.execute('SELECT body FROM governance_current').fetchone()==('epoch-two',)
+                  with connect(recovery/'memory.sqlite','ro') as ar,connect(recovery/'governance.sqlite','ro') as gr:
+                      check(ar);check(gr)
+                      assert ids(ar,'a')==['a','b','c']
+                      assert graph(ar,'a')[-1]==('c',1,'untrusted','fixture:c')
+                      assert fts(ar,'currentword')==[('a',)] and fts(ar,'afterword')==[]
+                      assert gr.execute('SELECT body FROM governance_current').fetchone()==('epoch-one',)
+                      assert ar.execute('SELECT count(*) FROM memory_version WHERE record_id="a"').fetchone()==(2,)
+                  check(a);check(g)
+              # Real independent unprivileged process; both SQLite files and the governance directory retain their original scope.
+              before=hashlib.sha256(gov.read_bytes()).hexdigest()
+              probe="""import os,sqlite3,sys
+          from pathlib import Path
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+          assert status['NoNewPrivs'].strip()=='1'
+          with sqlite3.connect(Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True) as db:
+              assert db.execute('SELECT body FROM memory_current WHERE record_id=?',('a',)).fetchone()==('afterword',)
+              try: db.execute('ATTACH DATABASE ? AS governance',(sys.argv[2],))
+              except sqlite3.OperationalError: pass
+              else: raise AssertionError('governance attachment allowed')
+          for mode in ('rb','r+b'):
+              try: open(sys.argv[2],mode)
+              except PermissionError: pass
+              else: raise AssertionError('governance file accessible')
+          """
+              # Root-created WAL sidecars from the fixture were closed; verify actual runtime ownership and read.
+              for p in opdir.iterdir():
+                  os.chown(p,65534,65534)
+              subprocess.run(['setpriv','--reuid','65534','--regid','65534','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B','-c',probe,str(op),str(gov)],check=True,timeout=20)
+              assert hashlib.sha256(gov.read_bytes()).hexdigest()==before
+              report=dict(sqlite_version=sqlite3.sqlite_version,native_relation_cte=True,cycle_terminates=True,project_scope_filter=True,latest_versions_only=True,deleted_archived_expired_excluded=True,dangling_relation_safe=True,untrusted_provenance_preserved=True,native_index_used=True,native_fts_consistent=True,wal_mode_both=True,both_independent_writers_blocked=True,concurrent_readers_available=True,paired_backup_same_quiescent_interval=True,writers_resume=True,restored_relationship_and_fts=True,restored_governance_epoch=True,runtime_m5_attach_and_read_write_denied=True,governance_unchanged_after_probe=True,network_isolated=True,synthetic_data_only=True,semantic_model_verified=False,persistent_graph_application_integrated=False,crash_atomic_cross_store_commit_verified=False,atomic_production_restore_publication_verified=False,formal_owner=False,production_clearance=False,full_five_layer_memory_acceptance=False)
+              (out/'relation-recovery.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          PY
+          jq -e '.native_relation_cte and .cycle_terminates and .project_scope_filter and .latest_versions_only and .deleted_archived_expired_excluded and .dangling_relation_safe and .untrusted_provenance_preserved and .native_index_used and .native_fts_consistent and .wal_mode_both and .both_independent_writers_blocked and .concurrent_readers_available and .paired_backup_same_quiescent_interval and .writers_resume and .restored_relationship_and_fts and .restored_governance_epoch and .runtime_m5_attach_and_read_write_denied and .governance_unchanged_after_probe and .network_isolated and (.semantic_model_verified|not) and (.persistent_graph_application_integrated|not) and (.crash_atomic_cross_store_commit_verified|not) and (.atomic_production_restore_publication_verified|not) and (.full_five_layer_memory_acceptance|not)' "$RUNNER_TEMP/r98-memory-relation-evidence/relation-recovery.json"
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-relation-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-native-relation-recovery
+          path: ${{ runner.temp }}/r98-memory-relation-evidence/
+          retention-days: 30
