@@ -1,0 +1,274 @@
+name: R98 retained SQLite-vec protected source verification and scheduled repair fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-vector-trusted-repair.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire retained exact SQLite-vec original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/r98-memory-vec-original"
+          out="$RUNNER_TEMP/r98-memory-vector-trusted-repair-evidence"
+          mkdir -m 0755 "$dest" "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 130351
+          echo "e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==24 and len(set(z.namelist()))==24 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  $dest/upstream/vec0.so" | sha256sum --strict -c
+          test "$(git hash-object "$dest/upstream/sqlite-vec.c")" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          jq -e '.actual_native_vec0_knn and .sqlite_backup_restored_index and (.r30_current_file_gate_satisfied|not) and (.complete_semantic_index_accepted|not)' "$dest/vector-summary.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-restic-scope-verify.py > "$out/source-sha256.txt"
+          sha256sum "$dest/original.zip" "$dest/upstream/vec0.so" > "$out/retained-assets-sha256.txt"
+      - name: Verify protected vector recovery and automatic native timer reconciliation
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-trusted-repair-evidence"
+          fixture="$(sudo mktemp -d /tmp/r98-vector-trusted.XXXXXXXX)"
+          unit="r98-vector-trusted-$GITHUB_RUN_ID"
+          cleanup() {
+            sudo journalctl --no-pager -o cat -u "$unit.service" > "$out/final-journal.txt" 2>&1 || true
+            sudo systemctl show "$unit.service" "$unit.timer" -p ActiveState -p SubState -p Result -p ExecMainStatus > "$out/final-state.txt" 2>&1 || true
+            sudo systemctl stop "$unit.timer" "$unit.service" >/dev/null 2>&1 || true
+            sudo systemctl reset-failed "$unit.service" >/dev/null 2>&1 || true
+            sudo rm -rf -- "$fixture"
+          }
+          trap cleanup EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component" "$fixture/protected"
+          sudo install -d -m 0755 -o 65534 -g 65534 "$fixture/operational"
+          sudo install -d -m 0700 "$fixture/governance"
+          sudo install -m 0444 "$RUNNER_TEMP/r98-memory-vec-original/upstream/vec0.so" "$fixture/component/vec0.so"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-operational-memory.sql" "$fixture/component/operational.sql"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-governance-memory.sql" "$fixture/component/governance.sql"
+          sudo tee "$fixture/component/verify.py" >/dev/null <<'PY'
+          # Test-only adapter; not a production signature or embedding service.
+          import errno,hashlib,json,math,os,sqlite3,struct,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);mode=sys.argv[2];p=root/'operational/memory.sqlite'
+          ext=root/'component/vec0.so';manifest=root/'protected/manifest.json';mirror=root/'protected/mirror.json'
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def deny(path,mode):
+              try:open(path,mode).close()
+              except OSError as e:assert e.errno in (errno.EACCES,errno.EPERM,errno.EROFS)
+              else:raise AssertionError('unexpected permission')
+          assert os.geteuid()==(65534 if mode=='repair' else 65533)
+          assert os.getegid()==os.geteuid()
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          assert sha(ext.read_bytes())=='e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2'
+          for path in (manifest,mirror,ext,Path(__file__)):deny(path,'r+b')
+          for mode2 in ('rb','r+b'):deny(root/'governance/governance.sqlite',mode2)
+          if mode=='read':deny(p,'r+b')
+          c=sqlite3.connect(p.as_uri()+'?mode='+('rw' if mode=='repair' else 'ro'),uri=True,isolation_level=None,timeout=.25)
+          c.enable_load_extension(True)
+          try:c.load_extension(str(ext))
+          finally:c.enable_load_extension(False)
+          assert c.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+          for sql,args in [('ATTACH DATABASE ? AS governance',(str(root/'governance/governance.sqlite'),)),('SELECT load_extension(?)',(str(ext),))]:
+              try:c.execute(sql,args).fetchall()
+              except sqlite3.Error:pass
+              else:raise AssertionError('unexpected SQL access')
+          try:c.execute('BEGIN IMMEDIATE' if mode=='repair' else 'BEGIN')
+          except sqlite3.OperationalError as e:
+              assert mode=='repair' and e.sqlite_errorcode==sqlite3.SQLITE_BUSY
+              print('R98_TRUST_BUSY',flush=True);sys.exit(75)
+          approved=json.loads(manifest.read_text())
+          assert approved['model']=='synthetic-four-f32-fixture'
+          approved=approved['rows']
+          copies=json.loads(mirror.read_text())
+          def valid(raw,d):
+              if not isinstance(raw,bytes) or len(raw)!=16 or sha(raw)!=d:return False
+              v=struct.unpack('<4f',raw)
+              return all(math.isfinite(x) for x in v) and sum(x*x for x in v)>0
+          expected={};bad=[];pending=[];metadata_bad=[]
+          current=c.execute("SELECT version_rowid,record_id,version,project_ref,source_kind,source_ref,trust,body FROM memory_current ORDER BY version_rowid").fetchall()
+          for rid,*m in current:
+              key=str(rid);a=approved.get(key)
+              binding=[*m[:-1],sha(m[-1].encode())]
+              if a is None or a['binding']!=binding:
+                  metadata_bad.append(rid);continue
+              source=c.execute('SELECT embedding FROM fixture_vectors WHERE version_rowid=?',(rid,)).fetchone()
+              if a['sha256'] is None:
+                  if source is not None:metadata_bad.append(rid)
+                  else:pending.append(rid)
+                  continue
+              raw=source[0] if source else None
+              if not valid(raw,a['sha256']):bad.append(rid)
+              expected[rid]=(a['sha256'],int(m[2]))
+          if mode=='read':
+              # Fail closed for compromised authoritative data, even if vec0
+              # agrees with that data. FTS remains an independently available path.
+              rows=[]
+              if not bad and not metadata_bad:
+                  rows=c.execute("SELECT m.record_id,m.trust,vec_distance_cosine(e.embedding,vec_f32('[1,0,0,0]')) AS d FROM memory_current m JOIN fixture_vectors e ON e.version_rowid=m.version_rowid WHERE m.project_ref='1' ORDER BY d,m.record_id").fetchall()
+              fts=c.execute("SELECT m.record_id FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'alphatoken'").fetchall()
+              c.execute('ROLLBACK')
+              try:c.execute('DELETE FROM fixture_vec')
+              except sqlite3.Error:pass
+              else:raise AssertionError('unexpected write')
+              print(json.dumps(dict(blocked=bool(bad or metadata_bad),bad=bad,metadata_bad=metadata_bad,pending=pending,rows=rows,fts=fts),sort_keys=True));sys.exit(0)
+          # Repair can only use protected fixture copies matching the independently
+          # root-owned manifest. A bad copy or changed identity aborts all writes.
+          replacement={}
+          for rid in bad:
+              try:raw=bytes.fromhex(copies.get(str(rid),''))
+              except ValueError:raw=b''
+              if not valid(raw,expected[rid][0]):metadata_bad.append(rid)
+              else:replacement[rid]=raw
+          if metadata_bad:
+              c.execute('ROLLBACK');print('R98_TRUST_REJECT '+json.dumps(metadata_bad),flush=True);sys.exit(76)
+          for rid,raw in replacement.items():
+              c.execute('INSERT INTO fixture_vectors VALUES(?,?) ON CONFLICT(version_rowid) DO UPDATE SET embedding=excluded.embedding',(rid,raw))
+          actual={rid:(raw,project) for rid,raw,project in c.execute('SELECT rowid,embedding,project_id FROM fixture_vec')}
+          want={rid:(c.execute('SELECT embedding FROM fixture_vectors WHERE version_rowid=?',(rid,)).fetchone()[0],project) for rid,(_,project) in expected.items()}
+          assert all(valid(raw,expected[rid][0]) for rid,(raw,_) in want.items())
+          remove=[rid for rid,entry in actual.items() if want.get(rid)!=entry]
+          insert=[rid for rid,entry in want.items() if actual.get(rid)!=entry]
+          for rid in remove:c.execute('DELETE FROM fixture_vec WHERE rowid=?',(rid,))
+          for rid in insert:c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(?,?,?)',(rid,*want[rid]))
+          assert {rid:(raw,project) for rid,raw,project in c.execute('SELECT rowid,embedding,project_id FROM fixture_vec')}==want
+          c.execute('COMMIT')
+          print('R98_TRUST_REPAIR '+json.dumps([len(replacement),len(remove),len(insert)]),flush=True)
+          PY
+          sudo chmod 0444 "$fixture/component/verify.py"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$fixture" "$unit" "$out" <<'PY'
+          import hashlib,json,math,os,sqlite3,subprocess,sys,time
+          from pathlib import Path
+          root=Path(sys.argv[1]);unit=sys.argv[2];out=Path(sys.argv[3])
+          p=root/'operational/memory.sqlite';gov=root/'governance/governance.sqlite';ext=root/'component/vec0.so'
+          manifest=root/'protected/manifest.json';mirror=root/'protected/mirror.json'
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def digest(p):return sha(p.read_bytes())
+          def run(*a):return subprocess.run(a,check=True,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30).stdout
+          def conn():
+              c=sqlite3.connect(p,isolation_level=None,timeout=.3)
+              c.enable_load_extension(True)
+              try:c.load_extension(str(ext))
+              finally:c.enable_load_extension(False)
+              return c
+          with sqlite3.connect(gov) as g:
+              g.executescript((root/'component/governance.sql').read_text())
+              g.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',1,'goal','fixture-approval','fixture-owner','active','governance')")
+          gov.chmod(0o600);c=conn();c.executescript((root/'component/operational.sql').read_text())
+          assert c.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+          c.executescript("""
+          CREATE TABLE fixture_vectors(version_rowid INTEGER PRIMARY KEY,embedding BLOB NOT NULL);
+          CREATE VIRTUAL TABLE fixture_vec USING vec0(embedding float[4] distance_metric=cosine,project_id integer partition key);
+          """)
+          ids={};approved={};copies={}
+          def add(r,project,vec,expired=False,untrusted=False):
+              now=int(time.time())
+              cur=c.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,created_at,expires_at,state,body) VALUES(?,1,?,?,?,?,?,?,?,?,?,?)',(r,'M3','knowledge','external_document' if untrusted else 'internal_execution','fixture:'+r,'untrusted' if untrusted else 'verified_source',str(project),now-10,now-1 if expired else None,'active',r+'token'))
+              rid=cur.lastrowid;ids[r]=rid
+              raw=c.execute('SELECT vec_f32(?)',(json.dumps(vec),)).fetchone()[0] if vec else None
+              if raw:
+                  c.execute('INSERT INTO fixture_vectors VALUES(?,?)',(rid,raw))
+                  c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(?,?,?)',(rid,raw,project))
+              if not expired:
+                  m=c.execute('SELECT record_id,version,project_ref,source_kind,source_ref,trust,body FROM memory_current WHERE version_rowid=?',(rid,)).fetchone()
+                  approved[str(rid)]=dict(binding=[*m[:-1],sha(m[-1].encode())],sha256=sha(raw) if raw else None)
+                  if raw:copies[str(rid)]=raw.hex()
+          add('alpha',1,[1,0,0,0]);add('beta',1,[.8,.6,0,0],untrusted=True);add('other',2,[0,1,0,0]);add('pending',1,None);add('expired',1,[1,0,0,0],expired=True)
+          manifest.write_text(json.dumps(dict(model='synthetic-four-f32-fixture',rows=approved),sort_keys=True))
+          mirror.write_text(json.dumps(copies,sort_keys=True));manifest.chmod(0o444);mirror.chmod(0o444)
+          mirror_original=mirror.read_bytes()
+          history=c.execute('SELECT * FROM memory_version ORDER BY rowid').fetchall()
+          # Both source and index now agree on the wrong bytes; missing source
+          # row, incorrect partition and expired extra are separate cases.
+          wrong=c.execute("SELECT vec_f32('[-1,0,0,0]')").fetchone()[0]
+          c.execute('UPDATE fixture_vectors SET embedding=? WHERE version_rowid=?',(wrong,ids['alpha']))
+          c.execute('DELETE FROM fixture_vec WHERE rowid=?',(ids['alpha'],))
+          c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(?,?,1)',(ids['alpha'],wrong))
+          c.execute('DELETE FROM fixture_vectors WHERE version_rowid=?',(ids['beta'],))
+          raw=c.execute('SELECT embedding FROM fixture_vectors WHERE version_rowid=?',(ids['other'],)).fetchone()[0]
+          c.execute('DELETE FROM fixture_vec WHERE rowid=?',(ids['other'],))
+          c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(?,?,1)',(ids['other'],raw))
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          c.close();os.chown(p,65534,65534);p.chmod(0o644)
+          protected={str(x.relative_to(root)):digest(x) for x in (ext,gov,manifest,mirror,root/'component/verify.py',root/'component/operational.sql',root/'component/governance.sql')}
+          def reader():return json.loads(run('unshare','--net','--mount','--propagation','private','--','setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'component/verify.py'),str(root),'read'))
+          before=reader();assert before['blocked'] and before['bad']==[ids['alpha'],ids['beta']] and before['rows']==[] and before['fts']==[['alpha']] and before['pending']==[ids['pending']]
+          before_digest=digest(p)
+          corrupt=dict(copies);corrupt[str(ids['alpha'])]=wrong.hex();mirror.write_text(json.dumps(corrupt,sort_keys=True))
+          def journal():return run('journalctl','--no-pager','-o','cat','-u',unit+'.service')
+          def wait_for(pred,seconds=25):
+              stop=time.monotonic()+seconds
+              while time.monotonic()<stop:
+                  if pred():return
+                  time.sleep(.15)
+              raise AssertionError('timer condition not met')
+          run('systemd-run','--unit='+unit,'--on-active=1s','--on-unit-inactive=2s','--timer-property=AccuracySec=100ms','--property=Type=oneshot','--property=User=65534','--property=Group=65534','--property=UMask=0022','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=AmbientCapabilities=','--property=PrivateNetwork=yes','--property=ProtectSystem=strict','--property=ReadWritePaths='+str(p.parent),'--property=TimeoutStartSec=10s','--property=StandardOutput=journal','--property=StandardError=journal','/usr/bin/python3','-B',str(root/'component/verify.py'),str(root),'repair')
+          wait_for(lambda:'R98_TRUST_REJECT' in journal() and run('systemctl','show',unit+'.service','-p','ExecMainStatus','--value').strip()=='76')
+          assert digest(p)==before_digest and reader()==before
+          lock=conn();lock.execute('BEGIN IMMEDIATE')
+          try:
+              mirror.write_bytes(mirror_original)
+              wait_for(lambda:'R98_TRUST_BUSY' in journal() and run('systemctl','show',unit+'.service','-p','ExecMainStatus','--value').strip()=='75')
+              assert reader()==before and digest(p)==before_digest
+          finally:lock.execute('ROLLBACK');lock.close()
+          # Native timer alone retries; no manually-started repair.
+          wait_for(lambda:'R98_TRUST_REPAIR [2, 3, 2]' in journal())
+          after=reader();assert not after['blocked'] and after['bad']==[] and after['pending']==before['pending']
+          assert [x[:2] for x in after['rows']]==[['alpha','verified_source'],['beta','untrusted']]
+          assert all(math.isclose(x[2],y,abs_tol=1e-6) for x,y in zip(after['rows'],(0,.2)))
+          after_digest=digest(p)
+          wait_for(lambda:'R98_TRUST_REPAIR [0, 0, 0]' in journal())
+          assert digest(p)==after_digest and reader()==after
+          (out/'timer-journal.txt').write_text(journal())
+          run('systemctl','stop',unit+'.timer')
+          stopped=subprocess.run(['systemctl','stop',unit+'.service'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30)
+          if stopped.returncode!=0:assert stopped.returncode==5 and 'not loaded' in stopped.stderr
+          for suffix in ('.timer','.service'):
+              status=subprocess.run(['systemctl','is-active',unit+suffix],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30)
+              assert status.returncode in (3,4) and status.stdout.strip() in ('inactive','unknown')
+          c=conn()
+          assert c.execute('SELECT * FROM memory_version ORDER BY rowid').fetchall()==history
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          for rid,raw,project in c.execute('SELECT rowid,embedding,project_id FROM fixture_vec'):
+              assert sha(raw)==approved[str(rid)]['sha256'] and str(project)==approved[str(rid)]['binding'][2]
+          assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(3,)
+          raw=c.execute("SELECT rowid,distance FROM fixture_vec WHERE embedding MATCH '[1,0,0,0]' AND k=2 AND project_id=1 ORDER BY distance").fetchall()
+          assert [x[0] for x in raw]==[ids['alpha'],ids['beta']]
+          assert all(math.isclose(x[1],y[2],abs_tol=1e-6) for x,y in zip(raw,after['rows']))
+          c.close();assert all(digest(root/n)==h for n,h in protected.items())
+          report=dict(sqlite_version=sqlite3.sqlite_version,retained_vec_binary=True,protected_manifest_binds_fixture_identity_and_content=True,matching_corrupt_source_and_index_detected=True,missing_authoritative_row_detected=True,reader_fail_closed=True,fts_available_while_vector_blocked=True,invalid_recovery_copy_rejected=True,failed_recovery_database_unchanged=True,real_sqlite_busy=True,native_timer_automatic_retry=True,retained_source_bytes_restored=True,physical_index_reconciled=True,postrepair_native_knn_matches_scalar=True,pending_not_fabricated=True,untrusted_provenance_preserved=True,repeat_repair_idempotent=True,history_and_protected_assets_unchanged=True,distinct_uid_zero_caps_network_isolation=True,protected_source_and_m5_writes_denied=True,synthetic_data_only=True,cryptographic_owner_signature_verified=False,privileged_manifest_replacement_prevented=False,real_missing_embedding_generated=False,real_embedding_model_verified=False,r30_current_file_gate_satisfied=False,production_automatic_reconciliation=False,production_index_integrated=False,complete_semantic_index_accepted=False,full_five_layer_memory_acceptance=False,formal_owner=False,production_clearance=False)
+          (out/'trusted-repair.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          (out/'query-results.json').write_text(json.dumps(dict(before=before,after=after,ids=ids,history_rows=len(history),native=raw),indent=2,sort_keys=True)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.matching_corrupt_source_and_index_detected and .missing_authoritative_row_detected and .reader_fail_closed and .fts_available_while_vector_blocked and .invalid_recovery_copy_rejected and .failed_recovery_database_unchanged and .real_sqlite_busy and .native_timer_automatic_retry and .retained_source_bytes_restored and .physical_index_reconciled and .postrepair_native_knn_matches_scalar and .pending_not_fabricated and .untrusted_provenance_preserved and .repeat_repair_idempotent and .history_and_protected_assets_unchanged and .distinct_uid_zero_caps_network_isolation and .protected_source_and_m5_writes_denied and (.cryptographic_owner_signature_verified|not) and (.production_automatic_reconciliation|not) and (.r30_current_file_gate_satisfied|not) and (.full_five_layer_memory_acceptance|not)' "$out/trusted-repair.json"
+      - name: Retain limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-trusted-repair-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-vector-trusted-repair
+          path: ${{ runner.temp }}/r98-memory-vector-trusted-repair-evidence/
+          retention-days: 30
