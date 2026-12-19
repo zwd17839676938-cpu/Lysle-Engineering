@@ -1,0 +1,249 @@
+name: R98 paired live transaction and coordinated snapshot fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-paired-live-transaction.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify unchanged original memory schema identities
+        run: |
+          set -euo pipefail
+          test "$(git hash-object integrations/memory/r98-operational-memory.sql)" = d49764bf744144856c175bd0c2ae76246ee76f39
+          test "$(git hash-object integrations/memory/r98-governance-memory.sql)" = 98337bdbd631aa9d38e2870b151194850d662e86
+          mkdir -p "$RUNNER_TEMP/r98-paired-live-evidence"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$RUNNER_TEMP/r98-paired-live-evidence/schema-sha256.txt"
+      - name: Native attached transaction rollback and concurrent backup exclusion
+        run: |
+          set -euo pipefail
+          fixture="$(sudo mktemp -d /tmp/r98-paired-live.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component" "$fixture/snapshots"
+          sudo install -d -m 0700 "$fixture/source" "$fixture/trust" "$fixture/source/m5"
+          sudo install -m 0444 integrations/memory/r98-operational-memory.sql "$fixture/component/operational.sql"
+          sudo install -m 0444 integrations/memory/r98-governance-memory.sql "$fixture/component/governance.sql"
+          sudo tee "$fixture/component/test.py" >/dev/null <<'PY'
+          # Acceptance fixture only; no production writer, signer or Owner enrollment.
+          import fcntl,hashlib,json,os,signal,sqlite3,stat,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);out=Path(sys.argv[2])
+          op=root/'source/operational.sqlite';gov=root/'source/m5/governance.sqlite'
+          lock=root/'trust/source.lock'
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          def canon(x):return (json.dumps(x,sort_keys=True,separators=(',',':'))+'\n').encode()
+          def run(*a):return subprocess.check_output(a,stderr=subprocess.STDOUT)
+          def ro(p):return sqlite3.connect(p.as_uri()+'?mode=ro&immutable=1',uri=True)
+          def opview(c):
+              assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              rows=c.execute('SELECT layer,record_id,version,body FROM memory_current ORDER BY layer').fetchall()
+              assert len(rows)==4 and [r[0] for r in rows]==['M1','M2','M3','M4']
+              epoch=rows[0][2]
+              assert all(r[2]==epoch and r[3]=='token'+str(epoch) for r in rows)
+              assert c.execute('SELECT count(*) FROM memory_fts WHERE memory_fts MATCH ?',('token'+str(epoch),)).fetchone()==(4,)
+              assert c.execute('SELECT count(*) FROM memory_version').fetchone()==(epoch*4,)
+              return epoch
+          def govview(c):
+              assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              rows=c.execute('SELECT version,body FROM governance_current').fetchall()
+              assert len(rows)==1 and rows[0][1]=='policy'+str(rows[0][0])
+              assert c.execute('SELECT count(*) FROM governance_version').fetchone()==(rows[0][0],)
+              return rows[0][0]
+          if len(sys.argv)>3:
+              assert os.geteuid()==65533 and os.getegid()==65533 and not os.getgroups()
+              status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+              assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+              assert [x['ifname'] for x in json.loads(run('ip','-json','link','show'))]==['lo']
+              assert json.loads(run('ip','-json','route','show','default'))==[]
+              p=root/'snapshots'/sys.argv[3]
+              for name,mode in [(op,'rb'),(gov,'rb'),(lock,'rb'),(p/'m5/governance.sqlite','rb'),(p/'operational.sqlite','r+b')]:
+                  try:open(name,mode).close()
+                  except PermissionError:pass
+                  else:raise AssertionError('unexpected permission '+str(name))
+              with ro(p/'operational.sqlite') as c:
+                  try:c.execute('ATTACH DATABASE ? AS m5',(str(p/'m5/governance.sqlite'),))
+                  except sqlite3.OperationalError:pass
+                  else:raise AssertionError('M5 attach allowed')
+                  print(json.dumps({'epoch':opview(c),'m5_denied':True}))
+              sys.exit(0)
+          assert os.geteuid()==0
+          for p,schema in [(op,'operational.sql'),(gov,'governance.sql')]:
+              c=sqlite3.connect(p)
+              c.executescript((root/'component'/schema).read_text());c.close();p.chmod(0o600)
+          fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_RDWR,0o600);os.close(fd)
+          lockinode=lock.stat().st_ino
+          def getlock():
+              fd=os.open(lock,os.O_RDWR|os.O_NOFOLLOW)
+              s=os.fstat(fd)
+              assert stat.S_ISREG(s.st_mode) and s.st_uid==0 and stat.S_IMODE(s.st_mode)==0o600 and s.st_ino==lockinode==lock.stat().st_ino
+              return fd
+          def acquire(mode):
+              fd=getlock();fcntl.flock(fd,mode);return fd
+          def must_busy(mode):
+              fd=getlock()
+              try:
+                  try:fcntl.flock(fd,mode|fcntl.LOCK_NB)
+                  except BlockingIOError:pass
+                  else:raise AssertionError('conflicting lock acquired')
+              finally:os.close(fd)
+          def attach():
+              c=sqlite3.connect(op,timeout=0.1,isolation_level=None)
+              c.execute('ATTACH DATABASE ? AS m5',(str(gov),))
+              for db in ('main','m5'):
+                  assert c.execute('PRAGMA '+db+'.journal_mode=DELETE').fetchone()==('delete',)
+                  c.execute('PRAGMA '+db+'.synchronous=FULL')
+                  assert c.execute('PRAGMA '+db+'.synchronous').fetchone()==(2,)
+              return c
+          def append(c,epoch,bad=False):
+              c.execute('BEGIN IMMEDIATE')
+              for layer in ('M1','M2','M3','M4'):
+                  c.execute("INSERT INTO main.memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,state,body) VALUES(?,?,?,'knowledge','internal_execution','fixture','verified_source','p1','active',?)",(layer,epoch,layer,'token'+str(epoch)))
+              c.execute("INSERT INTO m5.governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',?,'goal','fixture-approval','fixture-owner','active',?)",(epoch+1 if bad else epoch,'policy'+str(epoch)))
+          def pair():
+              # Serialized protected read/recovery; no immutable flag for live source.
+              fd=acquire(fcntl.LOCK_EX)
+              try:
+                  a=sqlite3.connect(op);b=sqlite3.connect(gov)
+                  try:return [opview(a),govview(b)]
+                  finally:a.close();b.close()
+              finally:os.close(fd)
+          def write(epoch,bad=False,stage=None,notify=None,proceed=None,contend=None):
+              fd=getlock()
+              try:
+                  if contend is not None:
+                      try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                      except BlockingIOError:os.write(contend,b'B')
+                      else:raise AssertionError('writer bypassed snapshot lock')
+                  fcntl.flock(fd,fcntl.LOCK_EX)
+                  c=attach()
+                  try:
+                      try:append(c,epoch,bad)
+                      except sqlite3.IntegrityError as e:
+                          assert bad and 'noncontiguous governance version' in str(e)
+                          assert c.in_transaction
+                          assert c.execute('SELECT count(*) FROM main.memory_version WHERE version=?',(epoch,)).fetchone()==(4,)
+                          c.execute('ROLLBACK');return False
+                      assert not bad
+                      if stage=='before':
+                          assert op.with_name(op.name+'-journal').is_file() and gov.with_name(gov.name+'-journal').is_file()
+                          os.write(notify,b'R');signal.pause()
+                      if stage=='hold':
+                          os.write(notify,b'R');assert os.read(proceed,1)==b'G'
+                      c.execute('COMMIT')
+                      assert not c.in_transaction
+                      if stage=='after':
+                          os.write(notify,b'R');signal.pause()
+                      return True
+                  finally:c.close()
+              finally:os.close(fd)
+          def crash(epoch,stage,expected):
+              r,w=os.pipe();pid=os.fork()
+              if pid==0:
+                  os.close(r)
+                  try:os._exit(0 if write(epoch,stage=stage,notify=w) else 2)
+                  except BaseException:os._exit(99)
+              os.close(w)
+              try:
+                  assert os.read(r,1)==b'R'
+                  must_busy(fcntl.LOCK_SH)
+              finally:
+                  os.close(r);os.kill(pid,signal.SIGKILL);_,s=os.waitpid(pid,0)
+              assert os.WIFSIGNALED(s) and os.WTERMSIG(s)==signal.SIGKILL
+              assert pair()==[expected,expected]
+              return expected
+          def backup(src,dst):
+              a=sqlite3.connect(src);b=sqlite3.connect(dst)
+              try:a.backup(b);assert b.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              finally:a.close();b.close()
+              dst.chmod(0o444 if src==op else 0o400)
+          def snapshot(name,concurrent_epoch=None):
+              p=root/'snapshots'/name;p.mkdir(mode=0o755);(p/'m5').mkdir(mode=0o700)
+              fd=acquire(fcntl.LOCK_SH)
+              pid=None
+              try:
+                  backup(op,p/'operational.sqlite')
+                  if concurrent_epoch is not None:
+                      r,w=os.pipe();pid=os.fork()
+                      if pid==0:
+                          os.close(fd);os.close(r)
+                          try:os._exit(0 if write(concurrent_epoch,contend=w) else 2)
+                          except BaseException:os._exit(99)
+                      os.close(w)
+                      try:assert os.read(r,1)==b'B'
+                      finally:os.close(r)
+                  backup(gov,p/'m5/governance.sqlite')
+              finally:os.close(fd)
+              if pid is not None:
+                  _,s=os.waitpid(pid,0);assert os.WIFEXITED(s) and os.WEXITSTATUS(s)==0
+              a=ro(p/'operational.sqlite');b=ro(p/'m5/governance.sqlite')
+              try:x,y=opview(a),govview(b)
+              finally:a.close();b.close()
+              assert x==y
+              nonroot=json.loads(run('unshare','--net','setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'component/test.py'),str(root),str(out),name))
+              assert nonroot==dict(epoch=x,m5_denied=True)
+              return dict(name=name,operational_epoch=x,governance_epoch=y,operational_sha256=sha(p/'operational.sqlite'),governance_sha256=sha(p/'m5/governance.sqlite'),nonroot=nonroot)
+          assert write(1) and pair()==[1,1]
+          assert not write(2,bad=True) and pair()==[1,1]
+          assert crash(2,'before',1)==1
+          assert write(2) and pair()==[2,2]
+          old=snapshot('during-writer-request',3)
+          assert old['operational_epoch']==2 and pair()==[3,3]
+          new=snapshot('after-competing-writer')
+          assert new['operational_epoch']==3
+          assert old['operational_sha256']!=new['operational_sha256'] and old['governance_sha256']!=new['governance_sha256']
+          # Separate active writer holds exclusive lock and real SQLite transaction.
+          r,w=os.pipe();gr,gw=os.pipe();pid=os.fork()
+          if pid==0:
+              os.close(r);os.close(gw)
+              try:os._exit(0 if write(4,stage='hold',notify=w,proceed=gr) else 2)
+              except BaseException:os._exit(99)
+          os.close(w);os.close(gr)
+          try:
+              assert os.read(r,1)==b'R'
+              must_busy(fcntl.LOCK_SH)
+              os.write(gw,b'G')
+          finally:os.close(r);os.close(gw)
+          _,s=os.waitpid(pid,0);assert os.WIFEXITED(s) and os.WEXITSTATUS(s)==0
+          assert pair()==[4,4]
+          four=snapshot('after-active-writer');assert four['operational_epoch']==4
+          assert crash(5,'after',5)==5
+          five=snapshot('after-commit-process-death');assert five['operational_epoch']==5
+          assert lock.stat().st_ino==lockinode
+          report=dict(sqlite_version=sqlite3.sqlite_version,journal_modes=['delete','delete'],synchronous=[2,2],snapshots=[old,new,four,five],native_attached_transaction=True,m5_constraint_error_rolled_back_both=True,actual_precommit_sigkill_both_old=True,actual_postcommit_sigkill_both_new=True,writer_blocked_during_split_backup=True,backup_blocked_during_live_write=True,nonroot_m5_and_source_denied=True,all_four_operational_layers_verified=True,unchanged_schema=True,synthetic_only=True,actual_mid_commit_kill=False,actual_power_loss=False,uncooperative_privileged_writer_prevented=False,distributed_lock=False,real_owner=False,r30_gate=False,formal_system=False,production_clearance=False)
+          (out/'results.json').write_bytes(canon(report))
+          PY
+          sudo chmod 0444 "$fixture/component/test.py"
+          sudo python3 -B "$fixture/component/test.py" "$fixture" "$RUNNER_TEMP/r98-paired-live-evidence"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/r98-paired-live-evidence"
+      - name: Independently verify recorded transaction and backup results
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-paired-live-evidence"
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          r=json.loads(Path('results.json').read_text())
+          assert r['journal_modes']==['delete','delete'] and r['synchronous']==[2,2]
+          assert [(s['operational_epoch'],s['governance_epoch']) for s in r['snapshots']]==[(2,2),(3,3),(4,4),(5,5)]
+          assert all(s['nonroot']=={'epoch':s['operational_epoch'],'m5_denied':True} for s in r['snapshots'])
+          for k in ('operational_sha256','governance_sha256'):
+              assert len({s[k] for s in r['snapshots']})==4 and all(re.fullmatch('[0-9a-f]{64}',s[k]) for s in r['snapshots'])
+          assert all(r[k] is True for k in ('native_attached_transaction','m5_constraint_error_rolled_back_both','actual_precommit_sigkill_both_old','actual_postcommit_sigkill_both_new','writer_blocked_during_split_backup','backup_blocked_during_live_write','nonroot_m5_and_source_denied','all_four_operational_layers_verified','unchanged_schema','synthetic_only'))
+          assert all(r[k] is False for k in ('actual_mid_commit_kill','actual_power_loss','uncooperative_privileged_writer_prevented','distributed_lock','real_owner','r30_gate','formal_system','production_clearance'))
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-paired-live-transaction
+          path: ${{ runner.temp }}/r98-paired-live-evidence/
+          retention-days: 30
