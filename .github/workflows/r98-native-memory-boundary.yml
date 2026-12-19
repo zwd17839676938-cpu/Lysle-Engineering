@@ -1,0 +1,38 @@
+name: R98 native five-layer memory classification and governance boundary
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-memory-boundary.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify native SQLite classification FTS history and independent M5 boundary
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-boundary-evidence"
+          mkdir -m 0755 "$out"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-native-memory-boundary-test.py > "$out/source-sha256.txt"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B "$PWD/scripts/r98-native-memory-boundary-test.py" "$PWD" "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.operational_layers==4 and .categories==8 and .governance_layer=="M5" and .version_append_and_history and .latest_fts_excludes_old_deleted_archived_expired and .soft_delete_and_restore and .external_source_trust_escalation_denied and .operational_m5_insert_denied and .runtime_governance_read_write_denied and .governance_unchanged_after_runtime and .native_independent_sqlite_backup_restore and (.semantic_model_verified|not) and (.atomic_cross_store_restore_verified|not) and (.full_five_layer_memory_acceptance|not)' "$out/summary.json"
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/r98-memory-boundary-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-memory-boundary
+          path: ${{ runner.temp }}/r98-memory-boundary-evidence/
+          retention-days: 30
