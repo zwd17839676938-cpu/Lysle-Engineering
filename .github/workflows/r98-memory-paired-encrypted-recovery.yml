@@ -1,0 +1,147 @@
+name: R98 native memory paired encrypted recovery fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-paired-encrypted-recovery.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reuse existing memory boundary regression
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-paired-evidence"
+          mkdir -m 0755 "$out"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-native-memory-boundary-test.py > "$out/source-sha256.txt"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B "$PWD/scripts/r98-native-memory-boundary-test.py" "$PWD" "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+      - name: Exercise stopped paired SQLite encrypted recovery and real restored UID boundary
+        run: |
+          set -euo pipefail
+          command -v gpg
+          command -v tar
+          command -v setpriv
+          out="$RUNNER_TEMP/r98-memory-paired-evidence"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" <<'PY'
+          import contextlib, hashlib, json, os, pathlib, secrets, sqlite3, stat, subprocess, sys, tempfile
+          from pathlib import Path
+          source, out = map(Path, sys.argv[1:])
+          def run(*args, **kw):
+              return subprocess.run(args, check=True, timeout=60, **kw)
+          def digest(p):
+              return hashlib.sha256(p.read_bytes()).hexdigest()
+          def inventory(root):
+              result = {}
+              for p in sorted(root.rglob('*')):
+                  s = p.lstat()
+                  assert p.is_dir() or p.is_file()
+                  assert not p.is_symlink()
+                  result[str(p.relative_to(root))] = [s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode), digest(p) if p.is_file() else None]
+              return result
+          def connect(path, mode='rw'):
+              return contextlib.closing(sqlite3.connect(path.as_uri()+'?mode='+mode, uri=True))
+          probe = '''
+          import os, sqlite3, sys
+          from pathlib import Path
+          op, gov = map(Path, sys.argv[1:])
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          status=dict(line.split(':',1) for line in open('/proc/self/status') if ':' in line)
+          assert status['NoNewPrivs'].strip()=='1'
+          for key in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'):
+              assert int(status[key].strip(),16)==0
+          db=sqlite3.connect(op.as_uri()+'?mode=ro', uri=True)
+          assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          assert db.execute("SELECT count(DISTINCT layer),count(DISTINCT category) FROM memory_current").fetchone()==(4,8)
+          assert db.execute("SELECT c.record_id FROM memory_fts JOIN memory_current c ON c.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'updatedtoken'").fetchall()==[('r0',)]
+          assert db.execute("SELECT c.record_id FROM memory_fts JOIN memory_current c ON c.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'oldtoken'").fetchall()==[]
+          db.close()
+          for mode in ('rb','r+b'):
+              try:
+                  with open(gov,mode): pass
+              except PermissionError: pass
+              else: raise AssertionError('M5 access unexpectedly allowed')
+          '''
+          with tempfile.TemporaryDirectory(prefix='r98-paired-memory-') as name:
+              base=Path(name); base.chmod(0o711)
+              live=base/'live'; live.mkdir(mode=0o755)
+              opdir=live/'operational'; opdir.mkdir(mode=0o700)
+              govdir=live/'governance'; govdir.mkdir(mode=0o700)
+              op=opdir/'memory.sqlite'; gov=govdir/'governance.sqlite'
+              for p, sql in ((op,'r98-operational-memory.sql'),(gov,'r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(p)) as db:
+                      db.executescript((source/'integrations/memory'/sql).read_text())
+              with connect(op) as db:
+                  cats=('owner','goal','project','task','knowledge','experience','decision','system')
+                  for i,cat in enumerate(cats):
+                      db.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES(?,?,?,?,?,?,?,?,?)",('r'+str(i),1,'M'+str(i%4+1),cat,'internal_execution','synthetic','verified_source','active','oldtoken' if i==0 else 'synthetic '+cat))
+                  db.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('r0',2,'M1','owner','owner_input','synthetic','verified_source','active','updatedtoken')")
+                  db.commit()
+              with connect(gov) as db:
+                  db.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',1,'goal','fixture-approval','fixture-owner','active','original governance')")
+                  db.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',2,'goal','fixture-approval-2','fixture-owner','active','approved governance')")
+                  db.commit()
+              for p in (opdir,op):
+                  os.chown(p,65534,65534)
+              op.chmod(0o600); gov.chmod(0o600)
+              def check_boundary(root):
+                  run('setpriv','--reuid','65534','--regid','65534','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B','-c',probe,str(root/'operational/memory.sqlite'),str(root/'governance/governance.sqlite'))
+              def query_governance(root):
+                  with connect(root/'governance/governance.sqlite','ro') as db:
+                      assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
+                      assert db.execute('SELECT body FROM governance_current').fetchall()==[('approved governance',)]
+                      assert db.execute('SELECT count(*) FROM governance_version').fetchone()==(2,)
+              check_boundary(live); query_governance(live)
+              before=inventory(live)
+              assert len(before)==4 and all(not p.endswith(('-wal','-shm','-journal')) for p in before)
+              # All fixture connections and the nonroot process have exited before backup.
+              vault=base/'vault'; vault.mkdir(mode=0o700)
+              gh=vault/'gnupg'; gh.mkdir(mode=0o700)
+              password=vault/'password'; password.write_text(secrets.token_hex(32)+'\n'); password.chmod(0o600)
+              wrong=vault/'wrong'; wrong.write_text(secrets.token_hex(32)+'\n'); wrong.chmod(0o600)
+              plain=vault/'paired.tar'; encrypted=vault/'paired.tar.gpg'; recovered=vault/'restored.tar'
+              run('tar','-C',str(live),'-cf',str(plain),'operational','governance')
+              gpg=['gpg','--homedir',str(gh),'--batch','--yes','--no-tty','--pinentry-mode','loopback','--no-symkey-cache']
+              run(*gpg,'--passphrase-file',str(password),'--cipher-algo','AES256','--output',str(encrypted),'--symmetric',str(plain))
+              plain_digest=digest(plain); encrypted_digest=digest(encrypted)
+              assert encrypted_digest!=plain_digest
+              plain.unlink()
+              def rejected(cipher, passfile, dest):
+                  r=subprocess.run(gpg+['--passphrase-file',str(passfile),'--output',str(dest),'--decrypt',str(cipher)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=60)
+                  assert r.returncode!=0
+                  dest.unlink(missing_ok=True)
+              rejected(encrypted,wrong,vault/'wrong.tar')
+              damaged=vault/'damaged.gpg'; blob=bytearray(encrypted.read_bytes()); blob[-1]^=1; damaged.write_bytes(blob)
+              rejected(damaged,password,vault/'damaged.tar')
+              run(*gpg,'--passphrase-file',str(password),'--output',str(recovered),'--decrypt',str(encrypted))
+              assert digest(recovered)==plain_digest
+              restored=base/'restored'; restored.mkdir(mode=0o755)
+              run('tar','--numeric-owner','--same-owner','--same-permissions','-xf',str(recovered),'-C',str(restored))
+              assert inventory(restored)==before and inventory(live)==before
+              check_boundary(restored); query_governance(restored)
+              assert inventory(restored)==before
+              report=dict(stopped_fixture_pair=True,restored_files_byte_equal=True,restored_ownership_modes_equal=True,original_unchanged=True,wrong_password_denied=True,tampered_ciphertext_denied=True,restored_runtime_m5_access_denied=True,restored_native_fts_history=True,restored_governance_history=True,sqlite_version=sqlite3.sqlite_version,gpg_version=subprocess.check_output(['gpg','--version'],text=True).splitlines()[0],inventory_entries=len(before),synthetic_data_only=True,online_atomic_cross_store_restore_verified=False,restic_production_path_verified=False,full_five_layer_memory_acceptance=False,formal_owner=False,production_clearance=False)
+              (out/'paired-recovery.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.stopped_fixture_pair and .restored_files_byte_equal and .restored_ownership_modes_equal and .original_unchanged and .wrong_password_denied and .tampered_ciphertext_denied and .restored_runtime_m5_access_denied and .restored_native_fts_history and .restored_governance_history and (.online_atomic_cross_store_restore_verified|not) and (.full_five_layer_memory_acceptance|not)' "$out/paired-recovery.json"
+      - name: Retain limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-paired-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-paired-recovery-fixture
+          path: ${{ runner.temp }}/r98-memory-paired-evidence/
+          retention-days: 30
