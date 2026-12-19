@@ -21,6 +21,17 @@ https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/revision/cb3d680149bf9
 
 Could you please confirm whether security scanning of these exact historical revisions is pending, failed, or no longer supported? Is there an official way to request a rescan of the unchanged revisions, or retrieve authenticated current file-level scanner results? We are not the publisher and will not create commits, change the public model, or infer safety from an empty issues array.
 
+Follow-up reproduction (2026-12-19 UTC; all four requests HTTP 200):
+
+| Fixed revision | UTC retrieval | Endpoint | Raw response SHA256 |
+|---|---|---|---|
+| 751bff37182d3f1213fa05d7196b954e230abad9 | 20:25:50.098462 | model-info | 41e6dce4ed12a48880e2e2c6ece3fd149154026b8b96eb69df0829c383d3bcf3 |
+| 751bff37182d3f1213fa05d7196b954e230abad9 | 20:25:51.249635 | expanded onnx tree | 43d23d519a81c6c4c35459bed493f5418c901a3b1b070db45ffd0d045b41e42e |
+| cb3d680149bf9a3209564e1b27ab3bb355b65707 | 20:25:51.682342 | model-info | 89734003436094b2655db51f85d5a6887681405bb1e6358c13eb1093e56aa205 |
+| cb3d680149bf9a3209564e1b27ab3bb355b65707 | 20:25:52.757117 | expanded onnx tree | 658766e5d42f1e4cbbcb64285666328bb6bb24b3e3f85dbae72b3578daa5e304 |
+
+The expanded tree endpoints are https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9/onnx?expand=true and https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/cb3d680149bf9a3209564e1b27ab3bb355b65707/onnx?expand=true. Both model-info responses still report scansDone=false and filesWithIssues=[], with matching revision identities; all 8+4 ONNX records lack usable securityFileStatus. The two model-info response byte digests are unchanged from 13:58 UTC. This is a new retrieval of public metadata, not a rescan or a safety assertion. We would appreciate guidance on official recovery/rescan for these exact immutable revisions and authenticated file-level results. No credentials or private model bytes are included.
+
 Thank you.
 
 Engineering gate: retain the exact historical response and 28-file manifest gates, require the existing current file-level gate; no repository-level status substitution, no scan status fabrication, no private weights/credentials attached. A support reply is not itself a successful scan. The official malware scanning documentation (https://huggingface.co/docs/hub/security-malware) describes commit-triggered scanning and missing badges; no documented public historical-revision rescan API has been established. This draft has not been sent.
