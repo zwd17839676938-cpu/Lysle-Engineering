@@ -43,7 +43,10 @@ jobs:
           lock=root/'trust/source.lock'
           def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
           def canon(x):return (json.dumps(x,sort_keys=True,separators=(',',':'))+'\n').encode()
-          def run(*a):return subprocess.check_output(a,stderr=subprocess.STDOUT)
+          def run(*a):
+              try:return subprocess.check_output(a,stderr=subprocess.STDOUT)
+              except subprocess.CalledProcessError as e:
+                  print(e.output.decode(errors='replace'),file=sys.stderr,flush=True);raise
           def ro(p):return sqlite3.connect(p.as_uri()+'?mode=ro&immutable=1',uri=True)
           cp=root/'trust/checkpoint.json';pub=root/'trust/public.pem';key=root/'signer/key.pem'
           def verify(p):
@@ -189,8 +192,13 @@ jobs:
                           conn.settimeout(2)
                           try:
                               _,uid,_=struct.unpack('3i',conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize('3i')))
+                              request=b''
+                              while len(request)<=128:
+                                  part=conn.recv(129-len(request))
+                                  if not part:break
+                                  request+=part
                               if uid!=65533:result={'accepted':False,'reason':'peer'}
-                              elif conn.recv(128)!=b'CURRENT\n':result={'accepted':False,'reason':'request'}
+                              elif request!=b'CURRENT\n':result={'accepted':False,'reason':'request'}
                               else:
                                   fd=getlock()
                                   try:
