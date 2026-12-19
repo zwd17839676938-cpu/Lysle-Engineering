@@ -42,8 +42,10 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/r98-memory-vector-lifecycle-evidence"
-          fixture="$RUNNER_TEMP/r98-vector-lifecycle"
-          sudo install -d -m 0755 "$fixture" "$fixture/component"
+          fixture="$(sudo mktemp -d /tmp/r98-vector-lifecycle.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component"
           sudo install -d -m 0700 -o 65534 -g 65534 "$fixture/operational"
           sudo install -d -m 0700 "$fixture/governance"
           sudo install -m 0444 "$RUNNER_TEMP/r98-memory-vec-original/upstream/vec0.so" "$fixture/component/vec0.so"
