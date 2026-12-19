@@ -1,0 +1,62 @@
+name: R98 independent certificate-bound Owner isolation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/r98-owner-device-binding-isolation.yml'
+      - 'scripts/r98-owner-device-binding.py'
+      - 'scripts/r98-owner-device-binding-test.py'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Execute certificate-bound service in private network and mount namespaces
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-binding-evidence"
+          mkdir -p "$out"
+          readlink /proc/self/ns/net > "$out/host-net.txt"
+          readlink /proc/self/ns/mnt > "$out/host-mount.txt"
+          sudo unshare --mount --propagation private --net -- bash -c '
+            set -euo pipefail
+            umask 022
+            ip link set lo up
+            readlink /proc/self/ns/net > "$2/test-net.txt"
+            readlink /proc/self/ns/mnt > "$2/test-mount.txt"
+            ! cmp -s "$2/host-net.txt" "$2/test-net.txt"
+            ! cmp -s "$2/host-mount.txt" "$2/test-mount.txt"
+            ip -json link show > "$2/links.json"
+            ip -json -4 route show default > "$2/default-v4.json"
+            ip -json -6 route show default > "$2/default-v6.json"
+            jq -e "length==1 and .[0].ifname==\"lo\" and (.[0].flags|index(\"UP\"))" "$2/links.json"
+            jq -e "length==0" "$2/default-v4.json" "$2/default-v6.json"
+            mount --bind "$1" "$1"
+            mount -o remount,bind,ro,nosuid,nodev "$1"
+            findmnt -n -o OPTIONS -T "$1" > "$2/source-mount.txt"
+            grep -Eq "(^|,)ro(,|$)" "$2/source-mount.txt"
+            mount -t tmpfs -o mode=1777,nosuid,nodev,noexec,size=64m tmpfs /tmp
+            findmnt -n -o OPTIONS -T /tmp > "$2/tmp-mount.txt"
+            for opt in nosuid nodev noexec; do grep -Eq "(^|,)$opt(,|$)" "$2/tmp-mount.txt"; done
+            python3 "$1/scripts/r98-owner-device-binding-test.py" > "$2/decisions.json"
+            jq -e "length==16 and all(.[]; .==true)" "$2/decisions.json"
+          ' _ "$PWD" "$out"
+      - name: Hash nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-binding-evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-owner-device-binding-isolation
+          path: ${{ runner.temp }}/r98-binding-evidence/
+          retention-days: 30
