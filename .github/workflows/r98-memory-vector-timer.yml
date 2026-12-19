@@ -202,9 +202,14 @@ jobs:
           wait_for(lambda:'R98_FIXTURE_MAINTAINED 1' in journal())
           after=reader();assert after['ranking']==after['exact']==[['stable']]
           wait_for(lambda:'R98_FIXTURE_MAINTAINED 0' in journal())
-          run('systemctl','stop',unit+'.timer')
-          run('systemctl','stop',unit+'.service')
           log=journal();(out/'timer-journal.txt').write_text(log)
+          run('systemctl','stop',unit+'.timer')
+          stopped=subprocess.run(['systemctl','stop',unit+'.service'],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30)
+          if stopped.returncode!=0:
+              assert stopped.returncode==5 and 'not loaded' in stopped.stderr,stopped.stderr
+          for suffix in ('.timer','.service'):
+              status=subprocess.run(['systemctl','is-active',unit+suffix],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30)
+              assert status.returncode in (3,4) and status.stdout.strip() in ('inactive','unknown'),(status.returncode,status.stdout,status.stderr)
           assert log.count('R98_FIXTURE_BUSY')>=1 and 'R98_FIXTURE_MAINTAINED 1' in log and 'R98_FIXTURE_MAINTAINED 0' in log
           assert all(digest(root/n)==h for n,h in protected.items()) and digest(gov)==govsha
           c=conn(mode='ro')
