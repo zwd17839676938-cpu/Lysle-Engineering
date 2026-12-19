@@ -1,0 +1,220 @@
+name: R98 native signed vector manifest and monotonic checkpoint fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-signed-generation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire retained exact SQLite-vec original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/r98-memory-vec-original"
+          out="$RUNNER_TEMP/r98-memory-signed-generation-evidence"
+          mkdir -m 0755 "$dest" "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 130351
+          echo "e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==24 and len(set(z.namelist()))==24 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  $dest/upstream/vec0.so" | sha256sum --strict -c
+          test "$(git hash-object "$dest/upstream/sqlite-vec.c")" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          jq -e '.actual_native_vec0_knn and .sqlite_backup_restored_index and (.r30_current_file_gate_satisfied|not) and (.complete_semantic_index_accepted|not)' "$dest/vector-summary.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-restic-scope-verify.py > "$out/source-sha256.txt"
+          sha256sum "$dest/original.zip" "$dest/upstream/vec0.so" > "$out/retained-assets-sha256.txt"
+      - name: Verify native Ed25519 signatures and protected generation checkpoint
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-signed-generation-evidence"
+          fixture="$(sudo mktemp -d /tmp/r98-memory-signed.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component" "$fixture/trust" "$fixture/generations"
+          sudo install -d -m 0700 "$fixture/signer" "$fixture/governance"
+          sudo install -d -m 0755 -o 65534 -g 65534 "$fixture/operational"
+          sudo install -m 0444 "$RUNNER_TEMP/r98-memory-vec-original/upstream/vec0.so" "$fixture/component/vec0.so"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-operational-memory.sql" "$fixture/component/operational.sql"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-governance-memory.sql" "$fixture/component/governance.sql"
+          sudo tee "$fixture/component/reader.py" >/dev/null <<'PY'
+          # Test-only native cryptography adapter, no production Owner identity.
+          import hashlib,json,os,sqlite3,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);generation=sys.argv[2];phase=sys.argv[3]
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          assert os.geteuid()==65533 and os.getegid()==65533 and not os.getgroups()
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          for path,mode in ((root/'signer/key.pem','rb'),(root/'trust/key.pub','r+b'),(root/'trust/checkpoint.json','r+b'),(root/'governance/governance.sqlite','rb'),(root/'component/reader.py','r+b'),(root/'operational/memory.sqlite','r+b')):
+              try:open(path,mode).close()
+              except PermissionError:pass
+              else:raise AssertionError('unexpected permission')
+          base=root/'generations'/generation
+          m=base/'manifest.json';sig=base/'manifest.sig';key=root/'trust/key.pub'
+          checkpoint=json.loads((root/'trust/checkpoint.json').read_text())
+          # Verify the exact bytes that are parsed, not a second file read.
+          raw=m.read_bytes();signature=sig.read_bytes();public=key.read_bytes()
+          def memfd(name,data):
+              fd=os.memfd_create(name,os.MFD_CLOEXEC)
+              os.write(fd,data);os.lseek(fd,0,os.SEEK_SET);return fd
+          fds=[memfd(n,b) for n,b in [('manifest',raw),('sig',signature),('public',public)]]
+          paths=['/proc/self/fd/'+str(fd) for fd in fds]
+          result=subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',paths[2],'-rawin','-in',paths[0],'-sigfile',paths[1]],pass_fds=tuple(fds),capture_output=True)
+          for fd in fds:os.close(fd)
+          def reject(reason):
+              print(json.dumps(dict(accepted=False,reason=reason)));sys.exit(0)
+          if sha(public)!=checkpoint['public_sha256']:reject('key')
+          if result.returncode!=0:reject('signature')
+          data=json.loads(raw)
+          if data['scope']!='lysle-r98-memory-fixture' or data['owner']!='fixture-owner':reject('identity')
+          if data['epoch']!=checkpoint['epoch'] or sha(raw)!=checkpoint['manifest_sha256']:reject('checkpoint')
+          c=sqlite3.connect((root/'operational/memory.sqlite').as_uri()+'?mode=ro',uri=True)
+          c.enable_load_extension(True)
+          try:c.load_extension(str(root/'component/vec0.so'))
+          finally:c.enable_load_extension(False)
+          assert c.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+          c.execute('BEGIN')
+          rows=c.execute('SELECT m.record_id,m.version,m.project_ref,m.source_ref,m.trust,m.body,v.embedding FROM memory_current m JOIN fixture_vectors v ON v.version_rowid=m.version_rowid ORDER BY m.record_id').fetchall()
+          actual=[dict(binding=[*r[:5],sha(r[5].encode())],vector_sha256=sha(r[6])) for r in rows]
+          if actual!=data['rows']:reject('source')
+          indexed=c.execute('SELECT rowid,embedding,project_id FROM fixture_vec ORDER BY rowid').fetchall()
+          expected=c.execute('SELECT m.version_rowid,v.embedding,CAST(m.project_ref AS INTEGER) FROM memory_current m JOIN fixture_vectors v ON v.version_rowid=m.version_rowid ORDER BY m.version_rowid').fetchall()
+          if indexed!=expected:reject('index')
+          rank=c.execute("SELECT m.record_id,v.distance FROM fixture_vec v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH '[1,0,0,0]' AND v.k=2 AND v.project_id=1 ORDER BY v.distance").fetchall()
+          c.close()
+          print(json.dumps(dict(accepted=True,epoch=data['epoch'],ranking=rank)))
+          PY
+          sudo chmod 0444 "$fixture/component/reader.py"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$fixture" "$out" <<'PY'
+          import hashlib,json,math,os,sqlite3,subprocess,sys,time
+          from pathlib import Path
+          root,out=map(Path,sys.argv[1:]);p=root/'operational/memory.sqlite';gov=root/'governance/governance.sqlite'
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def run(*a):return subprocess.run(a,check=True,capture_output=True,timeout=30).stdout
+          def canonical(obj):return (json.dumps(obj,sort_keys=True,separators=(',',':'))+'\n').encode()
+          def conn():
+              c=sqlite3.connect(p,isolation_level=None)
+              c.enable_load_extension(True)
+              try:c.load_extension(str(root/'component/vec0.so'))
+              finally:c.enable_load_extension(False)
+              return c
+          key=root/'signer/key.pem';other=root/'signer/other.pem';public=root/'trust/key.pub';checkpoint=root/'trust/checkpoint.json'
+          for path in (key,other):
+              run('openssl','genpkey','-algorithm','ED25519','-out',str(path));path.chmod(0o600)
+          run('openssl','pkey','-in',str(key),'-pubout','-out',str(public));public.chmod(0o444)
+          pubsha=sha(public.read_bytes())
+          with sqlite3.connect(gov) as g:
+              g.executescript((root/'component/governance.sql').read_text())
+              g.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',1,'goal','fixture-approval','fixture-owner','active','governance')")
+          gov.chmod(0o600);govsha=sha(gov.read_bytes())
+          c=conn();c.executescript((root/'component/operational.sql').read_text())
+          c.executescript("""
+          CREATE TABLE fixture_vectors(version_rowid INTEGER PRIMARY KEY,embedding BLOB NOT NULL);
+          CREATE VIRTUAL TABLE fixture_vec USING vec0(embedding float[4] distance_metric=cosine,project_id integer partition key);
+          """)
+          for r,vec,trust,kind in [('alpha','[1,0,0,0]','verified_source','internal_execution'),('beta','[0.8,0.6,0,0]','untrusted','external_document')]:
+              cur=c.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,state,body) VALUES(?,1,?,?,?,?,?,?,?,?)',(r,'M3','knowledge',kind,'fixture:'+r,trust,'1','active',r+'token'))
+              c.execute('INSERT INTO fixture_vectors VALUES(?,vec_f32(?))',(cur.lastrowid,vec))
+              c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(?,vec_f32(?),1)',(cur.lastrowid,vec))
+          rows=c.execute('SELECT m.record_id,m.version,m.project_ref,m.source_ref,m.trust,m.body,v.embedding FROM memory_current m JOIN fixture_vectors v ON v.version_rowid=m.version_rowid ORDER BY m.record_id').fetchall()
+          payload=[dict(binding=[*r[:5],sha(r[5].encode())],vector_sha256=sha(r[6])) for r in rows]
+          c.close();p.chmod(0o644);os.chown(p,65534,65534)
+          def create(name,epoch,parent,signer=key,owner='fixture-owner',scope='lysle-r98-memory-fixture'):
+              d=root/'generations'/name;d.mkdir(mode=0o755)
+              m=d/'manifest.json';sig=d/'manifest.sig'
+              m.write_bytes(canonical(dict(scope=scope,owner=owner,epoch=epoch,parent_sha256=parent,rows=payload,model='synthetic-four-f32-fixture')))
+              run('openssl','pkeyutl','-sign','-inkey',str(signer),'-rawin','-in',str(m),'-out',str(sig))
+              m.chmod(0o444);sig.chmod(0o444);return sha(m.read_bytes())
+          one=create('one',1,'0'*64)
+          two=create('two',2,one)
+          create('wrong-key',2,one,other)
+          create('wrong-owner',2,one,owner='not-fixture-owner')
+          create('wrong-scope',2,one,scope='other-scope')
+          create('wrong-parent',3,'f'*64)
+          create('skipped',4,two)
+          create('same-epoch',2,'a'*64)
+          create('tamper',2,one)
+          tamper=root/'generations/tamper/manifest.json'
+          tamper.write_bytes(tamper.read_bytes().replace(b'alpha',b'omega'))
+          def readcp():return json.loads(checkpoint.read_text())
+          def publish(name):
+              # Root-only fixture coordinator. Durable monotonic checkpoint is
+              # separate from operational DB. This is not hardware antirollback.
+              d=root/'generations'/name;m=d/'manifest.json';sig=d/'manifest.sig'
+              if subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',str(public),'-rawin','-in',str(m),'-sigfile',str(sig)],capture_output=True).returncode!=0:return False
+              data=json.loads(m.read_bytes())
+              prev=readcp() if checkpoint.exists() else dict(epoch=0,manifest_sha256='0'*64,public_sha256=pubsha)
+              if sha(public.read_bytes())!=prev['public_sha256']:return False
+              if data['owner']!='fixture-owner' or data['scope']!='lysle-r98-memory-fixture' or data['model']!='synthetic-four-f32-fixture':return False
+              if data['epoch']!=prev['epoch']+1 or data['parent_sha256']!=prev['manifest_sha256']:return False
+              tmp=checkpoint.with_suffix('.tmp')
+              with open(tmp,'xb') as f:
+                  f.write(canonical(dict(epoch=data['epoch'],manifest_sha256=sha(m.read_bytes()),public_sha256=pubsha)));f.flush();os.fsync(f.fileno())
+              tmp.chmod(0o444);os.replace(tmp,checkpoint)
+              fd=os.open(checkpoint.parent,os.O_DIRECTORY);os.fsync(fd);os.close(fd)
+              return True
+          def reader(name):
+              return json.loads(run('setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'component/reader.py'),str(root),name,'read'))
+          assert publish('one');r1=reader('one');assert r1['accepted'] and r1['epoch']==1
+          assert reader('two')['reason']=='checkpoint'
+          assert publish('two');r2=reader('two');assert r2['accepted'] and r2['epoch']==2
+          cpbytes=checkpoint.read_bytes()
+          cases={}
+          for name,reason in [('one','checkpoint'),('wrong-key','signature'),('wrong-owner','identity'),('wrong-scope','identity'),('wrong-parent','checkpoint'),('skipped','checkpoint'),('same-epoch','checkpoint'),('tamper','signature')]:
+              cases[name]=reader(name);assert cases[name]==dict(accepted=False,reason=reason),(name,cases[name])
+              assert not publish(name) and checkpoint.read_bytes()==cpbytes
+          assert not publish('two') and checkpoint.read_bytes()==cpbytes
+          # Actual operational source tamper does not invalidate the protected
+          # manifest signature; it is independently rejected by the data gate.
+          c=conn();original=c.execute('SELECT embedding FROM fixture_vectors WHERE version_rowid=1').fetchone()[0]
+          c.execute("UPDATE fixture_vectors SET embedding=vec_f32('[-1,0,0,0]') WHERE version_rowid=1")
+          c.close();assert reader('two')['reason']=='source'
+          c=conn();c.execute('UPDATE fixture_vectors SET embedding=? WHERE version_rowid=1',(original,))
+          c.execute('DELETE FROM fixture_vec WHERE rowid=1');c.close()
+          assert reader('two')['reason']=='index'
+          c=conn();c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(1,?,1)',(original,))
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          c.close();assert reader('two')==r2
+          assert sha(gov.read_bytes())==govsha and checkpoint.read_bytes()==cpbytes
+          assert [x[0] for x in r2['ranking']]==['alpha','beta']
+          assert math.isclose(r2['ranking'][1][1],.2,abs_tol=1e-6)
+          # Retain public verification artifacts only. Never export private keys.
+          for name,source in [('fixture-public.pem',public),('epoch1-manifest.json',root/'generations/one/manifest.json'),('epoch1.sig',root/'generations/one/manifest.sig'),('epoch2-manifest.json',root/'generations/two/manifest.json'),('epoch2.sig',root/'generations/two/manifest.sig'),('checkpoint.json',checkpoint)]:
+              (out/name).write_bytes(source.read_bytes())
+          report=dict(openssl_version=run('openssl','version').decode().strip(),sqlite_version=sqlite3.sqlite_version,native_ed25519_verified=True,exact_signed_bytes_verified=True,fixture_scope_and_identity_bound=True,protected_monotonic_checkpoint=True,old_valid_signature_rejected=True,future_unpublished_rejected=True,same_epoch_substitution_rejected=True,wrong_parent_rejected=True,skipped_epoch_rejected=True,replay_rejected=True,wrong_key_rejected=True,tampered_manifest_rejected=True,wrong_owner_scope_rejected=True,source_tamper_rejected=True,index_tamper_rejected=True,restored_native_knn_verified=True,nonroot_key_and_checkpoint_write_denied=True,nonroot_private_key_and_m5_read_denied=True,network_isolated_zero_caps=True,governance_unchanged=True,public_only_evidence=True,synthetic_data_only=True,real_owner_authorized=False,hardware_rollback_protection=False,privileged_checkpoint_replacement_prevented=False,concurrent_publisher_verified=False,actual_power_loss_verified=False,production_signing_integrated=False,real_embedding_model_verified=False,r30_current_file_gate_satisfied=False,full_five_layer_memory_acceptance=False,production_clearance=False)
+          (out/'signed-generation.json').write_bytes(canonical(report))
+          (out/'query-results.json').write_bytes(canonical(dict(epoch1=r1,epoch2=r2,negative=cases,checkpoint=readcp())))
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_ed25519_verified and .exact_signed_bytes_verified and .protected_monotonic_checkpoint and .old_valid_signature_rejected and .future_unpublished_rejected and .same_epoch_substitution_rejected and .wrong_parent_rejected and .skipped_epoch_rejected and .replay_rejected and .wrong_key_rejected and .tampered_manifest_rejected and .wrong_owner_scope_rejected and .source_tamper_rejected and .index_tamper_rejected and .restored_native_knn_verified and .nonroot_key_and_checkpoint_write_denied and .nonroot_private_key_and_m5_read_denied and .network_isolated_zero_caps and .public_only_evidence and (.real_owner_authorized|not) and (.hardware_rollback_protection|not) and (.r30_current_file_gate_satisfied|not)' "$out/signed-generation.json"
+      - name: Retain limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-signed-generation-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-signed-generation
+          path: ${{ runner.temp }}/r98-memory-signed-generation-evidence/
+          retention-days: 30
