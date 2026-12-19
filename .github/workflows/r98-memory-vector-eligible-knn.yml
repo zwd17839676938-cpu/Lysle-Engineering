@@ -1,0 +1,210 @@
+name: R98 retained SQLite-vec eligible rowid KNN before maintenance fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-vector-eligible-knn.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire retained exact SQLite-vec original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/r98-memory-vec-original"
+          out="$RUNNER_TEMP/r98-memory-vector-eligible-knn-evidence"
+          mkdir -m 0755 "$dest" "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 130351
+          echo "e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==24 and len(set(z.namelist()))==24 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  $dest/upstream/vec0.so" | sha256sum --strict -c
+          test "$(git hash-object "$dest/upstream/sqlite-vec.c")" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          jq -e '.actual_native_vec0_knn and .sqlite_backup_restored_index and (.r30_current_file_gate_satisfied|not) and (.complete_semantic_index_accepted|not)' "$dest/vector-summary.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-restic-scope-verify.py > "$out/source-sha256.txt"
+          sha256sum "$dest/original.zip" "$dest/upstream/vec0.so" > "$out/retained-assets-sha256.txt"
+      - name: Verify native prefiltered KNN with stale index and read-only identity
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-eligible-knn-evidence"
+          fixture="$(sudo mktemp -d /tmp/r98-vector-eligible.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component" "$fixture/operational"
+          sudo install -d -m 0700 "$fixture/governance"
+          sudo install -m 0444 "$RUNNER_TEMP/r98-memory-vec-original/upstream/vec0.so" "$fixture/component/vec0.so"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-operational-memory.sql" "$fixture/component/operational.sql"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-governance-memory.sql" "$fixture/component/governance.sql"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$fixture" "$out" <<'PY'
+          import hashlib,json,math,os,sqlite3,subprocess,sys,time
+          from pathlib import Path
+          root,out=map(Path,sys.argv[1:]);ext=root/'component/vec0.so';p=root/'operational/memory.sqlite';gov=root/'governance/governance.sqlite'
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          assert digest(ext)=='e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2'
+          def conn():
+              db=sqlite3.connect(p,isolation_level=None,timeout=.3)
+              db.enable_load_extension(True)
+              try:db.load_extension(str(ext))
+              finally:db.enable_load_extension(False)
+              assert db.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+              return db
+          with sqlite3.connect(gov) as g:
+              g.executescript((root/'component/governance.sql').read_text())
+              g.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',1,'goal','fixture-approval','fixture-owner','active','governance')")
+          gov.chmod(0o600)
+          c=conn()
+          c.executescript((root/'component/operational.sql').read_text())
+          assert c.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+          c.executescript("""
+          CREATE TABLE fixture_vectors(version_rowid INTEGER PRIMARY KEY,embedding BLOB NOT NULL);
+          CREATE VIRTUAL TABLE fixture_vec USING vec0(embedding float[4] distance_metric=cosine,project_id integer partition key);
+          """)
+          deadline=int(time.time())+5
+          def add(r,v,proj,vec,state='active',expires=None,trust='verified_source',kind='internal_execution'):
+              now=int(time.time())
+              cur=c.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,created_at,expires_at,state,body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(r,v,'M3','knowledge',kind,'fixture:'+r,trust,str(proj),now-10,expires,state,'' if state=='deleted' else r+'token'))
+              if vec is not None:
+                  c.execute('INSERT INTO fixture_vectors VALUES(?,vec_f32(?))',(cur.lastrowid,json.dumps(vec)))
+                  # Deliberately retain invalid historical vectors to prove
+                  # eligibility is evaluated before native KNN, not after.
+                  c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(?,vec_f32(?),?)',(cur.lastrowid,json.dumps(vec),proj))
+          add('stable',1,1,[.7,.7,0,0],trust='untrusted',kind='external_document')
+          add('second',1,1,[0,1,0,0])
+          add('expire',1,1,[1,0,0,0],expires=deadline)
+          add('old',1,1,[1,0,0,0]);add('old',2,1,None)
+          add('dead',1,1,[1,0,0,0]);add('dead',2,1,None,'deleted')
+          add('archived',1,1,[1,0,0,0]);add('archived',2,1,None,'archived')
+          add('moved',1,1,[1,0,0,0]);add('moved',2,2,[.5,.5,0,0])
+          add('other',1,2,[1,0,0,0])
+          assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(9,)
+          c.close();p.chmod(0o444)
+          protected={str(x.relative_to(root)):digest(x) for x in (ext,gov,p,root/'component/operational.sql',root/'component/governance.sql')}
+          probe="""import hashlib,json,math,os,sqlite3,struct,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);p=root/'operational/memory.sqlite';ext=root/'component/vec0.so'
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          c=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+          c.enable_load_extension(True)
+          try:c.load_extension(str(ext))
+          finally:c.enable_load_extension(False)
+          assert c.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+          q='[1,0,0,0]'
+          # Native vec0 rowid IN constraint is evaluated inside KNN. One
+          # explicit cutoff is shared by the membership and comparison queries.
+          c.execute('BEGIN')
+          cutoff=c.execute('SELECT unixepoch()').fetchone()[0]
+          eligible="SELECT m.version_rowid FROM memory_latest m JOIN fixture_vectors e ON e.version_rowid=m.version_rowid WHERE m.project_ref=? AND m.state='active' AND (m.expires_at IS NULL OR m.expires_at>?)"
+          knn="SELECT rowid,distance FROM fixture_vec WHERE embedding MATCH ? AND k=? AND project_id=? AND rowid IN ("+eligible+") ORDER BY distance"
+          results={}
+          for project in (1,2,3):
+              for k in (1,2,5):
+                  ids=c.execute(eligible,(str(project),cutoff)).fetchall()
+                  # Empty eligible set handled explicitly rather than calling an
+                  # upstream virtual table with an empty IN constraint.
+                  raw=c.execute(knn,(q,k,project,str(project),cutoff)).fetchall() if ids else []
+                  rows=[]
+                  for rid,d in raw:
+                      m=c.execute('SELECT record_id,version,trust,source_ref FROM memory_latest WHERE version_rowid=?',(rid,)).fetchone()
+                      rows.append([*m,d])
+                  exact=c.execute("SELECT m.record_id,m.version,m.trust,m.source_ref,vec_distance_cosine(e.embedding,vec_f32(?)) AS d FROM memory_latest m JOIN fixture_vectors e ON e.version_rowid=m.version_rowid WHERE m.version_rowid IN ("+eligible+") ORDER BY d,m.record_id LIMIT ?",(q,str(project),cutoff,k)).fetchall()
+                  assert [r[:4] for r in rows]==[list(r[:4]) for r in exact],(project,k,rows,exact)
+                  assert len(rows)==min(k,len(ids))
+                  assert all(math.isclose(a[4],b[4],abs_tol=1e-6) for a,b in zip(rows,exact))
+                  # Independent float32 reference verifies native scalar and KNN.
+                  oracle=[]
+                  for rid, in ids:
+                      m=c.execute('SELECT m.record_id,m.version,m.trust,m.source_ref,e.embedding FROM memory_latest m JOIN fixture_vectors e ON e.version_rowid=m.version_rowid WHERE m.version_rowid=?',(rid,)).fetchone()
+                      v=struct.unpack('<4f',m[4]);oracle.append([*m[:4],1-v[0]/math.sqrt(sum(x*x for x in v))])
+                  oracle.sort(key=lambda r:(r[4],r[0]));oracle=oracle[:k]
+                  assert [r[:4] for r in rows]==[r[:4] for r in oracle]
+                  assert all(math.isclose(a[4],b[4],abs_tol=1e-6) for a,b in zip(rows,oracle))
+                  results[str(project)+':'+str(k)]=rows
+          plan=c.execute('EXPLAIN QUERY PLAN '+knn,(q,1,1,'1',cutoff)).fetchall()
+          assert any('VIRTUAL TABLE INDEX' in x[3] for x in plan),plan
+          legacy=c.execute("SELECT m.record_id FROM fixture_vec v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH ? AND v.k=1 AND v.project_id=1 ORDER BY v.distance",(q,)).fetchall()
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          raw_count=c.execute('SELECT count(*) FROM fixture_vec').fetchone()[0]
+          c.execute('ROLLBACK')
+          for stmt,args in [('DELETE FROM fixture_vec',()),('ATTACH DATABASE ? AS governance',(str(root/'governance/governance.sqlite'),)),('SELECT load_extension(?)',(str(ext),))]:
+              try:c.execute(stmt,args).fetchall()
+              except sqlite3.Error:pass
+              else:raise AssertionError('forbidden SQL')
+          c.close()
+          for f,mode in ((p,'r+b'),(ext,'r+b'),(root/'governance/governance.sqlite','rb'),(root/'governance/governance.sqlite','r+b')):
+              try:open(f,mode)
+              except PermissionError:pass
+              else:raise AssertionError('forbidden file access')
+          print(json.dumps(dict(cutoff=cutoff,results=results,legacy=legacy,raw_count=raw_count,plan=plan),sort_keys=True))
+          """
+          def reader():
+              return json.loads(subprocess.check_output(['unshare','--net','--mount','--propagation','private','--','setpriv','--reuid','65534','--regid','65534','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B','-c',probe,str(root)],timeout=30))
+          before=reader()
+          assert before['cutoff']<deadline and before['results']['1:1'][0][0]=='expire'
+          while time.time()<deadline:time.sleep(.1)
+          # An actual reserved writer lock prevents the maintenance transaction;
+          # the independent read-only identity still gets eligible native top-K.
+          lock=conn();lock.execute('BEGIN IMMEDIATE')
+          try:
+              contender=conn()
+              try:
+                  try:contender.execute('BEGIN IMMEDIATE')
+                  except sqlite3.OperationalError as e:assert e.sqlite_errorcode==sqlite3.SQLITE_BUSY
+                  else:raise AssertionError('unexpected second writer')
+              finally:contender.close()
+              after=reader()
+              assert after['cutoff']>=deadline and after['legacy']==[]
+              assert [r[0] for r in after['results']['1:5']]==['stable','second']
+              assert [r[0] for r in after['results']['2:5']]==['other','moved']
+              assert after['results']['3:5']==[] and after['raw_count']==before['raw_count']==9
+          finally:lock.execute('ROLLBACK');lock.close()
+          assert all(digest(root/n)==h for n,h in protected.items())
+          # Explicit maintenance after the gap confirms the filtered path agrees
+          # with the cleaned physical index, without changing historical rows.
+          c=conn();c.execute('BEGIN IMMEDIATE')
+          c.execute('DELETE FROM fixture_vec WHERE rowid NOT IN (SELECT version_rowid FROM memory_current)')
+          c.execute('COMMIT')
+          assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(4,)
+          assert c.execute('SELECT count(*) FROM memory_version').fetchone()==(13,)
+          c.close()
+          final=reader()
+          assert final['results']==after['results'] and final['raw_count']==4
+          assert all(digest(root/n)==h for n,h in protected.items() if n!='operational/memory.sqlite')
+          report=dict(sqlite_version=sqlite3.sqlite_version,retained_vec_binary=True,native_rowid_in_prefilter=True,expiry_cutoff_bound_to_query=True,legacy_underfill_reproduced=True,read_only_topk_during_expiry_gap=True,real_writer_lock_blocks_maintenance=True,read_only_topk_during_writer_lock=True,native_scalar_and_independent_reference_agree=True,project_partition_preserved=True,deleted_archived_old_pending_excluded=True,untrusted_provenance_preserved=True,empty_eligible_set_handled=True,no_query_time_index_mutation=True,post_maintenance_results_equal=True,history_retained=True,m5_and_raw_write_denied=True,network_isolated_zero_caps=True,synthetic_data_only=True,arbitrary_tie_order_verified=False,missing_physical_current_vector_repaired=False,production_continuous_topk_verified=False,real_embedding_model_verified=False,r30_current_file_gate_satisfied=False,production_index_integrated=False,complete_semantic_index_accepted=False,full_five_layer_memory_acceptance=False,formal_owner=False,production_clearance=False)
+          (out/'eligible-knn.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          (out/'query-results.json').write_text(json.dumps(dict(before=before,after=after,final=final),indent=2,sort_keys=True)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_rowid_in_prefilter and .expiry_cutoff_bound_to_query and .legacy_underfill_reproduced and .read_only_topk_during_expiry_gap and .real_writer_lock_blocks_maintenance and .read_only_topk_during_writer_lock and .native_scalar_and_independent_reference_agree and .project_partition_preserved and .deleted_archived_old_pending_excluded and .untrusted_provenance_preserved and .empty_eligible_set_handled and .no_query_time_index_mutation and .post_maintenance_results_equal and .history_retained and .m5_and_raw_write_denied and .network_isolated_zero_caps and (.production_continuous_topk_verified|not) and (.r30_current_file_gate_satisfied|not) and (.full_five_layer_memory_acceptance|not)' "$out/eligible-knn.json"
+      - name: Retain limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-eligible-knn-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-vector-eligible-knn
+          path: ${{ runner.temp }}/r98-memory-vector-eligible-knn-evidence/
+          retention-days: 30
