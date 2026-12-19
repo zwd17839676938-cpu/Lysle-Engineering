@@ -1699,7 +1699,12 @@ jobs:
           cmp "$root/package.json" "$stage/package.json"
           (cd "$root"; find node_modules -type f -print0 | sort -z | xargs -0 sha256sum) > "$out/source-files.sha256"
           (cd "$stage"; sha256sum --strict -c "$out/source-files.sha256") > "$RUNNER_TEMP/formal50-file-check.log"
-          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$6" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$stage" "$out"
+          # Prisma generated clients can embed the absolute generation directory.
+          # Test the disposable copy at the original logical path in a private mount namespace.
+          # The host reconstruction is never mounted writable into the test.
+          sudo unshare --mount --propagation private --net -- bash -c 'set -e; mount --bind "$6" "$8"; ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$3" HOME="$4" bash "$5" "$8" "$7"' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP/r74-home" "$PWD/engineering/scripts/r98-yaml-original-server-test.sh" "$stage" "$out" "$root"
+          (cd "$root"; find node_modules -type f -print0 | sort -z | xargs -0 sha256sum) > "$out/host-post-files.sha256"
+          cmp "$out/source-files.sha256" "$out/host-post-files.sha256"
           jq -e '.original_server_entrypoint and .sqlite_integrity and .disconnected_loopback and .ping and .unauthorized_workspace_403' "$out/original-server-verdict.json"
           # Preserve the exact failed paths and expected/observed digests before enforcing the unchanged gate.
           post_status=0
