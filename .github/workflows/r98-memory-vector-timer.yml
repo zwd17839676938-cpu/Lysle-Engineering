@@ -45,6 +45,8 @@ jobs:
           fixture="$(sudo mktemp -d /tmp/r98-vector-timer.XXXXXXXX)"
           unit="r98-vector-timer-$GITHUB_RUN_ID"
           cleanup() {
+            sudo journalctl --no-pager -o cat -u "$unit.service" > "$out/timer-final-journal.txt" 2>&1 || true
+            sudo systemctl show "$unit.service" "$unit.timer" -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainCode -p LastTriggerUSec > "$out/timer-final-state.txt" 2>&1 || true
             sudo systemctl stop "$unit.timer" "$unit.service" || true
             sudo systemctl reset-failed "$unit.service" || true
             sudo rm -rf -- "$fixture"
@@ -59,7 +61,7 @@ jobs:
           sudo install -m 0444 "$PWD/integrations/memory/r98-governance-memory.sql" "$fixture/component/governance.sql"
           sudo tee "$fixture/component/maintain.py" >/dev/null <<'PY'
           # Disposable test harness, not a production service.
-          import hashlib,json,os,sqlite3,subprocess,sys
+          import errno,hashlib,json,os,sqlite3,subprocess,sys
           from pathlib import Path
           root=Path(sys.argv[1]);ext=root/'component/vec0.so'
           assert os.geteuid()==65534 and os.getegid()==65533
@@ -75,7 +77,8 @@ jobs:
           assert c.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
           for path,mode in ((root/'governance/governance.sqlite','rb'),(root/'governance/governance.sqlite','r+b'),(ext,'r+b'),(Path(__file__),'r+b')):
               try:open(path,mode)
-              except PermissionError:pass
+              except OSError as e:
+                  assert e.errno in (errno.EACCES,errno.EPERM,errno.EROFS),repr(e)
               else:raise AssertionError('forbidden maintenance access')
           try:
               c.execute('BEGIN IMMEDIATE')
@@ -182,9 +185,9 @@ jobs:
               raise AssertionError('timer condition not met')
           # A real native timer activates the fixed fixture service; no manual
           # service starts are used, including the retry after SQLITE_BUSY.
-          run('systemd-run','--unit='+unit,'--on-active=1s','--on-unit-inactive=2s','--timer-property=AccuracySec=100ms','--property=Type=oneshot','--property=User=65534','--property=Group=65533','--property=UMask=0027','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=AmbientCapabilities=','--property=PrivateNetwork=yes','--property=ProtectSystem=strict','--property=ReadWritePaths='+str(p.parent),'--property=TimeoutStartSec=10s','/usr/bin/python3','-B',str(root/'component/maintain.py'),str(root))
+          run('systemd-run','--unit='+unit,'--on-active=1s','--on-unit-inactive=2s','--timer-property=AccuracySec=100ms','--property=Type=oneshot','--property=User=65534','--property=Group=65533','--property=UMask=0027','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=AmbientCapabilities=','--property=PrivateNetwork=yes','--property=ProtectSystem=strict','--property=ReadWritePaths='+str(p.parent),'--property=TimeoutStartSec=10s','--property=StandardOutput=journal','--property=StandardError=journal','/usr/bin/python3','-B',str(root/'component/maintain.py'),str(root))
           try:
-              wait_for(lambda:'R98_FIXTURE_BUSY' in journal())
+              wait_for(lambda:'R98_FIXTURE_BUSY' in journal() and run('systemctl','show',unit+'.service','-p','ExecMainStatus','--value').strip()=='75')
               assert reader()['ranking']==[]
               assert run('systemctl','show',unit+'.service','-p','ExecMainStatus','--value').strip()=='75'
           finally:lock.execute('ROLLBACK');lock.close()
