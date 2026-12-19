@@ -1,0 +1,642 @@
+name: R98 enrolled mTLS memory plan isolated worker revocation fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-owner-memory-worker-revocation.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover pinned original security draft asset without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/releases/477233514" | jq -e '.draft==true and any(.assets[]; .id==862045094 and .name=="security-runtime.zip" and .size==107369616 and .digest=="sha256:e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4")' >/dev/null
+          curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/862045094" -o "$RUNNER_TEMP/security.zip"
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  $RUNNER_TEMP/security.zip" | sha256sum --strict -c
+          python3 scripts/r98-retained-runtime-draft-recovery.py security "$RUNNER_TEMP/security.zip" security "$RUNNER_TEMP/security-proof.json"
+          rm "$RUNNER_TEMP/security.zip"
+      - name: Verify unchanged original memory schema identities
+        run: |
+          set -euo pipefail
+          test "$(git hash-object integrations/memory/r98-operational-memory.sql)" = d49764bf744144856c175bd0c2ae76246ee76f39
+          test "$(git hash-object integrations/memory/r98-governance-memory.sql)" = 98337bdbd631aa9d38e2870b151194850d662e86
+          mkdir -p "$RUNNER_TEMP/r98-owner-memory-worker-evidence"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$RUNNER_TEMP/r98-owner-memory-worker-evidence/schema-sha256.txt"
+      - name: Authorized memory plan isolated systemd worker and device revocation
+        run: |
+          set -euo pipefail
+          fixture="$(sudo mktemp -d /tmp/r98-owner-memory-worker.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component"
+          sudo install -d -m 2750 -o 0 -g 65534 "$fixture/snapshots"
+          sudo install -d -m 0755 -o 65534 -g 65534 "$fixture/socket"
+          sudo install -d -m 0700 "$fixture/source" "$fixture/source/m5" "$fixture/signer"
+          sudo install -d -m 0755 "$fixture/trust"
+          sudo install -m 0444 integrations/memory/r98-operational-memory.sql "$fixture/component/operational.sql"
+          sudo install -m 0444 integrations/memory/r98-governance-memory.sql "$fixture/component/governance.sql"
+          test "$(git hash-object scripts/r98-owner-device-binding.py)" = a6c7837811d3532e052a5ba65c5a1091a8c54a7d
+          test "$(git hash-object scripts/r98-owner-device-enrollment.py)" = 5b85b655bc4c9874fc0ee3b85337da0d2e684f42
+          sudo install -m 0444 scripts/r98-owner-device-binding.py scripts/r98-owner-device-enrollment.py "$fixture/component/"
+          test "$(git hash-object scripts/r98-managed-device-task.py)" = 82fc0b24b9b488fca26537ac19fc3306d15c907d
+          sudo install -m 0444 scripts/r98-managed-device-task.py "$fixture/component/"
+          sudo install -d -m 0755 "$fixture/jobs"
+          sudo install -d -m 0755 "$fixture/registry" "$fixture/tls"
+          sudo install -d -m 0700 "$fixture/tls/private"
+          (cd security; sha256sum --strict -c SHA256SUMS)
+          gzip -dc security/security-images.tar.gz | docker load
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > "$RUNNER_TEMP/r98-owner-memory-worker-evidence/image-identities.txt"
+          cmp security/image-identities.txt "$RUNNER_TEMP/r98-owner-memory-worker-evidence/image-identities.txt"
+          entry="$(docker image inspect lysle-r41/opa:offline --format '{{json .Config.Entrypoint}}' | jq -er '.[0]')"
+          test "$entry" = /opa
+          cid="$(docker create --pull=never lysle-r41/opa:offline version)"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; sudo rm -rf -- "$fixture"' EXIT
+          docker cp "$cid:$entry" "$RUNNER_TEMP/r98-opa-native"
+          sudo install -m 0555 "$RUNNER_TEMP/r98-opa-native" "$fixture/component/opa"
+          docker rm "$cid"
+          "$fixture/component/opa" version > "$RUNNER_TEMP/r98-owner-memory-worker-evidence/opa-version.txt"
+          sha256sum "$fixture/component/opa" > "$RUNNER_TEMP/r98-owner-memory-worker-evidence/opa-sha256.txt"
+          # Separate, explicitly fixture-scoped policy; the retained Owner policy is not edited.
+          sudo tee "$fixture/component/memory.rego" >/dev/null <<'REGO'
+          package lysle.memory
+          default allow := false
+          allow if {
+            input.peer_uid == 65533
+            input.request.action in {"memory.read", "task.prepare"}
+            input.owner_bound == true
+            input.request.purpose == "task-context"
+            input.request.generation == input.current_generation
+            input.signature_valid == true
+          }
+          REGO
+          sudo chmod 0444 "$fixture/component/memory.rego"
+          cp "$fixture/component/memory.rego" "$RUNNER_TEMP/r98-owner-memory-worker-evidence/memory.rego"
+          sudo tee "$fixture/component/test.py" >/dev/null <<'PY'
+          # Reused native test helpers, disposable integration fixture only.
+          import socket,struct,time,fcntl,hashlib,json,os,signal,sqlite3,stat,subprocess,sys,ssl,http.client,importlib.util,select
+          from pathlib import Path
+          root=Path(sys.argv[1]);out=Path(sys.argv[2])
+          spec=importlib.util.spec_from_file_location('binding',root/'component/r98-owner-device-binding.py');binding=importlib.util.module_from_spec(spec);spec.loader.exec_module(binding)
+          registry=root/'registry/devices.json';tls=root/'tls';owner='e2fe03e2-7639-4ad0-9c31-3ac16b9147c4'
+          managed_spec=importlib.util.spec_from_file_location('managed',root/'component/r98-managed-device-task.py');managed=importlib.util.module_from_spec(managed_spec);managed_spec.loader.exec_module(managed)
+          op=root/'source/operational.sqlite';gov=root/'source/m5/governance.sqlite'
+          lock=root/'trust/source.lock'
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          def canon(x):return (json.dumps(x,sort_keys=True,separators=(',',':'))+'\n').encode()
+          def run(*a):
+              try:return subprocess.check_output(a,stderr=subprocess.STDOUT)
+              except subprocess.CalledProcessError as e:
+                  print(e.output.decode(errors='replace'),file=sys.stderr,flush=True);raise
+          def ro(p):return sqlite3.connect(p.as_uri()+'?mode=ro&immutable=1',uri=True)
+          cp=root/'trust/checkpoint.json';pub=root/'trust/public.pem';key=root/'signer/key.pem'
+          def verify(p):
+              data=(p/'manifest.json').read_bytes();sig=(p/'manifest.sig').read_bytes();pk=pub.read_bytes()
+              fds=[]
+              try:
+                  for name,raw in [('manifest',data),('signature',sig),('public',pk)]:
+                      fd=os.memfd_create(name,os.MFD_CLOEXEC);fds.append(fd)
+                      assert os.write(fd,raw)==len(raw);os.lseek(fd,0,os.SEEK_SET)
+                  a,b,c=['/proc/self/fd/'+str(f) for f in fds]
+                  ok=subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',c,'-rawin','-in',a,'-sigfile',b],pass_fds=tuple(fds),capture_output=True).returncode==0
+                  return json.loads(data),hashlib.sha256(data).hexdigest(),hashlib.sha256(pk).hexdigest(),ok
+              finally:
+                  for fd in fds:os.close(fd)
+          def selection(p,privileged=False):
+              data,h,k,ok=verify(p)
+              if not ok:return {'accepted':False,'reason':'signature'}
+              current=json.loads(cp.read_text())
+              if current!=dict(generation=data['generation'],source_epoch=data['source_epoch'],manifest_sha256=h,public_sha256=k,name=p.name):
+                  return {'accepted':False,'reason':'checkpoint'}
+              if data['scope']!='synthetic-owner-memory-worker' or data['name']!=p.name:
+                  return {'accepted':False,'reason':'scope'}
+              opfile=p/'operational.sqlite';govfile=p/'m5/governance.sqlite'
+              if sha(opfile)!=data['operational_sha256']:return {'accepted':False,'reason':'operational'}
+              with ro(opfile) as c:assert opview(c)==data['source_epoch']
+              if privileged:
+                  if sha(govfile)!=data['governance_sha256']:return {'accepted':False,'reason':'governance'}
+                  with ro(govfile) as c:assert govview(c)==data['source_epoch']
+              return dict(accepted=True,generation=data['generation'],source_epoch=data['source_epoch'],governance_checked=privileged)
+          def opview(c):
+              assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              rows=c.execute('SELECT layer,record_id,version,body FROM memory_current ORDER BY layer').fetchall()
+              assert len(rows)==4 and [r[0] for r in rows]==['M1','M2','M3','M4']
+              epoch=rows[0][2]
+              assert all(r[2]==epoch and r[3]=='token'+str(epoch) for r in rows)
+              assert c.execute('SELECT count(*) FROM memory_fts WHERE memory_fts MATCH ?',('token'+str(epoch),)).fetchone()==(4,)
+              assert c.execute('SELECT count(*) FROM memory_version').fetchone()==(epoch*4,)
+              return epoch
+          def govview(c):
+              assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              rows=c.execute('SELECT version,body FROM governance_current').fetchall()
+              assert len(rows)==1 and rows[0][1]=='policy'+str(rows[0][0])
+              assert c.execute('SELECT count(*) FROM governance_version').fetchone()==(rows[0][0],)
+              return rows[0][0]
+          def attach():
+              c=sqlite3.connect(op,timeout=0.1,isolation_level=None)
+              c.execute('ATTACH DATABASE ? AS m5',(str(gov),))
+              for db in ('main','m5'):
+                  assert c.execute('PRAGMA '+db+'.journal_mode=DELETE').fetchone()==('delete',)
+                  c.execute('PRAGMA '+db+'.synchronous=FULL')
+                  assert c.execute('PRAGMA '+db+'.synchronous').fetchone()==(2,)
+              return c
+          def append(c,epoch,bad=False):
+              c.execute('BEGIN IMMEDIATE')
+              for layer in ('M1','M2','M3','M4'):
+                  kind,trust=('external_document','untrusted') if layer=='M3' else ('internal_execution','verified_source')
+                  c.execute("INSERT INTO main.memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,state,body) VALUES(?,?,?,'knowledge',?,'fixture',?,'p1','active',?)",(layer,epoch,layer,kind,trust,'token'+str(epoch)))
+              c.execute("INSERT INTO m5.governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',?,'goal','fixture-approval','fixture-owner','active',?)",(epoch+1 if bad else epoch,'policy'+str(epoch)))
+          def sync(p):
+              fd=os.open(p,os.O_RDONLY)
+              try:os.fsync(fd)
+              finally:os.close(fd)
+          def getlock():
+              fd=os.open(lock,os.O_RDONLY|os.O_NOFOLLOW)
+              s=os.fstat(fd)
+              assert stat.S_ISREG(s.st_mode) and s.st_uid==0 and stat.S_IMODE(s.st_mode)==0o640 and s.st_ino==lock.stat().st_ino
+              return fd
+          def live():
+              a=sqlite3.connect(op);b=sqlite3.connect(gov)
+              try:return [opview(a),govview(b)]
+              finally:a.close();b.close()
+          def write(epoch):
+              fd=getlock()
+              try:
+                  fcntl.flock(fd,fcntl.LOCK_EX)
+                  c=attach()
+                  try:append(c,epoch);c.execute('COMMIT')
+                  finally:c.close()
+              finally:os.close(fd)
+          def backup(src,dst):
+              a=sqlite3.connect(src);b=sqlite3.connect(dst)
+              try:a.backup(b);assert b.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              finally:a.close();b.close()
+              dst.chmod(0o440 if src==op else 0o400);sync(dst)
+          def snapshot(name,generation,epoch,parent):
+              p=root/'snapshots'/name;p.mkdir(mode=0o2750);(p/'m5').mkdir(mode=0o700)
+              backup(op,p/'operational.sqlite');backup(gov,p/'m5/governance.sqlite')
+              assert (p/'operational.sqlite').stat().st_gid==65534
+              with ro(p/'operational.sqlite') as a,ro(p/'m5/governance.sqlite') as b:
+                  assert opview(a)==govview(b)==epoch
+              m=p/'manifest.json';s=p/'manifest.sig'
+              m.write_bytes(canon(dict(scope='synthetic-owner-memory-worker',name=name,generation=generation,source_epoch=epoch,parent_sha256=parent,operational_sha256=sha(p/'operational.sqlite'),governance_sha256=sha(p/'m5/governance.sqlite'))))
+              run('openssl','pkeyutl','-sign','-inkey',str(key),'-rawin','-in',str(m),'-out',str(s))
+              for f in (m,s):f.chmod(0o440);sync(f)
+              for f in (p/'m5',p,p.parent):sync(f)
+              return p
+          def recover():
+              assert os.geteuid()==0
+              fd=getlock()
+              try:
+                  try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                  except BlockingIOError:print('R98_AUTO_BUSY',flush=True);return 75
+                  old=json.loads(cp.read_text()) if cp.exists() else dict(generation=0,source_epoch=0,manifest_sha256='0'*64,public_sha256=sha(pub))
+                  if sha(pub)!=old['public_sha256']:print('R98_AUTO_TRUST_REJECT',flush=True);return 76
+                  if cp.exists():
+                      result=selection(root/'snapshots'/old['name'],True)
+                      if not result['accepted']:print('R98_AUTO_TRUST_REJECT',flush=True);return 76
+                  a,b=live();assert a==b
+                  if a==old['source_epoch']:print('R98_AUTO_NOOP '+str(a),flush=True);return 0
+                  assert a>old['source_epoch']
+                  # Unique directory avoids reusing abandoned unpublished snapshot.
+                  import tempfile
+                  pending=Path(tempfile.mkdtemp(prefix='unused-',dir=root/'snapshots'));pending.rmdir()
+                  name='epoch'+str(a)+'-'+pending.name
+                  p=snapshot(name,old['generation']+1,a,old['manifest_sha256'])
+                  data,h,k,ok=verify(p)
+                  assert ok and k==old['public_sha256'] and live()==[a,a]
+                  assert sha(p/'operational.sqlite')==data['operational_sha256'] and sha(p/'m5/governance.sqlite')==data['governance_sha256']
+                  tmpfd,tmp=tempfile.mkstemp(prefix='.pending-',dir=cp.parent)
+                  with os.fdopen(tmpfd,'wb') as f:
+                      f.write(canon(dict(generation=data['generation'],source_epoch=a,manifest_sha256=h,public_sha256=k,name=p.name)))
+                      f.flush();os.fchmod(f.fileno(),0o444);os.fsync(f.fileno())
+                  os.replace(tmp,cp);sync(cp.parent)
+                  print('R98_AUTO_PUBLISHED '+str(a),flush=True);return 0
+              finally:os.close(fd)
+          def denied(p,mode='rb'):
+              try:open(p,mode).close()
+              except PermissionError:return True
+              raise AssertionError('unexpected access '+str(p))
+          def isolated(uid):
+              assert os.geteuid()==os.getegid()==uid and not os.getgroups()
+              status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+              assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+              assert [x['ifname'] for x in json.loads(run('ip','-json','link','show'))]==['lo']
+              assert json.loads(run('ip','-json','route','show','default'))==[]
+          sock=root/'socket/query.sock'
+          def parse_request(raw):
+              def unique(pairs):
+                  d={}
+                  for k,v in pairs:
+                      if k in d:raise ValueError('duplicate')
+                      d[k]=v
+                  return d
+              try:
+                  q=json.loads(raw,object_pairs_hook=unique)
+                  if not isinstance(q,dict) or set(q)!={'action','purpose','generation'} or type(q['generation']) is not int or not isinstance(q['action'],str) or not isinstance(q['purpose'],str):return None
+                  return q
+              except (ValueError,UnicodeDecodeError):return None
+          def policy_decision(obj,policy_pin,binary_pin):
+              policy=root/'component/memory.rego';binary=root/'component/opa'
+              try:
+                  if sha(policy)!=policy_pin or sha(binary)!=binary_pin:return {'accepted':False,'reason':'policy-integrity'}
+                  p=subprocess.run([str(binary),'eval','--format=json','--stdin-input','--data',str(policy),'data.lysle.memory.allow'],input=canon(obj),capture_output=True,timeout=3)
+                  if p.returncode!=0:return {'accepted':False,'reason':'policy-unavailable'}
+                  result=json.loads(p.stdout)['result'][0]['expressions'][0]['value']
+                  if type(result) is not bool:return {'accepted':False,'reason':'policy-unavailable'}
+                  return dict(accepted=result,reason='allow' if result else 'policy')
+              except (OSError,ValueError,KeyError,IndexError,TypeError,subprocess.TimeoutExpired):
+                  return {'accepted':False,'reason':'policy-unavailable'}
+          def exchange(raw):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
+                  c.settimeout(8);c.connect(str(sock));c.sendall(raw);c.shutdown(socket.SHUT_WR)
+                  chunks=[]
+                  while True:
+                      data=c.recv(4096)
+                      if not data:break
+                      chunks.append(data)
+                  return json.loads(b''.join(chunks))
+          def broker():
+              isolated(65534)
+              policy_pin=sys.argv[4];binary_pin=sys.argv[5]
+              assert sha(root/'component/memory.rego')==policy_pin and sha(root/'component/opa')==binary_pin
+              denied(root/'component/memory.rego','r+b');denied(root/'component/opa','r+b')
+              denied(registry,'r+b');denied(tls/'server.key')
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
+                  server.bind(str(sock));sock.chmod(0o666);server.listen(8)
+                  while True:
+                      conn,_=server.accept()
+                      with conn:
+                          conn.settimeout(3)
+                          try:
+                              _,uid,_=struct.unpack('3i',conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize('3i')))
+                              raw=b''
+                              while len(raw)<=4096:
+                                  part=conn.recv(4097-len(raw))
+                                  if not part:break
+                                  raw+=part
+                              result={'accepted':False,'reason':'request'}
+                              if uid!=65533:result={'accepted':False,'reason':'peer'}
+                              elif len(raw)<=4096:
+                                  try:
+                                      envelope=json.loads(raw)
+                                      assert set(envelope)=={'request','certificate'}
+                                      cert=bytes.fromhex(envelope['certificate'])
+                                      q=parse_request(canon(envelope['request']))
+                                      assert q is not None
+                                  except (ValueError,TypeError,KeyError,AssertionError):q=None
+                                  if q is not None:
+                                      fd=getlock()
+                                      try:
+                                          fcntl.flock(fd,fcntl.LOCK_SH)
+                                          selected=json.loads(cp.read_text());p=root/'snapshots'/selected['name']
+                                          for f in (key,op,gov,p/'m5/governance.sqlite'):denied(f)
+                                          denied(p/'operational.sqlite','r+b');denied(cp,'r+b')
+                                          result=selection(p)
+                                          if result['accepted']:
+                                              try:bound=binding.bound_owner(cert,registry)==owner
+                                              except (OSError,ValueError,TypeError,KeyError):bound=False
+                                              obj=dict(peer_uid=uid,request=q,current_generation=selected['generation'],signature_valid=True,owner_bound=bound)
+                                              gate=policy_decision(obj,policy_pin,binary_pin)
+                                              if not gate['accepted']:result=gate
+                                              else:
+                                                  with ro(p/'operational.sqlite') as c:
+                                                      rows=c.execute('SELECT layer,version,body,source_kind,trust FROM memory_current ORDER BY layer').fetchall()
+                                                  assert result['generation']==selected['generation']
+                                                  result['policy']='allow'
+                                                  if q['action']=='memory.read':result['rows']=rows
+                                                  else:
+                                                      # Fixed native read-only utility, no client command or shell.
+                                                      assert q['action']=='task.prepare'
+                                                      trusted=[list(r) for r in rows if r[4]=='verified_source']
+                                                      assert [r[0] for r in trusted]==['M1','M2','M4']
+                                                      if binding.bound_owner(cert,registry)!=owner:result={'accepted':False,'reason':'revoked'}
+                                                      else:
+                                                          payload=canon(trusted)
+                                                          result['plan']=dict(utility='sha256sum',certificate_sha256=hashlib.sha256(cert).hexdigest(),input=trusted,input_sha256=hashlib.sha256(payload).hexdigest(),records=len(trusted),excluded_untrusted=len(rows)-len(trusted))
+                                      finally:os.close(fd)
+                              conn.sendall(canon(result))
+                          except (BrokenPipeError,ConnectionResetError,TimeoutError):pass
+          class Gateway(binding.Handler):
+              def do_POST(self):
+                  if self.path!='/fixture':self.reply(403,{'accepted':False,'reason':'path'});return
+                  try:
+                      n=int(self.headers.get('Content-Length','0'))
+                      q=parse_request(self.rfile.read(n)) if 0<n<=128 else None
+                      cert=self.connection.getpeercert(binary_form=True)
+                      if binding.bound_owner(cert,registry)!=owner:result={'accepted':False,'reason':'identity'}
+                      elif q is None:result={'accepted':False,'reason':'request'}
+                      else:result=exchange(canon(dict(request=q,certificate=cert.hex())))
+                  except (OSError,ValueError,KeyError,TypeError):result={'accepted':False,'reason':'unavailable'}
+                  self.reply(200 if result['accepted'] else 403,result)
+          def gateway():
+              isolated(65533);binding.require_process_boundary()
+              for f in (key,op,gov,lock):denied(f)
+              denied(registry,'r+b')
+              denied(root/'snapshots'/json.loads(cp.read_text())['name']/'operational.sqlite')
+              ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_3
+              ctx.verify_mode=ssl.CERT_REQUIRED;ctx.options|=ssl.OP_NO_TICKET;ctx.num_tickets=0
+              ctx.load_cert_chain(tls/'server.crt',tls/'server.key');ctx.load_verify_locations(cafile=tls/'ca.crt')
+              with binding.Gate(('127.0.0.1',0),Gateway) as server:
+                  server.context=ctx
+                  print(server.server_port,flush=True);server.serve_forever()
+          def tls_client(port,device,request):
+              ctx=ssl.create_default_context(cafile=str(tls/'ca.crt'));ctx.minimum_version=ssl.TLSVersion.TLSv1_3
+              if device!='none':ctx.load_cert_chain(tls/(device+'.crt'),tls/'private'/(device+'.key'))
+              c=http.client.HTTPSConnection('localhost',port,context=ctx,timeout=10)
+              try:
+                  c.request('POST','/fixture',request.encode(),{'Content-Type':'application/json','remote-user':'owner'})
+                  response=c.getresponse();data=json.loads(response.read())
+                  print(json.dumps(dict(http=response.status,result=data)))
+              except (ssl.SSLError,ConnectionResetError,BrokenPipeError,http.client.RemoteDisconnected):
+                  print(json.dumps(dict(http=None,result=dict(accepted=False,reason='tls'))))
+              finally:c.close()
+          def query(uid,request,names):
+              isolated(uid)
+              for f in (op,gov,key,lock):denied(f)
+              for name in names:
+                  p=root/'snapshots'/name
+                  for f in (p/'operational.sqlite',p/'m5/governance.sqlite',p/'manifest.json',p/'manifest.sig'):denied(f)
+                  try:sqlite3.connect((p/'operational.sqlite').as_uri()+'?mode=ro',uri=True)
+                  except sqlite3.OperationalError:pass
+                  else:raise AssertionError('raw sqlite opened')
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
+                  c.settimeout(5);c.connect(str(sock));c.sendall(request.encode())
+                  c.shutdown(socket.SHUT_WR)
+                  chunks=[]
+                  while True:
+                      b=c.recv(4096)
+                      if not b:break
+                      chunks.append(b)
+              print(b''.join(chunks).decode(),end='')
+          def worker(job):
+              # Fixed test workload, native subprocess, no client executable or arguments.
+              assert os.geteuid() not in (0,65533,65534)
+              status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+              assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+              assert [x['ifname'] for x in json.loads(run('ip','-json','link','show'))]==['lo']
+              assert json.loads(run('ip','-json','route','show','default'))==[]
+              selected=json.loads(cp.read_text());p=root/'snapshots'/selected['name']
+              for f in (op,gov,key,lock,tls/'server.key',p/'operational.sqlite',p/'m5/governance.sqlite',job/'input.json',job/'output.jsonl'):denied(f)
+              for f in (registry,cp,root/'component/memory.rego',root/'component/opa'):denied(f,'r+b')
+              raw=sys.stdin.buffer.read(4096)
+              data=json.loads(raw)
+              assert [r[0] for r in data]==['M1','M2','M4'] and all(r[4]=='verified_source' for r in data)
+              # Real child stays in same control group until released or stopped.
+              child=subprocess.Popen(['/usr/bin/sleep','60'])
+              print(json.dumps(dict(event='ready',uid=os.geteuid(),pid=os.getpid(),child_pid=child.pid,namespace=os.readlink('/proc/self/ns/net'),raw_access_denied=True,zero_caps=True)),flush=True)
+              try:
+                  until=time.monotonic()+35
+                  while not (job/'release').exists() and time.monotonic()<until:time.sleep(.1)
+                  assert (job/'release').exists()
+                  task=subprocess.run(['/usr/bin/sha256sum'],input=raw,capture_output=True,check=True,timeout=3)
+                  print(json.dumps(dict(event='result',digest=task.stdout.decode().split()[0],exit_code=task.returncode,records=len(data))),flush=True)
+              finally:
+                  child.terminate();child.wait(timeout=3)
+          mode=sys.argv[3] if len(sys.argv)>3 else 'main'
+          if mode=='worker':worker(Path(sys.argv[4]));sys.exit(0)
+          if mode=='recover':sys.exit(recover())
+          if mode=='broker':broker();sys.exit(0)
+          if mode=='gateway':gateway();sys.exit(0)
+          if mode=='tls-client':tls_client(int(sys.argv[4]),sys.argv[5],sys.argv[6]);sys.exit(0)
+          if mode=='query':query(int(sys.argv[4]),sys.argv[5],sys.argv[6:]);sys.exit(0)
+          assert os.geteuid()==0
+          for p,schema in [(op,'operational.sql'),(gov,'governance.sql')]:
+              c=sqlite3.connect(p);c.executescript((root/'component'/schema).read_text());c.close();p.chmod(0o600)
+          fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_RDWR,0o640);os.fchown(fd,0,65534);os.fchmod(fd,0o640);os.close(fd)
+          run('openssl','genpkey','-algorithm','ED25519','-out',str(key));key.chmod(0o600)
+          run('openssl','pkey','-in',str(key),'-pubout','-out',str(pub));pub.chmod(0o444)
+          # Disposable root-approved certificate enrollment using the unchanged tools.
+          ca=tls/'ca.crt';cakey=tls/'private/ca.key'
+          run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=R98 fixture CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign','-keyout',str(cakey),'-out',str(ca))
+          for name in ('server','device-a','device-b','unknown'):
+              k=tls/'private'/(name+'.key');csr=tls/'private'/(name+'.csr');crt=tls/(name+'.crt')
+              run('openssl','req','-new','-newkey','rsa:2048','-nodes','-subj','/CN='+('localhost' if name=='server' else name),'-keyout',str(k),'-out',str(csr))
+              ext=tls/'private'/(name+'.ext')
+              ext.write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage='+('serverAuth\nsubjectAltName=DNS:localhost\n' if name=='server' else 'clientAuth\n'))
+              run('openssl','x509','-req','-in',str(csr),'-CA',str(ca),'-CAkey',str(cakey),'-CAcreateserial','-days','1','-extfile',str(ext),'-out',str(crt))
+              crt.chmod(0o444)
+          ca.chmod(0o444)
+          (tls/'private/server.key').rename(tls/'server.key');os.chown(tls/'server.key',65533,65533);(tls/'server.key').chmod(0o400)
+          def admin(action,name=None):
+              args=['/usr/bin/python3','-B',str(root/'component/r98-owner-device-enrollment.py'),action,'--registry',str(registry),'--owner-uuid',owner]
+              if name:args+=['--certificate',str(tls/(name+'.crt')),'--ca',str(ca)]
+              run(*args)
+          admin('init');admin('enroll','device-a');admin('enroll','device-b')
+          write(1);assert recover()==0
+          first=json.loads(cp.read_text());one=root/'snapshots'/first['name']
+          write(2);stale=snapshot('unpublished-two',2,2,first['manifest_sha256'])
+          write(3);assert live()==[3,3] and verify(stale)[3]
+          policy=root/'component/memory.rego';binary=root/'component/opa'
+          policy_pin=sha(policy);binary_pin=sha(binary)
+          def restricted(uid,*args):
+              return ['setpriv','--reuid',str(uid),'--regid',str(uid),'--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'component/test.py'),str(root),str(out),*args]
+          service=subprocess.Popen(['unshare','--net',*restricted(65534,'broker',policy_pin,binary_pin)],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+          gw=None;rows=[];jobs={};dispatch_denials=[]
+          def request(generation=1,action='task.prepare',purpose='task-context'):
+              return dict(action=action,purpose=purpose,generation=generation)
+          def check(name,q,accepted,reason=None,device='device-a'):
+              raw=q if isinstance(q,str) else canon(q).decode()
+              result=json.loads(run('nsenter','--target',str(gw.pid),'--net','/usr/bin/python3','-B',str(root/'component/test.py'),str(root),str(out),'tls-client',str(port),device,raw))
+              body=result['result'];assert body['accepted'] is accepted,(name,result)
+              if not accepted:
+                  assert body==dict(accepted=False,reason=reason),(name,result)
+                  assert result['http']==(None if reason=='tls' else 403)
+              else:
+                  assert result['http']==200 and body['policy']=='allow'
+                  plan=body['plan']
+                  assert plan['records']==3 and plan['excluded_untrusted']==1 and 'rows' not in body and 'task' not in body
+                  assert plan['input_sha256']==hashlib.sha256(canon(plan['input'])).hexdigest()
+              rows.append(dict(case=name,request=q,device=device,expected=accepted,**result))
+              return body
+          def der(device):return ssl.PEM_cert_to_DER_cert((tls/(device+'.crt')).read_text())
+          def admin_lock():
+              fd=os.open(registry.parent/'.registry.lock',os.O_RDWR|os.O_NOFOLLOW)
+              fcntl.flock(fd,fcntl.LOCK_EX);return fd
+          def state(device):
+              fp=hashlib.sha256(der(device)).hexdigest()
+              return binding.registry(registry)['devices'].get(fp,{}).get('state')
+          def dispatch(device,body):
+              # Root-only acceptance orchestrator. Never expose this as a runtime endpoint.
+              assert os.geteuid()==0
+              rfd=admin_lock();sfd=getlock()
+              try:
+                  fcntl.flock(sfd,fcntl.LOCK_SH)
+                  if binding.bound_owner(der(device),registry)!=owner:return 'revoked-or-unregistered'
+                  if not body.get('accepted') or body.get('policy')!='allow':return 'not-authorized'
+                  p=body['plan'];fp=hashlib.sha256(der(device)).hexdigest()
+                  if p['certificate_sha256']!=fp:return 'device-binding'
+                  selected=json.loads(cp.read_text())
+                  if (body['generation'],body['source_epoch'])!=(selected['generation'],selected['source_epoch']):return 'stale'
+                  assert selection(root/'snapshots'/selected['name'],True)['accepted']
+                  with ro(root/'snapshots'/selected['name']/'operational.sqlite') as c:
+                      expected=[list(r) for r in c.execute("SELECT layer,version,body,source_kind,trust FROM memory_current WHERE trust='verified_source' ORDER BY layer")]
+                  if p!=dict(utility='sha256sum',certificate_sha256=fp,input=expected,input_sha256=hashlib.sha256(canon(expected)).hexdigest(),records=3,excluded_untrusted=1):return 'plan-integrity'
+                  if device in jobs:return 'duplicate'
+                  unit=managed.unit_for(owner,fp)
+                  assert managed.properties(unit).get('ActiveState')=='inactive'
+                  job=root/'jobs'/device;job.mkdir(mode=0o755)
+                  (job/'input.json').write_bytes(canon(expected));(job/'input.json').chmod(0o600)
+                  (job/'output.jsonl').touch(mode=0o600)
+                  options=['Type=exec','Slice=system.slice','KillMode=control-group','SendSIGKILL=yes','TimeoutStopSec=5s','RuntimeMaxSec=90s','Restart=no','DynamicUser=yes','NoNewPrivileges=yes','CapabilityBoundingSet=','PrivateNetwork=yes','PrivateTmp=yes','PrivateDevices=yes','ProtectSystem=strict','ProtectHome=yes','RestrictSUIDSGID=yes','UMask=0077','TasksMax=16','MemoryMax=128M','StandardInput=file:'+str(job/'input.json'),'StandardOutput=file:'+str(job/'output.jsonl')]
+                  jobs[device]=dict(unit=unit,job=job,body=body)
+                  run('/usr/bin/systemd-run','--unit='+unit,*['--property='+v for v in options],'--','/usr/bin/python3','-B',str(root/'component/test.py'),str(root),str(out),'worker',str(job))
+                  return 'started'
+              finally:os.close(sfd);os.close(rfd)
+          def events(device):
+              return [json.loads(x) for x in (jobs[device]['job']/'output.jsonl').read_text().splitlines() if x.strip()]
+          def wait_for(pred,label):
+              until=time.monotonic()+20
+              while time.monotonic()<until:
+                  if pred():return
+                  time.sleep(.1)
+              raise AssertionError(label+' '+str({d:managed.properties(j['unit']) for d,j in jobs.items()}))
+          def group(device):
+              props=managed.properties(jobs[device]['unit']);cg=props['ControlGroup']
+              assert cg=='/system.slice/'+jobs[device]['unit']
+              p=Path('/sys/fs/cgroup')/cg.lstrip('/')
+              return props,sorted(int(v) for f in p.rglob('cgroup.procs') for v in f.read_text().split())
+          def deliver(device):
+              # Root fixture result delivery checks authorization again, including after completion.
+              rfd=admin_lock();sfd=getlock()
+              try:
+                  fcntl.flock(sfd,fcntl.LOCK_SH)
+                  if binding.bound_owner(der(device),registry)!=owner:return dict(delivered=False,reason='revoked')
+                  job=jobs[device];selected=json.loads(cp.read_text())
+                  if (job['body']['generation'],job['body']['source_epoch'])!=(selected['generation'],selected['source_epoch']):return dict(delivered=False,reason='stale')
+                  ev=[e for e in events(device) if e['event']=='result']
+                  if len(ev)!=1:return dict(delivered=False,reason='not-complete')
+                  e=ev[0];assert e['exit_code']==0 and e['records']==3 and e['digest']==job['body']['plan']['input_sha256']
+                  return dict(delivered=True,digest=e['digest'])
+              finally:os.close(sfd);os.close(rfd)
+          def revoke(device):
+              raw=run('/usr/bin/python3','-B',str(root/'component/r98-managed-device-task.py'),'revoke-and-stop','--registry',str(registry),'--owner-uuid',owner,'--certificate',str(tls/(device+'.crt')))
+              r=json.loads(raw);assert r['registry_revoked'] and r['managed_process_group_empty'] and state(device)=='revoked'
+              return r
+          def empty(cg):
+              p=Path('/sys/fs/cgroup')/cg.lstrip('/')
+              return not p.exists() or all(not f.read_text().strip() for f in p.rglob('cgroup.procs'))
+          try:
+              until=time.monotonic()+10
+              while not sock.exists() and time.monotonic()<until:
+                  assert service.poll() is None;time.sleep(.1)
+              assert sock.exists()
+              gw=subprocess.Popen(['unshare','--net','bash','-c','ip link set lo up; exec "$@"','r98',*restricted(65533,'gateway')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              assert select.select([gw.stdout],[],[],10)[0], 'gateway startup timeout'
+              line=gw.stdout.readline().strip();assert line.isdigit(),line;port=int(line)
+              oldplan=check('initial-plan',request(),True)
+              check('unknown-device',request(),False,'identity',device='unknown')
+              check('arbitrary-task',request(action='task.execute'),False,'policy')
+              check('future-generation',request(2),False,'policy')
+              assert recover()==0
+              third=json.loads(cp.read_text());three=root/'snapshots'/third['name']
+              assert third['source_epoch']==3 and third['generation']==2 and selection(three,True)['accepted']
+              check('stale-request',request(),False,'policy')
+              assert dispatch('device-a',oldplan)=='stale';dispatch_denials.append('stale')
+              a=check('a-current-plan',request(2),True)
+              b=check('b-current-plan',request(2),True,device='device-b')
+              assert dispatch('device-b',a)=='device-binding';dispatch_denials.append('device-binding')
+              import copy
+              altered=copy.deepcopy(a);altered['plan']['input'][0][2]='altered'
+              assert dispatch('device-a',altered)=='plan-integrity';dispatch_denials.append('plan-integrity')
+              assert not jobs
+              assert dispatch('device-a',a)==dispatch('device-b',b)=='started'
+              assert dispatch('device-a',a)=='duplicate';dispatch_denials.append('duplicate')
+              wait_for(lambda:all(any(e['event']=='ready' for e in events(d)) for d in jobs),'workers not ready')
+              ae=events('device-a')[0];be=events('device-b')[0]
+              ap,apids=group('device-a');bp,bpids=group('device-b')
+              assert apids==sorted([ae['pid'],ae['child_pid']]) and bpids==sorted([be['pid'],be['child_pid']])
+              assert ae['uid']!=be['uid'] and ae['namespace']!=be['namespace']
+              assert all(x['raw_access_denied'] and x['zero_caps'] for x in (ae,be))
+              assert deliver('device-a')==dict(delivered=False,reason='not-complete')
+              ra=revoke('device-a')
+              assert empty(ap['ControlGroup']) and all(not Path('/proc',str(pid)).exists() for pid in apids)
+              assert group('device-b')[1]==bpids
+              assert not any(e['event']=='result' for e in events('device-a'))
+              assert deliver('device-a')==dict(delivered=False,reason='revoked')
+              check('revoked-a-request',request(2),False,'identity')
+              assert dispatch('device-a',a)=='revoked-or-unregistered';dispatch_denials.append('revoked-or-unregistered')
+              check('b-still-authorized',request(2),True,device='device-b')
+              (jobs['device-b']['job']/'release').touch(mode=0o444)
+              wait_for(lambda:any(e['event']=='result' for e in events('device-b')),'worker B no output')
+              wait_for(lambda:empty(bp['ControlGroup']),'worker B residual cgroup')
+              result=deliver('device-b');assert result==dict(delivered=True,digest=b['plan']['input_sha256'])
+              rb=revoke('device-b')
+              assert deliver('device-b')==dict(delivered=False,reason='revoked')
+              check('revoked-b-request',request(2),False,'identity',device='device-b')
+              assert empty(bp['ControlGroup'])
+              # Retry original stop logic, no task resurrection.
+              retry=revoke('device-a');assert retry['managed_process_group_empty']
+              import shutil
+              for label,p in [('one',one),('stale-two',stale),('three',three)]:
+                  for n in ('manifest.json','manifest.sig'):shutil.copyfile(p/n,out/(label+'-'+n))
+              shutil.copyfile(pub,out/'public.pem');shutil.copyfile(cp,out/'checkpoint.json')
+              report=dict(sqlite_version=sqlite3.sqlite_version,policy_sha256=policy_pin,opa_sha256=binary_pin,cases=rows,dispatch_denials=dispatch_denials,previous=oldplan,current=b,worker_a=dict(ready=ae,pids=apids,events=events('device-a'),stop=ra,delivery_after_revoke=deliver('device-a')),worker_b=dict(ready=be,pids=bpids,events=events('device-b'),stop=rb,delivery_before_revoke=result,delivery_after_revoke=deliver('device-b')),fixture_registry=binding.registry(registry),native_mtls=True,native_opa_in_broker=True,independent_systemd_workers=True,actual_inflight_device_stop=True,peer_unaffected_until_release=True,completed_result_recomputed=True,revoked_result_delivery_denied=True,untrusted_rows_excluded=True,fixture_only=True,real_owner=False,real_physical_device=False,production_dispatch_service=False,already_delivered_bytes_revoked=False,arbitrary_task_execution=False,r30_gate=False,formal_system=False,production_clearance=False)
+              (out/'results.json').write_bytes(canon(report))
+          finally:
+              for j in jobs.values():
+                  subprocess.run(['/usr/bin/systemctl','stop',j['unit']],capture_output=True)
+              if gw is not None:gw.terminate();gw.wait(timeout=5)
+              service.terminate();service.wait(timeout=5)
+          PY
+          sudo chmod 0444 "$fixture/component/test.py"
+          sudo python3 -B "$fixture/component/test.py" "$fixture" "$RUNNER_TEMP/r98-owner-memory-worker-evidence"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/r98-owner-memory-worker-evidence"
+      - name: Independent signature worker result and revocation evidence replay
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-owner-memory-worker-evidence"
+          for n in one stale-two three; do
+            openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in "$n-manifest.json" -sigfile "$n-manifest.sig"
+          done
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+          r=json.loads(Path('results.json').read_text())
+          assert r['previous']['source_epoch']==1 and r['current']['source_epoch']==3
+          a,b,c=[json.loads(Path(n+'-manifest.json').read_text()) for n in ('one','stale-two','three')]
+          assert [(m['generation'],m['source_epoch']) for m in (a,b,c)]==[(1,1),(2,2),(2,3)]
+          assert b['parent_sha256']==c['parent_sha256']==sha('one-manifest.json')
+          cp=json.loads(Path('checkpoint.json').read_text())
+          assert cp==dict(generation=2,source_epoch=3,manifest_sha256=sha('three-manifest.json'),public_sha256=sha('public.pem'),name=c['name'])
+          cases=r['cases'];assert len(cases)==10 and sum(x['result']['accepted'] for x in cases)==4
+          assert all(x['result']['accepted']==x['expected'] for x in cases)
+          assert all('rows' not in x['result'] and 'plan' not in x['result'] for x in cases if not x['expected'])
+          assert r['dispatch_denials']==['stale','device-binding','plan-integrity','duplicate','revoked-or-unregistered']
+          a,b=r['worker_a'],r['worker_b']
+          assert a['ready']['uid']!=b['ready']['uid'] and a['ready']['namespace']!=b['ready']['namespace']
+          assert len(a['pids'])==len(b['pids'])==2
+          assert all(x['event']!='result' for x in a['events'])
+          raw=(json.dumps(r['current']['plan']['input'],sort_keys=True,separators=(',',':'))+'\n').encode()
+          digest=hashlib.sha256(raw).hexdigest()
+          assert b['delivery_before_revoke']==dict(delivered=True,digest=digest)
+          assert a['delivery_after_revoke']==b['delivery_after_revoke']==dict(delivered=False,reason='revoked')
+          assert all(x['stop']['managed_process_group_empty'] and x['stop']['registry_revoked'] for x in (a,b))
+          assert all(d['state']=='revoked' for d in r['fixture_registry']['devices'].values())
+          assert r['policy_sha256']==sha('memory.rego')
+          assert not any(r[k] for k in ('real_owner','real_physical_device','production_dispatch_service','already_delivered_bytes_revoked','arbitrary_task_execution','r30_gate','formal_system','production_clearance'))
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-owner-memory-worker-revocation
+          path: ${{ runner.temp }}/r98-owner-memory-worker-evidence/
+          retention-days: 30
