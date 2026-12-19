@@ -1,0 +1,206 @@
+name: R98 pinned upstream SQLite-vec source and isolated vector index candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-sqlite-vec-native-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact public upstream source and license
+        run: |
+          set -euo pipefail
+          umask 022
+          src="$RUNNER_TEMP/r98-vec-source"
+          out="$RUNNER_TEMP/r98-vec-evidence"
+          mkdir -m 0755 "$src" "$out"
+          git -C "$src" init -q
+          git -C "$src" remote add origin https://github.com/asg017/sqlite-vec.git
+          git -C "$src" -c credential.helper= fetch --no-tags --depth=1 origin e9f598abfa0c06b328d8fe5da9c3760cce74be10
+          git -C "$src" -c advice.detachedHead=false checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = e9f598abfa0c06b328d8fe5da9c3760cce74be10
+          test "$(cat "$src/VERSION")" = 0.1.9
+          (
+            cd "$src"
+            test "$(git hash-object sqlite-vec.c)" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+            test "$(git hash-object sqlite-vec.h.tmpl)" = f49f62f6552b45ac612d236af96979aaba5bac8c
+            test "$(git hash-object VERSION)" = 1a030947e832763db761663d9f3e5acb42a7bff8
+            test "$(git hash-object Makefile)" = 1ebdbed4dd16d1d694b91fb634e7ee15ee6ba8f2
+            test "$(git hash-object LICENSE-MIT)" = 9c106bc48c760f7ed9f5b8255dea7adeef029cbe
+            test "$(git hash-object LICENSE-APACHE)" = abbef71fa08fc8040d469ea4e6e99f0ff8edd6cb
+            git status --porcelain --untracked-files=no | tee "$out/source-status.txt"
+            test ! -s "$out/source-status.txt"
+            git rev-parse HEAD > "$out/source-commit.txt"
+            mkdir "$out/upstream"
+            cp sqlite-vec.c sqlite-vec.h.tmpl VERSION Makefile LICENSE-MIT LICENSE-APACHE "$out/upstream/"
+          )
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$out/memory-source-sha256.txt"
+      - name: Query current OSV records for pinned upstream candidate
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-vec-evidence"
+          printf '%s\n' '{"queries":[{"commit":"e9f598abfa0c06b328d8fe5da9c3760cce74be10"},{"package":{"ecosystem":"PyPI","name":"sqlite-vec"},"version":"0.1.9"},{"package":{"ecosystem":"npm","name":"sqlite-vec"},"version":"0.1.9"},{"package":{"ecosystem":"crates.io","name":"sqlite-vec"},"version":"0.1.9"},{"package":{"ecosystem":"RubyGems","name":"sqlite-vec"},"version":"0.1.9"}]}' > "$out/osv-request.json"
+          curl --fail --silent --show-error --max-time 60 -H 'Content-Type: application/json' --data-binary @"$out/osv-request.json" https://api.osv.dev/v1/querybatch > "$out/osv-response.json"
+          date -u +%FT%TZ > "$out/osv-time.txt"
+          jq -e '(.results|type)=="array" and (.results|length)==5 and all(.results[]; type=="object" and ((.vulns // [])|type)=="array" and ((.vulns // [])|length)==0 and (has("next_page_token")|not))' "$out/osv-response.json"
+      - name: Build authentic upstream loadable extension without network or privilege
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/r98-vec-source"
+          out="$RUNNER_TEMP/r98-vec-evidence"
+          command -v envsubst
+          test -f /usr/include/sqlite3.h
+          test -f /usr/include/sqlite3ext.h
+          gcc --version > "$out/compiler.txt"
+          dpkg-query -W libsqlite3-dev libsqlite3-0 > "$out/sqlite-packages.txt"
+          sha256sum /usr/include/sqlite3.h /usr/include/sqlite3ext.h > "$out/build-header-sha256.txt"
+          sudo unshare --net --mount --propagation private -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$src" bash -c '
+            set -euo pipefail
+            test "$(id -u)" != 0
+            test "$(ip -json link show | jq -r ".[].ifname")" = lo
+            test "$(ip -json route show default | jq length)" = 0
+            cd "$1"
+            make loadable OMIT_SIMD=1
+          ' bash "$src"
+          test -s "$src/dist/vec0.so"
+          cp "$src/dist/vec0.so" "$src/sqlite-vec.h" "$out/upstream/"
+          file "$out/upstream/vec0.so" > "$out/elf.txt"
+          readelf -d "$out/upstream/vec0.so" > "$out/elf-dynamic.txt"
+          (
+            cd "$src"
+            test "$(git hash-object sqlite-vec.c)" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+            git diff --exit-code
+          )
+      - name: Verify native vector index and independent governance boundary
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-vec-evidence"
+          fixture="$RUNNER_TEMP/r98-vec-fixture"
+          mkdir -m 0755 "$fixture"
+          mkdir -m 0700 "$fixture/operational"
+          sudo install -d -m 0700 -o root -g root "$fixture/governance"
+          sudo env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$fixture/governance/governance.sqlite" <<'PY'
+          import sqlite3,sys,os
+          from pathlib import Path
+          with sqlite3.connect(sys.argv[2]) as c:
+              c.executescript((Path(sys.argv[1])/'integrations/memory/r98-governance-memory.sql').read_text())
+              c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('fixture-goal',1,'goal','fixture-approval','fixture-owner','active','fixture-only governance')")
+          os.chmod(sys.argv[2],0o600)
+          PY
+          sudo sha256sum "$fixture/governance/governance.sqlite" | awk '{print $1}' > "$out/governance-before.txt"
+          sudo unshare --net --mount --propagation private -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$fixture" python3 -B - "$PWD" "$fixture" "$out" <<'PY'
+          import hashlib,json,math,os,sqlite3,subprocess,sys,time
+          from pathlib import Path
+          source,fixture,out=map(Path,sys.argv[1:])
+          assert os.geteuid()!=0 and not os.getgroups()
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          ext=out/'upstream/vec0.so'
+          def connect(path):
+              c=sqlite3.connect(path)
+              c.enable_load_extension(True)
+              try:c.load_extension(str(ext))
+              finally:c.enable_load_extension(False)
+              assert c.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+              return c
+          def denied(fn):
+              try:fn()
+              except (sqlite3.Error,PermissionError):return
+              raise AssertionError('unexpectedly allowed')
+          p=fixture/'operational/memory.sqlite'
+          c=connect(p)
+          c.executescript((source/'integrations/memory/r98-operational-memory.sql').read_text())
+          # Fixture-only vector table retains all version identities. The native
+          # index is populated from the eligible memory_current rows, not from stale history.
+          c.execute('CREATE TABLE fixture_vectors(version_rowid INTEGER PRIMARY KEY,embedding BLOB NOT NULL)')
+          c.execute('CREATE VIRTUAL TABLE fixture_vec USING vec0(embedding float[4] distance_metric=cosine, project_id integer partition key)')
+          now=int(time.time())
+          def add(r,v,project,vector,body,state='active',expired=False,trust='verified_source',kind='internal_execution'):
+              cur=c.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,created_at,expires_at,state,body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(r,v,'M3','knowledge',kind,'fixture:'+r,trust,str(project),now-10,now-1 if expired else None,state,body))
+              if vector is not None:c.execute('INSERT INTO fixture_vectors VALUES(?,vec_f32(?))',(cur.lastrowid,json.dumps(vector)))
+              return cur.lastrowid
+          add('a',1,1,[1,0,0,0],'oldword')
+          add('a',2,1,[0.95,0.2,0,0],'currentword')
+          add('b',1,1,[0.7,0.7,0,0],'secondword',trust='untrusted',kind='external_document')
+          add('c',1,1,[0,1,0,0],'thirdword')
+          add('other',1,2,[1,0,0,0],'otherword')
+          add('dead',1,1,[1,0,0,0],'deadword')
+          add('dead',2,1,None,'','deleted')
+          add('archive',1,1,[1,0,0,0],'archiveword','archived')
+          add('expired',1,1,[1,0,0,0],'expireword',expired=True)
+          q=json.dumps([1,0,0,0])
+          def rebuild():
+              c.execute('DELETE FROM fixture_vec')
+              c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) SELECT m.version_rowid,v.embedding,CAST(m.project_ref AS INTEGER) FROM memory_current m JOIN fixture_vectors v ON v.version_rowid=m.version_rowid')
+              c.commit()
+          def knn(db,project,k):
+              return db.execute('SELECT m.record_id,m.version,m.trust,m.source_ref,v.distance FROM fixture_vec v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH ? AND v.k=? AND v.project_id=? ORDER BY v.distance',(q,k,project)).fetchall()
+          def exact(db,project,k):
+              return db.execute('SELECT m.record_id,m.version,m.trust,m.source_ref,vec_distance_cosine(v.embedding,vec_f32(?)) AS distance FROM memory_current m JOIN fixture_vectors v ON v.version_rowid=m.version_rowid WHERE m.project_ref=? ORDER BY distance LIMIT ?',(q,str(project),k)).fetchall()
+          def same(a,b):
+              assert [r[:4] for r in a]==[r[:4] for r in b]
+              assert all(math.isclose(x[4],y[4],abs_tol=1e-6) for x,y in zip(a,b))
+          rebuild()
+          assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(4,)
+          first=knn(c,1,3)
+          assert [r[:4] for r in first]==[('a',2,'verified_source','fixture:a'),('b',1,'untrusted','fixture:b'),('c',1,'verified_source','fixture:c')]
+          same(first,exact(c,1,3))
+          assert [r[0] for r in knn(c,2,1)]==['other']
+          assert knn(c,3,1)==[]
+          denied(lambda:c.execute("INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(999,vec_f32('[1,0,0]'),1)"))
+          assert c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(4,)
+          # A new current version changes actual ranking; old vectors remain in
+          # the fixture history, but are excluded from the rebuilt index.
+          add('a',3,1,[-1,0,0,0],'newword')
+          rebuild()
+          second=knn(c,1,3)
+          assert [r[0] for r in second]==['b','c','a'] and second[-1][1]==3
+          same(second,exact(c,1,3))
+          assert c.execute("SELECT m.record_id FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'newword'").fetchall()==[('a',)]
+          assert c.execute("SELECT m.record_id FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'currentword'").fetchall()==[]
+          assert c.execute("SELECT count(*) FROM memory_version WHERE record_id='a'").fetchone()==(3,)
+          gov=fixture/'governance/governance.sqlite'
+          denied(lambda:c.execute('ATTACH DATABASE ? AS governance',(str(gov),)))
+          denied(lambda:open(gov,'rb'))
+          denied(lambda:open(gov,'r+b'))
+          denied(lambda:c.execute('SELECT load_extension(?)',(str(ext),)).fetchone())
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          restored=fixture/'operational/restored.sqlite'
+          b=sqlite3.connect(restored)
+          c.backup(b);b.close();c.close()
+          d=connect(restored)
+          assert d.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          same(knn(d,1,3),second)
+          same(knn(d,1,3),exact(d,1,3))
+          assert [r[0] for r in knn(d,2,1)]==['other']
+          assert d.execute("SELECT m.record_id FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH 'newword'").fetchall()==[('a',)]
+          d.close()
+          report=dict(sqlite_version=sqlite3.sqlite_version,vec_version='v0.1.9',upstream_compiled=True,actual_native_vec0_knn=True,exact_cosine_matches_knn=True,partition_filter=True,latest_deleted_archived_expired_filter=True,untrusted_provenance_preserved=True,invalid_dimensions_rejected=True,native_index_rebuild_changes_ranking=True,fts_history_consistent=True,sqlite_backup_restored_index=True,extension_loading_disabled_after_init=True,nonroot_zero_caps=True,m5_attach_and_read_write_denied=True,network_isolated=True,synthetic_vectors_only=True,real_embedding_model_verified=False,r30_current_file_gate_satisfied=False,production_index_integrated=False,complete_semantic_index_accepted=False,full_five_layer_memory_acceptance=False,formal_owner=False,production_clearance=False)
+          (out/'vector-summary.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          (out/'vector-rankings.json').write_text(json.dumps({'before':first,'after':second},indent=2)+'\n')
+          PY
+          sudo sha256sum "$fixture/governance/governance.sqlite" | awk '{print $1}' > "$out/governance-after.txt"
+          cmp "$out/governance-before.txt" "$out/governance-after.txt"
+          jq -e '.upstream_compiled and .actual_native_vec0_knn and .exact_cosine_matches_knn and .partition_filter and .latest_deleted_archived_expired_filter and .untrusted_provenance_preserved and .invalid_dimensions_rejected and .native_index_rebuild_changes_ranking and .fts_history_consistent and .sqlite_backup_restored_index and .extension_loading_disabled_after_init and .nonroot_zero_caps and .m5_attach_and_read_write_denied and .network_isolated and .synthetic_vectors_only and (.real_embedding_model_verified|not) and (.r30_current_file_gate_satisfied|not) and (.production_index_integrated|not) and (.complete_semantic_index_accepted|not) and (.full_five_layer_memory_acceptance|not)' "$out/vector-summary.json"
+      - name: Preserve limited public-source and nonsecret candidate evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-vec-evidence"
+          mkdir -p "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-sqlite-vec-native-candidate
+          path: ${{ runner.temp }}/r98-vec-evidence/
+          retention-days: 30
