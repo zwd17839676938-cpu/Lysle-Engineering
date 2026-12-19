@@ -1,0 +1,244 @@
+name: R98 retained SQLite-vec reconciliation and read-only fallback fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-vector-reconciliation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire retained exact SQLite-vec original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/r98-memory-vec-original"
+          out="$RUNNER_TEMP/r98-memory-vector-reconciliation-evidence"
+          mkdir -m 0755 "$dest" "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 130351
+          echo "e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==24 and len(set(z.namelist()))==24 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  $dest/upstream/vec0.so" | sha256sum --strict -c
+          test "$(git hash-object "$dest/upstream/sqlite-vec.c")" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          jq -e '.actual_native_vec0_knn and .sqlite_backup_restored_index and (.r30_current_file_gate_satisfied|not) and (.complete_semantic_index_accepted|not)' "$dest/vector-summary.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-restic-scope-verify.py > "$out/source-sha256.txt"
+          sha256sum "$dest/original.zip" "$dest/upstream/vec0.so" > "$out/retained-assets-sha256.txt"
+      - name: Verify native reconciliation of missing incorrect and stale vectors
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-reconciliation-evidence"
+          fixture="$(sudo mktemp -d /tmp/r98-vector-reconcile.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component" "$fixture/operational"
+          sudo install -d -m 0700 "$fixture/governance"
+          sudo install -m 0444 "$RUNNER_TEMP/r98-memory-vec-original/upstream/vec0.so" "$fixture/component/vec0.so"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-operational-memory.sql" "$fixture/component/operational.sql"
+          sudo install -m 0444 "$PWD/integrations/memory/r98-governance-memory.sql" "$fixture/component/governance.sql"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$fixture" "$out" <<'PY'
+          import hashlib,json,math,os,signal,sqlite3,subprocess,sys,time
+          from pathlib import Path
+          root,out=map(Path,sys.argv[1:]);ext=root/'component/vec0.so';p=root/'operational/memory.sqlite';gov=root/'governance/governance.sqlite'
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          assert digest(ext)=='e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          def conn():
+              db=sqlite3.connect(p,isolation_level=None,timeout=.3)
+              db.enable_load_extension(True)
+              try:db.load_extension(str(ext))
+              finally:db.enable_load_extension(False)
+              assert db.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+              return db
+          with sqlite3.connect(gov) as g:
+              g.executescript((root/'component/governance.sql').read_text())
+              g.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',1,'goal','fixture-approval','fixture-owner','active','governance')")
+          gov.chmod(0o600)
+          c=conn();c.executescript((root/'component/operational.sql').read_text())
+          assert c.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+          c.executescript("""
+          CREATE TABLE fixture_vectors(version_rowid INTEGER PRIMARY KEY,embedding BLOB NOT NULL);
+          CREATE VIRTUAL TABLE fixture_vec USING vec0(embedding float[4] distance_metric=cosine,project_id integer partition key);
+          CREATE VIEW fixture_expected AS
+            SELECT m.version_rowid AS rowid,e.embedding,CAST(m.project_ref AS INTEGER) AS project_id
+            FROM memory_current m JOIN fixture_vectors e ON e.version_rowid=m.version_rowid;
+          CREATE VIEW fixture_drift AS
+            SELECT e.rowid,'missing' AS reason FROM fixture_expected e WHERE NOT EXISTS(SELECT 1 FROM fixture_vec v WHERE v.rowid=e.rowid)
+            UNION ALL
+            SELECT e.rowid,'mismatch' FROM fixture_expected e JOIN fixture_vec v ON v.rowid=e.rowid WHERE v.embedding<>e.embedding OR v.project_id<>e.project_id
+            UNION ALL
+            SELECT v.rowid,'extra' FROM fixture_vec v WHERE NOT EXISTS(SELECT 1 FROM fixture_expected e WHERE e.rowid=v.rowid);
+          """)
+          ids={}
+          def add(r,v,proj,vec,state='active',expired=False,trust='verified_source',kind='internal_execution'):
+              now=int(time.time())
+              cur=c.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,created_at,expires_at,state,body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(r,v,'M3','knowledge',kind,'fixture:'+r,trust,str(proj),now-10,now-1 if expired else None,state,'' if state=='deleted' else r+'token'))
+              ids[r+str(v)]=cur.lastrowid
+              if vec is not None:c.execute('INSERT INTO fixture_vectors VALUES(?,vec_f32(?))',(cur.lastrowid,json.dumps(vec)))
+          add('missing',1,1,[1,0,0,0])
+          add('wrong',1,1,[.8,.6,0,0],trust='untrusted',kind='external_document')
+          add('partition',1,1,[0,1,0,0])
+          add('stable',1,1,[-1,0,0,0])
+          add('other',1,2,[.6,.8,0,0])
+          add('old',1,1,[1,0,0,0]);add('old',2,1,None)
+          add('dead',1,1,[1,0,0,0]);add('dead',2,1,None,'deleted')
+          add('expired',1,1,[1,0,0,0],expired=True)
+          add('pending',1,1,None)
+          c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) SELECT rowid,embedding,project_id FROM fixture_expected')
+          c.execute('DELETE FROM fixture_vec WHERE rowid=?',(ids['missing1'],))
+          # Use public virtual-table operations, not internal shadow tables.
+          for r,vec,proj in [('wrong1',[-1,0,0,0],1),('partition1',[0,1,0,0],2)]:
+              c.execute('DELETE FROM fixture_vec WHERE rowid=?',(ids[r],))
+              c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) VALUES(?,vec_f32(?),?)',(ids[r],json.dumps(vec),proj))
+          for r in ('old1','dead1','expired1'):
+              c.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) SELECT version_rowid,embedding,1 FROM fixture_vectors WHERE version_rowid=?',(ids[r],))
+          expected_drift=sorted([(ids['missing1'],'missing'),(ids['wrong1'],'mismatch'),(ids['partition1'],'mismatch')]+[(ids[r],'extra') for r in ('old1','dead1','expired1')])
+          def drift(db):return db.execute('SELECT rowid,reason FROM fixture_drift ORDER BY rowid,reason').fetchall()
+          assert drift(c)==expected_drift
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          c.close();p.chmod(0o444)
+          protected={str(x.relative_to(root)):digest(x) for x in (ext,gov,root/'component/operational.sql',root/'component/governance.sql')}
+          probe="""import json,math,os,sqlite3,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);p=root/'operational/memory.sqlite';ext=root/'component/vec0.so'
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          s=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(s[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and s['NoNewPrivs'].strip()=='1'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          c=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+          c.enable_load_extension(True)
+          try:c.load_extension(str(ext))
+          finally:c.enable_load_extension(False)
+          c.execute('BEGIN')
+          cutoff=c.execute('SELECT unixepoch()').fetchone()[0]
+          eligible="SELECT m.version_rowid FROM memory_latest m JOIN fixture_vectors e ON e.version_rowid=m.version_rowid WHERE m.project_ref=? AND m.state='active' AND (m.expires_at IS NULL OR m.expires_at>?)"
+          drift=c.execute('SELECT rowid,reason FROM fixture_drift ORDER BY rowid,reason').fetchall()
+          q='[1,0,0,0]'
+          result={}
+          for project in (1,2,3):
+              for k in (1,2,5):
+                  args=(str(project),cutoff)
+                  exact=c.execute("SELECT m.record_id,m.version,m.trust,m.source_ref,vec_distance_cosine(e.embedding,vec_f32(?)) AS d FROM memory_latest m JOIN fixture_vectors e ON e.version_rowid=m.version_rowid WHERE m.version_rowid IN ("+eligible+") ORDER BY d,m.record_id LIMIT ?",(q,*args,k)).fetchall()
+                  raw=c.execute("SELECT rowid,distance FROM fixture_vec WHERE embedding MATCH ? AND k=? AND project_id=? AND rowid IN ("+eligible+") ORDER BY distance",(q,k,project,*args)).fetchall() if c.execute(eligible,args).fetchone() else []
+                  native=[]
+                  for rid,d in raw:
+                      m=c.execute('SELECT record_id,version,trust,source_ref FROM memory_latest WHERE version_rowid=?',(rid,)).fetchone()
+                      native.append([*m,d])
+                  # Fixture decision: when physical drift exists, exact native scalar
+                  # query over retained vectors is the read-only fallback, not an
+                  # invented replacement embedding. No write permission is needed.
+                  chosen=exact if drift else native
+                  assert [list(r[:4]) for r in chosen]==[list(r[:4]) for r in exact]
+                  assert len(chosen)==len(exact)
+                  assert all(math.isclose(a[4],b[4],abs_tol=1e-6) for a,b in zip(chosen,exact))
+                  result[str(project)+':'+str(k)]=dict(native=native,exact=exact,chosen=chosen)
+          c.execute('ROLLBACK')
+          for sql,args in [('DELETE FROM fixture_vec',()),('ATTACH DATABASE ? AS governance',(str(root/'governance/governance.sqlite'),)),('SELECT load_extension(?)',(str(ext),))]:
+              try:c.execute(sql,args).fetchall()
+              except sqlite3.Error:pass
+              else:raise AssertionError('unexpected SQL permission')
+          c.close()
+          for f,mode in ((p,'r+b'),(ext,'r+b'),(root/'governance/governance.sqlite','rb'),(root/'governance/governance.sqlite','r+b')):
+              try:open(f,mode)
+              except PermissionError:pass
+              else:raise AssertionError('unexpected file permission')
+          print(json.dumps(dict(drift=drift,result=result),sort_keys=True))
+          """
+          def reader():return json.loads(subprocess.check_output(['setpriv','--reuid','65534','--regid','65534','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B','-c',probe,str(root)],timeout=30))
+          before_digest=digest(p);before=reader()
+          assert before['drift']==[list(x) for x in expected_drift]
+          assert before['result']['1:1']['chosen'][0][0]=='missing'
+          assert before['result']['1:1']['native'][0][0]!='missing'
+          assert digest(p)==before_digest
+          # Freeze the candidate delta in a temporary table inside a native
+          # transaction. Delete only detected drift; reinsert expected rows.
+          def reconcile(db,fail=False):
+              db.execute('BEGIN IMMEDIATE')
+              db.execute('CREATE TEMP TABLE delta AS SELECT * FROM fixture_drift')
+              db.execute('DELETE FROM fixture_vec WHERE rowid IN (SELECT rowid FROM delta WHERE reason IN (\'extra\',\'mismatch\'))')
+              if fail:
+                  db.execute('ROLLBACK');return
+              db.execute('INSERT INTO fixture_vec(rowid,embedding,project_id) SELECT e.rowid,e.embedding,e.project_id FROM fixture_expected e JOIN delta d ON d.rowid=e.rowid WHERE d.reason IN (\'missing\',\'mismatch\')')
+              assert drift(db)==[]
+              db.execute('DROP TABLE delta')
+              db.execute('COMMIT')
+          c=conn();reconcile(c,True);assert drift(c)==expected_drift;c.close()
+          assert digest(p)==before_digest
+          # Real competing writer prevents maintenance while read-only exact
+          # fallback still provides correct results from the unchanged snapshot.
+          lock=conn();lock.execute('BEGIN IMMEDIATE')
+          try:
+              contender=conn()
+              try:
+                  try:reconcile(contender)
+                  except sqlite3.OperationalError as e:assert e.sqlite_errorcode==sqlite3.SQLITE_BUSY
+                  else:raise AssertionError('unexpected second writer')
+              finally:contender.close()
+              assert reader()==before
+          finally:lock.execute('ROLLBACK');lock.close()
+          # Actual process death after deletion, before insertion/commit.
+          r,w=os.pipe();pid=os.fork()
+          if pid==0:
+              os.close(r);child=conn();child.execute('BEGIN IMMEDIATE')
+              child.execute('DELETE FROM fixture_vec WHERE rowid IN (SELECT rowid FROM fixture_drift WHERE reason IN (\'extra\',\'mismatch\'))')
+              os.write(w,b'R');os.close(w);signal.pause();os._exit(99)
+          os.close(w)
+          try:
+              assert os.read(r,1)==b'R'
+              assert reader()==before
+          finally:
+              os.close(r);os.kill(pid,signal.SIGKILL);_,status=os.waitpid(pid,0)
+          assert os.WIFSIGNALED(status) and os.WTERMSIG(status)==signal.SIGKILL
+          # SQLite may require a privileged writable connection for hot-journal
+          # recovery. The independent reader remains read-only.
+          c=conn();assert drift(c)==expected_drift
+          history=c.execute('SELECT * FROM memory_version ORDER BY rowid').fetchall()
+          embeddings=c.execute('SELECT * FROM fixture_vectors ORDER BY version_rowid').fetchall()
+          reconcile(c)
+          assert drift(c)==[] and c.execute('SELECT count(*) FROM fixture_vec').fetchone()==(5,)
+          assert c.execute('SELECT * FROM memory_version ORDER BY rowid').fetchall()==history
+          assert c.execute('SELECT * FROM fixture_vectors ORDER BY version_rowid').fetchall()==embeddings
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          c.close()
+          after=reader();assert after['drift']==[]
+          for key in before['result']:
+              assert after['result'][key]['chosen']==before['result'][key]['chosen'] or all(a[:4]==b[:4] and math.isclose(a[4],b[4],abs_tol=1e-6) for a,b in zip(after['result'][key]['chosen'],before['result'][key]['chosen']))
+              assert len(after['result'][key]['chosen'])==len(before['result'][key]['chosen'])
+          after_digest=digest(p);c=conn();reconcile(c);c.close()
+          assert reader()==after and digest(p)==after_digest
+          assert all(digest(root/n)==h for n,h in protected.items())
+          report=dict(sqlite_version=sqlite3.sqlite_version,retained_vec_binary=True,missing_vector_detected=True,wrong_vector_bytes_detected=True,wrong_partition_detected=True,stale_extra_detected=True,native_integrity_check_alone_insufficient=True,readonly_scalar_fallback_verified=True,query_does_not_mutate_index=True,real_sqlite_busy_verified=True,rollback_retains_original_drift=True,sigkill_uncommitted_repair_rolled_back=True,native_transaction_reconciliation=True,postrepair_native_matches_exact=True,repeated_reconciliation_idempotent=True,history_and_embeddings_unchanged=True,protected_assets_unchanged=True,m5_and_raw_write_denied=True,network_isolated_zero_caps=True,synthetic_data_only=True,actual_missing_embedding_generation=False,production_automatic_reconciliation=False,production_continuous_topk_verified=False,real_embedding_model_verified=False,r30_current_file_gate_satisfied=False,production_index_integrated=False,complete_semantic_index_accepted=False,full_five_layer_memory_acceptance=False,formal_owner=False,production_clearance=False)
+          (out/'reconciliation.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          (out/'query-results.json').write_text(json.dumps(dict(before=before,after=after,ids=ids,history_rows=len(history),embedding_rows=len(embeddings)),indent=2,sort_keys=True)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.missing_vector_detected and .wrong_vector_bytes_detected and .wrong_partition_detected and .stale_extra_detected and .native_integrity_check_alone_insufficient and .readonly_scalar_fallback_verified and .query_does_not_mutate_index and .real_sqlite_busy_verified and .rollback_retains_original_drift and .sigkill_uncommitted_repair_rolled_back and .native_transaction_reconciliation and .postrepair_native_matches_exact and .repeated_reconciliation_idempotent and .history_and_embeddings_unchanged and .protected_assets_unchanged and .m5_and_raw_write_denied and .network_isolated_zero_caps and (.production_automatic_reconciliation|not) and (.r30_current_file_gate_satisfied|not) and (.full_five_layer_memory_acceptance|not)' "$out/reconciliation.json"
+      - name: Retain limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-memory-vector-reconciliation-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-vector-reconciliation
+          path: ${{ runner.temp }}/r98-memory-vector-reconciliation-evidence/
+          retention-days: 30
