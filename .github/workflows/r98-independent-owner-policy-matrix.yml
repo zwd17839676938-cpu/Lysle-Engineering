@@ -52,7 +52,7 @@ jobs:
           python3 - <<'PY'
           import json,pathlib,subprocess
           p=pathlib.Path('policy-evidence').resolve()
-          cases=[('owner-get','GET','/projects','owner',True),('nonowner','GET','/projects','probe',False),('case','GET','/projects','Owner',False),('empty','GET','/projects','',False),('missing','GET','/projects',None,False),('post','POST','/projects','owner',False),('put','PUT','/projects','owner',False),('delete','DELETE','/projects','owner',False),('head','HEAD','/projects','owner',False),('other','GET','/admin','owner',False),('suffix','GET','/projects/','owner',False),('query','GET','/projects?x=1','owner',False)]
+          cases=[('owner-get','GET','/projects','owner',True),('nonowner','GET','/projects','probe',False),('case','GET','/projects','Owner',False),('empty','GET','/projects','',False),('missing','GET','/projects',None,False),('post','POST','/projects','owner',False),('put','PUT','/projects','owner',False),('delete','DELETE','/projects','owner',False),('head','HEAD','/projects','owner',False),('other','GET','/admin','owner',False),('suffix','GET','/projects/','owner',False),('query','GET','/projects?x=1','owner',False),('encoded-path','GET','/%70rojects','owner',False),('double-slash','GET','//projects','owner',False),('dot-segment','GET','/admin/../projects','owner',False),('whitespace-user','GET','/projects','owner ',False),('lower-method','get','/projects','owner',False),('comma-user','GET','/projects','owner,probe',False)]
           rows=[]
           for name,method,path,user,expected in cases:
               h={} if user is None else {'remote-user':user}
