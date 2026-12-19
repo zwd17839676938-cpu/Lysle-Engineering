@@ -1,0 +1,381 @@
+name: R98 joint native memory transaction and signed publication fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-paired-joint-publication.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify unchanged original memory schema identities
+        run: |
+          set -euo pipefail
+          test "$(git hash-object integrations/memory/r98-operational-memory.sql)" = d49764bf744144856c175bd0c2ae76246ee76f39
+          test "$(git hash-object integrations/memory/r98-governance-memory.sql)" = 98337bdbd631aa9d38e2870b151194850d662e86
+          mkdir -p "$RUNNER_TEMP/r98-paired-joint-evidence"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$RUNNER_TEMP/r98-paired-joint-evidence/schema-sha256.txt"
+      - name: Joint transaction snapshot freshness and signed checkpoint crash recovery
+        run: |
+          set -euo pipefail
+          fixture="$(sudo mktemp -d /tmp/r98-paired-joint.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 0755 "$fixture/component" "$fixture/snapshots"
+          sudo install -d -m 0700 "$fixture/source" "$fixture/source/m5" "$fixture/signer"
+          sudo install -d -m 0755 "$fixture/trust"
+          sudo install -m 0444 integrations/memory/r98-operational-memory.sql "$fixture/component/operational.sql"
+          sudo install -m 0444 integrations/memory/r98-governance-memory.sql "$fixture/component/governance.sql"
+          sudo tee "$fixture/component/test.py" >/dev/null <<'PY'
+          # Acceptance fixture only; no production writer, signer or Owner enrollment.
+          import fcntl,hashlib,json,os,signal,sqlite3,stat,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);out=Path(sys.argv[2])
+          op=root/'source/operational.sqlite';gov=root/'source/m5/governance.sqlite'
+          lock=root/'trust/source.lock'
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          def canon(x):return (json.dumps(x,sort_keys=True,separators=(',',':'))+'\n').encode()
+          def run(*a):return subprocess.check_output(a,stderr=subprocess.STDOUT)
+          def ro(p):return sqlite3.connect(p.as_uri()+'?mode=ro&immutable=1',uri=True)
+          cp=root/'trust/checkpoint.json';pub=root/'trust/public.pem';key=root/'signer/key.pem'
+          def verify(p):
+              data=(p/'manifest.json').read_bytes();sig=(p/'manifest.sig').read_bytes();pk=pub.read_bytes()
+              fds=[]
+              try:
+                  for name,raw in [('manifest',data),('signature',sig),('public',pk)]:
+                      fd=os.memfd_create(name,os.MFD_CLOEXEC);fds.append(fd)
+                      assert os.write(fd,raw)==len(raw);os.lseek(fd,0,os.SEEK_SET)
+                  a,b,c=['/proc/self/fd/'+str(f) for f in fds]
+                  ok=subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',c,'-rawin','-in',a,'-sigfile',b],pass_fds=tuple(fds),capture_output=True).returncode==0
+                  return json.loads(data),hashlib.sha256(data).hexdigest(),hashlib.sha256(pk).hexdigest(),ok
+              finally:
+                  for fd in fds:os.close(fd)
+          def selection(p,privileged=False):
+              data,h,k,ok=verify(p)
+              if not ok:return {'accepted':False,'reason':'signature'}
+              current=json.loads(cp.read_text())
+              if current!=dict(generation=data['generation'],source_epoch=data['source_epoch'],manifest_sha256=h,public_sha256=k,name=p.name):
+                  return {'accepted':False,'reason':'checkpoint'}
+              if data['scope']!='synthetic-paired-joint' or data['name']!=p.name:
+                  return {'accepted':False,'reason':'scope'}
+              opfile=p/'operational.sqlite';govfile=p/'m5/governance.sqlite'
+              if sha(opfile)!=data['operational_sha256']:return {'accepted':False,'reason':'operational'}
+              with ro(opfile) as c:assert opview(c)==data['source_epoch']
+              if privileged:
+                  if sha(govfile)!=data['governance_sha256']:return {'accepted':False,'reason':'governance'}
+                  with ro(govfile) as c:assert govview(c)==data['source_epoch']
+              return dict(accepted=True,generation=data['generation'],source_epoch=data['source_epoch'],governance_checked=privileged)
+          def opview(c):
+              assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              rows=c.execute('SELECT layer,record_id,version,body FROM memory_current ORDER BY layer').fetchall()
+              assert len(rows)==4 and [r[0] for r in rows]==['M1','M2','M3','M4']
+              epoch=rows[0][2]
+              assert all(r[2]==epoch and r[3]=='token'+str(epoch) for r in rows)
+              assert c.execute('SELECT count(*) FROM memory_fts WHERE memory_fts MATCH ?',('token'+str(epoch),)).fetchone()==(4,)
+              assert c.execute('SELECT count(*) FROM memory_version').fetchone()==(epoch*4,)
+              return epoch
+          def govview(c):
+              assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              rows=c.execute('SELECT version,body FROM governance_current').fetchall()
+              assert len(rows)==1 and rows[0][1]=='policy'+str(rows[0][0])
+              assert c.execute('SELECT count(*) FROM governance_version').fetchone()==(rows[0][0],)
+              return rows[0][0]
+          if len(sys.argv)>3:
+              assert os.geteuid()==65533 and os.getegid()==65533 and not os.getgroups()
+              status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+              assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+              assert [x['ifname'] for x in json.loads(run('ip','-json','link','show'))]==['lo']
+              assert json.loads(run('ip','-json','route','show','default'))==[]
+              p=root/'snapshots'/sys.argv[3]
+              for name,mode in [(op,'rb'),(gov,'rb'),(lock,'rb'),(p/'m5/governance.sqlite','rb'),(p/'operational.sqlite','r+b')]:
+                  try:open(name,mode).close()
+                  except PermissionError:pass
+                  else:raise AssertionError('unexpected permission '+str(name))
+              if len(sys.argv)>4 and sys.argv[4]=='published':
+                  for name,mode in [(key,'rb'),(cp,'r+b'),(pub,'r+b'),(p/'manifest.json','r+b'),(p/'manifest.sig','r+b')]:
+                      try:open(name,mode).close()
+                      except PermissionError:pass
+                      else:raise AssertionError('unexpected trust permission '+str(name))
+                  print(json.dumps(selection(p)));sys.exit(0)
+              with ro(p/'operational.sqlite') as c:
+                  try:c.execute('ATTACH DATABASE ? AS m5',(str(p/'m5/governance.sqlite'),))
+                  except sqlite3.OperationalError:pass
+                  else:raise AssertionError('M5 attach allowed')
+                  print(json.dumps({'epoch':opview(c),'m5_denied':True}))
+              sys.exit(0)
+          assert os.geteuid()==0
+          for p,schema in [(op,'operational.sql'),(gov,'governance.sql')]:
+              c=sqlite3.connect(p)
+              c.executescript((root/'component'/schema).read_text());c.close();p.chmod(0o600)
+          fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_RDWR,0o600);os.close(fd)
+          lockinode=lock.stat().st_ino
+          def getlock():
+              fd=os.open(lock,os.O_RDWR|os.O_NOFOLLOW)
+              s=os.fstat(fd)
+              assert stat.S_ISREG(s.st_mode) and s.st_uid==0 and stat.S_IMODE(s.st_mode)==0o600 and s.st_ino==lockinode==lock.stat().st_ino
+              return fd
+          def acquire(mode):
+              fd=getlock();fcntl.flock(fd,mode);return fd
+          def must_busy(mode):
+              fd=getlock()
+              try:
+                  try:fcntl.flock(fd,mode|fcntl.LOCK_NB)
+                  except BlockingIOError:pass
+                  else:raise AssertionError('conflicting lock acquired')
+              finally:os.close(fd)
+          def attach():
+              c=sqlite3.connect(op,timeout=0.1,isolation_level=None)
+              c.execute('ATTACH DATABASE ? AS m5',(str(gov),))
+              for db in ('main','m5'):
+                  assert c.execute('PRAGMA '+db+'.journal_mode=DELETE').fetchone()==('delete',)
+                  c.execute('PRAGMA '+db+'.synchronous=FULL')
+                  assert c.execute('PRAGMA '+db+'.synchronous').fetchone()==(2,)
+              return c
+          def append(c,epoch,bad=False):
+              c.execute('BEGIN IMMEDIATE')
+              for layer in ('M1','M2','M3','M4'):
+                  c.execute("INSERT INTO main.memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,state,body) VALUES(?,?,?,'knowledge','internal_execution','fixture','verified_source','p1','active',?)",(layer,epoch,layer,'token'+str(epoch)))
+              c.execute("INSERT INTO m5.governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('g0',?,'goal','fixture-approval','fixture-owner','active',?)",(epoch+1 if bad else epoch,'policy'+str(epoch)))
+          def pair():
+              # Serialized protected read/recovery; no immutable flag for live source.
+              fd=acquire(fcntl.LOCK_EX)
+              try:
+                  a=sqlite3.connect(op);b=sqlite3.connect(gov)
+                  try:return [opview(a),govview(b)]
+                  finally:a.close();b.close()
+              finally:os.close(fd)
+          def write(epoch,bad=False,stage=None,notify=None,proceed=None,contend=None):
+              fd=getlock()
+              try:
+                  if contend is not None:
+                      try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                      except BlockingIOError:os.write(contend,b'B')
+                      else:raise AssertionError('writer bypassed snapshot lock')
+                  fcntl.flock(fd,fcntl.LOCK_EX)
+                  c=attach()
+                  try:
+                      try:append(c,epoch,bad)
+                      except sqlite3.IntegrityError as e:
+                          assert bad and 'noncontiguous governance version' in str(e)
+                          assert c.in_transaction
+                          assert c.execute('SELECT count(*) FROM main.memory_version WHERE version=?',(epoch,)).fetchone()==(4,)
+                          c.execute('ROLLBACK');return False
+                      assert not bad
+                      if stage=='before':
+                          assert op.with_name(op.name+'-journal').is_file() and gov.with_name(gov.name+'-journal').is_file()
+                          os.write(notify,b'R');signal.pause()
+                      if stage=='hold':
+                          os.write(notify,b'R');assert os.read(proceed,1)==b'G'
+                      c.execute('COMMIT')
+                      assert not c.in_transaction
+                      if stage=='after':
+                          os.write(notify,b'R');signal.pause()
+                      return True
+                  finally:c.close()
+              finally:os.close(fd)
+          def crash(epoch,stage,expected):
+              r,w=os.pipe();pid=os.fork()
+              if pid==0:
+                  os.close(r)
+                  try:os._exit(0 if write(epoch,stage=stage,notify=w) else 2)
+                  except BaseException:os._exit(99)
+              os.close(w)
+              try:
+                  assert os.read(r,1)==b'R'
+                  must_busy(fcntl.LOCK_SH)
+              finally:
+                  os.close(r);os.kill(pid,signal.SIGKILL);_,s=os.waitpid(pid,0)
+              assert os.WIFSIGNALED(s) and os.WTERMSIG(s)==signal.SIGKILL
+              assert pair()==[expected,expected]
+              return expected
+          def backup(src,dst):
+              a=sqlite3.connect(src);b=sqlite3.connect(dst)
+              try:a.backup(b);assert b.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              finally:a.close();b.close()
+              dst.chmod(0o444 if src==op else 0o400)
+          def snapshot(name,concurrent_epoch=None):
+              p=root/'snapshots'/name;p.mkdir(mode=0o755);(p/'m5').mkdir(mode=0o700)
+              fd=acquire(fcntl.LOCK_SH)
+              pid=None
+              try:
+                  backup(op,p/'operational.sqlite')
+                  if concurrent_epoch is not None:
+                      r,w=os.pipe();pid=os.fork()
+                      if pid==0:
+                          os.close(fd);os.close(r)
+                          try:os._exit(0 if write(concurrent_epoch,contend=w) else 2)
+                          except BaseException:os._exit(99)
+                      os.close(w)
+                      try:assert os.read(r,1)==b'B'
+                      finally:os.close(r)
+                  backup(gov,p/'m5/governance.sqlite')
+              finally:os.close(fd)
+              if pid is not None:
+                  _,s=os.waitpid(pid,0);assert os.WIFEXITED(s) and os.WEXITSTATUS(s)==0
+              a=ro(p/'operational.sqlite');b=ro(p/'m5/governance.sqlite')
+              try:x,y=opview(a),govview(b)
+              finally:a.close();b.close()
+              assert x==y
+              nonroot=json.loads(run('unshare','--net','setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'component/test.py'),str(root),str(out),name))
+              assert nonroot==dict(epoch=x,m5_denied=True)
+              return dict(name=name,operational_epoch=x,governance_epoch=y,operational_sha256=sha(p/'operational.sqlite'),governance_sha256=sha(p/'m5/governance.sqlite'),nonroot=nonroot)
+          def sync(p):
+              fd=os.open(p,os.O_RDONLY)
+              try:os.fsync(fd)
+              finally:os.close(fd)
+          run('openssl','genpkey','-algorithm','ED25519','-out',str(key));key.chmod(0o600)
+          run('openssl','pkey','-in',str(key),'-pubout','-out',str(pub));pub.chmod(0o444);sync(pub);sync(pub.parent)
+          public_digest=sha(pub)
+          def sign_snapshot(name,generation,source_epoch,parent):
+              p=root/'snapshots'/name
+              with ro(p/'operational.sqlite') as a,ro(p/'m5/governance.sqlite') as b:
+                  assert opview(a)==govview(b)==source_epoch
+              m=p/'manifest.json';sig=p/'manifest.sig'
+              m.write_bytes(canon(dict(scope='synthetic-paired-joint',name=name,generation=generation,source_epoch=source_epoch,parent_sha256=parent,operational_sha256=sha(p/'operational.sqlite'),governance_sha256=sha(p/'m5/governance.sqlite'))))
+              run('openssl','pkeyutl','-sign','-inkey',str(key),'-rawin','-in',str(m),'-out',str(sig))
+              for f in (m,sig):f.chmod(0o444);sync(f)
+              for f in (p/'operational.sqlite',p/'m5/governance.sqlite',p/'m5',p,p.parent):sync(f)
+              assert verify(p)[3]
+              return p
+          def reader(p):
+              return json.loads(run('unshare','--net','setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'component/test.py'),str(root),str(out),p.name,'published'))
+          def both(p,generation,epoch):
+              a=reader(p);b=selection(p,True)
+              assert a==dict(accepted=True,generation=generation,source_epoch=epoch,governance_checked=False)
+              assert b==dict(a,governance_checked=True)
+              return b
+          def publish(p,stage=None,notify=None):
+              fd=acquire(fcntl.LOCK_EX)
+              try:
+                  data,h,k,ok=verify(p)
+                  if not ok or k!=public_digest:return 'signature'
+                  old=json.loads(cp.read_text()) if cp.exists() else dict(generation=0,source_epoch=0,manifest_sha256='0'*64,public_sha256=public_digest)
+                  if old['public_sha256']!=k:return 'key'
+                  if data['scope']!='synthetic-paired-joint' or data['name']!=p.name:return 'scope'
+                  if data['generation']!=old['generation']+1 or data['parent_sha256']!=old['manifest_sha256'] or data['source_epoch']<=old['source_epoch']:return 'sequence'
+                  if sha(p/'operational.sqlite')!=data['operational_sha256'] or sha(p/'m5/governance.sqlite')!=data['governance_sha256']:return 'digest'
+                  with ro(p/'operational.sqlite') as a,ro(p/'m5/governance.sqlite') as b:
+                      if opview(a)!=data['source_epoch'] or govview(b)!=data['source_epoch']:return 'pair'
+                  a=sqlite3.connect(op);b=sqlite3.connect(gov)
+                  try:live=[opview(a),govview(b)]
+                  finally:a.close();b.close()
+                  if live!=[data['source_epoch']]*2:return 'stale-source'
+                  import tempfile
+                  tmpfd,tmp=tempfile.mkstemp(prefix='.pending-',dir=cp.parent)
+                  try:
+                      with os.fdopen(tmpfd,'wb') as f:
+                          f.write(canon(dict(generation=data['generation'],source_epoch=data['source_epoch'],manifest_sha256=h,public_sha256=k,name=p.name)))
+                          f.flush();os.fchmod(f.fileno(),0o444);os.fsync(f.fileno())
+                      if stage=='before':os.write(notify,b'R');signal.pause()
+                      os.replace(tmp,cp);sync(cp.parent)
+                      if stage=='after':os.write(notify,b'R');signal.pause()
+                  finally:
+                      if os.path.exists(tmp):os.unlink(tmp)
+                  return 'published'
+              finally:os.close(fd)
+          def publication_crash(p,stage,visible,generation,epoch):
+              r,w=os.pipe();pid=os.fork()
+              if pid==0:
+                  os.close(r)
+                  try:os._exit(0 if publish(p,stage,w)=='published' else 2)
+                  except BaseException:os._exit(99)
+              os.close(w)
+              try:
+                  assert os.read(r,1)==b'R';must_busy(fcntl.LOCK_EX)
+                  both(visible,generation,epoch)
+                  if stage=='before':assert reader(p)==dict(accepted=False,reason='checkpoint')
+              finally:
+                  os.close(r);os.kill(pid,signal.SIGKILL);_,st=os.waitpid(pid,0)
+              assert os.WIFSIGNALED(st) and os.WTERMSIG(st)==signal.SIGKILL
+              fd=getlock()
+              try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+              finally:os.close(fd)
+              both(visible,generation,epoch)
+          assert write(1) and pair()==[1,1]
+          assert snapshot('one')['operational_epoch']==1
+          one=sign_snapshot('one',1,1,'0'*64);assert publish(one)=='published';a=both(one,1,1)
+          first=cp.read_bytes()
+          # Actual rollback on the source side cannot advance signed publication.
+          assert not write(2,bad=True) and pair()==[1,1] and cp.read_bytes()==first
+          assert crash(2,'before',1)==1 and cp.read_bytes()==first
+          assert write(2) and pair()==[2,2]
+          # A real writer requests the exclusive lock between the two native backups.
+          stale_result=snapshot('stale-two',3)
+          assert stale_result['operational_epoch']==2 and pair()==[3,3]
+          stale=sign_snapshot('stale-two',2,2,sha(one/'manifest.json'))
+          assert publish(stale)=='stale-source' and cp.read_bytes()==first
+          assert reader(stale)==dict(accepted=False,reason='checkpoint') and both(one,1,1)==a
+          # Publication generation and source epoch are distinct. Source history is retained.
+          assert snapshot('three')['operational_epoch']==3
+          three=sign_snapshot('three',2,3,sha(one/'manifest.json'))
+          publication_crash(three,'before',one,1,1)
+          assert cp.read_bytes()==first and pair()==[3,3]
+          assert publish(three)=='published';b=both(three,2,3)
+          assert reader(one)==dict(accepted=False,reason='checkpoint')
+          assert publish(stale)=='sequence' and publish(three)=='sequence'
+          # Source commit finishes before checkpoint advances; old pair stays available.
+          assert crash(4,'after',4)==4;assert both(three,2,3)==b
+          assert snapshot('four')['operational_epoch']==4
+          four=sign_snapshot('four',3,4,sha(three/'manifest.json'))
+          publication_crash(four,'after',four,3,4);c=both(four,3,4)
+          assert reader(three)==dict(accepted=False,reason='checkpoint') and publish(four)=='sequence'
+          assert pair()==[4,4] and lock.stat().st_ino==lockinode
+          # Deliberately substitute an older database only inside the disposable fixture.
+          import shutil
+          target=four/'m5/governance.sqlite';saved=target.read_bytes()
+          shutil.copyfile(three/'m5/governance.sqlite',target)
+          assert selection(four,True)==dict(accepted=False,reason='governance')
+          target.write_bytes(saved);assert both(four,3,4)==c
+          target=four/'operational.sqlite';saved=target.read_bytes()
+          shutil.copyfile(three/'operational.sqlite',target)
+          assert reader(four)==dict(accepted=False,reason='operational')
+          target.write_bytes(saved);assert both(four,3,4)==c
+          for p in (one,stale,three,four):
+              for fn in ('manifest.json','manifest.sig'):
+                  shutil.copyfile(p/fn,out/(p.name+'-'+fn))
+          shutil.copyfile(pub,out/'public.pem');shutil.copyfile(cp,out/'checkpoint.json')
+          report=dict(sqlite_version=sqlite3.sqlite_version,published=[a,b,c],stale_candidate=stale_result,source_commit_ahead_of_checkpoint=True,source_rollback_checkpoint_unchanged=True,source_precommit_kill_checkpoint_unchanged=True,source_postcommit_kill_old_publication_valid=True,writer_blocked_during_native_split_backup=True,stale_snapshot_publication_rejected=True,publication_pre_replace_kill_old_pair=True,publication_post_replace_kill_new_pair=True,publication_lock_reacquired=True,old_and_unpublished_adapter_selection_denied=True,mixed_operational_denied=True,mixed_m5_denied_by_privileged_verifier=True,nonroot_m5_and_key_denied=True,synthetic_only=True,raw_old_snapshot_revocation=False,actual_mid_commit_kill=False,actual_power_loss=False,distributed_lock=False,uncooperative_privileged_writer_prevented=False,real_owner=False,r30_gate=False,formal_system=False,production_clearance=False)
+          (out/'results.json').write_bytes(canon(report))
+          PY
+          sudo chmod 0444 "$fixture/component/test.py"
+          sudo python3 -B "$fixture/component/test.py" "$fixture" "$RUNNER_TEMP/r98-paired-joint-evidence"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/r98-paired-joint-evidence"
+      - name: Independently verify recorded transaction and backup results
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-paired-joint-evidence"
+          for n in one stale-two three four; do
+            openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in "$n-manifest.json" -sigfile "$n-manifest.sig"
+          done
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+          r=json.loads(Path('results.json').read_text())
+          assert [(x['generation'],x['source_epoch']) for x in r['published']]==[(1,1),(2,3),(3,4)]
+          assert r['stale_candidate']['operational_epoch']==r['stale_candidate']['governance_epoch']==2
+          prev='0'*64
+          for n,g,e in [('one',1,1),('three',2,3),('four',3,4)]:
+              p=n+'-manifest.json';m=json.loads(Path(p).read_text())
+              assert (m['generation'],m['source_epoch'],m['parent_sha256'])==(g,e,prev)
+              prev=sha(p)
+          m=json.loads(Path('stale-two-manifest.json').read_text())
+          assert (m['generation'],m['source_epoch'],m['parent_sha256'])==(2,2,sha('one-manifest.json'))
+          assert json.loads(Path('checkpoint.json').read_text())==dict(generation=3,source_epoch=4,manifest_sha256=prev,public_sha256=sha('public.pem'),name='four')
+          flags=[v for v in r.values() if isinstance(v,bool)]
+          assert flags.count(True)==14 and flags.count(False)==9
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-paired-joint-publication
+          path: ${{ runner.temp }}/r98-paired-joint-evidence/
+          retention-days: 30
