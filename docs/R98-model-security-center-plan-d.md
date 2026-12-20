@@ -21,3 +21,5 @@ ONNX 官方 v1.24.0 fixed commit 1cdc48478a72bc507b0a1efce4188383ce28b22e。上�
 
 ## 首次诊断失败及实际修复
 Run 50673727741 / job156363398329 终态6成功1失败。首次原始权重实际22,972,370字节，SHA256 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1 正确，错误摘要负例真实拒绝，ONNX及依赖安装与原始固定源码校验通过。但低权限UID65534无法穿过Runner私有目录执行venv Python，exit126 Permission denied，未发生ONNX结构校验；/sys/class/net未作为隔离证明。原始失败证据 artifact17384234414,15092 bytes,SHA25640c0e4478b3172bdf4226ac4b0f760f866bb334482d90c2ab93ad1de1b9ced66，本地ZIP15/15、内部14/14、私有库上传与独立回读字节一致。277+1=278归档记录。修复：使用新鲜/tmp检疫目录而不放宽Runner家目录权限，venv --copies，首次实际4个wheel精确版本和摘要锁定，实际ip link及网络命名空间标识核对，不依赖sysfs。原始模型与正式门禁不变。本修复后运行结果尚未取得；四wheel锁只是首次观察的包身份固定，不声称独立发布者签名或漏洞清除。
+
+修复提交5bcc7c2424db878aedfc966bc172ff2b56b76521触发run50674071924终态failure、0 jobs，实际回读发现配置替换误展开后缀使正则行截断且尾部重复，未执行检测。修正该YAML文本、保留严格校验；结果待实际任务完成。

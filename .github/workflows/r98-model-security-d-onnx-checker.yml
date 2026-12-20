@@ -78,33 +78,7 @@ jobs:
           cat evidence/positive-example.txt
           grep -q 'Model is valid!' evidence/positive-example.txt
           grep -q 'uid=65534' evidence/positive-example.txt
-          grep -E '^net:\[[0-9]+\]
-          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin OPENBLAS_NUM_THREADS=1 timeout 60s bash -c 'ulimit -v 2097152; ulimit -n 128; exec "$1" -c "import onnx,sys; print(onnx.__version__); onnx.checker.check_model(onnx.load(sys.argv[1], load_external_data=False)); print(\"Structure check passed\")" "$2"' _ "$root/venv/bin/python" "$root/quarantine/model.onnx" > evidence/model-check.txt 2>&1 || { cat evidence/model-check.txt; exit 1; }
-          cat evidence/model-check.txt
-          grep -q '^1.24.0$' evidence/model-check.txt
-          grep -q 'Structure check passed' evidence/model-check.txt
-          if sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin OPENBLAS_NUM_THREADS=1 timeout 60s bash -c 'ulimit -v 2097152; ulimit -n 128; exec "$1" -c "import onnx,sys; onnx.checker.check_model(onnx.load(sys.argv[1], load_external_data=False))" "$2"' _ "$root/venv/bin/python" "$root/quarantine/invalid.onnx" > evidence/invalid-check.txt 2>&1; then
-            echo 'Invalid file was accepted' >&2; exit 1
-          fi
-          cat evidence/invalid-check.txt
-          grep -Eq 'DecodeError|ValidationError|Error parsing|ParseError' evidence/invalid-check.txt
-          sha256sum --strict -c evidence/weight.sha256
-          printf '%s\n' 'structure_only=true' 'production_admission=false' 'official_gate_unchanged=true' 'inference=false' > evidence/result.txt
-      - name: Preserve diagnostic evidence digests
-        if: always()
-        run: |
-          set -euo pipefail
-          cd "/tmp/r98-model-security-d/evidence"
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          sha256sum --strict -c SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: r98-model-security-d-onnx-checker-evidence
-          path: /tmp/r98-model-security-d/evidence
-          if-no-files-found: error
-          retention-days: 30
- evidence/positive-example.txt > evidence/checker-netns.txt
+          grep -E '^net:\[[0-9]+\]$' evidence/positive-example.txt > evidence/checker-netns.txt
           test "$(cat evidence/host-netns.txt)" != "$(cat evidence/checker-netns.txt)"
           test "$(grep -Ec '^[0-9]+: ' evidence/positive-example.txt)" -eq 1
           grep -Eq '^1: lo:' evidence/positive-example.txt
