@@ -32,3 +32,5 @@ Run [50674198167](https://github.com/zwd17839676938-cpu/Lysle-Engineering/action
 
 ## D02/D03 independent new diagnostics
 See [D02/D03 scope and provenance](R98-model-security-d02-d03-review.md). Native scan and strict graph controls are separate new test targets, not yet formal passes.
+
+D03 strict full/native custom-domain check and six external-data controls passed in run50675842972; partial evidence only. D02 run50675843013 failed at portable CA path initialization; corrected native CA configuration. See detailed D02/D03 review; formal0/7 unchanged.

@@ -16,7 +16,7 @@ jobs:
           root=/tmp/r98-d02-clamav
           mkdir -m 755 "$root"
           cd "$root"
-          mkdir -p evidence/source package db quarantine
+          mkdir -p evidence/source package db quarantine certs
           base=https://raw.githubusercontent.com/Cisco-Talos/clamav/fef3d620025bbf4342535157fe553bd37c5fa801
           curl -fsSL --max-time 40 "$base/COPYING.txt" -o evidence/source/COPYING.txt
           curl -fsSL --max-time 40 "$base/docs/man/clamscan.1.in" -o evidence/source/clamscan.1.in
@@ -26,6 +26,13 @@ jobs:
           test "$(git hash-object evidence/source/clamscan.1.in)" = 4069d9b51dec49a53016d112393a2d6b4ae2825a
           test "$(git hash-object evidence/source/sigtool.1.in)" = a28e2b6ce7dbcd47c3bcbae403700a70d425fddd
           test "$(git hash-object evidence/source/freshclam.conf.sample)" = cc437ebf4a97884cfb7d3395ec213181a14e0de3
+          curl -fsSL --max-time 40 "$base/certs/clamav.crt" -o certs/clamav.crt
+          test "$(git hash-object certs/clamav.crt)" = e15e461f5931f1001b3096aa35e1748b7509346c
+          cp certs/clamav.crt evidence/source/clamav.crt
+          openssl x509 -in certs/clamav.crt -noout -subject -issuer -dates -fingerprint -sha256 > evidence/ca-certificate.txt
+          sha256sum certs/clamav.crt > evidence/ca.sha256
+          curl -fsSL --max-time 40 "$base/docs/man/freshclam.1.in" -o evidence/source/freshclam.1.in
+          test "$(git hash-object evidence/source/freshclam.1.in)" = a8a7c65e6c95f3dbf5e11d6b2cefac470a41dd04
           curl -fsSL --retry 1 --max-time 180 --max-filesize 120000000 https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.linux.x86_64.deb -o clamav.deb
           echo 'fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c  clamav.deb' | sha256sum --strict -c | tee evidence/release-check.txt
           dpkg-deb -I clamav.deb > evidence/deb-control.txt
@@ -52,7 +59,9 @@ jobs:
           cd "$root"
           bin="$(cat bin.path)"
           export LD_LIBRARY_PATH="$(cat libs.path)"
-          printf '%s\n' "DatabaseDirectory $root/db" "DatabaseOwner $(id -un)" 'DatabaseMirror database.clamav.net' 'TestDatabases yes' 'Bytecode yes' 'MaxAttempts 1' > evidence/freshclam.conf
+          export CVD_CERTS_DIR="$root/certs"
+          sha256sum --strict -c evidence/ca.sha256
+          printf '%s\n' "DatabaseDirectory $root/db" "CVDCertsDirectory $root/certs" "DatabaseOwner $(id -un)" 'DatabaseMirror database.clamav.net' 'TestDatabases yes' 'Bytecode yes' 'MaxAttempts 1' > evidence/freshclam.conf
           timeout 300s "$bin/freshclam" --config-file="$root/evidence/freshclam.conf" --stdout > evidence/freshclam.txt 2>&1 || { cat evidence/freshclam.txt; exit 1; }
           cat evidence/freshclam.txt
           for name in main daily bytecode; do
@@ -87,7 +96,7 @@ jobs:
           # ClamAV's native CLI exit codes: 0 no detection, 1 detection, 2 error.
           scan() {
             local label="$1" file="$2" expected="$3" rc=0
-            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_LIBRARY_PATH="$libs" timeout 120s bash -c 'ulimit -v 4194304; ulimit -n 128; id; readlink /proc/self/ns/net; ip -o link show; exec "$1" --database="$2" --official-db-only=yes --bytecode-unsigned=no --alert-exceeds-max=yes --max-filesize=64M --max-scansize=128M --max-scantime=60000 --fail-if-cvd-older-than=7 "$3"' _ "$bin/clamscan" "$root/db" "$root/quarantine/$file" > "evidence/$label.txt" 2>&1 || rc=$?
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_LIBRARY_PATH="$libs" CVD_CERTS_DIR="$root/certs" timeout 120s bash -c 'ulimit -v 4194304; ulimit -n 128; id; readlink /proc/self/ns/net; ip -o link show; exec "$1" --database="$2" --official-db-only=yes --bytecode-unsigned=no --alert-exceeds-max=yes --max-filesize=64M --max-scansize=128M --max-scantime=60000 --fail-if-cvd-older-than=7 "$3"' _ "$bin/clamscan" "$root/db" "$root/quarantine/$file" > "evidence/$label.txt" 2>&1 || rc=$?
             cat "evidence/$label.txt"
             printf '%s\n' "$rc" > "evidence/$label-exit.txt"
             test "$rc" -eq "$expected"
@@ -109,6 +118,7 @@ jobs:
           grep -Eq 'Infected files: *0' evidence/original.txt
           sha256sum --strict -c evidence/input.sha256
           sha256sum --strict -c evidence/databases.sha256
+          sha256sum --strict -c evidence/ca.sha256
           printf '%s\n' 'scope=known_signature_scan_only' 'production_admission=false' 'official_hf_gate_unchanged=true' 'inference=false' > evidence/result.txt
       - name: Preserve scanner evidence, not weight or test payload or database bytes
         if: always()
