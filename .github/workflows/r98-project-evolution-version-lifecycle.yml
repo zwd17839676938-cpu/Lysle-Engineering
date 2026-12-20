@@ -1,0 +1,130 @@
+name: R98 native project evidence and version lifecycle
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-project-evolution-version-lifecycle.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  project-version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - name: Recover immutable native Gitea and original evolution review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence repaired/gitea
+          test "$(git -C engineering hash-object integrations/project/r13-test/app.ini)" = c84cc0cd139aadc341d5d5e3ab70bda2dedd1817
+          test "$(git -C engineering hash-object .github/workflows/r98-retained-project-lifecycle.yml)" = 4502e4d0f995affd69147f653eeb484ef3bb3d9e
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474359402/zip" > "$RUNNER_TEMP/gitea.zip"
+          echo "fd5d212793851aa9209c0f0d0bf7e49ab2a9922a62e19730dbbb4204da14e496  $RUNNER_TEMP/gitea.zip" | sha256sum --strict -c -
+          unzip -t "$RUNNER_TEMP/gitea.zip"
+          unzip -q "$RUNNER_TEMP/gitea.zip" -d repaired/gitea
+          (cd repaired/gitea; sha256sum --strict -c SHA256SUMS)
+          echo "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba  repaired/gitea/gitea" | sha256sum --strict -c -
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' repaired/gitea/rescan-summary.json
+          cp repaired/gitea/actual-go-build-info.txt evidence/
+          cp repaired/gitea/net-LICENSE evidence/
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17231190894/zip" > evidence/evolution-review-original.zip
+          echo "18a397484511fde157bcd2d3440da3c216f05f64fb5ebc1cc5fe4c617dd4215b  evidence/evolution-review-original.zip" | sha256sum --strict -c -
+          unzip -t evidence/evolution-review-original.zip
+      - name: Run native project version and evolution review registration across service restart
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98tasks
+          dst="$(sudo mktemp -d /srv/lysle-r98-tasks.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$dst"' EXIT
+          sudo chmod 0755 "$dst"
+          sudo install -m 0555 repaired/gitea/gitea "$dst/gitea"
+          sudo mkdir "$dst/state"
+          sudo chown lysler98tasks:lysler98tasks "$dst/state"
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            test "$(ip -json link show | jq length)" = 1
+            d="$1"; out="$2"; src="$3"
+            cd "$d/state"
+            sed -e "s/^RUN_USER = runner$/RUN_USER = lysler98tasks/" -e "s|^APP_DATA_PATH = data$|APP_DATA_PATH = $d/state/data|" -e "s|^PATH = data/gitea.db$|PATH = $d/state/data/gitea.db|" "$src" > app.ini
+            printf "\n[repository]\nROOT = %s/state/data/gitea-repositories\n[log]\nROOT_PATH = %s/state/log\n" "$d" "$d" >> app.ini
+            chown lysler98tasks:lysler98tasks app.ini
+            chmod 0700 "$d/state"
+            g=(setpriv --reuid "$(id -u lysler98tasks)" --regid "$(id -g lysler98tasks)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$d/state" "$d/gitea" --work-path "$d/state" --custom-path "$d/state/custom" --config "$d/state/app.ini")
+            "${g[@]}" web > "$d/private.log" 2>&1 & pid=$!
+            trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
+            base=http://127.0.0.1:3002/api/v1
+            curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e ".status==\"pass\""
+            echo "Native health passed"
+            "${g[@]}" admin user create --username fixture --email fixture@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false >/dev/null
+            echo "Native fixture user created"
+            w=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-write --scopes write:repository,write:issue,write:user --raw)
+            r=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-read --scopes read:repository,read:issue,read:user --raw)
+            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"name\":\"tasks\",\"private\":true,\"auto_init\":true}" "$base/user/repos" | jq -e ".private==true" >/dev/null
+            echo "Private repository created"
+            repo="$base/repos/fixture/tasks"
+            project=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"title\":\"R98 project\",\"template_type\":\"basic_kanban\",\"card_type\":\"images_and_text\"}" "$repo/projects" | jq -er .id)
+            issue=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --argjson p "$project" "{title:\"R98 task\",projects:[\$p]}")" "$repo/issues" | jq -er .number)
+            echo "Native project and issue created"
+            url="$repo/issues/$issue"
+            test "$(curl -sS -o /dev/null -w "%{http_code}" -X PATCH -H "Authorization: token $r" -H "Content-Type: application/json" -d "{\"state\":\"closed\"}" "$url")" = 403
+            for state in closed open closed; do
+              curl -fsS -X PATCH -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg s "$state" "{state:\$s,body:\"Synthetic saved result\"}")" "$url" | jq -e --arg s "$state" ".state==\$s" >/dev/null
+            done
+            digest=$(sha256sum "$out/evolution-review-original.zip" | cut -d" " -f1)
+            test "$digest" = 18a397484511fde157bcd2d3440da3c216f05f64fb5ebc1cc5fe4c617dd4215b
+            body=$(jq -nc --arg sha "$digest" "{artifact:17231190894,run:50306197301,sha256:\$sha,scope:\"review-only\",approved:false,production:false}")
+            printf "%s\n" "$body" > "$out/candidate-record.json"
+            payload=$(printf "%s\n" "$body" | base64 -w0)
+            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg c "$payload" "{content:\$c,message:\"Register retained review evidence\"}")" "$repo/contents/candidate.json" > "$out/content-response.json"
+            commit=$(jq -er .commit.sha "$out/content-response.json")
+            test "$(printf %s "$commit" | wc -c)" = 40
+            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg c "$commit" "{tag_name:\"review-r98-50306197301\",target:\$c,message:\"Review evidence only; not approved\"}")" "$repo/tags" > "$out/tag-result.json"
+            jq -e --arg c "$commit" ".name==\"review-r98-50306197301\" and .commit.sha==\$c" "$out/tag-result.json"
+            link=$(printf "Review only; artifact 17231190894; SHA256 %s; commit %s; tag review-r98-50306197301; not approved for deployment." "$digest" "$commit")
+            curl -fsS -X PATCH -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg b "$link" "{state:\"closed\",body:\$b}")" "$url" | jq -e ".state==\"closed\"" >/dev/null
+            test "$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: token $r" -H "Content-Type: application/json" -d "{\"tag_name\":\"unauthorized-tag\",\"target\":\"$commit\"}" "$repo/tags")" = 403
+            test "$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: token $r" -H "Content-Type: application/json" -d "{\"content\":\"eA==\",\"message\":\"unauthorized\"}" "$repo/contents/unauthorized.txt")" = 403
+            curl -fsS -H "Authorization: token $r" "$url" | jq -e --arg b "$link" --argjson p "$project" "select(.state==\"closed\" and .body==\$b and any(.projects[];.id==\$p)) | {number,title,state,body}" > "$out/task-before-restart.json"
+            curl -fsS -H "Authorization: token $r" "$repo/contents/candidate.json?ref=$commit" | jq -er .content | base64 -d > "$out/candidate-before-restart.json"
+            cmp "$out/candidate-record.json" "$out/candidate-before-restart.json"
+            kill -TERM "$pid"
+            wait "$pid" || true
+            oldpid=$pid
+            "${g[@]}" web >> "$d/private.log" 2>&1 & pid=$!
+            test "$pid" != "$oldpid"
+            curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e ".status==\"pass\""
+            curl -fsS -H "Authorization: token $r" "$url" | jq -e --arg b "$link" --argjson p "$project" "select(.state==\"closed\" and .body==\$b and any(.projects[];.id==\$p)) | {number,title,state,body}" > "$out/task-after-restart.json"
+            cmp "$out/task-before-restart.json" "$out/task-after-restart.json"
+            curl -fsS -H "Authorization: token $r" "$repo/contents/candidate.json?ref=$commit" | jq -er .content | base64 -d > "$out/candidate-after-restart.json"
+            cmp "$out/candidate-record.json" "$out/candidate-after-restart.json"
+            curl -fsS -H "Authorization: token $r" "$repo/tags/review-r98-50306197301" | jq -e --arg c "$commit" "select(.commit.sha==\$c)" > "$out/tag-after-restart.json"
+            test "$(curl -sS -o /dev/null -w "%{http_code}" -X PATCH -H "Authorization: token $r" -H "Content-Type: application/json" -d "{\"state\":\"open\"}" "$url")" = 403
+            curl -fsS -H "Authorization: token $r" "$repo/tags" | jq -e "length==1 and .[0].name==\"review-r98-50306197301\"" >/dev/null
+            jq -n --arg c "$commit" --arg d "$digest" --argjson project "$project" --argjson issue "$issue" --argjson before "$oldpid" --argjson after "$pid" "{project:\$project,issue:\$issue,commit:\$c,review_sha256:\$d,old_pid:\$before,new_pid:\$after,project_issue_version_restart:true,read_scope_denied:true,review_only:true,approved:false,production:false,formal_owner:false,full_system:false}" > "$out/summary.json"
+            rm "$out/content-response.json"
+            kill -TERM "$pid"; wait "$pid" || true
+            python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute(\"PRAGMA integrity_check\").fetchone()[0]==\"ok\"; assert not c.execute(\"PRAGMA foreign_key_check\").fetchall(); print(\"ok\")" "$d/state/data/gitea.db" > "$out/sqlite-integrity.txt"
+          ' bash "$dst" "$PWD/evidence" "$PWD/engineering/integrations/project/r13-test/app.ini"
+          sudo chown -R "$(id -u):$(id -g)" evidence
+      - name: Restore evidence ownership even on failed fixture
+        if: always()
+        run: |
+          if test -d evidence; then sudo chown -R "$(id -u):$(id -g)" evidence; fi
+      - name: Preserve limited nonsecret evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-project-evolution-version-lifecycle
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
