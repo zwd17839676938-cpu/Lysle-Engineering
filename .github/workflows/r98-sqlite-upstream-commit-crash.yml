@@ -1,0 +1,186 @@
+name: R98 pinned upstream SQLite COMMIT crash VFS
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-sqlite-upstream-commit-crash.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-commit-crash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Recover exact signed prior cancellation evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r98-commit-crash-evidence"
+          cd "$RUNNER_TEMP/r98-commit-crash-evidence"
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/zwd17839676938-cpu/Lysle-Engineering/actions/artifacts/17371616935/zip' -o prior.zip
+          echo 'e42355206ff98f9179056f7798a9df9f264292936af9ad2e259c22ab9b5e431c  prior.zip' | sha256sum --strict -c -
+          python3 - <<'PY'
+          import zipfile,hashlib,json,base64,subprocess
+          from pathlib import Path
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          canon=lambda v:(json.dumps(v,sort_keys=True,separators=(',',':'))+'\n').encode()
+          with zipfile.ZipFile('prior.zip') as z:
+              assert not z.testzip() and len(z.namelist())==51
+              for line in z.read('SHA256SUMS').decode().splitlines():
+                  sha,p=line.split('  ',1);assert h(z.read(p.removeprefix('./')))==sha
+              for n in ('pre-fault.sqlite','authorization.sqlite','witness-chain.json','witness-public.pem','results.json'):
+                  (Path('prior-'+n)).write_bytes(z.read(n))
+              es=json.loads(z.read('witness-chain.json'))
+              p=es[-2]['receipt'];q=es[-1]['receipt']
+              assert p['phase']=='pending' and p['intent']=='cancel' and q['phase']=='committed' and q['parent']==h(canon(p))
+              assert p['op']['kind']=='transition' and p['op']['before']=='started' and p['op']['after']=='cancelled' and p['op']['digest'] is None
+              assert p['base']['claim_count']==16 and p['base']['event_count']==44 and p['next']['event_count']==45
+              assert h(z.read('pre-fault.sqlite'))=='0c3bf929de0454e2ace5b8b8d1fc31efe9f809615c8e55a261a9d6dc3dfc33e0'
+              assert h(z.read('authorization.sqlite'))=='7c4cc659218b9682f487b10f24565d9d3dcd6b74c33dd6d969c47a1800f066b4'
+              for label,e in [('pending',es[-2]),('committed',es[-1])]:
+                  Path(label+'.json').write_bytes(canon(e['receipt']))
+                  Path(label+'.sig').write_bytes(base64.b64decode(e['signature']))
+                  subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey','prior-witness-public.pem','-rawin','-in',label+'.json','-sigfile',label+'.sig'],check=True)
+              claim=p['op']['claim'];assert len(claim)==64 and all(c in '0123456789abcdef' for c in claim)
+              Path('cancel.sql').write_text("UPDATE authorization SET state='cancelled',result_digest=coalesce(NULL,result_digest) WHERE claim='"+claim+"' AND state='started';\nINSERT INTO transition(claim,state) VALUES('"+claim+"','cancelled');\n")
+          PY
+          rm prior.zip
+      - name: Build pinned upstream native testfixture without changing source
+        run: |
+          set -euo pipefail
+          ev="$RUNNER_TEMP/r98-commit-crash-evidence"
+          src="$RUNNER_TEMP/r98-sqlite-source"
+          git init -q "$src"
+          git -C "$src" remote add origin https://github.com/sqlite/sqlite.git
+          git -C "$src" fetch --depth 1 origin 189e44dfecdc7868bb860dfb5d98eab371318c37
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = 189e44dfecdc7868bb860dfb5d98eab371318c37
+          git -C "$src" show -s --format='%H%n%T%n%ci%n%s' HEAD > "$ev/upstream-commit.txt"
+          cd "$src"
+          mkdir -p "$ev/upstream/sqlite"
+          while read -r file blob; do
+            test "$(git hash-object "$file")" = "$blob"
+            mkdir -p "$ev/upstream/sqlite/$(dirname "$file")"
+            cp "$file" "$ev/upstream/sqlite/$file"
+            printf '%s\t%s\t%s\n' 189e44dfecdc7868bb860dfb5d98eab371318c37 "$file" "$blob" >> "$ev/upstream-provenance.tsv"
+          done <<'SOURCES'
+          test/crash.test c1901daec6ca24dc0740c220c45d900fd787f145
+          test/tester.tcl b96bc505d8cbae1546f4d7ef2a0371a3e413189a
+          src/test6.c 5d8e6b9be6885cde634f59433c788242bbdb97c7
+          src/pager.c 37588f0b259e90ddfc2d874eb3c4785876a2d79d
+          SOURCES
+          if ! dpkg -s tcl-dev 2>/dev/null | grep -q 'Status: install ok installed'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends tcl-dev
+          fi
+          { gcc --version; dpkg-query -W tcl-dev; } > "$ev/build-tools.txt"
+          mkdir -p "$RUNNER_TEMP/r98-sqlite-build"
+          cd "$RUNNER_TEMP/r98-sqlite-build"
+          CFLAGS='-O2 -g -DTRACE_CRASHTEST' "$src/configure" --disable-shared --enable-debug > "$ev/configure.log" 2>&1
+          make -j2 testfixture > "$ev/build.log" 2>&1
+          test -x testfixture
+          sha256sum testfixture > "$ev/testfixture.sha256"
+          git -C "$src" diff --exit-code HEAD
+          printf '%s\n' 'Upstream test-only crash VFS. Actual subprocess exits and simulated unsynced writes; not real power interruption, not the distribution production binary, no new signed authorization state.' > "$ev/scope.txt"
+      - name: Native upstream crashsql during journal and database sync inside COMMIT
+        run: |
+          set -euo pipefail
+          ev="$RUNNER_TEMP/r98-commit-crash-evidence"
+          src="$RUNNER_TEMP/r98-sqlite-source"
+          export R98_SOURCE="$src" R98_EVIDENCE="$ev"
+          fixture="$RUNNER_TEMP/r98-sqlite-build/testfixture"
+          cat > "$ev/commit-cases.tcl" <<'TCL'
+          set testdir [file join $::env(R98_SOURCE) test]
+          source [file join $testdir tester.tcl]
+          if {![capable crashtest]} {error "native crash test capability missing"}
+          catch {db close}
+          set ev $::env(R98_EVIDENCE)
+          set f [open [file join $ev cancel.sql] r]
+          set sql [read $f]
+          close $f
+          set prep [list db eval "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA cache_spill=OFF; BEGIN IMMEDIATE; $sql"]
+          append prep "\nputs R98_ENTER_COMMIT\nflush stdout\n"
+          foreach {label target delay expected} {
+            journal-sync-1 test.db-journal 1 {1 {child process exited abnormally}}
+            journal-sync-2 test.db-journal 2 {1 {child process exited abnormally}}
+            database-sync-1 test.db 1 {1 {child process exited abnormally}}
+            control test.db 999 {0 {}}
+          } {
+            set dest [file join $ev $label]
+            file mkdir $dest
+            forcedelete test.db
+            forcedelete test.db-journal
+            file copy -force [file join $ev prior-pre-fault.sqlite] test.db
+            puts "R98_CASE_BEGIN $label $target $delay"
+            flush stdout
+            set actual [crashsql -delay $delay -file $target -seed 19 -tclbody $prep {COMMIT;}]
+            puts "R98_CASE_RESULT $label $actual"
+            if {$actual ne $expected} {error "unexpected crash result: $label $actual"}
+            file copy -force test.db [file join $dest interrupted.sqlite]
+            if {[file exists test.db-journal]} {
+              file copy -force test.db-journal [file join $dest interrupted.sqlite-journal]
+            }
+            file copy -force crash.tcl [file join $dest upstream-generated-child.tcl]
+            flush stdout
+          }
+          finish_test
+          TCL
+          mkdir -p "$RUNNER_TEMP/r98-commit-crash-work"
+          cd "$RUNNER_TEMP/r98-commit-crash-work"
+          "$fixture" "$ev/commit-cases.tcl" > "$ev/native-crash.log" 2>&1
+          cat "$ev/native-crash.log"
+      - name: Independent native recovery against original signed base and next
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-commit-crash-evidence"
+          python3 - <<'PY'
+          import sqlite3,json,hashlib,tempfile,shutil
+          from pathlib import Path
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          canon=lambda v:(json.dumps(v,sort_keys=True,separators=(',',':'))+'\n').encode()
+          p=json.loads(Path('pending.json').read_text())
+          def summary(c):
+              c.row_factory=sqlite3.Row
+              rr=[dict(x) for x in c.execute('SELECT * FROM authorization ORDER BY device')]
+              ee=[dict(x) for x in c.execute('SELECT * FROM transition ORDER BY seq')]
+              ss=[list(x) for x in c.execute("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name")]
+              return dict(claim_count=len(rr),event_count=len(ee),claims_sha256=h(canon(rr)),events_sha256=h(canon(ee)),schema_sha256=h(canon(ss)))
+          for file,key in [('prior-pre-fault.sqlite','base'),('prior-authorization.sqlite','next')]:
+              with sqlite3.connect(Path(file).resolve().as_uri()+'?mode=ro',uri=True) as c:
+                  assert summary(c)==p[key]
+          log=Path('native-crash.log').read_text()
+          reports=[]
+          for label,target,expect in [('journal-sync-1','test.db-journal','base'),('journal-sync-2','test.db-journal','base'),('database-sync-1','test.db','base'),('control','test.db','next')]:
+              seg=log.split('R98_CASE_BEGIN '+label+' ',1)[1].split('R98_CASE_RESULT '+label+' ',1)[0]
+              assert 'R98_ENTER_COMMIT' in seg
+              trace=[line for line in seg.splitlines() if 'is a crash' in line]
+              if expect=='base':
+                  assert len(trace)==1 and (target+' (is a crash)') in trace[0],(label,trace)
+                  assert 'R98_CASE_RESULT '+label+' 1 {child process exited abnormally}' in log
+              else:
+                  assert not trace and 'R98_CASE_RESULT control 0 {}' in log
+              src=Path(label)/'interrupted.sqlite';j=Path(label)/'interrupted.sqlite-journal'
+              with tempfile.TemporaryDirectory() as t:
+                  dst=Path(t)/'copy.sqlite';shutil.copyfile(src,dst)
+                  side=Path(str(dst)+'-journal')
+                  if j.exists():shutil.copyfile(j,side)
+                  c=sqlite3.connect(dst,isolation_level=None)
+                  c.execute('PRAGMA foreign_keys=ON');c.execute('BEGIN IMMEDIATE')
+                  assert summary(c)==p[expect],label
+                  assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not c.execute('PRAGMA foreign_key_check').fetchall()
+                  c.execute('ROLLBACK');c.close()
+                  (Path(label)/'recovered.sqlite').write_bytes(dst.read_bytes())
+                  reports.append(dict(case=label,expected=expect,actual=p[expect],trace=trace,interrupted_sha256=h(src.read_bytes()),journal_sha256=h(j.read_bytes()) if j.exists() else None,recovered_sha256=h(dst.read_bytes()),journal_remaining=side.exists()))
+                  assert not side.exists()
+          Path('results.json').write_bytes(canon(dict(cases=reports,sqlite_recovery_version=sqlite3.sqlite_version,native_upstream_test_vfs=True,actual_power_loss=False,formal_system=False,new_authorizations=0)))
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-sqlite-upstream-commit-crash
+          path: ${{ runner.temp }}/r98-commit-crash-evidence/
+          retention-days: 30
