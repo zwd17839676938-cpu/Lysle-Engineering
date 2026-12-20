@@ -132,7 +132,12 @@ jobs:
           grep -q 'R30 execution refused before action' evidence/execution-boundary.txt
           grep -q 'tampered evidence rejected' evidence/execution-boundary.txt
           cp trust/key.pub trust/manifest.sig evidence/
-          cp output/r30-request.json output/marker-executed evidence/
+          # Export only the two expected nonsecret fixture files; keep output directory private.
+          sudo install -m 0444 -o "$(id -u)" -g "$(id -g)" output/r30-request.json evidence/r30-request.json
+          sudo install -m 0444 -o "$(id -u)" -g "$(id -g)" output/marker-executed evidence/marker-executed
+          test "$(stat -c %a output)" = 700
+          test "$(stat -c %u output)" = 65534
+          test "$(cat evidence/marker-executed)" = 'synthetic action only'
           printf '%s\n' 'nine_exact_archives=true' 'historical_r30_denied=true' 'synthetic_marker_executed=true' 'tampered_signature_rejected=true' 'actual_owner=false' 'production_admission=false' 'r30_executed=false' > evidence/result.txt
       - name: Preserve limited joint evidence only
         if: always()

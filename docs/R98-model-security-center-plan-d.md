@@ -52,3 +52,5 @@ D04 OPA actual binary audit run50678580752 9/9; 84/84 embedded module h1/source/
 
 ## Joint evidence and exact rule original recovery
 See [joint evidence and boundary scope](R98-model-security-joint-evidence.md). Two independent workflows: recover nine existing frozen evidence archives and test signed historical R30 refusal; recover official signed rule bytes and require exact prior hashes. No model execution, new formal acceptance or gate change. Results pending.
+
+Exact prior D02 signed CVD set recovered3/3, originals privately retained and independently read back. First joint evidence run50683087993 failed during final export after evidence checks and refusal logs; bounded correction retains private directory. See joint report. Archive291; formal0/7 unchanged.
