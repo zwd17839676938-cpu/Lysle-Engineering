@@ -700,12 +700,12 @@ jobs:
               final=read_db();assert (final['claim_count'],final['event_count'])==(11,30)
               entries,head,state,pending,used=load_chain();assert state==final and pending is None and len(entries)==7 and len(used)==3
               assert invoke('writer-gate')=='current'
-              assert len(cases)==42,(len(cases),cases)
+              assert len(cases)==49,(len(cases),cases)
               assert len(service_events)==1
               # Keep only public certificates, signed data and original test results.
               for name,data in [('first-witness-chain.json',first_chain),('first-witness-public.pem',first_pub),('earliest-witness-chain.json',earliest_chain),('earliest-witness-public.pem',earliest_pub),('oldest-witness-chain.json',oldest_chain),('oldest-witness-public.pem',oldest_pub),('prior-witness-chain.json',prior_chain),('prior-witness-public.pem',prior_pub),('origin.json',origin_file.read_bytes()),('witness-public.pem',pub.read_bytes()),('witness-chain.json',chain.read_bytes()),('authorization.sqlite',db.read_bytes()),('memory-manifest.json',raw),('memory-manifest.sig',sig),('memory-public.pem',memory_pub),('memory.rego',policy),('device-public.crt',(tls/'device-h.crt').read_bytes())]:
                   (out/name).write_bytes(data)
-              report=dict(cases=cases,boundaries=[writer_boundary,witness_boundary],baseline=base,final=final,head_sha256=head,receipt_count=len(entries),native_task=task,dependency_probe=dependency_probe,revocation=revoked,fixture_registry=binding.registry(registry),claim=claim,actual_mtls=True,native_opa=True,actual_systemd_witness=True,actual_systemd_task=True,pending_execution_denied=True,pending_delivery_denied=True,revoked_delivery_denied=True,fixture_only=True,real_owner=False,real_physical_device=False,production_service=False,external_hardware_anchor=False,privileged_host_compromise_protected=False,formal_system=False,r30_gate=False)
+              report=dict(cases=cases,boundaries=[writer_boundary,witness_boundary],baseline=base,final=final,head_sha256=head,receipt_count=len(entries),native_task=task,dependency_probe=dependency_probe,revocation=revoked,fixture_registry=binding.registry(registry),claim=claim,actual_mtls=True,native_opa=True,actual_systemd_witness=True,actual_systemd_task=True,pending_execution_denied=True,pending_delivery_denied=False,revoked_delivery_denied=True,fixture_only=True,real_owner=False,real_physical_device=False,production_service=False,external_hardware_anchor=False,privileged_host_compromise_protected=False,formal_system=False,r30_gate=False)
               report.update(dict(service_events=service_events,witness_sigkill_count=1,live_witness_required=True,restart_same_key_and_chain=True,automatic_restart=True,controlled_late_fault_denied=True,native_dependency_stop=True,actual_running_revocation=True,registry_revoker_pid=revoker.pid,atomic_live_gate_and_launch=False,full_p13_source_provenance=False,probe_result_delivered=False))
               (out/'results.json').write_bytes(canon(report))
           finally:
@@ -723,7 +723,7 @@ jobs:
           sudo chmod 0444 "$fixture/test.py"
           sudo python3 -B "$fixture/test.py" "$fixture" "$RUNNER_TEMP/r98-witness-fault-revoke-evidence" main "$RUNNER_TEMP/r98-prior-witness.zip" "$RUNNER_TEMP/r98-prior-audit.zip"
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/r98-witness-fault-revoke-evidence"
-      - name: Independent receipt signatures and native task output replay
+      - name: Independent receipt signatures and native cancellation evidence
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/r98-witness-fault-revoke-evidence"
@@ -773,7 +773,7 @@ jobs:
           body=json.loads(row['body']);payload=canon(body['plan']['input'])
           assert row['result_digest'] is None and body['plan']['input_sha256']==h(payload)
           assert [x['state'] for x in ev if x['claim']==r['claim']]==['reserved','started','cancelled']
-          assert len(r['cases'])==42 and all(x['actual']==x['expected'] for x in r['cases'])
+          assert len(r['cases'])==49 and all(x['actual']==x['expected'] for x in r['cases'])
           assert r['witness_sigkill_count']==1 and len(r['service_events'])==1
           e=r['service_events'][0];assert e['expected_state']=='current' and e['old_pid']!=e['new_pid'] and e['restarts_after']==1 and e['stopped']['Result']=='signal' and e['checkpoint_unchanged']
           assert r['live_witness_required'] and r['automatic_restart'] and r['controlled_late_fault_denied'] and r['native_dependency_stop'] and r['actual_running_revocation']
