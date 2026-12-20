@@ -368,15 +368,23 @@ jobs:
                   _,head,state,pending,used=load_chain()
                   assert head==status['head']
                   recovery=root/'controller/cancel-rollback-evidence'
-                  if sidecars():
+                  if sidecars() or (recovery.is_dir() and not (recovery/'verified.json').exists()):
                       assert status['status']=='pending' and pending is not None
                       assert pending['intent']=='cancel' and pending['op']==config()['operations']['cancel']
-                      assert sidecars()==['-journal'] or set(sidecars())=={'-journal'}
-                      assert recovery.is_dir() and (recovery/'interrupted.sqlite-journal').read_bytes()==Path(str(db)+'-journal').read_bytes()
-                      assert call('finish')=='busy-journal'
+                      assert recovery.is_dir()
+                      f=json.loads((recovery/'writer-fault.json').read_text())
+                      assert f['head']==head and digest((recovery/'pre-fault.sqlite').read_bytes())==f['pre_fault_sha256']
+                      assert digest((recovery/'interrupted.sqlite-journal').read_bytes())==f['journal_sha256']
+                      if sidecars():
+                          assert set(sidecars())=={'-journal'}
+                          assert (recovery/'interrupted.sqlite-journal').read_bytes()==Path(str(db)+'-journal').read_bytes()
+                          assert call('finish')=='busy-journal'
                       assert invoke_writer('writer-hot-recover')=='hot-recovered'
                       assert not sidecars() and read_db()==pending['base']
-                      print('R98_CANCEL_NATIVE_ROLLBACK '+canon(dict(base=read_db(),head=head,sqlite_version=sqlite3.sqlite_version)).decode().strip(),flush=True)
+                      assert db.read_bytes()==(recovery/'pre-fault.sqlite').read_bytes()
+                      verified=dict(base=read_db(),head=head,sqlite_version=sqlite3.sqlite_version,restored_sha256=digest(db.read_bytes()),integrity='ok')
+                      atomic(recovery/'verified.json',canon(verified),0o400)
+                      print('R98_CANCEL_NATIVE_ROLLBACK '+canon(verified).decode().strip(),flush=True)
                   live=read_db()
                   c=sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True)
                   try:row=c.execute('SELECT state,result_digest FROM authorization WHERE claim=?',(claim,)).fetchone()
@@ -410,6 +418,8 @@ jobs:
                   assert pending['intent']=='cancel' and pending['op']==config()['operations']['cancel']
                   if live==pending['base']:
                       assert row==('started',None)
+                      verified=json.loads((recovery/'verified.json').read_text())
+                      assert verified['head']==digest(canon(pending)) and verified['base']==live and verified['integrity']=='ok' and verified['restored_sha256']==digest(db.read_bytes())
                       assert invoke_writer('writer-commit','cancel','none')=='committed-db'
                   else:assert live==pending['next'] and row==('cancelled',None)
                   assert call('finish')=='committed' and invoke_writer('writer-gate')=='current'
@@ -450,13 +460,13 @@ jobs:
                       # No SQL data modifications or journal deletion by this adapter.
                       _,_,_,pending,_=load_chain();assert pending is not None and pending['intent']=='cancel'
                       j=Path(str(db)+'-journal')
-                      assert set(sidecars())=={'-journal'} and j.read_bytes()[:8].hex()=='d9d505f920a163d7'
+                      if sidecars():assert set(sidecars())=={'-journal'} and j.read_bytes()[:8].hex()=='d9d505f920a163d7'
                       c=sqlite3.connect(db,timeout=10,isolation_level=None)
                       try:
                           c.execute('PRAGMA foreign_keys=ON')
                           c.execute('BEGIN IMMEDIATE')
                           assert summary(c)==pending['base']
-                          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+                          assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
                           assert not c.execute('PRAGMA foreign_key_check').fetchall()
                           c.execute('ROLLBACK')
                       finally:c.close()
@@ -823,7 +833,7 @@ jobs:
               record('actual-dirty-page-write',True,bool(fault['changed_pages']))
               record('rollback-signed-base',load_chain()[0][-2]['receipt']['base'],rollback[0]['base'])
               record('cancel-database-exactly-once',1,sum(e['receipt']['intent']=='cancel' and e['receipt']['phase']=='committed' for e in load_chain()[0]))
-              for name in ('pre-fault.sqlite','interrupted.sqlite','interrupted.sqlite-journal','writer-fault.json'):
+              for name in ('pre-fault.sqlite','interrupted.sqlite','interrupted.sqlite-journal','writer-fault.json','verified.json'):
                   (out/name).write_bytes((recovery/name).read_bytes())
               new=call('boundary');resumed=props()
               assert new['pid']!=old_pid and new['uid']==65534 and new['zero_caps'] and int(resumed['MainPID'])==new['pid'] and int(resumed['NRestarts'])==1
@@ -857,6 +867,11 @@ jobs:
                   subprocess.run(['systemctl','stop',timer_unit+'.service'],capture_output=True)
                   log=subprocess.run(['journalctl','-u',timer_unit+'.service','--no-pager','-o','cat'],capture_output=True,text=True)
                   (out/'cancel-timer-journal.txt').write_text(log.stdout)
+                  recovery=root/'controller/cancel-rollback-evidence'
+                  if recovery.is_dir():
+                      for name in ('pre-fault.sqlite','interrupted.sqlite','interrupted.sqlite-journal','writer-fault.json','verified.json'):
+                          p=recovery/name
+                          if p.is_file():(out/name).write_bytes(p.read_bytes())
               for name in (unit,):
                   if name:
                       log=subprocess.run(['journalctl','-u',name,'--no-pager','-o','cat'],capture_output=True,text=True)
@@ -944,6 +959,7 @@ jobs:
           es=[e['receipt'] for e in json.loads(Path('witness-chain.json').read_text())]
           pending=es[-2]
           assert fault['head']==h(canon(pending)) and rb[0]['base']==pending['base']
+          assert rb[0]==json.loads(Path('verified.json').read_text()) and rb[0]['integrity']=='ok' and rb[0]['restored_sha256']==fault['pre_fault_sha256']
           assert h(Path('interrupted.sqlite').read_bytes())==fault['db_sha256']
           j=Path('interrupted.sqlite-journal').read_bytes()
           assert len(j)==fault['journal_bytes'] and h(j)==fault['journal_sha256'] and j[:28].hex()==fault['journal_header_hex']
