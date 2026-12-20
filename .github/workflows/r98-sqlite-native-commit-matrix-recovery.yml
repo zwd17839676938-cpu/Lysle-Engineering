@@ -1,0 +1,134 @@
+name: R98 independently recover native COMMIT storage matrix
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-sqlite-native-commit-matrix-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-original-cuts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Recover immutable failed original without rebuilding or reinjecting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r98-commit-crash-evidence"
+          cd "$RUNNER_TEMP/r98-commit-crash-evidence"
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/zwd17839676938-cpu/Lysle-Engineering/actions/artifacts/17372504146/zip' -o "$RUNNER_TEMP/r98-original-cuts.zip"
+          echo "4686c276c78cecbf8d5d72f0a44bf75541dfff127214ee7d69f01488b467f0df  $RUNNER_TEMP/r98-original-cuts.zip" | sha256sum --strict -c -
+          python3 - <<'PY'
+          import zipfile,hashlib,json
+          from pathlib import Path
+          import os
+          with zipfile.ZipFile(Path(os.environ['RUNNER_TEMP'])/'r98-original-cuts.zip') as z:
+              assert not z.testzip() and len(z.namelist())==87
+              assert all(not Path(n).is_absolute() and '..' not in Path(n).parts for n in z.namelist())
+              z.extractall()
+          for line in Path('upstream-provenance.tsv').read_text().splitlines():
+              ref,file,blob=line.split('\t');b=(Path('upstream/sqlite')/file).read_bytes()
+              assert ref=='189e44dfecdc7868bb860dfb5d98eab371318c37'
+              assert hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()==blob
+          p=json.loads(Path('pending.json').read_text());q=json.loads(Path('committed.json').read_text())
+          assert p['phase']=='pending' and p['intent']=='cancel' and q['phase']=='committed'
+          assert q['parent']==hashlib.sha256(Path('pending.json').read_bytes()).hexdigest()
+          assert p['base']['claim_count']==16 and p['base']['event_count']==44 and p['next']['event_count']==45
+          assert hashlib.sha256(Path('prior-pre-fault.sqlite').read_bytes()).hexdigest()=='0c3bf929de0454e2ace5b8b8d1fc31efe9f809615c8e55a261a9d6dc3dfc33e0'
+          assert hashlib.sha256(Path('prior-authorization.sqlite').read_bytes()).hexdigest()=='7c4cc659218b9682f487b10f24565d9d3dcd6b74c33dd6d969c47a1800f066b4'
+          PY
+          for label in pending committed; do
+            openssl pkeyutl -verify -pubin -inkey prior-witness-public.pem -rawin -in "$label.json" -sigfile "$label.sig"
+          done
+          printf '%s\n' 'Exact original 17372504146 retained; validation-only continuation of run 50643314097; no new native crash injection, no new authorizations.' > recovery-continuation.txt
+      - name: Independent native recovery against original signed base and next
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-commit-crash-evidence"
+          python3 - <<'PY'
+          import sqlite3,json,hashlib,tempfile,shutil
+          from pathlib import Path
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          canon=lambda v:(json.dumps(v,sort_keys=True,separators=(',',':'))+'\n').encode()
+          p=json.loads(Path('pending.json').read_text())
+          def summary(c):
+              c.row_factory=sqlite3.Row
+              rr=[dict(x) for x in c.execute('SELECT * FROM authorization ORDER BY device')]
+              ee=[dict(x) for x in c.execute('SELECT * FROM transition ORDER BY seq')]
+              ss=[list(x) for x in c.execute("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name")]
+              return dict(claim_count=len(rr),event_count=len(ee),claims_sha256=h(canon(rr)),events_sha256=h(canon(ee)),schema_sha256=h(canon(ss)))
+          for file,key in [('prior-pre-fault.sqlite','base'),('prior-authorization.sqlite','next')]:
+              with sqlite3.connect(Path(file).resolve().as_uri()+'?mode=ro',uri=True) as c:
+                  assert summary(c)==p[key]
+          log=Path('native-crash.log').read_text()
+          reports=[]
+          import itertools
+          matrix=[(f'{sector}-{mode}-{suffix}',target,sector,mode) for sector,mode,(suffix,target) in itertools.product((1024,8192),('normal','atomic','sequential','safe_append'),(('journal','test.db-journal'),('db','test.db')))]
+          for label,target,sector,mode in matrix:
+              seg=log.split('R98_CASE_BEGIN '+label+' ',1)[1].split('R98_CASE_RESULT '+label+' ',1)[0]
+              assert 'R98_ENTER_COMMIT' in seg
+              trace=[line for line in seg.splitlines() if 'is a crash' in line]
+              crashed='R98_CASE_RESULT '+label+' 1 {child process exited abnormally}' in log
+              if crashed:
+                  assert len(trace)==1 and (target+' (is a crash)') in trace[0],(label,trace)
+              else:
+                  assert mode=='sequential' and target=='test.db-journal'
+                  assert not trace and 'R98_CASE_RESULT '+label+' 0 {}' in log
+                  # In upstream pager.c syncJournal skips journal xSync for
+                  # SQLITE_IOCAP_SEQUENTIAL. Verify cfSync target matching is
+                  # absent, and the actual database sync still occurred.
+                  assert 'cfSync(): name matched' not in seg
+                  assert any('test.db (is not a crash)' in x for x in seg.splitlines())
+                  assert not any('test.db-journal' in x and 'cfSync(): nName = 69,' in x for x in seg.splitlines())
+                  assert not (Path(label)/'interrupted.sqlite-journal').exists()
+              src=Path(label)/'interrupted.sqlite';j=Path(label)/'interrupted.sqlite-journal'
+              with tempfile.TemporaryDirectory() as t:
+                  dst=Path(t)/'copy.sqlite';shutil.copyfile(src,dst)
+                  side=Path(str(dst)+'-journal')
+                  if j.exists():shutil.copyfile(j,side)
+                  c=sqlite3.connect(dst,isolation_level=None)
+                  c.execute('PRAGMA foreign_keys=ON');c.execute('BEGIN IMMEDIATE')
+                  actual=summary(c)
+                  assert actual in (p['base'],p['next']), (label,actual)
+                  expect='base' if actual==p['base'] else 'next'
+                  assert crashed or expect=='next'
+                  assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not c.execute('PRAGMA foreign_key_check').fetchall()
+                  c.execute('ROLLBACK');c.close()
+                  remaining_after_read=side.exists()
+                  if remaining_after_read:
+                      # Reuse the accepted native writer-normalize path for non-hot
+                      # rollback journals. Never manually remove the journal.
+                      assert expect=='base' and side.read_bytes()[:8].hex()!='d9d505f920a163d7'
+                      c=sqlite3.connect(dst,isolation_level=None)
+                      c.execute('PRAGMA journal_mode=DELETE');c.execute('PRAGMA synchronous=FULL');c.execute('PRAGMA foreign_keys=ON')
+                      c.execute('BEGIN IMMEDIATE');assert summary(c)==p['base']
+                      op=p['op']
+                      assert c.execute('UPDATE authorization SET state=?,result_digest=coalesce(?,result_digest) WHERE claim=? AND state=?',(op['after'],op['digest'],op['claim'],op['before'])).rowcount==1
+                      c.execute('INSERT INTO transition(claim,state) VALUES(?,?)',(op['claim'],op['after']))
+                      assert summary(c)==p['next']
+                      c.execute('ROLLBACK');assert summary(c)==p['base']
+                      assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not c.execute('PRAGMA foreign_key_check').fetchall()
+                      c.close()
+                  assert not side.exists()
+                  restored=dst.read_bytes()
+                  assert restored==Path('prior-pre-fault.sqlite' if expect=='base' else 'prior-authorization.sqlite').read_bytes()
+                  assert restored==(Path(label)/'recovered.sqlite').read_bytes()
+                  reports.append(dict(case=label,target=target,sector=sector,mode=mode,seed=37,crashed=crashed,expected=expect,actual=p[expect],trace=trace,interrupted_sha256=h(src.read_bytes()),journal_sha256=h(j.read_bytes()) if j.exists() else None,recovered_sha256=h(dst.read_bytes()),journal_remaining_after_read=remaining_after_read,native_normalization=remaining_after_read,journal_remaining=side.exists()))
+          assert len(reports)==16 and len({x['case'] for x in reports})==16
+          assert {x['case'] for x in reports if not x['crashed']}=={'1024-sequential-journal','8192-sequential-journal'}
+          assert sum(x['crashed'] for x in reports)==14
+          assert all(x['expected']==('base' if x['crashed'] else 'next') for x in reports)
+          assert not any(x['journal_remaining'] for x in reports)
+          Path('results.json').write_bytes(canon(dict(cases=reports,sqlite_recovery_version=sqlite3.sqlite_version,native_upstream_test_vfs=True,actual_power_loss=False,matrix_size=16,actual_crashes=14,nontriggered_commits=2,formal_system=False,new_authorizations=0)))
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-sqlite-native-commit-matrix-recovery
+          path: ${{ runner.temp }}/r98-commit-crash-evidence/
+          retention-days: 30
