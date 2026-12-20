@@ -48,3 +48,16 @@ Fresh unauthenticated public GETs in diagnostic run 50562615901 (artifact 173400
 | cb3d680149bf9a3209564e1b27ab3bb355b65707 | 01:02:20.334736 | expanded onnx tree | 658766e5d42f1e4cbbcb64285666328bb6bb24b3e3f85dbae72b3578daa5e304 |
 
 Independent inspection of the original raw responses confirms exact requested revisions, both scansDone=false and filesWithIssues=[], and the securityFileStatus key absent in all 8+4 ONNX file records. All four response digests match the previous 2026-12-19 20:25 UTC retrieval. This is a new metadata observation, not an initiated rescan, a completed scan, or a full R30 gate evaluation. No model payload download, publisher change, or credentials included. Request remains unsent; existing full gate unchanged.
+
+## Further fresh upstream reproduction (2026-12-20 13:12 UTC; draft remains unsent)
+
+Diagnostic run 50629626790, job 156225233932, artifact 17367267760 (ZIP SHA256 3e7a98e54c7f62d04e94b5dec8f0bbc7f99a23ecb4cf8e09cd15901bb7375da1) returned HTTP 200 on all four fixed endpoints. Exact requested revisions and expected ONNX counts were checked explicitly in the diagnostic.
+
+| Fixed revision | UTC retrieval | Endpoint | Raw response SHA256 |
+|---|---|---|---|
+| 751bff37182d3f1213fa05d7196b954e230abad9 | 13:12:19.382130 | model-info | 9598d4f43fff7c98e1815162313661198dc630a7a6105e516b3a60bd1cba7335 |
+| 751bff37182d3f1213fa05d7196b954e230abad9 | 13:12:20.453205 | expanded onnx tree | 43d23d519a81c6c4c35459bed493f5418c901a3b1b070db45ffd0d045b41e42e |
+| cb3d680149bf9a3209564e1b27ab3bb355b65707 | 13:12:20.833345 | model-info | 4382a2c76ae8f444c41fb5c8c85c2d5c2384bfecdb7ec73a4b4d61eebb67c0ef |
+| cb3d680149bf9a3209564e1b27ab3bb355b65707 | 13:12:21.862093 | expanded onnx tree | 658766e5d42f1e4cbbcb64285666328bb6bb24b3e3f85dbae72b3578daa5e304 |
+
+Independent raw JSON comparison with the 01:02 UTC originals shows only top-level downloads (7104098 -> 7335977) and likes (180 -> 181) changed in each model-info response; both ONNX tree responses are byte-identical. Both exact revisions still report scansDone=false and filesWithIssues=[], with securityFileStatus absent in all 8+4 ONNX records. No model payload download, initiated rescan, publisher mutation, completed scan, or full R30 gate evaluation. Existing formal acceptance gate unchanged. This request is still unsent.
