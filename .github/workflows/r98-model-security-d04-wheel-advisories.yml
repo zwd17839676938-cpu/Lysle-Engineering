@@ -1,0 +1,54 @@
+name: R98 Plan D04 locked ONNX checker wheel advisory evidence
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-wheel-advisories.yml']
+permissions:
+  contents: read
+jobs:
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Record fixed upstream OSV API documentation and exact dependency query
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r98-d04/evidence/source"
+          cd "$RUNNER_TEMP/r98-d04/evidence"
+          base=https://raw.githubusercontent.com/google/osv.dev/5625762225087d4a44bec8593b9c630e34fe2894
+          curl -fsSL --max-time 40 "$base/LICENSE" -o source/LICENSE
+          curl -fsSL --max-time 40 "$base/docs/api/post-v1-querybatch.md" -o source/post-v1-querybatch.md
+          test "$(git hash-object source/LICENSE)" = d645695673349e3947e8e5ae42332d0ac3164cd7
+          test "$(git hash-object source/post-v1-querybatch.md)" = 6580d089a1607d8669270f99a4cdff6356f5e061
+          cat > queries.json <<'JSON'
+          {"queries":[{"package":{"ecosystem":"PyPI","name":"onnx"},"version":"1.24.0"},{"package":{"ecosystem":"PyPI","name":"ml-dtypes"},"version":"0.7.0"},{"package":{"ecosystem":"PyPI","name":"numpy"},"version":"2.5.5"},{"package":{"ecosystem":"PyPI","name":"protobuf"},"version":"7.37.1"},{"package":{"ecosystem":"PyPI","name":"jinja2"},"version":"2.4.1"}]}
+          JSON
+          printf '%s\n' 'First 4 queries: previous exact checker wheel lock. Fifth: official OSV documented known-affected positive control, not installed. Live advisory source, not historical frozen OSV snapshot or complete dependency audit.' > scope.txt
+          jq -e '.queries|length==5' queries.json
+      - name: Query native OSV API and verify response ordering and complete page
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-d04/evidence"
+          date -u +%FT%TZ > retrieved-utc.txt
+          curl -sS --max-time 60 -H 'Content-Type: application/json' --data-binary @queries.json -o response.json -w '%{http_code}\n' https://api.osv.dev/v1/querybatch > http-status.txt
+          test "$(cat http-status.txt)" = 200
+          jq -e '(.results|type=="array" and length==5) and all(.results[]; type=="object" and ((.next_page_token // "")=="") and ((.vulns // [])|type=="array") and all((.vulns // [])[]; (.id|type=="string") and (.modified|type=="string")))' response.json
+          jq -e '(.results[4].vulns // [])|length>0' response.json
+          jq -n --slurpfile q queries.json --slurpfile r response.json '[range(0;5) as $i | {package:$q[0].queries[$i].package.name,version:$q[0].queries[$i].version,control:($i==4),advisories:($r[0].results[$i].vulns // [])}]' > advisory-summary.json
+          cat advisory-summary.json
+          # A successful query does not mean no findings or production clearance.
+          printf '%s\n' 'advisory_query_only=true' 'production_admission=false' 'formal_historical_scan_changed=false' > result.txt
+      - name: Preserve exact advisory evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-d04/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-wheel-advisory-evidence
+          path: ${{ runner.temp }}/r98-d04/evidence/
+          if-no-files-found: error
+          retention-days: 30
