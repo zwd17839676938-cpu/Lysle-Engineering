@@ -79,8 +79,9 @@ jobs:
           curl -fsSL --retry 1 --max-time 120 --max-filesize 33554432 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model_quantized.onnx' -o quarantine/model.onnx
           echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  quarantine/model.onnx' | sha256sum --strict -c | tee evidence/model-hash-check.txt
           curl -fsSL --max-time 30 --max-filesize 128 https://secure.eicar.org/eicar.com.txt -o quarantine/eicar-test.txt
+          sha256sum quarantine/eicar-test.txt > evidence/eicar-observed.sha256
           test "$(wc -c < quarantine/eicar-test.txt)" -eq 68
-          echo '275a021bbfb6489e54d471899f7dbd1663fc695ec2fe2a2c4538aabf651fd0f9  quarantine/eicar-test.txt' | sha256sum --strict -c
+          echo '275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f  quarantine/eicar-test.txt' | sha256sum --strict -c
           printf '%s\n' 'Ordinary harmless text control for file scanning.' > quarantine/clean.txt
           sha256sum quarantine/* > evidence/input.sha256
           chmod 444 quarantine/*
