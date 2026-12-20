@@ -1,0 +1,150 @@
+name: R98 model security joint historical evidence and actual deny execution boundary
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-joint-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover nine exact existing evidence archives without model retrieval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d-joint
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source original inputs
+          cat > evidence/archive-identities.tsv <<'EOF'
+          raw 17282365724 16485 ab59821ca3eae3f89788bfdd313e8422185d9d15714b902df2ce1f797fe71166
+          d01 17385337887 16838 d4e0f6ffee63fb1df526cf563c2d0928b806cf333f07b00033314bb294a11938
+          d02 17385719470 32994 d0fb3fe2da5deb9aab11fbe5aa07bd9b1c95569933a73c80b6a9ce921b785d6c
+          d03 17386156342 34750 ad716e50b54c5323adc8e3085c15270bcad230ac75cc31d70eb85e05d01aa111
+          d04 17386258586 8810 73baebe10cb48f7f75faf57319a6b047db6aa0c421a8697f039331eac9991191
+          d04opa 17386204917 158649 c54ed5e587cf0c83622008ce0f884ed7634ae028a4744add456b018f3327486f
+          d05 17387046583 33576 580780312f27e79a9f9a9ebeabc6ee368ca83d06ca053190744e047461a5544c
+          d06 17387240964 46018 98a9cee3bf975edf7db13b122e144293d5b51f95b59f3554122a91d39da56974
+          d07 17386672464 1607 46ff370b4d07c4baf25cb61e11a3595fa505a13204722b36cf91e868ab2af301
+          EOF
+          while read -r label id bytes sha; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "original/$label.zip"
+            test "$(stat -c %s "original/$label.zip")" = "$bytes"
+            echo "$sha  original/$label.zip" | sha256sum --strict -c
+            mkdir "inputs/$label"
+            unzip -tq "original/$label.zip"
+            unzip -q "original/$label.zip" -d "inputs/$label"
+            (cd "inputs/$label"; sha256sum --strict -c SHA256SUMS)
+          done < evidence/archive-identities.tsv > evidence/archive-verification.txt
+          sha256sum original/*.zip > evidence/archives.sha256
+          base=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/f41bf3f8bd5f92c94f7d82b21ca0fb66f66c35ba
+          curl -fsSL --max-time 40 "$base/manifests/r30-model-provenance.json" -o evidence/source/r30-model-provenance.json
+          test "$(git hash-object evidence/source/r30-model-provenance.json)" = d35a2711a615529a00a4eb069fa13d9ea9aedf9b
+      - name: Bind actual historical file status, hashes and limited stage evidence
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d-joint
+          hash="$(jq -er '.models[]|select(.role=="native-embedding")|.sha256' evidence/source/r30-model-provenance.json)"
+          test "$hash" = afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1
+          for label in d01 d03; do
+            grep -F "$hash  quarantine/model.onnx" "inputs/$label/weight.sha256"
+          done
+          grep -F "$hash  quarantine/model.onnx" inputs/d02/input.sha256
+          test "$(cat inputs/d02/original-exit.txt)" = 0
+          test "$(cat inputs/d02/eicar-exit.txt)" = 1
+          test "$(cat inputs/d02/absent-exit.txt)" = 2
+          grep -q 'strict-native-check=passed' inputs/d03/model-strict.txt
+          grep -q 'external-data-rejections=6/6' inputs/d03/strict-controls.txt
+          jq -e 'length==5 and all(.[0:4][];.advisories|length==0) and (.[4].advisories|length>0)' inputs/d04/advisory-summary.json
+          jq -e '.actual_unique_module_identities==84 and .publisher_go_sum_matches==84' inputs/d04opa/source-summary.json
+          jq -e '.native_reference_evaluator and .synthetic_only and (.r30_executed|not) and (.production_admission|not)' inputs/d05/reference.json
+          grep -Fx 'r30-blocked false' inputs/d06/decision-matrix.txt
+          jq -e '.native_vec0 and .rollback and .backup_reopen and .synthetic_vectors and (.semantic_migration|not)' inputs/d07/migration.json
+          for revision in 751bff37182d3f1213fa05d7196b954e230abad9 cb3d680149bf9a3209564e1b27ab3bb355b65707; do
+            jq -e --arg h "$hash" 'any(.[]; .path=="onnx/model_quantized.onnx" and .lfs.oid==$h and .size==22972370 and (has("securityFileStatus")|not)) and all(.[];has("securityFileStatus")|not)' "inputs/raw/$revision-fresh-onnx-tree.json"
+          done
+          jq -n --arg hash "$hash" --slurpfile a inputs/raw/751bff37182d3f1213fa05d7196b954e230abad9-fresh-onnx-tree.json --slurpfile b inputs/raw/cb3d680149bf9a3209564e1b27ab3bb355b65707-fresh-onnx-tree.json --rawfile ids evidence/archive-identities.tsv '{schema:"r98-joint-evidence-v1",scope:"historical-research-only",model_sha256:$hash,archive_identities:$ids,official_file_status:"missing-in-retained-response",archived_revision_records:($a[0]|length),tested_revision_records:($b[0]|length),stage_evidence:[true,true,true,true,true,true,true],d05_synthetic_only:true,d07_synthetic_only:true,official_scan_satisfied:false,formal_admission:false,actual_owner:false}' > evidence/joint-manifest.json
+          jq -e '.archived_revision_records==8 and .tested_revision_records==4 and (.formal_admission|not)' evidence/joint-manifest.json
+          cat evidence/joint-manifest.json
+      - name: Verify native signed evidence at a separate test-only execution point, reject actual R30 status
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d-joint
+          cd "$root"
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static -o opa
+          echo 'eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  opa' | sha256sum --strict -c
+          chmod 0555 opa
+          sudo install -d -m 0700 "$root/signer"
+          sudo install -d -m 0755 "$root/trust"
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/output"
+          sudo openssl genpkey -algorithm ED25519 -out "$root/signer/key.pem"
+          sudo openssl pkey -in "$root/signer/key.pem" -pubout -out "$root/trust/key.pub"
+          sudo install -m 0444 evidence/joint-manifest.json "$root/trust/manifest.json"
+          sudo openssl pkeyutl -sign -inkey "$root/signer/key.pem" -rawin -in "$root/trust/manifest.json" -out "$root/trust/manifest.sig"
+          sudo chmod 0444 "$root/trust/"*
+          # Prior native R98 fixture default-deny policy; no production allow rule.
+          cat > evidence/joint-policy.rego <<'REGO'
+          package lysle.fixture.joint
+          default allow := false
+          allow if {
+            input.scope == "synthetic-marker-only"
+            input.signature_valid == true
+            input.request == "synthetic-marker"
+            input.owner_approval == "synthetic-fixture-only"
+          }
+          REGO
+          sudo install -m 0444 evidence/joint-policy.rego "$root/trust/policy.rego"
+          sudo unshare --net --mount --propagation private -- setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME="$root/output" PATH=/usr/bin:/bin:/usr/sbin:/sbin timeout 60s bash -euc '
+            cd "$1"
+            id
+            ip -o link show
+            test "$(id -u)" = 65534
+            test -z "$(ip route show default)"
+            test ! -r signer/key.pem
+            test ! -w trust/manifest.json
+            test ! -w trust/policy.rego
+            openssl pkeyutl -verify -pubin -inkey trust/key.pub -rawin -in trust/manifest.json -sigfile trust/manifest.sig
+            jq -e ".official_scan_satisfied==false and .formal_admission==false and .actual_owner==false" trust/manifest.json
+            # Actual historical R30 request derives from the verified root-owned manifest.
+            jq "{scope:.scope,signature_valid:true,request:\"R30\",owner_approval:\"none\",model_sha256:.model_sha256,official_scan:.official_scan_satisfied}" trust/manifest.json > output/r30-request.json
+            result=$(./opa eval --format raw --strict-builtin-errors -d trust/policy.rego -i output/r30-request.json data.lysle.fixture.joint.allow)
+            test "$result" = false
+            test ! -e output/real-model-started
+            printf "%s\n" "R30 execution refused before action" 
+            # Actual marker command only, hardcoded and unrelated to any model.
+            printf "%s\n" "{\"scope\":\"synthetic-marker-only\",\"signature_valid\":true,\"request\":\"synthetic-marker\",\"owner_approval\":\"synthetic-fixture-only\"}" > output/marker-request.json
+            result=$(./opa eval --format raw --strict-builtin-errors -d trust/policy.rego -i output/marker-request.json data.lysle.fixture.joint.allow)
+            test "$result" = true
+            printf "%s\n" "synthetic action only" > output/marker-executed
+            test "$(cat output/marker-executed)" = "synthetic action only"
+            cp trust/manifest.json output/tampered.json
+            chmod 600 output/tampered.json
+            jq ".official_scan_satisfied=true" output/tampered.json > output/changed.json
+            if openssl pkeyutl -verify -pubin -inkey trust/key.pub -rawin -in output/changed.json -sigfile trust/manifest.sig; then exit 1; fi
+            test ! -e output/real-model-started
+            printf "%s\n" "tampered evidence rejected"
+          ' _ "$root" > evidence/execution-boundary.txt 2>&1 || { cat evidence/execution-boundary.txt; exit 1; }
+          cat evidence/execution-boundary.txt
+          grep -q 'R30 execution refused before action' evidence/execution-boundary.txt
+          grep -q 'tampered evidence rejected' evidence/execution-boundary.txt
+          cp trust/key.pub trust/manifest.sig evidence/
+          cp output/r30-request.json output/marker-executed evidence/
+          printf '%s\n' 'nine_exact_archives=true' 'historical_r30_denied=true' 'synthetic_marker_executed=true' 'tampered_signature_rejected=true' 'actual_owner=false' 'production_admission=false' 'r30_executed=false' > evidence/result.txt
+      - name: Preserve limited joint evidence only
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d-joint/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-model-security-joint-evidence
+          path: /tmp/r98-d-joint/evidence
+          if-no-files-found: error
+          retention-days: 30

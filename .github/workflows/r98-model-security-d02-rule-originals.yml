@@ -1,0 +1,118 @@
+name: R98 Plan D02 recover exact prior signed rule database bytes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d02-rule-originals.yml']
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch fixed scanner source evidence and release package
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d02-rules
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source package db quarantine certs
+          base=https://raw.githubusercontent.com/Cisco-Talos/clamav/fef3d620025bbf4342535157fe553bd37c5fa801
+          curl -fsSL --max-time 40 "$base/COPYING.txt" -o evidence/source/COPYING.txt
+          curl -fsSL --max-time 40 "$base/docs/man/clamscan.1.in" -o evidence/source/clamscan.1.in
+          curl -fsSL --max-time 40 "$base/docs/man/sigtool.1.in" -o evidence/source/sigtool.1.in
+          curl -fsSL --max-time 40 "$base/etc/freshclam.conf.sample" -o evidence/source/freshclam.conf.sample
+          test "$(git hash-object evidence/source/COPYING.txt)" = dd64af39b2201563b04baafb15fc389aa85e2ec8
+          test "$(git hash-object evidence/source/clamscan.1.in)" = 4069d9b51dec49a53016d112393a2d6b4ae2825a
+          test "$(git hash-object evidence/source/sigtool.1.in)" = a28e2b6ce7dbcd47c3bcbae403700a70d425fddd
+          test "$(git hash-object evidence/source/freshclam.conf.sample)" = cc437ebf4a97884cfb7d3395ec213181a14e0de3
+          curl -fsSL --max-time 40 "$base/certs/clamav.crt" -o certs/clamav.crt
+          test "$(git hash-object certs/clamav.crt)" = e15e461f5931f1001b3096aa35e1748b7509346c
+          cp certs/clamav.crt evidence/source/clamav.crt
+          openssl x509 -in certs/clamav.crt -noout -subject -issuer -dates -fingerprint -sha256 > evidence/ca-certificate.txt
+          sha256sum certs/clamav.crt > evidence/ca.sha256
+          curl -fsSL --max-time 40 "$base/docs/man/freshclam.1.in" -o evidence/source/freshclam.1.in
+          test "$(git hash-object evidence/source/freshclam.1.in)" = a8a7c65e6c95f3dbf5e11d6b2cefac470a41dd04
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 120000000 https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.linux.x86_64.deb -o clamav.deb
+          echo 'fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c  clamav.deb' | sha256sum --strict -c | tee evidence/release-check.txt
+          dpkg-deb -I clamav.deb > evidence/deb-control.txt
+          dpkg-deb -x clamav.deb package
+          find package -name 'libclamav.so*' -o -name 'libfreshclam.so*' > evidence/library-paths.txt
+          bin="$(dirname "$(find "$root/package" -type f -name clamscan -print -quit)")"
+          test -x "$bin/clamscan"
+          test -x "$bin/freshclam"
+          test -x "$bin/sigtool"
+          libs="$(find "$root/package" -name 'libclamav.so*' -printf '%h\n' | sort -u | paste -sd:)"
+          printf '%s\n' "$bin" > bin.path
+          printf '%s\n' "$libs" > libs.path
+          export LD_LIBRARY_PATH="$libs"
+          ldd "$bin/clamscan" > evidence/clamscan-ldd.txt
+          if grep -q 'not found' evidence/clamscan-ldd.txt; then cat evidence/clamscan-ldd.txt; exit 1; fi
+          "$bin/clamscan" --version | tee evidence/scanner-version.txt
+          grep -q 'ClamAV 1.5.5' evidence/scanner-version.txt
+          sha256sum "$bin/clamscan" "$bin/freshclam" "$bin/sigtool" > evidence/scanner-binaries.sha256
+          printf '%s\n' 'Research diagnostic. Release digest pinned, detached release signature and binary/source equivalence not verified. No production admission.' > evidence/scope.txt
+      - name: Retrieve official signed rule databases once and record exact identities
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d02-rules
+          cd "$root"
+          bin="$(cat bin.path)"
+          export LD_LIBRARY_PATH="$(cat libs.path)"
+          export CVD_CERTS_DIR="$root/certs"
+          sha256sum --strict -c evidence/ca.sha256
+          printf '%s\n' "DatabaseDirectory $root/db" "CVDCertsDirectory $root/certs" "DatabaseOwner $(id -un)" 'DatabaseMirror database.clamav.net' 'TestDatabases yes' 'Bytecode yes' 'MaxAttempts 1' > evidence/freshclam.conf
+          timeout 300s "$bin/freshclam" --config-file="$root/evidence/freshclam.conf" --stdout > evidence/freshclam.txt 2>&1 || { cat evidence/freshclam.txt; exit 1; }
+          cat evidence/freshclam.txt
+          for name in main daily bytecode; do
+            test -s "db/$name.cvd"
+            "$bin/sigtool" --info "db/$name.cvd" > "evidence/$name-info.txt" 2>&1
+            cat "evidence/$name-info.txt"
+            grep -Ei 'verification OK|signature.*(valid|verified)' "evidence/$name-info.txt"
+          done
+          sha256sum db/*.cvd > evidence/databases.sha256
+          sha256sum --strict -c evidence/databases.sha256
+      - name: Compare retrieved signed rule databases with exact prior scan hashes
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d02-rules
+          cat > evidence/prior-databases.sha256 <<'EOF'
+          6d4aa01f219e988060fc419f495d07f27e0cdf1a2cccc065971da922c76f7ffb  db/bytecode.cvd
+          77eed751ded8380530d8ae5a09c3e366947153d87dc761a34d93e6e0124388d0  db/daily.cvd
+          0b2182d229f46981ec8f535382222f7c9dfdd656b250ad47988b910a8d302365  db/main.cvd
+          EOF
+          if sha256sum --strict -c evidence/prior-databases.sha256 > evidence/prior-match.txt 2>&1; then
+            printf '%s\n' 'exact_prior_database_set=true' > evidence/result.txt
+            mkdir -p exact-originals/db
+            cp db/*.cvd exact-originals/db/
+            cp evidence/prior-databases.sha256 exact-originals/SHA256SUMS
+            (cd exact-originals; sha256sum --strict -c SHA256SUMS)
+          else
+            printf '%s\n' 'exact_prior_database_set=false' > evidence/result.txt
+          fi
+          cat evidence/prior-match.txt
+          cat evidence/result.txt
+          printf '%s\n' 'No model retrieval or scan replay. Signed current bytes retained only when all three match the original scan snapshot. No distribution or admission approval.' > evidence/recovery-scope.txt
+      - name: Preserve original matching rule bytes (only if exact set is available)
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-d02-exact-prior-rule-originals
+          path: /tmp/r98-d02-rules/exact-originals
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 30
+      - name: Preserve limited retrieval evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d02-rules/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d02-rule-retrieval-evidence
+          path: /tmp/r98-d02-rules/evidence
+          if-no-files-found: error
+          retention-days: 30
