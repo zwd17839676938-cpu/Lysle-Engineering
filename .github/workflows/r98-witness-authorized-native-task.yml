@@ -134,7 +134,7 @@ jobs:
                   return True
               raise AssertionError('unexpected access '+str(path))
           def isolated(uid):
-              assert os.geteuid()==os.getegid()==uid and not os.getgroups()
+              assert os.geteuid()==os.getegid()==uid and not os.getgroups(),(os.geteuid(),os.getegid(),os.getgroups())
               status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
               assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
               assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
@@ -454,11 +454,11 @@ jobs:
               record('native-opa-deny-stale',False,invoke('writer-policy','true','task.prepare','1'))
               record('native-opa-allow',True,invoke('writer-policy',str(good['bound']).lower(),'task.prepare','2'))
               # Actual long-lived systemd service, independent nonroot identity and read-only DB view.
-              run('systemd-run','--unit='+service_unit,'--property=Type=exec','--property=User=65534','--property=Group=65534','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=PrivateNetwork=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=ReadWritePaths='+str(wd),'--property=TasksMax=16','--property=MemoryMax=128M','--property=UMask=0027','--','/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'witness-service')
+              run('systemd-run','--unit='+service_unit,'--property=Type=exec','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP','--property=PrivateNetwork=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=ReadWritePaths='+str(wd),'--property=TasksMax=16','--property=MemoryMax=128M','--property=UMask=0027','--',*restricted(65534,'/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'witness-service'))
               service_started=True
               until=time.monotonic()+15
               while not sock.exists() and time.monotonic()<until:time.sleep(.1)
-              assert sock.exists()
+              assert sock.exists(),subprocess.run(['journalctl','-u',service_unit+'.service','--no-pager','-o','cat'],capture_output=True,text=True).stdout
               def call(action,intent=''):return invoke('writer-call',action,intent)
               witness_boundary=call('boundary');assert witness_boundary['uid']==65534 and writer_boundary['uid']==65533 and witness_boundary['network']!=writer_boundary['network']
               record('wrong-unix-peer','peer',call_witness('boundary'))
