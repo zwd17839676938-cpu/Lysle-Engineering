@@ -59,9 +59,9 @@ jobs:
           sudo install -d -m 0755 "$fixture/component" "$fixture/registry" "$fixture/tls"
           sudo install -d -m 0700 "$fixture/tls/private" "$fixture/launch"
           test "$(git hash-object scripts/r98-owner-device-binding.py)" = a6c7837811d3532e052a5ba65c5a1091a8c54a7d
-          test "$(git hash-object scripts/r98-owner-device-fnrollment.py)" = 5b85b655bc4c9874fc0ee3b85337da0d2e684f42
+          test "$(git hash-object scripts/r98-owner-device-enrollment.py)" = 5b85b655bc4c9874fc0ee3b85337da0d2e684f42
           test "$(git hash-object scripts/r98-managed-device-task.py)" = 82fc0b24b9b488fca26537ac19fc3306d15c907d
-          sudo install -m 0444 scripts/r98-owner-device-binding.py scripts/r98-owner-device-fnrollment.py scripts/r98-managed-device-task.py "$fixture/component/"
+          sudo install -m 0444 scripts/r98-owner-device-binding.py scripts/r98-owner-device-enrollment.py scripts/r98-managed-device-task.py "$fixture/component/"
           sudo install -m 0555 "$RUNNER_TEMP/r98-witness-opa" "$fixture/component/opa"
           sudo tee "$fixture/test.py" >/dev/null <<'PY'
           # Acceptance fixture only. No production service, new business code, or real Owner grant.
@@ -418,7 +418,7 @@ jobs:
           ca.chmod(0o444)
           (tls/'private/server.key').rename(tls/'server.key');os.chown(tls/'server.key',65532,65532);(tls/'server.key').chmod(0o400)
           def admin(action,name=None):
-              args=['/usr/bin/python3','-B',str(root/'component/r98-owner-device-fnrollment.py'),action,'--registry',str(registry),'--owner-uuid',owner]
+              args=['/usr/bin/python3','-B',str(root/'component/r98-owner-device-enrollment.py'),action,'--registry',str(registry),'--owner-uuid',owner]
               if name:args+=['--certificate',str(tls/(name+'.crt')),'--ca',str(ca)]
               run(*args)
           admin('init');admin('enroll','device-f')
