@@ -1,0 +1,1031 @@
+name: R98 hot recovery verification process crash consistency
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-witness-hot-recovery-verifier-crash.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover exact prior witness and signed memory evidence with retained security runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r98-hot-verifier-crash-evidence"
+          curl -fsSL --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17369772134/zip" -o "$RUNNER_TEMP/r98-prior-witness.zip"
+          echo "93038376a8e521b286a8fe1d534a90b637075612c9de555e9a2fa29352bc429c  $RUNNER_TEMP/r98-prior-witness.zip" | sha256sum --strict -c
+          curl -fsSL --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17338621168/zip" -o "$RUNNER_TEMP/r98-prior-audit.zip"
+          echo "dd5c43d130e8e49c711321c9dc872c273510a425cfa38f501d84da3b985b19e2  $RUNNER_TEMP/r98-prior-audit.zip" | sha256sum --strict -c
+          test "$(git hash-object .github/workflows/r98-witness-cancel-hot-journal.yml)" = 251d3c9b7e2655516cb54b25d111e6c48f705f8c
+          test "$(git hash-object .github/workflows/r98-owner-memory-durable-authorization.yml)" = 58f2d3957ba58bfa60630922a55020d74e11161f
+          gh api "repos/$GITHUB_REPOSITORY/releases/477233514" | jq -e '.draft==true and any(.assets[]; .id==862045094 and .name=="security-runtime.zip" and .size==107369616 and .digest=="sha256:e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4")' >/dev/null
+          curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/862045094" -o "$RUNNER_TEMP/security.zip"
+          echo "e042a89417dfab1823b60bb95c93adfee09256eaa6c4325c773b926ea24cd1a4  $RUNNER_TEMP/security.zip" | sha256sum --strict -c
+          python3 scripts/r98-retained-runtime-draft-recovery.py security "$RUNNER_TEMP/security.zip" security "$RUNNER_TEMP/security-proof.json"
+          rm "$RUNNER_TEMP/security.zip"
+          (cd security; sha256sum --strict -c SHA256SUMS)
+          gzip -dc security/security-images.tar.gz | docker load
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > "$RUNNER_TEMP/r98-hot-verifier-crash-evidence/image-identities.txt"
+          cmp security/image-identities.txt "$RUNNER_TEMP/r98-hot-verifier-crash-evidence/image-identities.txt"
+          cid="$(docker create --pull=never lysle-r41/opa:offline version)"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          test "$(docker image inspect lysle-r41/opa:offline --format '{{json .Config.Entrypoint}}' | jq -er '.[0]')" = /opa
+          docker cp "$cid:/opa" "$RUNNER_TEMP/r98-witness-opa"
+          echo "436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495  $RUNNER_TEMP/r98-witness-opa" | sha256sum --strict -c
+          docker rm "$cid"
+      - name: Acquire pinned upstream native source and license references
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-hot-verifier-crash-evidence"
+          mkdir upstream
+          while read -r repo commit file blob; do
+            target="upstream/$repo/$file"
+            mkdir -p "$(dirname "$target")"
+            curl -fsSL --retry 2 --max-time 60 "https://raw.githubusercontent.com/$repo/$commit/$file" -o "$target"
+            test "$(git hash-object "$target")" = "$blob"
+            printf '%s\t%s\t%s\t%s\n' "$repo" "$commit" "$file" "$blob" >> upstream-provenance.tsv
+          done <<'SOURCES'
+          systemd/systemd 387a14a7b67b8b76adaed4175e14bb7e39b2f738 src/core/unit.c 2fc9f5ad2d3a8ca13c64d469e5cb98121699460a
+          systemd/systemd 387a14a7b67b8b76adaed4175e14bb7e39b2f738 src/core/service.c 060ac084ee22ebc4ab34883a9c054aba13752b8a
+          systemd/systemd 387a14a7b67b8b76adaed4175e14bb7e39b2f738 man/systemd.unit.xml 301fe77ce9381d7977ec737d73a98026ea9a52bd
+          systemd/systemd 387a14a7b67b8b76adaed4175e14bb7e39b2f738 man/systemd.kill.xml e5441bb288cf1b99a55b469a3e08e860016adff5
+          systemd/systemd 387a14a7b67b8b76adaed4175e14bb7e39b2f738 man/systemd.service.xml a5f6179ec3d7f4a10b2f210673869292712b51da
+          systemd/systemd 387a14a7b67b8b76adaed4175e14bb7e39b2f738 LICENSE.LGPL2.1 4362b49151d7b34ef83b3067a8f9c9f877d72a0e
+          util-linux/util-linux 2da5c904e18fdcffd2b252d641e6f76374c7b406 sys-utils/flock.c 6079920dff6bfa61d41ebdfa398cb2e189a635e5
+          util-linux/util-linux 2da5c904e18fdcffd2b252d641e6f76374c7b406 COPYING d159169d1050894d3ea3b98e1c965c4058208fe1
+          systemd/systemd 387a14a7b67b8b76adaed4175e14bb7e39b2f738 man/systemd.timer.xml e5af7c01a4938cdec75534f1688cbe1febd58d13
+          sqlite/sqlite 189e44dfecdc7868bb860dfb5d98eab371318c37 src/pager.c 37588f0b259e90ddfc2d874eb3c4785876a2d79d
+          SOURCES
+          { systemctl --version; flock --version; dpkg-query -W systemd util-linux; } > native-runtime-versions.txt
+          grep -q 'unit_submit_to_stop_when_bound_queue' upstream/systemd/systemd/src/core/unit.c
+          grep -q 'BindsTo=' upstream/systemd/systemd/man/systemd.unit.xml
+          grep -q 'KillMode=' upstream/systemd/systemd/man/systemd.kill.xml
+          test "$(wc -l < upstream-provenance.tsv)" = 10
+          printf '%s\n' 'Pinned upstream source references only. Installed distribution binary build equivalence and complete adapter provenance not established. No production P13 acceptance.' > provenance-limitations.txt
+      - name: Actual verifier crash after native hot journal recovery
+        run: |
+          set -euo pipefail
+          fixture="$(sudo mktemp -d /opt/r98-hot-verifier-crash.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          sudo chmod 0755 "$fixture"
+          sudo install -d -m 2750 -o 65533 -g 65534 "$fixture/controller"
+          sudo install -d -m 2750 -o 65534 -g 65533 "$fixture/witness"
+          sudo install -d -m 0755 "$fixture/component" "$fixture/registry" "$fixture/tls"
+          sudo install -d -m 0700 "$fixture/tls/private" "$fixture/launch"
+          test "$(git hash-object scripts/r98-owner-device-binding.py)" = a6c7837811d3532e052a5ba65c5a1091a8c54a7d
+          test "$(git hash-object scripts/r98-owner-device-enrollment.py)" = 5b85b655bc4c9874fc0ee3b85337da0d2e684f42
+          test "$(git hash-object scripts/r98-managed-device-task.py)" = 82fc0b24b9b488fca26537ac19fc3306d15c907d
+          sudo install -m 0444 scripts/r98-owner-device-binding.py scripts/r98-owner-device-enrollment.py scripts/r98-managed-device-task.py "$fixture/component/"
+          sudo install -m 0555 "$RUNNER_TEMP/r98-witness-opa" "$fixture/component/opa"
+          sudo tee "$fixture/test.py" >/dev/null <<'PY'
+          # Acceptance fixture only. No production service, new business code, or real Owner grant.
+          import base64,copy,fcntl,hashlib,json,os,signal,sqlite3,stat,subprocess,sys,tempfile,zipfile,socket,struct,time,ssl,http.client,importlib.util,select
+          from pathlib import Path
+          root=Path(sys.argv[1]);out=Path(sys.argv[2]);mode=sys.argv[3]
+          db=root/'controller/claims.sqlite';wd=root/'witness';key=wd/'private.pem';pub=wd/'public.pem';chain=wd/'chain.json'
+          origin_file=root/'origin.json';pin=root/'public-pin';lock=root/'transaction.lock'
+          registry=root/'registry/devices.json';tls=root/'tls';sock=wd/'witness.sock';owner='e2fe03e2-7639-4ad0-9c31-3ac16b9147c4'
+          spec=importlib.util.spec_from_file_location('binding',root/'component/r98-owner-device-binding.py');binding=importlib.util.module_from_spec(spec);spec.loader.exec_module(binding)
+          mspec=importlib.util.spec_from_file_location('managed',root/'component/r98-managed-device-task.py');managed=importlib.util.module_from_spec(mspec);mspec.loader.exec_module(managed)
+          def canon(obj):return (json.dumps(obj,sort_keys=True,separators=(',',':'))+'\n').encode()
+          def digest(raw):return hashlib.sha256(raw).hexdigest()
+          def sha(p):return digest(p.read_bytes())
+          def sync(p):
+              fd=os.open(p,os.O_RDONLY)
+              try:os.fsync(fd)
+              finally:os.close(fd)
+          def atomic(path,raw,mode):
+              fd,tmp=tempfile.mkstemp(prefix='.pending-',dir=path.parent)
+              try:
+                  with os.fdopen(fd,'wb') as f:
+                      f.write(raw);f.flush();os.fchmod(f.fileno(),mode);os.fsync(f.fileno())
+                  os.replace(tmp,path);sync(path.parent)
+              finally:
+                  if os.path.exists(tmp):os.unlink(tmp)
+          def memfd(data):
+              fd=os.memfd_create('exact-native-input',os.MFD_CLOEXEC)
+              assert os.write(fd,data)==len(data);os.lseek(fd,0,os.SEEK_SET);return fd
+          def signature(raw):
+              fd=memfd(raw)
+              try:return subprocess.check_output(['openssl','pkeyutl','-sign','-inkey',str(key),'-rawin','-in','/proc/self/fd/'+str(fd)],pass_fds=(fd,))
+              finally:os.close(fd)
+          def verify(raw,sig,public):
+              fds=[memfd(x) for x in (raw,sig,public)]
+              try:
+                  a,b,c=['/proc/self/fd/'+str(f) for f in fds]
+                  p=subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',c,'-rawin','-in',a,'-sigfile',b],pass_fds=tuple(fds),capture_output=True)
+                  return p.returncode==0
+              finally:
+                  for f in fds:os.close(f)
+          def sidecars():
+              return [s for s in ('-journal','-wal','-shm') if Path(str(db)+s).exists()]
+          def summary(c):
+              c.row_factory=sqlite3.Row
+              assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+              assert not c.execute('PRAGMA foreign_key_check').fetchall()
+              rows=[dict(x) for x in c.execute('SELECT * FROM authorization ORDER BY device')]
+              ev=[dict(x) for x in c.execute('SELECT * FROM transition ORDER BY seq')]
+              schema=[list(x) for x in c.execute("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name")]
+              assert [x['seq'] for x in ev]==list(range(1,len(ev)+1))
+              return dict(claim_count=len(rows),event_count=len(ev),claims_sha256=digest(canon(rows)),events_sha256=digest(canon(ev)),schema_sha256=digest(canon(schema)))
+          def read_db(path=db):
+              if path==db:assert not sidecars()
+              c=sqlite3.connect(path.as_uri()+'?mode=ro&immutable=1',uri=True)
+              try:return summary(c)
+              finally:c.close()
+          def write_db():
+              c=sqlite3.connect(db,timeout=10,isolation_level=None)
+              assert c.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+              c.execute('PRAGMA synchronous=FULL');c.execute('PRAGMA foreign_keys=ON')
+              assert c.execute('PRAGMA synchronous').fetchone()==(2,)
+              return c
+          def denied(path,mode='rb'):
+              try:open(path,mode).close()
+              except PermissionError:return True
+              except OSError as e:
+                  import errno
+                  assert mode=='r+b' and e.errno==errno.EROFS,(str(path),e)
+                  return True
+              raise AssertionError('unexpected access '+str(path))
+          def isolated(uid):
+              assert os.geteuid()==os.getegid()==uid and not os.getgroups(),(os.geteuid(),os.getegid(),os.getgroups())
+              status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+              assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+              assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+              assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+              if uid==65533:denied(key);denied(chain,'r+b');denied(pin,'r+b')
+              else:denied(db,'r+b');denied(origin_file,'r+b')
+              return dict(uid=uid,network=os.readlink('/proc/self/ns/net'),zero_caps=True)
+          def config():return json.loads(origin_file.read_text())
+          def load_chain():
+              cfg=config();public=pub.read_bytes()
+              assert digest(public)==pin.read_text().strip()
+              entries=json.loads(chain.read_text());assert entries
+              prev='0'*64;state=cfg['summary'];pending=None;used=set()
+              for i,e in enumerate(entries):
+                  assert set(e)=={'receipt','signature'}
+                  r=e['receipt'];raw=canon(r)
+                  assert verify(raw,base64.b64decode(e['signature'],validate=True),public)
+                  assert set(r)=={'scope','seq','parent','phase','intent','base','next','op','origin'}
+                  assert r['scope']=='synthetic-witness-auto-cancel' and r['seq']==i+1 and r['parent']==prev and r['origin']==cfg['prior_witness_head']
+                  prev=digest(raw);phase=r['phase']
+                  if i==0:
+                      assert phase=='genesis' and r['intent']=='genesis' and r['op'] is None and r['base']==r['next']==state
+                  elif phase=='pending':
+                      assert pending is None and r['intent'] not in used and r['base']==state and r['op']==cfg['operations'][r['intent']] and r['next']!=state
+                      pending=r;used.add(r['intent'])
+                  else:
+                      assert pending is not None and phase in ('committed','aborted')
+                      assert all(r[k]==pending[k] for k in ('intent','base','next','op','origin'))
+                      state=r['next'] if phase=='committed' else r['base'];pending=None
+              return entries,prev,state,pending,used
+          def append_receipt(entries,prev,phase,intent,base,next_,op):
+              r=dict(scope='synthetic-witness-auto-cancel',seq=len(entries)+1,parent=prev,phase=phase,intent=intent,base=base,next=next_,op=op,origin=config()['prior_witness_head'])
+              e=dict(receipt=r,signature=base64.b64encode(signature(canon(r))).decode())
+              # One atomically replaced, fsynced receipt list. No separate uncommitted head.
+              atomic(chain,canon(entries+[e]),0o640)
+              return r
+          def apply(c,op):
+              if op['kind']=='reserve':
+                  r=op['row'];cols=('claim','device','fingerprint','generation','source_epoch','manifest_sha256','policy_sha256','body','unit','state','result_digest')
+                  assert r['state']=='reserved' and r['result_digest'] is None
+                  c.execute('INSERT INTO authorization('+','.join(cols)+') VALUES('+','.join('?' for _ in cols)+')',tuple(r[k] for k in cols))
+                  c.execute("INSERT INTO transition(claim,state) VALUES(?,'reserved')",(r['claim'],))
+              elif op['kind']=='transition':
+                  before,after=op['before'],op['after']
+                  assert (before,after) in (('reserved','started'),('started','cancelled'))
+                  assert c.execute('UPDATE authorization SET state=?,result_digest=coalesce(?,result_digest) WHERE claim=? AND state=?',(after,op['digest'],op['claim'],before)).rowcount==1
+                  c.execute('INSERT INTO transition(claim,state) VALUES(?,?)',(op['claim'],after))
+              else:raise AssertionError('unknown fixture operation')
+          def witness_prepare(intent):
+              entries,prev,state,pending,used=load_chain()
+              if pending:return 'pending'
+              if intent in used:return 'replay'
+              if read_db()!=state:return 'mismatch'
+              op=config()['operations'][intent]
+              src=sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True);dest=sqlite3.connect(':memory:')
+              try:
+                  src.backup(dest);dest.execute('PRAGMA foreign_keys=ON');apply(dest,op);expected=summary(dest)
+              finally:src.close();dest.close()
+              append_receipt(entries,prev,'pending',intent,state,expected,op)
+              return 'prepared'
+          def witness_finish(crash=False):
+              entries,prev,state,pending,used=load_chain()
+              if sidecars():return 'busy-journal'
+              live=read_db()
+              if pending is None:return 'noop' if live==state else 'mismatch'
+              if live==pending['next']:phase='committed'
+              elif live==pending['base']:phase='aborted'
+              else:return 'mismatch'
+              append_receipt(entries,prev,phase,pending['intent'],pending['base'],pending['next'],pending['op'])
+              if crash:os.kill(os.getpid(),signal.SIGKILL)
+              return phase
+          def writer_commit(intent,crash):
+              entries,prev,state,pending,used=load_chain()
+              if pending is None or pending['intent']!=intent:return 'not-prepared'
+              c=write_db()
+              try:
+                  if crash=='before':
+                      c.execute('PRAGMA cache_size=1');c.execute('PRAGMA cache_spill=1')
+                  c.execute('BEGIN IMMEDIATE');assert summary(c)==pending['base']
+                  apply(c,pending['op']);assert summary(c)==pending['next']
+                  if crash=='before':
+                      assert '-journal' in sidecars();os.kill(os.getpid(),signal.SIGKILL)
+                  c.execute('COMMIT')
+                  if crash=='after':os.kill(os.getpid(),signal.SIGKILL)
+                  return 'committed-db'
+              finally:c.close()
+          def gate():
+              try:
+                  entries,prev,state,pending,used=load_chain()
+                  if pending:return 'pending'
+                  return 'current' if read_db()==state else 'mismatch'
+              except (AssertionError,OSError,ValueError,TypeError,KeyError,sqlite3.Error):return 'trust-reject'
+          def witness_service():
+              boundary=isolated(65534);boundary['pid']=os.getpid()
+              # systemd serializes service instances. Remove only an owned stale socket
+              # after a native connection refusal, never an active listener or arbitrary path.
+              if sock.exists() or sock.is_symlink():
+                  st=sock.lstat();assert stat.S_ISSOCK(st.st_mode) and st.st_uid==65534
+                  with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as probe:
+                      probe.settimeout(2)
+                      try:probe.connect(str(sock))
+                      except ConnectionRefusedError:pass
+                      else:raise AssertionError('existing live witness')
+                  sock.unlink()
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
+                  server.bind(str(sock));sock.chmod(0o660);server.listen(8)
+                  while True:
+                      conn,_=server.accept()
+                      with conn:
+                          conn.settimeout(3)
+                          try:
+                              _,uid,_=struct.unpack('3i',conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize('3i')))
+                              raw=b''
+                              while len(raw)<=1024:
+                                  part=conn.recv(1025-len(raw))
+                                  if not part:break
+                                  raw+=part
+                              result='peer' if uid!=65533 else 'request'
+                              if uid==65533 and len(raw)<=1024:
+                                  try:
+                                      q=json.loads(raw)
+                                      assert type(q) is dict and set(q)=={'action','intent'}
+                                      assert q['action'] in ('prepare','finish','boundary','status')
+                                      fd=os.open(lock,os.O_RDONLY|os.O_NOFOLLOW)
+                                      try:
+                                          fcntl.flock(fd,fcntl.LOCK_EX)
+                                          if q['action']=='prepare' and q['intent'] in config()['operations']:result=witness_prepare(q['intent'])
+                                          elif q['action']=='finish' and q['intent']=='':result=witness_finish()
+                                          elif q['action']=='boundary' and q['intent']=='':result=boundary
+                                          elif q['action']=='status' and q['intent']=='':
+                                              # Read-only liveness check; never implicitly finalize a pending intent.
+                                              _,head,_,_,_=load_chain()
+                                              result=dict(status=gate(),head=head,pid=os.getpid())
+                                      finally:os.close(fd)
+                                  except (AssertionError,OSError,ValueError,TypeError,KeyError,sqlite3.Error):result='trust-reject'
+                              conn.sendall(canon(result))
+                          except (BrokenPipeError,ConnectionResetError,TimeoutError):pass
+          def call_witness(action,intent=''):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
+                  c.settimeout(10);c.connect(str(sock))
+                  _,peer,_=struct.unpack('3i',c.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize('3i')))
+                  assert peer==65534,'wrong witness server UID'
+                  c.sendall(canon(dict(action=action,intent=intent)));c.shutdown(socket.SHUT_WR)
+                  chunks=[]
+                  while True:
+                      b=c.recv(4096)
+                      if not b:break
+                      chunks.append(b)
+                  return json.loads(b''.join(chunks))
+          def task_worker():
+              assert os.geteuid() not in (0,65532,65533,65534)
+              status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+              assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+              assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+              assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+              for f in (db,key,chain,tls/'server.key',root/'launch/consumed'):denied(f)
+              raw=sys.stdin.buffer.read(4096);data=json.loads(raw)
+              assert [r[0] for r in data]==['M1','M2','M4'] and all(r[4]=='verified_source' for r in data)
+              result=subprocess.run(['/usr/bin/sha256sum'],input=raw,capture_output=True,check=True,timeout=3)
+              print(json.dumps(dict(digest=result.stdout.decode().split()[0],exit_code=result.returncode,records=len(data),uid=os.geteuid(),zero_caps=True,raw_access_denied=True,network=os.readlink('/proc/self/ns/net'))),flush=True)
+          def native_policy(bound,action='task.prepare',generation=2):
+              assert os.geteuid()==65533
+              assert sha(root/'component/opa')=='436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495'
+              # Reuse prior Rego predicate with explicitly renamed local controller identity.
+              obj=dict(controller_uid=os.geteuid(),owner_bound=bound,signature_valid=True,current_generation=2,request=dict(action=action,purpose='task-context',generation=generation))
+              assert sha(root/'component/memory.rego')==pin_policy()
+              p=subprocess.run([str(root/'component/opa'),'eval','--format','json','--stdin-input','--data',str(root/'component/memory.rego'),'data.lysle.memory.allow'],input=canon(obj),capture_output=True,check=True)
+              return json.loads(p.stdout)['result'][0]['expressions'][0]['value']
+          def pin_policy():return (root/'policy-pin').read_text().strip()
+          def timer_reconcile():
+              # Test-only adapter of the inherited signed transaction operations and
+              # original managed-task cgroup checks. No autonomous launch or arbitrary writes.
+              assert os.geteuid()==0
+              def invoke_writer(role,*args):
+                  p=subprocess.run(['unshare','--net','setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),role,*args],capture_output=True,text=True,timeout=10)
+                  assert p.returncode==0,(role,p.returncode,p.stdout,p.stderr)
+                  return json.loads(p.stdout)
+              def call(action,intent=''):return invoke_writer('writer-call',action,intent)
+              def note(name,code=0):
+                  print(name,flush=True);return code
+              fd=os.open(root/'launch/admission.lock',os.O_RDONLY|os.O_NOFOLLOW)
+              rfd=os.open(registry.parent/'.registry.lock',os.O_RDONLY|os.O_NOFOLLOW)
+              try:
+                  try:
+                      fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB);fcntl.flock(rfd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+                  except BlockingIOError:return note('R98_CANCEL_BUSY',75)
+                  task=json.loads((root/'launch/observed.json').read_text())
+                  marker=json.loads((root/'launch/consumed').read_text())
+                  claim=config()['operations']['reserve']['row']['claim']
+                  unit=config()['operations']['reserve']['row']['unit']
+                  assert marker==dict(claim=claim,unit=unit) and task['unit']==unit
+                  assert task['properties']['ControlGroup']=='/system.slice/'+unit
+                  p=managed.properties(unit)
+                  if p['ActiveState']=='active':return note('R98_CANCEL_LIVE_TASK')
+                  if p['ActiveState'] not in ('inactive','failed') or p['MainPID']!='0':return note('R98_CANCEL_BUSY',75)
+                  cg=Path('/sys/fs/cgroup')/task['properties']['ControlGroup'].lstrip('/')
+                  if cg.exists() and any(f.read_text().strip() for f in cg.rglob('cgroup.procs')):return note('R98_CANCEL_BUSY',75)
+                  if any(Path('/proc',str(pid)).exists() for pid in task['pids']):return note('R98_CANCEL_BUSY',75)
+                  status=call('status')
+                  if status=='unavailable':return note('R98_CANCEL_WITNESS_OFFLINE',75)
+                  assert isinstance(status,dict)
+                  _,head,state,pending,used=load_chain()
+                  assert head==status['head']
+                  recovery=root/'controller/cancel-rollback-evidence'
+                  if sidecars() or (recovery.is_dir() and not (recovery/'verified.json').exists()):
+                      assert status['status']=='pending' and pending is not None
+                      assert pending['intent']=='cancel' and pending['op']==config()['operations']['cancel']
+                      assert recovery.is_dir()
+                      f=json.loads((recovery/'writer-fault.json').read_text())
+                      assert f['head']==head and digest((recovery/'pre-fault.sqlite').read_bytes())==f['pre_fault_sha256']
+                      assert digest((recovery/'interrupted.sqlite-journal').read_bytes())==f['journal_sha256']
+                      had_journal=bool(sidecars())
+                      if sidecars():
+                          assert set(sidecars())=={'-journal'}
+                          assert (recovery/'interrupted.sqlite-journal').read_bytes()==Path(str(db)+'-journal').read_bytes()
+                          assert call('finish')=='busy-journal'
+                      assert invoke_writer('writer-hot-recover')=='hot-recovered'
+                      assert not sidecars() and read_db()==pending['base']
+                      assert db.read_bytes()==(recovery/'pre-fault.sqlite').read_bytes()
+                      verified=dict(base=read_db(),head=head,sqlite_version=sqlite3.sqlite_version,restored_sha256=digest(db.read_bytes()),integrity='ok')
+                      if had_journal:
+                          # Acceptance-only cut: native recovery returned successfully,
+                          # but the verification record does not yet exist.
+                          assert not (recovery/'verified.json').exists()
+                          assert invoke_writer('writer-gate')=='pending'
+                          cut=dict(pid=os.getpid(),head=head,base=read_db(),restored_sha256=digest(db.read_bytes()),journal_absent=not sidecars(),verified_absent=True,gate='pending')
+                          print('R98_HOT_VERIFY_CUT '+canon(cut).decode().strip(),flush=True)
+                          os.kill(os.getpid(),signal.SIGKILL)
+                      assert not had_journal
+                      print('R98_HOT_REVALIDATED '+canon(dict(pid=os.getpid(),head=head,base=read_db(),restored_sha256=digest(db.read_bytes()),verified_absent=not (recovery/'verified.json').exists())).decode().strip(),flush=True)
+                      atomic(recovery/'verified.json',canon(verified),0o400)
+                      print('R98_CANCEL_NATIVE_ROLLBACK '+canon(verified).decode().strip(),flush=True)
+                  live=read_db()
+                  c=sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True)
+                  try:row=c.execute('SELECT state,result_digest FROM authorization WHERE claim=?',(claim,)).fetchone()
+                  finally:c.close()
+                  if pending is None:
+                      assert status['status']=='current' and live==state
+                      if row==('cancelled',None):return note('R98_CANCEL_NOOP')
+                      assert row==('started',None)
+                      assert call('prepare','cancel')=='prepared'
+                      _,_,_,pending,_=load_chain()
+                      # Native cache spilling forces actual dirty-page writes before the inherited fault path.
+                      clean=db.read_bytes()
+                      p=subprocess.run(['unshare','--net','setpriv','--reuid','65533','--regid','65533','--clear-groups','--no-new-privs','--bounding-set=-all','/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'writer-commit','cancel','before'],capture_output=True,timeout=10)
+                      assert p.returncode==-signal.SIGKILL,(p.returncode,p.stdout,p.stderr)
+                      assert set(sidecars())=={'-journal'} and invoke_writer('writer-gate')=='pending'
+                      assert call('finish')=='busy-journal'
+                      recovery.mkdir(mode=0o700)
+                      raw=db.read_bytes();journal_bytes=Path(str(db)+'-journal').read_bytes()
+                      assert journal_bytes[:8].hex()=='d9d505f920a163d7' and len(journal_bytes)>512
+                      assert int.from_bytes(journal_bytes[8:12],'big')>0 and raw!=clean and len(raw)==len(clean)
+                      page_size=int.from_bytes(journal_bytes[24:28],'big');assert page_size==4096
+                      changed=[i//page_size+1 for i in range(0,len(raw),page_size) if raw[i:i+page_size]!=clean[i:i+page_size]]
+                      assert changed
+                      (recovery/'pre-fault.sqlite').write_bytes(clean)
+                      (recovery/'interrupted.sqlite').write_bytes(raw)
+                      (recovery/'interrupted.sqlite-journal').write_bytes(journal_bytes)
+                      evidence=dict(hot_journal=True,pre_fault_sha256=digest(clean),changed_pages=changed,page_size=page_size,writer_returncode=p.returncode,head=digest(canon(pending)),db_sha256=digest(raw),journal_sha256=digest(journal_bytes),journal_bytes=len(journal_bytes),journal_header_hex=journal_bytes[:28].hex(),gate='pending',witness_finish='busy-journal',sqlite_version=sqlite3.sqlite_version)
+                      (recovery/'writer-fault.json').write_bytes(canon(evidence))
+                      print('R98_CANCEL_SQL_WRITER_KILLED '+canon(evidence).decode().strip(),flush=True)
+                      return 75
+                  assert pending['intent']=='cancel' and pending['op']==config()['operations']['cancel']
+                  if live==pending['base']:
+                      assert row==('started',None)
+                      verified=json.loads((recovery/'verified.json').read_text())
+                      assert verified['head']==digest(canon(pending)) and verified['base']==live and verified['integrity']=='ok' and verified['restored_sha256']==digest(db.read_bytes())
+                      assert invoke_writer('writer-commit','cancel','none')=='committed-db'
+                  else:assert live==pending['next'] and row==('cancelled',None)
+                  assert call('finish')=='committed' and invoke_writer('writer-gate')=='current'
+                  return note('R98_CANCEL_COMMITTED')
+              finally:os.close(rfd);os.close(fd)
+          if mode=='timer-reconcile':sys.exit(timer_reconcile())
+          if mode=='task-worker':task_worker();sys.exit(0)
+          if mode=='witness-service':witness_service();sys.exit(0)
+          if mode=='writer-call':
+              isolated(65533)
+              try:answer=call_witness(sys.argv[4],sys.argv[5])
+              except (OSError,ValueError,TypeError,AssertionError):answer='unavailable'
+              print(json.dumps(answer,sort_keys=True));sys.exit(0)
+          if mode=='writer-policy':
+              isolated(65533);print(json.dumps(native_policy(sys.argv[4]=='true',sys.argv[5],int(sys.argv[6]))));sys.exit(0)
+          if mode!='main':
+              uid=65534 if mode.startswith('witness-') else 65533
+              os.umask(0o027)
+              if mode=='witness-init':
+                  assert os.geteuid()==65534
+                  subprocess.run(['openssl','genpkey','-algorithm','ED25519','-out',str(key)],check=True)
+                  key.chmod(0o600)
+                  subprocess.run(['openssl','pkey','-in',str(key),'-pubout','-out',str(pub)],check=True)
+                  pub.chmod(0o444);sync(key);sync(pub);sync(wd)
+                  base=config()['summary'];assert read_db()==base
+                  append_receipt([],'0'*64,'genesis','genesis',base,base,None)
+                  print('initialized');sys.exit(0)
+              boundary=isolated(uid)
+              fd=os.open(lock,os.O_RDONLY|os.O_NOFOLLOW)
+              try:
+                  fcntl.flock(fd,fcntl.LOCK_EX)
+                  if mode=='witness-prepare':result=witness_prepare(sys.argv[4])
+                  elif mode=='witness-finish':result=witness_finish(len(sys.argv)>4 and sys.argv[4]=='crash')
+                  elif mode=='writer-commit':result=writer_commit(sys.argv[4],sys.argv[5])
+                  elif mode=='writer-gate':result=gate()
+                  elif mode=='writer-hot-recover':
+                      # Native pager recovery on ordinary writable connection.
+                      # No SQL data modifications or journal deletion by this adapter.
+                      _,_,_,pending,_=load_chain();assert pending is not None and pending['intent']=='cancel'
+                      j=Path(str(db)+'-journal')
+                      if sidecars():assert set(sidecars())=={'-journal'} and j.read_bytes()[:8].hex()=='d9d505f920a163d7'
+                      c=sqlite3.connect(db,timeout=10,isolation_level=None)
+                      try:
+                          c.execute('PRAGMA foreign_keys=ON')
+                          c.execute('BEGIN IMMEDIATE')
+                          assert summary(c)==pending['base']
+                          assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+                          assert not c.execute('PRAGMA foreign_key_check').fetchall()
+                          c.execute('ROLLBACK')
+                      finally:c.close()
+                      assert not sidecars() and read_db()==pending['base']
+                      result='hot-recovered'
+                  elif mode=='writer-normalize':
+                      # SQLite can leave a non-hot rollback journal after death before dirty-page spill.
+                      # Native transaction rollback, never manual unlink or authorization commit.
+                      _,_,_,pending,_=load_chain();assert pending is not None
+                      c=write_db()
+                      try:
+                          c.execute('BEGIN IMMEDIATE')
+                          assert summary(c)==pending['base']
+                          apply(c,pending['op']);assert summary(c)==pending['next']
+                          c.execute('ROLLBACK')
+                          assert summary(c)==pending['base']
+                      finally:c.close()
+                      assert not sidecars(),sidecars()
+                      result='normalized'
+                  elif mode=='writer-tamper':
+                      c=write_db()
+                      try:
+                          c.execute('BEGIN IMMEDIATE')
+                          assert c.execute("UPDATE authorization SET result_digest=? WHERE device='device-b'",('f'*64,)).rowcount==1
+                          c.execute('COMMIT')
+                      finally:c.close()
+                      result='tampered'
+                  elif mode=='writer-boundary' or mode=='witness-boundary':result=boundary
+                  else:raise AssertionError('unknown mode')
+                  print(json.dumps(result,sort_keys=True))
+              finally:os.close(fd)
+              sys.exit(0)
+          # Root-only acceptance orchestrator. Prior exact original data and signatures retained.
+          assert os.geteuid()==0
+          archive=Path(sys.argv[4]);audit=Path(sys.argv[5])
+          assert sha(archive)=='93038376a8e521b286a8fe1d534a90b637075612c9de555e9a2fa29352bc429c'
+          assert sha(audit)=='dd5c43d130e8e49c711321c9dc872c273510a425cfa38f501d84da3b985b19e2'
+          def verify_zip(z,count):
+              assert z.testzip() is None and len(z.namelist())==count
+              sums=z.read('SHA256SUMS').decode().splitlines();assert len(sums)==count-1
+              for line in sums:
+                  h,n=line.split(None,1);assert digest(z.read(n.removeprefix('./')))==h
+          def verify_prior_chain(raw_chain,public,state,origin,count):
+              prev='0'*64;entries=json.loads(raw_chain);assert len(entries)==count;pending=None
+              for i,e in enumerate(entries):
+                  r=e['receipt'];raw=canon(r)
+                  assert verify(raw,base64.b64decode(e['signature']),public) and r['seq']==i+1 and r['parent']==prev and r['origin']==origin
+                  prev=digest(raw)
+                  if i==0:assert r['phase']=='genesis' and r['base']==r['next']==state
+                  elif r['phase']=='pending':assert pending is None and r['base']==state;pending=r
+                  else:
+                      assert pending is not None and all(r[k]==pending[k] for k in ('intent','base','next','op'))
+                      assert r['phase'] in ('committed','aborted')
+                      state=r['next'] if r['phase']=='committed' else r['base'];pending=None
+              assert pending is None
+              return prev,state
+          with zipfile.ZipFile(archive) as z:
+              verify_zip(z,49)
+              origin_chain=z.read('origin-witness-chain.json');origin_pub=z.read('origin-witness-public.pem')
+              first_chain=z.read('first-witness-chain.json');first_pub=z.read('first-witness-public.pem')
+              earliest_chain=z.read('earliest-witness-chain.json');earliest_pub=z.read('earliest-witness-public.pem')
+              oldest_chain=z.read('oldest-witness-chain.json');oldest_pub=z.read('oldest-witness-public.pem')
+              prior_chain=z.read('prior-witness-chain.json');prior_pub=z.read('prior-witness-public.pem')
+              previous_chain=z.read('previous-witness-chain.json');previous_pub=z.read('previous-witness-public.pem')
+              newest_chain=z.read('newest-witness-chain.json');newest_pub=z.read('newest-witness-public.pem')
+              last_chain=z.read('last-witness-chain.json');last_pub=z.read('last-witness-public.pem')
+              inherited_chain=z.read('witness-chain.json');inherited_pub=z.read('witness-public.pem')
+              first=json.loads(origin_chain)[0]['receipt']
+              prev,state=verify_prior_chain(origin_chain,origin_pub,first['base'],first['origin'],11)
+              assert prev=='d7a5387bc6d0ec76af7d2e5f05e6fd70e9db4d2bdf46d1e923ec80cbb7910b35'
+              prev,state=verify_prior_chain(first_chain,first_pub,state,prev,9)
+              assert prev=='6d2e0b34f795000e31d35cd9289ad3f99ea1dd5b6a137ff44b562b96c06aaf85'
+              prev,state=verify_prior_chain(earliest_chain,earliest_pub,state,prev,9)
+              assert prev=='c11004ae64e089d61319f983a43dcc476e3d2903ad23cb1eed6bec4c06220c8e'
+              prev,state=verify_prior_chain(oldest_chain,oldest_pub,state,prev,9)
+              assert prev=='063dbd63508b4a4d8bc90e9a5ee31899155e7e392b1744de51d333966df7bf77'
+              prev,state=verify_prior_chain(prior_chain,prior_pub,state,prev,7)
+              assert prev=='7aeb08c8aacef02c614992aa6dbe7707c93b53268ad86b2f0e25343bf94f8562'
+              prev,state=verify_prior_chain(previous_chain,previous_pub,state,prev,7)
+              assert prev=='7b672cf4a8aef97be180df20b76db0dd9cbe7c29ab2eb15296005a01a8033cb6'
+              prev,state=verify_prior_chain(newest_chain,newest_pub,state,prev,7)
+              assert prev=='60d45d6a346850a8628fb3c096f9245ae30e3e08fa83142c3466422e1d94569c'
+              prev,state=verify_prior_chain(last_chain,last_pub,state,prev,7)
+              assert prev=='65d6458a20aa07f7b3be3c493a11a5abec655156c49cd6b807a34c93621167a8'
+              prior_cfg=json.loads(z.read('origin.json'))
+              assert prior_cfg['prior_witness_head']==prev and prior_cfg['summary']==state
+              prev,state=verify_prior_chain(inherited_chain,inherited_pub,state,prev,7)
+              assert prev=='e7abd6381d8235a08649d3b8a8ac59fef38cdc5481bd8970d8b2bde88304570c'
+              initial=z.read('authorization.sqlite')
+              assert digest(initial)=='0fb49c8b317019c8bfe2bce92e516b7c22e213cc0314a102378104924e06a945'
+          with zipfile.ZipFile(audit) as z:
+              verify_zip(z,28)
+              raw=z.read('three-manifest.json');sig=z.read('three-manifest.sig');memory_pub=z.read('public.pem')
+              assert verify(raw,sig,memory_pub) and digest(raw)=='68b60b63a30a9176f26309f7e6d2b3c47f9bb5e56c1e0dca609ae5bf3e92ba3d'
+              m=json.loads(raw);assert (m['generation'],m['source_epoch'])==(2,3)
+              old_policy=z.read('memory.rego');assert digest(old_policy)=='ede1531a9b4d1c35b650eaaa4d6bb570aae8dff2f1e25733040269585482e06e'
+          # Only fixture adaptation of the prior policy's local caller field; original unchanged.
+          policy=old_policy.replace(b'input.peer_uid',b'input.controller_uid')
+          atomic(root/'component/memory.rego',policy,0o444);atomic(root/'policy-pin',(digest(policy)+'\n').encode(),0o444)
+          def install_db(raw):
+              atomic(db,raw,0o640);os.chown(db,65533,65534);sync(db);sync(db.parent)
+          install_db(initial)
+          base=read_db();assert base==state and (base['claim_count'],base['event_count'])==(15,42)
+          def run(*a):return subprocess.check_output(a,stderr=subprocess.STDOUT)
+          def restricted(uid,*a):
+              return ['setpriv','--reuid',str(uid),'--regid',str(uid),'--clear-groups','--no-new-privs','--bounding-set=-all',*a]
+          def invoke(role,*args):
+              uid=65534 if role.startswith('witness-') else 65533
+              p=subprocess.run(['unshare','--net',*restricted(uid,'/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),role,*args)],capture_output=True,text=True,timeout=30)
+              assert p.returncode==0,(role,p.returncode,p.stdout,p.stderr)
+              return p.stdout.strip() if role=='witness-init' else json.loads(p.stdout)
+          ca=tls/'ca.crt';cakey=tls/'private/ca.key'
+          run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=R98 fixture CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign','-keyout',str(cakey),'-out',str(ca))
+          for name in ('server','device-m','unknown'):
+              k=tls/'private'/(name+'.key');csr=tls/'private'/(name+'.csr');crt=tls/(name+'.crt')
+              run('openssl','req','-new','-newkey','rsa:2048','-nodes','-subj','/CN='+('localhost' if name=='server' else name),'-keyout',str(k),'-out',str(csr))
+              ext=tls/'private'/(name+'.ext')
+              ext.write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage='+('serverAuth\nsubjectAltName=DNS:localhost\n' if name=='server' else 'clientAuth\n'))
+              run('openssl','x509','-req','-in',str(csr),'-CA',str(ca),'-CAkey',str(cakey),'-CAcreateserial','-days','1','-extfile',str(ext),'-out',str(crt))
+              crt.chmod(0o444)
+          ca.chmod(0o444)
+          (tls/'private/server.key').rename(tls/'server.key');os.chown(tls/'server.key',65532,65532);(tls/'server.key').chmod(0o400)
+          def admin(action,name=None):
+              args=['/usr/bin/python3','-B',str(root/'component/r98-owner-device-enrollment.py'),action,'--registry',str(registry),'--owner-uuid',owner]
+              if name:args+=['--certificate',str(tls/(name+'.crt')),'--ca',str(ca)]
+              run(*args)
+          admin('init');admin('enroll','device-m')
+          der=ssl.PEM_cert_to_DER_cert((tls/'device-m.crt').read_text());fp=digest(der);assert binding.bound_owner(der,registry)==owner
+          # Original mTLS Gate/Handler, unchanged source. It explicitly grants identity only.
+          gw=subprocess.Popen(['unshare','--net','bash','-c','ip link set lo up; exec "$@"','r98',*restricted(65532,'/usr/bin/python3','-B',str(root/'component/r98-owner-device-binding.py'),'--registry',str(registry),'--ca',str(ca),'--cert',str(tls/'server.crt'),'--key',str(tls/'server.key'))],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+          service_unit='r98-witness-service-'+str(os.getpid())
+          service_started=False
+          cases=[];task=None;probe_unit='r98-unused-dependency-probe-'+str(os.getpid())+'.service';unit=None;timer_unit='r98-hot-verifier-crash-'+str(os.getpid());timer_started=False
+          def record(name,expected,actual):
+              assert actual==expected,(name,actual,expected)
+              cases.append(dict(case=name,expected=expected,actual=actual))
+              return actual
+          try:
+              assert select.select([gw.stdout],[],[],10)[0], 'gateway readiness timeout'
+              line=gw.stdout.readline().strip();assert line.isdigit(),line;port=int(line)
+              def identity(name):
+                  args=['curl','-sS','--max-time','5','--noproxy','*','--cacert',str(ca),'-w','\n%{http_code}']
+                  if name!='none':args+=['--cert',str(tls/(name+'.crt')),'--key',str(tls/'private'/(name+'.key'))]
+                  p=subprocess.run(['nsenter','--target',str(gw.pid),'--net',*args,'https://localhost:'+str(port)+'/identity'],capture_output=True,text=True)
+                  if p.returncode!=0:return dict(http=None,bound=False)
+                  raw,code=p.stdout.rsplit('\n',1);body=json.loads(raw)
+                  if body.get('bound'):
+                      assert int(code)==200 and body['owner_id']==owner and body['business_authorization'] is False
+                  else:assert int(code)==403
+                  return dict(http=int(code),bound=body['bound'])
+              good=record('registered-mtls',dict(http=200,bound=True),identity('device-m'))
+              record('unregistered-mtls',dict(http=403,bound=False),identity('unknown'))
+              record('missing-mtls',dict(http=None,bound=False),identity('none'))
+              # Reuse trusted synthetic task input from inherited prior audited plan, not actual model inference.
+              c=sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True);c.row_factory=sqlite3.Row
+              row=dict(c.execute("SELECT * FROM authorization WHERE device='device-c'").fetchone());c.close()
+              body=json.loads(row['body']);payload=canon(body['plan']['input'])
+              assert digest(payload)==body['plan']['input_sha256'] and body['plan']['records']==3 and body['plan']['excluded_untrusted']==1
+              assert [r[0] for r in body['plan']['input']]==['M1','M2','M4']
+              assert row['manifest_sha256']==digest(raw)
+              body['plan']['certificate_sha256']=fp
+              identity_binding=dict(owner=owner,device=fp,action='task.prepare',purpose='task-context',generation=2,source_epoch=3,manifest_sha256=digest(raw),policy_sha256=digest(policy),input_sha256=digest(payload))
+              claim=digest(canon(identity_binding));unit=managed.unit_for(owner,fp)
+              row.update(claim=claim,device='device-m',fingerprint=fp,policy_sha256=digest(policy),body=canon(body).decode(),unit=unit,state='reserved',result_digest=None)
+              ops={'reserve':dict(kind='reserve',row=row)}
+              for label,before,after,output in [('start','reserved','started',None),('cancel','started','cancelled',None)]:
+                  ops[label]=dict(kind='transition',claim=claim,before=before,after=after,digest=output)
+              cfg=dict(prior_witness_head=prev,prior_database_sha256=digest(initial),prior_artifact_sha256=sha(archive),summary=base,operations=ops)
+              atomic(origin_file,canon(cfg),0o444)
+              fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_RDONLY,0o644);os.close(fd)
+              assert invoke('witness-init')=='initialized';atomic(pin,(sha(pub)+'\n').encode(),0o444)
+              writer_boundary=invoke('writer-boundary')
+              record('native-opa-deny-unbound',False,invoke('writer-policy','false','task.prepare','2'))
+              record('native-opa-deny-wrong-action',False,invoke('writer-policy','true','task.execute','2'))
+              record('native-opa-deny-stale',False,invoke('writer-policy','true','task.prepare','1'))
+              record('native-opa-allow',True,invoke('writer-policy',str(good['bound']).lower(),'task.prepare','2'))
+              # Actual long-lived systemd service, independent nonroot identity and read-only DB view.
+              run('systemd-run','--unit='+service_unit,'--property=Type=exec','--property=Restart=on-failure','--property=RestartSec=12s','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP','--property=PrivateNetwork=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=ReadWritePaths='+str(wd),'--property=TasksMax=16','--property=MemoryMax=128M','--property=UMask=0027','--',*restricted(65534,'/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'witness-service'))
+              service_started=True
+              until=time.monotonic()+15
+              while not sock.exists() and time.monotonic()<until:time.sleep(.1)
+              assert sock.exists(),subprocess.run(['journalctl','-u',service_unit+'.service','--no-pager','-o','cat'],capture_output=True,text=True).stdout
+              def call(action,intent=''):return invoke('writer-call',action,intent)
+              witness_boundary=call('boundary');assert witness_boundary['uid']==65534 and writer_boundary['uid']==65533 and witness_boundary['network']!=writer_boundary['network']
+              record('wrong-unix-peer','peer',call_witness('boundary'))
+              service_events=[]
+              def live_gate():
+                  status=call('status')
+                  if status=='unavailable':return 'witness-unavailable'
+                  if not isinstance(status,dict) or status.get('status')!='current':return 'witness-pending-or-invalid'
+                  try:
+                      _,head,_,pending,_=load_chain()
+                      if status['head']!=head or pending is not None or invoke('writer-gate')!='current':return 'witness-pending-or-invalid'
+                  except (AssertionError,OSError,ValueError,TypeError,KeyError,sqlite3.Error):return 'witness-pending-or-invalid'
+                  return 'current'
+              def props():
+                  p=subprocess.run(['systemctl','show',service_unit+'.service','-p','MainPID','-p','ActiveState','-p','SubState','-p','Result','-p','NRestarts'],capture_output=True,text=True,check=True)
+                  return dict(x.split('=',1) for x in p.stdout.splitlines() if '=' in x)
+              def cycle(label,expected_state,action):
+                  before=call('boundary');old_pid=before['pid'];p0=props();assert int(p0['MainPID'])==old_pid
+                  restarts=int(p0['NRestarts'])
+                  old_chain=chain.read_bytes();old_key=sha(key);old_pub=sha(pub);old_db=db.read_bytes()
+                  run('systemctl','kill','--kill-whom=main','--signal=SIGKILL',service_unit+'.service')
+                  until=time.monotonic()+15
+                  while time.monotonic()<until:
+                      p=props()
+                      if p['SubState']=='auto-restart' and p['MainPID']=='0' and not Path('/proc',str(old_pid)).exists():break
+                      time.sleep(.1)
+                  else:raise AssertionError('witness did not stop '+str(props()))
+                  stopped=props();assert stopped['Result']=='signal',stopped
+                  record(label+'-unavailable','unavailable',call('status'))
+                  record(label+'-offline-gate','witness-unavailable',action())
+                  record(label+'-disk-state',expected_state,invoke('writer-gate'))
+                  assert chain.read_bytes()==old_chain and db.read_bytes()==old_db
+                  # No explicit restart or root socket deletion. Native restart policy resumes.
+                  assert sock.lstat().st_uid==65534 and stat.S_ISSOCK(sock.lstat().st_mode)
+                  until=time.monotonic()+15
+                  while time.monotonic()<until:
+                      if sock.exists():
+                          new=call('boundary')
+                          if isinstance(new,dict):break
+                      time.sleep(.1)
+                  else:raise AssertionError('witness restart readiness '+str(props()))
+                  assert new['pid']!=old_pid and new['uid']==65534 and new['zero_caps']
+                  resumed=props();assert int(resumed['MainPID'])==new['pid'] and int(resumed['NRestarts'])==restarts+1
+                  assert sha(key)==old_key and sha(pub)==old_pub and chain.read_bytes()==old_chain and db.read_bytes()==old_db
+                  status=call('status');assert status['pid']==new['pid'] and status['head']==digest(canon(json.loads(old_chain)[-1]['receipt']))
+                  record(label+'-restarted-state',expected_state,status['status'])
+                  service_events.append(dict(case=label,old_pid=old_pid,new_pid=new['pid'],old_uid=before['uid'],new_uid=new['uid'],stopped=stopped,restarts_before=restarts,restarts_after=int(resumed['NRestarts']),checkpoint_unchanged=True,public_sha256=old_pub,database_sha256=digest(old_db),chain_sha256=digest(old_chain),expected_state=expected_state))
+              def commit(intent):
+                  record(intent+'-prepare','prepared',call('prepare',intent))
+                  record(intent+'-pending-gate','pending',invoke('writer-gate'))
+                  record(intent+'-db-commit','committed-db',invoke('writer-commit',intent,'none'))
+                  record(intent+'-unconfirmed-gate','pending',invoke('writer-gate'))
+                  record(intent+'-confirm','committed',call('finish'))
+                  record(intent+'-current','current',invoke('writer-gate'))
+              def getrow():
+                  c=sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True);c.row_factory=sqlite3.Row
+                  try:
+                      r=c.execute('SELECT * FROM authorization WHERE claim=?',(claim,)).fetchone()
+                      return dict(r) if r else None
+                  finally:c.close()
+              def live_identity():
+                  status=identity('device-m');return status['bound'] and binding.bound_owner(der,registry)==owner
+              admission=root/'launch/admission.lock'
+              fd=os.open(admission,os.O_CREAT|os.O_EXCL|os.O_RDWR|os.O_NOFOLLOW,0o600);os.close(fd)
+              # Reuse the original managed probe's fixed native workload and sandbox,
+              # adding only native unit dependency configuration from pinned systemd.
+              def launch_probe(name):
+                  assert name in (unit,probe_unit)
+                  options=['Type=exec','Slice=system.slice','KillMode=control-group','SendSIGKILL=yes','TimeoutStopSec=5s','RuntimeMaxSec=120s','Restart=no','DynamicUser=yes','NoNewPrivileges=yes','CapabilityBoundingSet=','PrivateNetwork=yes','PrivateTmp=yes','PrivateDevices=yes','ProtectSystem=strict','ProtectHome=yes','RestrictSUIDSGID=yes','UMask=0077','TasksMax=16','MemoryMax=128M','BindsTo='+service_unit+'.service','After='+service_unit+'.service']
+                  run('/usr/bin/systemd-run','--unit='+name,*['--property='+x for x in options],'--','/usr/bin/bash','-c','/usr/bin/sleep 120 & wait')
+                  until=time.monotonic()+10
+                  while time.monotonic()<until:
+                      p=managed.properties(name);cg=p['ControlGroup']
+                      if p['ActiveState']=='active' and cg:
+                          assert cg=='/system.slice/'+name
+                          basecg=Path('/sys/fs/cgroup')/cg.lstrip('/')
+                          pids=sorted(int(v) for f in basecg.rglob('cgroup.procs') for v in f.read_text().split())
+                          if len(pids)==2:break
+                      time.sleep(.1)
+                  else:raise AssertionError('probe readiness '+str(managed.properties(name)))
+                  assert p['KillMode']=='control-group' and int(p['MainPID']) in pids
+                  identities=[]
+                  for pid in pids:
+                      proc=Path('/proc',str(pid));status=dict(x.split(':',1) for x in (proc/'status').read_text().splitlines() if ':' in x)
+                      uid=int(status['Uid'].split()[1]);assert uid not in (0,65532,65533,65534)
+                      assert status['NoNewPrivs'].strip()=='1' and all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+                      identities.append(dict(pid=pid,uid=uid,network=os.readlink(proc/'ns/net'),zero_caps=True,cmdline=(proc/'cmdline').read_bytes().decode().split('\0')[:-1]))
+                  assert len({x['uid'] for x in identities})==1 and len({x['network'] for x in identities})==1
+                  deps=run('systemctl','show',name,'-p','BindsTo','-p','After').decode()
+                  assert service_unit+'.service' in dict(x.split('=',1) for x in deps.splitlines())['BindsTo'].split()
+                  return dict(unit=name,properties=p,pids=pids,identities=identities,dependencies=deps)
+              def empty(cg):
+                  p=Path('/sys/fs/cgroup')/cg.lstrip('/')
+                  return not p.exists() or all(not f.read_text().strip() for f in p.rglob('cgroup.procs'))
+              def gone(job):
+                  return empty(job['properties']['ControlGroup']) and all(not Path('/proc',str(pid)).exists() for pid in job['pids'])
+              def wait_gone(job):
+                  until=time.monotonic()+5
+                  while time.monotonic()<until:
+                      if gone(job):return True
+                      time.sleep(.05)
+                  return False
+              def execute():
+                  fd=os.open(admission,os.O_RDWR|os.O_NOFOLLOW)
+                  rfd=os.open(registry.parent/'.registry.lock',os.O_RDONLY|os.O_NOFOLLOW)
+                  try:
+                      fcntl.flock(fd,fcntl.LOCK_EX);fcntl.flock(rfd,fcntl.LOCK_SH)
+                      status=live_gate()
+                      if status!='current':return status
+                      if not live_identity():return 'identity'
+                      if not invoke('writer-policy','true','task.prepare','2'):return 'policy'
+                      r=getrow()
+                      if r is None or r['state']!='started':return 'state'
+                      if r['body']!=row['body'] or r['fingerprint']!=fp:return 'binding'
+                      status=live_gate()
+                      if status!='current':return status
+                      try:marker=os.open(root/'launch/consumed',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+                      except FileExistsError:return 'duplicate'
+                      with os.fdopen(marker,'wb') as f:f.write(canon(dict(claim=claim,unit=unit)));f.flush();os.fsync(f.fileno())
+                      sync(root/'launch')
+                      return launch_probe(unit)
+                  finally:os.close(rfd);os.close(fd)
+              record('no-reservation','state',execute())
+              commit('reserve')
+              record('reserved-no-start','state',execute())
+              record('start-prepare','prepared',call('prepare','start'))
+              record('pending-start-denied','witness-pending-or-invalid',execute())
+              record('start-db-commit','committed-db',invoke('writer-commit','start','none'))
+              record('committed-unconfirmed-start-denied','witness-pending-or-invalid',execute())
+              record('start-confirm','committed',call('finish'))
+              record('start-current','current',invoke('writer-gate'))
+              task=execute();assert isinstance(task,dict)
+              record('authorized-live-task-two-processes',2,len(task['pids']))
+              record('duplicate-launch','duplicate',execute())
+              record('start-intent-replay','replay',call('prepare','start'))
+              assert not gone(task) and getrow()['state']=='started'
+              def deliver():
+                  status=live_gate()
+                  if status!='current':return status
+                  if not live_identity():return 'identity'
+                  r=getrow()
+                  if r['state']!='completed':return 'state'
+                  raise AssertionError('probe must not have a result')
+              record('unfinished-result-denied','state',deliver())
+              atomic(root/'launch/observed.json',canon(task),0o400)
+              before_db=db.read_bytes();before_chain=chain.read_bytes();before_pub=sha(pub);before_key=sha(key)
+              before=call('boundary');old_pid=before['pid'];assert int(props()['MainPID'])==old_pid
+              run('systemd-run','--unit='+timer_unit,'--on-active=1s','--on-unit-inactive=3s','--timer-property=AccuracySec=100ms','--property=Type=oneshot','--property=TimeoutStartSec=25s','--property=NoNewPrivileges=yes','--property=PrivateNetwork=yes','--property=PrivateTmp=yes','--property=ProtectSystem=strict','--property=ReadWritePaths='+str(db.parent),'--','/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'timer-reconcile')
+              timer_started=True
+              def journal():
+                  return subprocess.run(['journalctl','-u',timer_unit+'.service','--no-pager','-o','cat'],capture_output=True,text=True,check=True).stdout
+              def wait_note(marker,seconds=25):
+                  until=time.monotonic()+seconds
+                  while time.monotonic()<until:
+                      if marker in journal():return True
+                      time.sleep(.15)
+                  raise AssertionError(marker+' missing '+journal())
+              record('timer-live-task-noop',True,wait_note('R98_CANCEL_LIVE_TASK'))
+              assert db.read_bytes()==before_db and chain.read_bytes()==before_chain and not gone(task)
+              run('systemctl','kill','--kill-whom=main','--signal=SIGKILL',service_unit+'.service')
+              until=time.monotonic()+5
+              while time.monotonic()<until:
+                  stopped=props()
+                  if stopped['SubState']=='auto-restart' and stopped['MainPID']=='0' and not Path('/proc',str(old_pid)).exists():break
+                  time.sleep(.05)
+              else:raise AssertionError(str(props()))
+              assert stopped['Result']=='signal'
+              record('actual-authorized-task-dependency-stop',True,wait_gone(task))
+              record('offline-execute-denied','witness-unavailable',execute())
+              record('offline-delivery-denied','witness-unavailable',deliver())
+              record('timer-offline-refusal',True,wait_note('R98_CANCEL_WITNESS_OFFLINE',8))
+              assert db.read_bytes()==before_db and chain.read_bytes()==before_chain
+              record('offline-db-unchanged',True,db.read_bytes()==before_db)
+              record('offline-chain-unchanged',True,chain.read_bytes()==before_chain)
+              record('timer-writer-killed-before-commit',True,wait_note('R98_CANCEL_SQL_WRITER_KILLED',35))
+              record('timer-verifier-killed-before-record',True,wait_note('R98_HOT_VERIFY_CUT',25))
+              record('timer-revalidated-without-journal',True,wait_note('R98_HOT_REVALIDATED',25))
+              record('timer-native-rollback',True,wait_note('R98_CANCEL_NATIVE_ROLLBACK',25))
+              record('timer-autonomous-cancel',True,wait_note('R98_CANCEL_COMMITTED',25))
+              record('timer-idempotent-noop',True,wait_note('R98_CANCEL_NOOP',15))
+              recovery=root/'controller/cancel-rollback-evidence'
+              fault=json.loads((recovery/'writer-fault.json').read_text())
+              rollback=[json.loads(line.split('R98_CANCEL_NATIVE_ROLLBACK ',1)[1]) for line in journal().splitlines() if line.startswith('R98_CANCEL_NATIVE_ROLLBACK ')]
+              assert len(rollback)==1 and rollback[0]['head']==fault['head']
+              cuts=[json.loads(line.split('R98_HOT_VERIFY_CUT ',1)[1]) for line in journal().splitlines() if line.startswith('R98_HOT_VERIFY_CUT ')]
+              checks=[json.loads(line.split('R98_HOT_REVALIDATED ',1)[1]) for line in journal().splitlines() if line.startswith('R98_HOT_REVALIDATED ')]
+              assert len(cuts)==len(checks)==1 and cuts[0]['pid']!=checks[0]['pid']
+              assert cuts[0]['head']==checks[0]['head']==fault['head'] and cuts[0]['base']==checks[0]['base']==rollback[0]['base']
+              assert cuts[0]['journal_absent'] and cuts[0]['verified_absent'] and checks[0]['verified_absent'] and cuts[0]['gate']=='pending'
+              assert cuts[0]['restored_sha256']==checks[0]['restored_sha256']==fault['pre_fault_sha256']
+              record('real-verifier-sigkill',1,journal().count('status=9/KILL'))
+              record('unverified-recovery-gate-pending','pending',cuts[0]['gate'])
+              record('real-sql-writer-kill',-9,fault['writer_returncode'])
+              record('actual-hot-journal-header',True,fault['hot_journal'])
+              record('actual-dirty-page-write',True,bool(fault['changed_pages']))
+              record('rollback-signed-base',load_chain()[0][-2]['receipt']['base'],rollback[0]['base'])
+              record('cancel-database-exactly-once',1,sum(e['receipt']['intent']=='cancel' and e['receipt']['phase']=='committed' for e in load_chain()[0]))
+              for name in ('pre-fault.sqlite','interrupted.sqlite','interrupted.sqlite-journal','writer-fault.json','verified.json'):
+                  (out/name).write_bytes((recovery/name).read_bytes())
+              new=call('boundary');resumed=props()
+              assert new['pid']!=old_pid and new['uid']==65534 and new['zero_caps'] and int(resumed['MainPID'])==new['pid'] and int(resumed['NRestarts'])==1
+              assert sha(pub)==before_pub and sha(key)==before_key
+              service_events.append(dict(old_pid=old_pid,new_pid=new['pid'],old_uid=before['uid'],new_uid=new['uid'],stopped=stopped,restarts_after=1,public_sha256=before_pub,pre_fault_database_sha256=digest(before_db),pre_fault_chain_sha256=digest(before_chain)))
+              record('witness-automatic-restart',True,new['pid']!=old_pid)
+              record('active-device-still-bound',dict(http=200,bound=True),identity('device-m'))
+              record('cancelled-launch-denied','state',execute())
+              record('cancelled-delivery-denied','state',deliver())
+              record('cancelled-start-replay','replay',call('prepare','start'))
+              record('cancelled-intent-replay','replay',call('prepare','cancel'))
+              record('task-not-resurrected',True,gone(task))
+              assert getrow()['state']=='cancelled' and getrow()['result_digest'] is None
+              run('systemctl','stop',timer_unit+'.timer')
+              assert subprocess.run(['systemctl','is-active',timer_unit+'.timer'],capture_output=True).returncode!=0
+              record('timer-stopped',True,True)
+              final=read_db();assert (final['claim_count'],final['event_count'])==(16,45)
+              entries,head,state,pending,used=load_chain();assert state==final and pending is None and len(entries)==7 and len(used)==3
+              assert invoke('writer-gate')=='current'
+              assert len(cases)==54,(len(cases),cases)
+              assert len(service_events)==1
+              # Keep only public certificates, signed data and original test results.
+              for name,data in [('inherited-witness-chain.json',inherited_chain),('inherited-witness-public.pem',inherited_pub),('last-witness-chain.json',last_chain),('last-witness-public.pem',last_pub),('newest-witness-chain.json',newest_chain),('newest-witness-public.pem',newest_pub),('previous-witness-chain.json',previous_chain),('previous-witness-public.pem',previous_pub),('origin-witness-chain.json',origin_chain),('origin-witness-public.pem',origin_pub),('first-witness-chain.json',first_chain),('first-witness-public.pem',first_pub),('earliest-witness-chain.json',earliest_chain),('earliest-witness-public.pem',earliest_pub),('oldest-witness-chain.json',oldest_chain),('oldest-witness-public.pem',oldest_pub),('prior-witness-chain.json',prior_chain),('prior-witness-public.pem',prior_pub),('origin.json',origin_file.read_bytes()),('witness-public.pem',pub.read_bytes()),('witness-chain.json',chain.read_bytes()),('authorization.sqlite',db.read_bytes()),('memory-manifest.json',raw),('memory-manifest.sig',sig),('memory-public.pem',memory_pub),('memory.rego',policy),('device-public.crt',(tls/'device-m.crt').read_bytes())]:
+                  (out/name).write_bytes(data)
+              report=dict(cases=cases,boundaries=[writer_boundary,witness_boundary],baseline=base,final=final,head_sha256=head,receipt_count=len(entries),native_task=task,fixture_registry=binding.registry(registry),claim=claim,actual_mtls=True,native_opa=True,actual_systemd_witness=True,actual_systemd_task=True,pending_execution_denied=True,pending_delivery_denied=False,revoked_delivery_denied=False,fixture_only=True,real_owner=False,real_physical_device=False,production_service=False,external_hardware_anchor=False,privileged_host_compromise_protected=False,formal_system=False,r30_gate=False)
+              report.update(dict(verifier_crashes=cuts,revalidation=checks,actual_verifier_sigkill=1,writer_fault=fault,native_rollback=rollback,actual_sql_writer_sigkill=1,service_events=service_events,witness_sigkill_count=1,live_witness_required=True,restart_same_key=True,automatic_restart=True,actual_authorized_task_dependency_stop=True,automatic_cancel=True,timer_idempotent=True,device_remains_active=True,atomic_live_gate_and_launch=False,full_p13_source_provenance=False,probe_result_delivered=False,actual_running_revocation=False))
+              (out/'results.json').write_bytes(canon(report))
+          finally:
+              if timer_started:
+                  subprocess.run(['systemctl','stop',timer_unit+'.timer'],capture_output=True)
+                  subprocess.run(['systemctl','stop',timer_unit+'.service'],capture_output=True)
+                  log=subprocess.run(['journalctl','-u',timer_unit+'.service','--no-pager','-o','cat'],capture_output=True,text=True)
+                  (out/'cancel-timer-journal.txt').write_text(log.stdout)
+                  recovery=root/'controller/cancel-rollback-evidence'
+                  if recovery.is_dir():
+                      for name in ('pre-fault.sqlite','interrupted.sqlite','interrupted.sqlite-journal','writer-fault.json','verified.json'):
+                          p=recovery/name
+                          if p.is_file():(out/name).write_bytes(p.read_bytes())
+              for name in (unit,):
+                  if name:
+                      log=subprocess.run(['journalctl','-u',name,'--no-pager','-o','cat'],capture_output=True,text=True)
+                      (out/('authorized-task-journal.txt' if name==unit else 'dependency-probe-journal.txt')).write_text(log.stdout)
+                      subprocess.run(['systemctl','stop',name],capture_output=True)
+              if service_started:
+                  log=subprocess.run(['journalctl','-u',service_unit+'.service','--no-pager','-o','cat'],capture_output=True,text=True)
+                  (out/'witness-service-journal.txt').write_text(log.stdout)
+                  subprocess.run(['systemctl','stop',service_unit+'.service'],check=True,capture_output=True)
+              gw.terminate();gw.wait(timeout=5)
+          PY
+          sudo chmod 0444 "$fixture/test.py"
+          sudo python3 -B "$fixture/test.py" "$fixture" "$RUNNER_TEMP/r98-hot-verifier-crash-evidence" main "$RUNNER_TEMP/r98-prior-witness.zip" "$RUNNER_TEMP/r98-prior-audit.zip"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/r98-hot-verifier-crash-evidence"
+      - name: Independent receipt signatures and native cancellation evidence
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-hot-verifier-crash-evidence"
+          openssl pkeyutl -verify -pubin -inkey memory-public.pem -rawin -in memory-manifest.json -sigfile memory-manifest.sig
+          python3 - <<'PY'
+          import base64,hashlib,json,sqlite3,subprocess,tempfile,ssl
+          from pathlib import Path
+          def canon(x):return (json.dumps(x,sort_keys=True,separators=(',',':'))+'\n').encode()
+          def h(x):return hashlib.sha256(x).hexdigest()
+          r=json.loads(Path('results.json').read_text());o=json.loads(Path('origin.json').read_text())
+          def replay(file,pub,state,origin):
+              es=json.loads(Path(file).read_text());prev='0'*64;pending=None
+              with tempfile.TemporaryDirectory() as t:
+                  for i,e in enumerate(es):
+                      x=e['receipt'];raw=canon(x);a=Path(t)/'msg';b=Path(t)/'sig';a.write_bytes(raw);b.write_bytes(base64.b64decode(e['signature']))
+                      subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',pub,'-rawin','-in',str(a),'-sigfile',str(b)],check=True)
+                      assert x['seq']==i+1 and x['parent']==prev and x['origin']==origin;prev=h(raw)
+                      if i==0:assert x['phase']=='genesis' and x['base']==x['next']==state
+                      elif x['phase']=='pending':assert pending is None and x['base']==state;pending=x
+                      else:
+                          assert pending is not None and all(x[k]==pending[k] for k in ('intent','base','next','op'))
+                          assert x['phase'] in ('committed','aborted')
+                          state=x['next'] if x['phase']=='committed' else x['base'];pending=None
+              assert pending is None
+              return prev,state,len(es)
+          old=json.loads(Path('origin-witness-chain.json').read_text())
+          head,state,count=replay('origin-witness-chain.json','origin-witness-public.pem',old[0]['receipt']['base'],old[0]['receipt']['origin'])
+          assert count==11 and head=='d7a5387bc6d0ec76af7d2e5f05e6fd70e9db4d2bdf46d1e923ec80cbb7910b35'
+          head,state,count=replay('first-witness-chain.json','first-witness-public.pem',state,head)
+          assert count==9 and head=='6d2e0b34f795000e31d35cd9289ad3f99ea1dd5b6a137ff44b562b96c06aaf85'
+          head,state,count=replay('earliest-witness-chain.json','earliest-witness-public.pem',state,head)
+          assert count==9 and head=='c11004ae64e089d61319f983a43dcc476e3d2903ad23cb1eed6bec4c06220c8e'
+          head,state,count=replay('oldest-witness-chain.json','oldest-witness-public.pem',state,head)
+          assert count==9 and head=='063dbd63508b4a4d8bc90e9a5ee31899155e7e392b1744de51d333966df7bf77'
+          head,state,count=replay('prior-witness-chain.json','prior-witness-public.pem',state,head)
+          assert count==7 and head=='7aeb08c8aacef02c614992aa6dbe7707c93b53268ad86b2f0e25343bf94f8562'
+          head,state,count=replay('previous-witness-chain.json','previous-witness-public.pem',state,head)
+          assert count==7 and head=='7b672cf4a8aef97be180df20b76db0dd9cbe7c29ab2eb15296005a01a8033cb6'
+          head,state,count=replay('newest-witness-chain.json','newest-witness-public.pem',state,head)
+          assert count==7 and head=='60d45d6a346850a8628fb3c096f9245ae30e3e08fa83142c3466422e1d94569c'
+          head,state,count=replay('last-witness-chain.json','last-witness-public.pem',state,head)
+          assert count==7 and head=='65d6458a20aa07f7b3be3c493a11a5abec655156c49cd6b807a34c93621167a8'
+          head,state,count=replay('inherited-witness-chain.json','inherited-witness-public.pem',state,head)
+          assert count==7 and head==o['prior_witness_head'] and state==o['summary']
+          head,state,count=replay('witness-chain.json','witness-public.pem',state,head)
+          assert count==7 and head==r['head_sha256'] and state==r['final']
+          c=sqlite3.connect('file:authorization.sqlite?mode=ro',uri=True);c.row_factory=sqlite3.Row
+          assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not c.execute('PRAGMA foreign_key_check').fetchall()
+          rows=[dict(x) for x in c.execute('SELECT * FROM authorization ORDER BY device')]
+          ev=[dict(x) for x in c.execute('SELECT * FROM transition ORDER BY seq')]
+          schema=[list(x) for x in c.execute("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name")]
+          assert state==dict(claim_count=len(rows),event_count=len(ev),claims_sha256=h(canon(rows)),events_sha256=h(canon(ev)),schema_sha256=h(canon(schema)))
+          assert len(rows)==16 and len(ev)==45 and state['schema_sha256']==o['summary']['schema_sha256']
+          row=next(x for x in rows if x['claim']==r['claim']);assert row['state']=='cancelled'
+          assert row['fingerprint']==h(ssl.PEM_cert_to_DER_cert(Path('device-public.crt').read_text()))
+          assert row['manifest_sha256']==h(Path('memory-manifest.json').read_bytes()) and row['policy_sha256']==h(Path('memory.rego').read_bytes())
+          body=json.loads(row['body']);payload=canon(body['plan']['input'])
+          assert row['result_digest'] is None and body['plan']['input_sha256']==h(payload)
+          assert [x['state'] for x in ev if x['claim']==r['claim']]==['reserved','started','cancelled']
+          assert len(r['cases'])==54 and all(x['actual']==x['expected'] for x in r['cases'])
+          assert r['witness_sigkill_count']==1 and len(r['service_events'])==1
+          e=r['service_events'][0];assert e['old_pid']!=e['new_pid'] and e['restarts_after']==1 and e['stopped']['Result']=='signal'
+          assert r['live_witness_required'] and r['automatic_restart'] and r['actual_authorized_task_dependency_stop'] and r['automatic_cancel'] and r['timer_idempotent'] and r['device_remains_active']
+          assert not r['atomic_live_gate_and_launch'] and not r['full_p13_source_provenance'] and not r['probe_result_delivered'] and not r['actual_running_revocation']
+          j=r['native_task'];assert len(j['pids'])==2 and all(x['zero_caps'] for x in j['identities']) and j['properties']['KillMode']=='control-group'
+          log=Path('cancel-timer-journal.txt').read_text()
+          marks=['R98_CANCEL_LIVE_TASK','R98_CANCEL_WITNESS_OFFLINE','R98_CANCEL_SQL_WRITER_KILLED','R98_HOT_VERIFY_CUT','R98_HOT_REVALIDATED','R98_CANCEL_NATIVE_ROLLBACK','R98_CANCEL_COMMITTED','R98_CANCEL_NOOP']
+          assert all(m in log for m in marks) and [log.index(m) for m in marks]==sorted(log.index(m) for m in marks)
+          fault=r['writer_fault'];rb=r['native_rollback']
+          assert fault==json.loads(Path('writer-fault.json').read_text()) and fault['writer_returncode']==-9 and fault['witness_finish']=='busy-journal'
+          assert len(rb)==1 and rb[0]['head']==fault['head']
+          es=[e['receipt'] for e in json.loads(Path('witness-chain.json').read_text())]
+          pending=es[-2]
+          assert fault['head']==h(canon(pending)) and rb[0]['base']==pending['base']
+          cuts=[json.loads(line.split('R98_HOT_VERIFY_CUT ',1)[1]) for line in log.splitlines() if line.startswith('R98_HOT_VERIFY_CUT ')]
+          checks=[json.loads(line.split('R98_HOT_REVALIDATED ',1)[1]) for line in log.splitlines() if line.startswith('R98_HOT_REVALIDATED ')]
+          assert cuts==r['verifier_crashes'] and checks==r['revalidation'] and len(cuts)==len(checks)==1
+          assert cuts[0]['pid']!=checks[0]['pid'] and log.count('status=9/KILL')==r['actual_verifier_sigkill']==1
+          assert cuts[0]['head']==checks[0]['head']==fault['head'] and cuts[0]['base']==checks[0]['base']==pending['base']
+          assert cuts[0]['journal_absent'] and cuts[0]['verified_absent'] and checks[0]['verified_absent'] and cuts[0]['gate']=='pending'
+          assert cuts[0]['restored_sha256']==checks[0]['restored_sha256']==fault['pre_fault_sha256']
+          assert rb[0]==json.loads(Path('verified.json').read_text()) and rb[0]['integrity']=='ok' and rb[0]['restored_sha256']==fault['pre_fault_sha256']
+          assert h(Path('interrupted.sqlite').read_bytes())==fault['db_sha256']
+          j=Path('interrupted.sqlite-journal').read_bytes()
+          assert len(j)==fault['journal_bytes'] and h(j)==fault['journal_sha256'] and j[:28].hex()==fault['journal_header_hex']
+          clean=Path('pre-fault.sqlite').read_bytes();dirty=Path('interrupted.sqlite').read_bytes()
+          assert h(clean)==fault['pre_fault_sha256'] and clean!=dirty and len(clean)==len(dirty)
+          assert j[:8].hex()=='d9d505f920a163d7' and int.from_bytes(j[8:12],'big')>0
+          size=int.from_bytes(j[24:28],'big');assert size==fault['page_size']==4096
+          assert fault['changed_pages']==[i//size+1 for i in range(0,len(dirty),size) if dirty[i:i+size]!=clean[i:i+size]]
+          # Independently replay the actual interrupted DB+journal on a disposable copy.
+          def summ(c):
+              c.row_factory=sqlite3.Row
+              rr=[dict(x) for x in c.execute('SELECT * FROM authorization ORDER BY device')]
+              ee=[dict(x) for x in c.execute('SELECT * FROM transition ORDER BY seq')]
+              ss=[list(x) for x in c.execute("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name")]
+              return dict(claim_count=len(rr),event_count=len(ee),claims_sha256=h(canon(rr)),events_sha256=h(canon(ee)),schema_sha256=h(canon(ss)))
+          with tempfile.TemporaryDirectory() as t:
+              d=Path(t)/'copy.sqlite';d.write_bytes(Path('interrupted.sqlite').read_bytes());jj=Path(str(d)+'-journal');jj.write_bytes(j)
+              c=sqlite3.connect(d,isolation_level=None)
+              c.execute('PRAGMA foreign_keys=ON')
+              c.execute('BEGIN IMMEDIATE');assert summ(c)==pending['base']
+              assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not c.execute('PRAGMA foreign_key_check').fetchall()
+              c.execute('ROLLBACK');c.close()
+              assert not jj.exists() and d.read_bytes()==clean
+          assert sum(e['intent']=='cancel' and e['phase']=='committed' for e in es)==1
+          assert log.splitlines().count('R98_CANCEL_COMMITTED')==1 and 'Start request repeated too quickly' not in log
+          assert len(Path('upstream-provenance.tsv').read_text().splitlines())==10
+          assert not any(r[k] for k in ('real_owner','real_physical_device','production_service','external_hardware_anchor','privileged_host_compromise_protected','formal_system','r30_gate'))
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-witness-hot-recovery-verifier-crash
+          path: ${{ runner.temp }}/r98-hot-verifier-crash-evidence/
+          retention-days: 30
