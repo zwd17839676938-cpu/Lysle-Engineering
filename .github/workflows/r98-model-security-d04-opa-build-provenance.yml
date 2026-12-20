@@ -1,0 +1,153 @@
+name: R98 Plan D04 OPA actual binary module and source notice evidence
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-opa-build-provenance.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      GOSUMDB: sum.golang.org
+      GOPROXY: https://proxy.golang.org
+      GOTOOLCHAIN: local
+      GOWORK: off
+    steps:
+      - name: Set up fixed previously verified upstream Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Read exact OPA binary embedded build info and fixed publisher source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/source evidence/notices scratch
+          base=https://raw.githubusercontent.com/open-policy-agent/opa/709b0ad609bf523d997db014361069a2e2ba56c2
+          for name in LICENSE go.mod go.sum; do curl -fsSL --max-time 40 "$base/$name" -o "evidence/source/$name"; done
+          test "$(git hash-object evidence/source/LICENSE)" = 8f71f43fee3f78649d238238cbde51e6d7055c82
+          test "$(git hash-object evidence/source/go.mod)" = bdd8dc639f1f4ec3bf08eaaccf8ab575cdc28e73
+          test "$(git hash-object evidence/source/go.sum)" = 15cc65c7c7a37eef56effa596641b1b31e124fd3
+          base=https://raw.githubusercontent.com/google/osv.dev/5625762225087d4a44bec8593b9c630e34fe2894
+          curl -fsSL --max-time 40 "$base/docs/api/post-v1-querybatch.md" -o evidence/source/post-v1-querybatch.md
+          test "$(git hash-object evidence/source/post-v1-querybatch.md)" = 6580d089a1607d8669270f99a4cdff6356f5e061
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static -o scratch/opa
+          echo 'eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  scratch/opa' | sha256sum --strict -c | tee evidence/release-check.txt
+          go version | tee evidence/go-toolchain.txt
+          go version -m scratch/opa | tee evidence/actual-go-build-info.txt
+          # Never execute OPA or any downloaded module in this inventory job.
+          grep -Eq 'path[[:space:]]+github.com/open-policy-agent/opa' evidence/actual-go-build-info.txt
+          python3 - <<'PY'
+          # Adapted from R45 actual compiled Go dependency identity parser.
+          import json,pathlib,re,collections
+          p=pathlib.Path("evidence")
+          rows=[];current=None
+          lines=(p/"actual-go-build-info.txt").read_text().splitlines()
+          for line in lines[1:]:
+              parts=line.strip().split()
+              if not parts:continue
+              if parts[0] in ("dep","mod") and len(parts)>=3:
+                  current={"name":parts[1],"version":parts[2],"sum":parts[3] if len(parts)>3 else None,"replacement":None,"kind":parts[0]}
+                  rows.append(current)
+              elif parts[0]=="=>" and current:current["replacement"]=parts[1:]
+              else:current=None
+          deps=[];excluded=[]
+          for x in rows:
+              n,v=x["name"],x["version"]
+              if x["kind"]=="mod":
+                  excluded.append(dict(original=x,reason="main module separately bound to publisher release/source commit"))
+                  continue
+              if x["replacement"]:
+                  z=x["replacement"]
+                  if len(z)>=2 and z[1].startswith("v"):n,v=z[0],z[1]
+                  else:
+                      excluded.append(dict(original=x,reason="local or unversioned replacement"));continue
+              if not v.startswith("v"):
+                  excluded.append(dict(original=x,reason="unversioned module"));continue
+              deps.append(dict(binary_build_info="actual-go-build-info.txt",original=x,effective_name=n,effective_version=v))
+          assert deps
+          (p/"actual-go-identity-evidence.json").write_text(json.dumps(deps,indent=2))
+          (p/"excluded-identity-review.json").write_text(json.dumps(excluded,indent=2))
+          std=re.search(r'go(\d+\.\d+\.\d+)',lines[0])
+          assert std and std.group(1)=="1.27.5",lines[0]
+          identities=sorted({(x["effective_name"],x["effective_version"]) for x in deps})
+          queries=[{"package":{"ecosystem":"Go","name":n},"version":v} for n,v in identities]
+          queries += [{"package":{"ecosystem":"Go","name":"stdlib"},"version":"1.27.5"},{"commit":"709b0ad609bf523d997db014361069a2e2ba56c2"},{"package":{"ecosystem":"Go","name":"golang.org/x/net"},"version":"v0.7.0"}]
+          (p/"queries.json").write_text(json.dumps({"queries":queries},indent=2))
+          print(json.dumps({"embedded_dependency_occurrences":len(deps),"unique_effective_module_identities":len(identities),"excluded":excluded,"query_count":len(queries),"toolchain":"go1.27.5"}))
+          PY
+      - name: Retrieve exact matching public module sources and root notices without execution
+        run: |
+          set -euo pipefail
+          # Adapted from R46 actual module source and license inventory.
+          python3 - <<'PY'
+          import json,hashlib,pathlib,re,subprocess,collections,concurrent.futures
+          p=pathlib.Path("evidence").resolve()
+          inputs=json.loads((p/"actual-go-identity-evidence.json").read_text())
+          groups=collections.defaultdict(list)
+          for r in inputs:groups[(r["effective_name"],r["effective_version"])].append(r)
+          assert groups
+          source_sums={tuple(l.split()) for l in (p/"source/go.sum").read_text().splitlines() if len(l.split())==3}
+          def work(k,rows):
+              n,v=k;out={"name":n,"version":v,"status":"unresolved"}
+              sums=set()
+              for r in rows:
+                  x=r["original"]
+                  if x.get("replacement"):
+                      z=x["replacement"]
+                      if len(z)>2 and z[2].startswith("h1:"):sums.add(z[2])
+                  elif x.get("sum") and x["sum"].startswith("h1:"):sums.add(x["sum"])
+              out["actual_build_sums"]=sorted(sums)
+              out["matches_publisher_go_sum"]=len(sums)==1 and (n,v,next(iter(sums))) in source_sums
+              try:
+                  assert re.fullmatch(r"[A-Za-z0-9._~+/-]+",n) and re.fullmatch(r"v[0-9][A-Za-z0-9.+-]*",v)
+                  assert len(sums)==1,"No unique actual binary module checksum"
+                  proc=subprocess.run(["go","mod","download","-json",n+"@"+v],cwd="scratch",capture_output=True,text=True,timeout=100)
+                  raw=json.loads(proc.stdout)
+                  assert proc.returncode==0 and not raw.get("Error") and raw["Path"]==n and raw["Version"]==v
+                  assert raw["Sum"] in sums and raw["GoModSum"].startswith("h1:")
+                  root=pathlib.Path(raw["Dir"])
+                  notices=[]
+                  for f in sorted(root.iterdir()):
+                      if not f.is_file() or f.is_symlink() or f.stat().st_size>2_000_000:continue
+                      if not re.match(r"^(licen[cs]e|copying|notice|copyright|third[-_ ]?party[-_ ]?notices?)([._-].*)?$",f.name,re.I):continue
+                      b=f.read_bytes();h=hashlib.sha256(b).hexdigest();(p/"notices"/h).write_bytes(b)
+                      notices.append({"path":f.name,"sha256":h,"bytes":len(b)})
+                  out.update(module_sum=raw["Sum"],go_mod_sum=raw["GoModSum"],module_zip_sha256=hashlib.sha256(pathlib.Path(raw["Zip"]).read_bytes()).hexdigest(),notices=notices,status="exact-build-sum-notice-present" if notices else "exact-build-sum-no-root-notice")
+              except Exception as e:out["reason"]=str(e)[:250]
+              return out
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:rows=list(ex.map(lambda item:work(*item),sorted(groups.items())))
+          counts=collections.Counter(r["status"] for r in rows)
+          out={"actual_unique_module_identities":len(rows),"actual_module_occurrences":len(inputs),"statuses":dict(counts),"publisher_go_sum_matches":sum(r["matches_publisher_go_sum"] for r in rows),"distinct_original_notice_bytes":len(list((p/"notices").iterdir())),"full_distribution_compliance":False}
+          (p/"source-summary.json").write_text(json.dumps(out,indent=2));(p/"module-license-records.json").write_text(json.dumps(rows,indent=2));print(json.dumps(out,indent=2))
+          for r in rows:
+              if r["status"]!="exact-build-sum-notice-present":print(json.dumps({k:r.get(k) for k in ("name","version","status","reason")}))
+          PY
+      - name: Query actual public module identities and validate positive Go advisory control
+        run: |
+          set -euo pipefail
+          cd evidence
+          n="$(jq '.queries|length' queries.json)"
+          date -u +%FT%TZ > retrieved-utc.txt
+          curl -sS --max-time 90 -H 'Content-Type: application/json' --data-binary @queries.json -o response.json -w '%{http_code}\n' https://api.osv.dev/v1/querybatch > http-status.txt
+          test "$(cat http-status.txt)" = 200
+          jq -e --argjson n "$n" '(.results|type=="array" and length==$n) and all(.results[]; type=="object" and ((.next_page_token // "")=="") and ((.vulns // [])|type=="array") and all((.vulns // [])[]; (.id|type=="string") and (.modified|type=="string")))' response.json
+          jq -e '(.results[-1].vulns // [])|length>0' response.json
+          jq -n --slurpfile q queries.json --slurpfile r response.json '[range(0;($q[0].queries|length)) as $i | {query:$q[0].queries[$i],control:($i==(($q[0].queries|length)-1)),advisories:($r[0].results[$i].vulns // [])}]' > advisory-records.json
+          jq '{query_count:length,positive_control_count:(.[-1].advisories|length),actual_queries_with_matches:([.[]|select(.control|not)|select(.advisories|length>0)]|length),actual_advisory_records:([.[]|select(.control|not)|.advisories[]]|length),actual_unique_advisory_ids:([.[]|select(.control|not)|.advisories[].id]|unique|length)}' advisory-records.json | tee advisory-summary.json
+          printf '%s\n' 'Scoped public binary and Go module source/license/advisory evidence. No model or module execution. Missing notices or hashes remain unresolved. No claim of full source, reproduction, redistribution, or production clearance; no formal historical snapshot comparison.' > scope.txt
+      - name: Preserve exact source notices and native module evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-opa-build-provenance-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
