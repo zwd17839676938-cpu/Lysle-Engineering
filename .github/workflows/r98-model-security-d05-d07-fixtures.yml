@@ -1,0 +1,349 @@
+name: R98 Plan D05 D06 D07 native synthetic boundary and migration fixtures
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d05-d07-fixtures.yml']
+permissions:
+  contents: read
+jobs:
+  d05-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch fixed upstream source and license and record wheel identity
+        run: |
+          set -euo pipefail
+          root="/tmp/r98-d05-fixture"
+          mkdir -m 755 "$root"
+          mkdir -p "$root/evidence/source" "$root/wheels" "$root/quarantine"
+          chmod 755 "$root" "$root/quarantine"
+          cd "$root"
+          rev=1cdc48478a72bc507b0a1efce4188383ce28b22e
+          base="https://raw.githubusercontent.com/onnx/onnx/$rev"
+          curl -fsSL --retry 1 --max-time 40 "$base/LICENSE" -o evidence/source/LICENSE
+          curl -fsSL --retry 1 --max-time 40 "$base/onnx/checker.py" -o evidence/source/checker.py
+          curl -fsSL --retry 1 --max-time 40 "$base/docs/PythonAPIOverview.md" -o evidence/source/PythonAPIOverview.md
+          test "$(git hash-object evidence/source/LICENSE)" = d645695673349e3947e8e5ae42332d0ac3164cd7
+          test "$(git hash-object evidence/source/checker.py)" = 31f1e41b2f7b77f6e1741641dc918f4629079cf1
+          test "$(git hash-object evidence/source/PythonAPIOverview.md)" = 15bb71af523de620fa0a4527036efb742ffec0ed
+          python3 -m venv --copies "$root/venv"
+          cat > evidence/requirements.lock <<'LOCK'
+          onnx==1.24.0 --hash=sha256:da67a0d13099bcaf833890bc173e1a5b69687259188e8f56f7e497e2a2156c78
+          ml_dtypes==0.7.0 --hash=sha256:3c4e47f553a04d33886160a9600e2313e5bee8c1c3da997baa23c8fecbfab189
+          numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+          protobuf==7.37.1 --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417
+          LOCK
+          "$root/venv/bin/python" -m pip download --only-binary=:all: --disable-pip-version-check --dest wheels --require-hashes -r evidence/requirements.lock > evidence/pip-download.txt 2>&1 || { cat evidence/pip-download.txt; exit 1; }
+          sha256sum wheels/* > evidence/wheels.sha256
+          sha256sum --strict -c evidence/wheels.sha256
+          "$root/venv/bin/python" -m pip install --no-index --find-links wheels --only-binary=:all: --disable-pip-version-check --require-hashes -r evidence/requirements.lock > evidence/pip-install.txt 2>&1 || { cat evidence/pip-install.txt; exit 1; }
+          "$root/venv/bin/python" -m pip freeze --all > evidence/pip-freeze.txt
+          "$root/venv/bin/python" -m pip check > evidence/pip-check.txt
+          printf '%s\n' 'Synthetic-only native evaluator diagnostic; no R30 or other downloaded weights; no production admission; full provenance open.' > evidence/scope.txt
+      - name: Exercise upstream Identity reference evaluator with no external weights and actual process limits
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d05-fixture
+          cd "$root"
+          base=https://raw.githubusercontent.com/onnx/onnx/1cdc48478a72bc507b0a1efce4188383ce28b22e
+          curl -fsSL --max-time 40 "$base/onnx/reference/README.md" -o evidence/source/reference-README.md
+          curl -fsSL --max-time 40 "$base/tests/python/checker_test.py" -o evidence/source/checker_test.py
+          test "$(git hash-object evidence/source/reference-README.md)" = 6c2525e7fbfb523fb4123d3fa90bc824fdc71399
+          test "$(git hash-object evidence/source/checker_test.py)" = cd4d489f3d99d2ade79f26e2155360fc945c29ad
+          chmod -R a+rX venv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/fixture"
+          sudo install -d -m 0700 "$root/protected"
+          printf '%s\n' 'synthetic protected marker' | sudo tee "$root/protected/marker.txt" >/dev/null
+          sudo chmod 0600 "$root/protected/marker.txt"
+          sudo sha256sum "$root/protected/marker.txt" > evidence/protected-before.sha256
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          rc=0
+          sudo unshare --net --mount --propagation private -- setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME="$root/fixture" PATH=/usr/bin:/bin:/usr/sbin:/sbin OPENBLAS_NUM_THREADS=1 timeout 60s bash -c 'ulimit -v 2097152; ulimit -n 128; exec "$1" - "$2"' _ "$root/venv/bin/python" "$root" > evidence/reference.json 2> evidence/reference.stderr <<'PY' || rc=$?
+          import errno, json, os, resource, socket, subprocess, sys
+          from pathlib import Path
+          import numpy as np
+          import onnx
+          from onnx.reference import ReferenceEvaluator
+          root=Path(sys.argv[1])
+          # Reuse the fixed upstream checker_test.py _IDENTITY_MODEL and native README evaluator call.
+          identity='<ir_version: 10, opset_import: ["" : 21]> agraph (float[2] x) => (float[2] y) { y = Identity(x) }'
+          model=onnx.parser.parse_model(identity)
+          onnx.checker.check_model(model,full_check=True,check_custom_domain=True)
+          assert not model.graph.initializer and not model.graph.sparse_initializer
+          path=root/'fixture/identity.onnx'
+          onnx.save(model,path)
+          x=np.array([1.25,-2.5],dtype=np.float32)
+          results=ReferenceEvaluator(str(path)).run(None,{"x":x})
+          np.testing.assert_array_equal(results[0],x)
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          status=dict(z.split(':',1) for z in Path('/proc/self/status').read_text().splitlines() if ':' in z)
+          assert all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and status['NoNewPrivs'].strip()=='1'
+          links=json.loads(subprocess.check_output(['ip','-json','link','show']))
+          assert [z['ifname'] for z in links]==['lo'] and json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          assert os.readlink('/proc/self/ns/net')!=(root/'evidence/host-netns.txt').read_text().strip()
+          assert resource.getrlimit(resource.RLIMIT_AS)[0]==2097152*1024 and resource.getrlimit(resource.RLIMIT_NOFILE)[0]==128
+          for p,m in ((root/'protected/marker.txt','rb'),(root/'protected/marker.txt','r+b'),(root/'venv/pyvenv.cfg','r+b')):
+              try:
+                  with p.open(m): pass
+              except PermissionError: pass
+              else: raise AssertionError('unexpected protected access')
+          with socket.socket() as s:
+              s.settimeout(2)
+              try:s.connect(('192.0.2.1',9))
+              except OSError as e: assert e.errno in (errno.ENETUNREACH,errno.EHOSTUNREACH,errno.EACCES),repr(e)
+              else:raise AssertionError('unexpected external connection')
+          print(json.dumps(dict(native_reference_evaluator=True,identity_output=results[0].tolist(),uid=os.geteuid(),gid=os.getegid(),no_caps=True,no_new_privs=True,netns=os.readlink('/proc/self/ns/net'),interfaces=[z['ifname'] for z in links],default_route=False,protected_access_denied=3,external_connection_denied=True,resource_limits=True,synthetic_only=True,r30_executed=False,production_admission=False),sort_keys=True))
+          PY
+          cat evidence/reference.stderr
+          cat evidence/reference.json
+          test "$rc" -eq 0
+          sudo sha256sum -c evidence/protected-before.sha256
+          jq -e '.native_reference_evaluator and .no_caps and .no_new_privs and .external_connection_denied and .resource_limits and .protected_access_denied==3 and .synthetic_only and (.r30_executed|not) and (.production_admission|not)' evidence/reference.json
+      - name: Preserve limited fixture evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "/tmp/r98-d05-fixture/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d05-reference-fixture-evidence
+          path: /tmp/r98-d05-fixture/evidence
+          if-no-files-found: error
+          retention-days: 30
+  d06-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Acquire fixed native OPA release and source evidence
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d06-fixture
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source fixtures
+          base=https://raw.githubusercontent.com/open-policy-agent/opa/709b0ad609bf523d997db014361069a2e2ba56c2
+          curl -fsSL --max-time 40 "$base/LICENSE" -o evidence/source/LICENSE
+          curl -fsSL --max-time 40 "$base/docs/docs/policy-language.md" -o evidence/source/policy-language.md
+          curl -fsSL --max-time 40 "$base/docs/docs/policy-reference/_examples/crypto/digest_verification/policy.rego" -o evidence/source/upstream-digest.rego
+          test "$(git hash-object evidence/source/LICENSE)" = 8f71f43fee3f78649d238238cbde51e6d7055c82
+          test "$(git hash-object evidence/source/policy-language.md)" = 647a356283894561b2c113fe5b6dddc11812daa8
+          test "$(git hash-object evidence/source/upstream-digest.rego)" = a2f5210719ef564a3160d13a22e8aa25ad00e628
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static -o opa
+          echo 'eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  opa' | sha256sum --strict -c > evidence/opa-release.sha256
+          chmod 0555 opa
+          ./opa version > evidence/opa-version.txt
+          grep -q 'Version: 1.23.3' evidence/opa-version.txt
+      - name: Exercise isolated native policy decisions without a production authorization
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d06-fixture
+          cd "$root"
+          # Test-only adaptation of prior R98 default-deny OPA rule and native digest comparison example.
+          # The comparison uses SHA256 rather than the upstream illustrative MD5.
+          cat > evidence/fixture-policy.rego <<'REGO'
+          package lysle.fixture.model_gate
+          default allow := false
+          allow if {
+            input.scope == "synthetic-fixture-only"
+            input.official_scan == true
+            input.independent_checks == true
+            input.approval == "synthetic-review-only"
+            input.revoked == false
+            input.policy_version == 1
+            crypto.sha256(input.payload) == input.approved_digest
+            input.approved_digest == data.fixture.expected_digest
+          }
+          REGO
+          printf '%s' 'disposable synthetic fixture only' > fixtures/payload.txt
+          digest="$(sha256sum fixtures/payload.txt | cut -d' ' -f1)"
+          jq -n --arg d "$digest" '{fixture:{expected_digest:$d}}' > evidence/fixture-data.json
+          jq -n --arg d "$digest" '{scope:"synthetic-fixture-only",official_scan:true,independent_checks:true,approval:"synthetic-review-only",revoked:false,policy_version:1,payload:"disposable synthetic fixture only",approved_digest:$d}' > fixtures/positive.json
+          jq '.official_scan=false' fixtures/positive.json > fixtures/no-official.json
+          jq 'del(.independent_checks)' fixtures/positive.json > fixtures/missing.json
+          jq '.revoked=true' fixtures/positive.json > fixtures/revoked.json
+          jq '.payload="changed"' fixtures/positive.json > fixtures/tampered.json
+          jq '.policy_version=0' fixtures/positive.json > fixtures/old-policy.json
+          jq '.approval="none"' fixtures/positive.json > fixtures/no-approval.json
+          jq '.scope="R30-production"' fixtures/positive.json > fixtures/production.json
+          # Actual historical R30 status represented only by explicit blocked test fields; not a signed live request.
+          jq '.scope="R30-production"|.official_scan=false|.independent_checks=false|.approval="none"' fixtures/positive.json > fixtures/r30-blocked.json
+          chmod 0444 evidence/fixture-policy.rego evidence/fixture-data.json fixtures/*.json
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          for label in positive no-official missing revoked tampered old-policy no-approval production r30-blocked; do
+            expected=false; if test "$label" = positive; then expected=true; fi
+            rc=0
+            sudo unshare --net --mount --propagation private -- setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin timeout 30s bash -c 'id >&2; readlink /proc/self/ns/net >&2; ip -o link show >&2; exec "$1" eval --format raw --strict-builtin-errors -d "$2" -d "$3" -i "$4" data.lysle.fixture.model_gate.allow' _ "$root/opa" "$root/evidence/fixture-policy.rego" "$root/evidence/fixture-data.json" "$root/fixtures/$label.json" > "evidence/$label-result.txt" 2> "evidence/$label-boundary.txt" || rc=$?
+            test "$rc" -eq 0
+            test "$(cat "evidence/$label-result.txt")" = "$expected"
+            grep -q 'uid=65534' "evidence/$label-boundary.txt"
+            test "$(grep -E '^net:\[[0-9]+\]$' "evidence/$label-boundary.txt")" != "$(cat evidence/host-netns.txt)"
+            test "$(grep -Ec '^[0-9]+: ' "evidence/$label-boundary.txt")" -eq 1
+            grep -Eq '^1: lo:' "evidence/$label-boundary.txt"
+            printf '%s %s\n' "$label" "$expected" | tee -a evidence/decision-matrix.txt
+          done
+          # No policy engine response must not be interpreted as allow.
+          rc=0
+          sudo unshare --net -- setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin "$root/opa" eval --format raw -d "$root/fixtures/absent.rego" data.lysle.fixture.model_gate.allow > evidence/engine-error.txt 2> evidence/engine-error.stderr || rc=$?
+          test "$rc" -ne 0
+          test "$(cat evidence/engine-error.txt)" != true
+          printf '%s\n' 'synthetic_allow=1' 'synthetic_deny=8' 'engine_error_not_allow=true' 'production_admission=false' 'actual_owner=false' 'r30_executed=false' > evidence/result.txt
+          sha256sum evidence/fixture-policy.rego evidence/fixture-data.json fixtures/*.json > evidence/fixture-inputs.sha256
+      - name: Preserve limited fixture evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "/tmp/r98-d06-fixture/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d06-policy-fixture-evidence
+          path: /tmp/r98-d06-fixture/evidence
+          if-no-files-found: error
+          retention-days: 30
+  d07-migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover retained exact native SQLite-vec archive and unchanged memory schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d07-fixture
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence retained component
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > retained/original.zip
+          test "$(stat -c %s retained/original.zip)" = 130351
+          echo 'e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  retained/original.zip' | sha256sum --strict -c
+          python3 - retained/original.zip <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==24 and len(set(z.namelist()))==24 and z.testzip() is None
+          PY
+          unzip -q retained/original.zip -d retained
+          (cd retained; sha256sum --strict -c SHA256SUMS)
+          echo 'e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  retained/upstream/vec0.so' | sha256sum --strict -c
+          test "$(git hash-object retained/upstream/sqlite-vec.c)" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          jq -e '.actual_native_vec0_knn and .sqlite_backup_restored_index and (.r30_current_file_gate_satisfied|not) and (.complete_semantic_index_accepted|not)' retained/vector-summary.json
+          test "$(git hash-object "$GITHUB_WORKSPACE/integrations/memory/r98-operational-memory.sql")" = d49764bf744144856c175bd0c2ae76246ee76f39
+          install -m 0444 retained/upstream/vec0.so component/vec0.so
+          install -m 0444 "$GITHUB_WORKSPACE/integrations/memory/r98-operational-memory.sql" component/operational.sql
+          sha256sum retained/original.zip component/* > evidence/native-assets.sha256
+      - name: Test different-dimension index generation cutover and rollback using fixed synthetic vectors
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d07-fixture
+          cd "$root"
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/work"
+          sudo install -d -m 0700 "$root/governance"
+          printf '%s\n' 'synthetic protected governance marker' | sudo tee "$root/governance/marker" >/dev/null
+          sudo chmod 0600 "$root/governance/marker"
+          sudo sha256sum "$root/governance/marker" > evidence/governance-before.sha256
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          rc=0
+          sudo unshare --net --mount --propagation private -- setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$root/work" timeout 60s python3 -B - "$root" > evidence/migration.json 2> evidence/migration.stderr <<'PY' || rc=$?
+          import hashlib,json,os,sqlite3,subprocess,sys,time
+          from pathlib import Path
+          root=Path(sys.argv[1]); ext=root/'component/vec0.so'; work=root/'work'
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          status=dict(x.split(':',1) for x in Path('/proc/self/status').read_text().splitlines() if ':' in x)
+          assert all(int(status[k].strip(),16)==0 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')) and status['NoNewPrivs'].strip()=='1'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          assert os.readlink('/proc/self/ns/net')!=(root/'evidence/host-netns.txt').read_text().strip()
+          def connect(path):
+              c=sqlite3.connect(path,isolation_level=None)
+              c.enable_load_extension(True)
+              try:c.load_extension(str(ext))
+              finally:c.enable_load_extension(False)
+              assert c.execute('SELECT vec_version()').fetchone()==('v0.1.9',)
+              return c
+          c=connect(work/'memory.sqlite')
+          c.executescript((root/'component/operational.sql').read_text())
+          now=int(time.time())
+          for record,proj,body in [('a','1','alpha text'),('b','1','beta text'),('c','2','other text')]:
+              c.execute('INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,project_ref,created_at,state,body) VALUES(?,1,\'M3\',\'knowledge\',\'internal_execution\',?,\'verified_source\',?,?,\'active\',?)',(record,'fixture:'+record,proj,now,body))
+          raw_sql='SELECT version_rowid,record_id,version,project_ref,source_ref,trust,body FROM memory_current ORDER BY record_id'
+          original=c.execute(raw_sql).fetchall()
+          c.executescript("""
+          CREATE TABLE fixture_active(slot INTEGER PRIMARY KEY CHECK(slot=1),generation TEXT NOT NULL);
+          INSERT INTO fixture_active VALUES(1,'old-4');
+          CREATE VIRTUAL TABLE old_vec USING vec0(embedding float[4] distance_metric=cosine,project_id integer partition key);
+          CREATE VIRTUAL TABLE new_vec USING vec0(embedding float[3] distance_metric=cosine,project_id integer partition key);
+          """)
+          old={'alpha text':[1,0,0,0],'beta text':[0,1,0,0],'other text':[1,0,0,0]}
+          new={'alpha text':[0,1,0],'beta text':[1,0,0],'other text':[1,0,0]}
+          for rowid,record,v,proj,source,trust,body in original:
+              c.execute('INSERT INTO old_vec(rowid,embedding,project_id) VALUES(?,vec_f32(?),?)',(rowid,json.dumps(old[body]),int(proj)))
+          def generation(db):return db.execute('SELECT generation FROM fixture_active WHERE slot=1').fetchone()[0]
+          def hits(db,proj):
+              g=generation(db)
+              table,query=('old_vec','[1,0,0,0]') if g=='old-4' else ('new_vec','[1,0,0]')
+              return [x[0] for x in db.execute('SELECT m.record_id FROM '+table+' v JOIN memory_current m ON m.version_rowid=v.rowid WHERE v.embedding MATCH ? AND v.k=? AND v.project_id=? ORDER BY v.distance',(query,2,proj))]
+          assert hits(c,1)==['a','b'] and hits(c,2)==['c']
+          # Failed candidate insertion must roll back both candidate contents and pointer.
+          c.execute('BEGIN IMMEDIATE')
+          try:
+              c.execute("UPDATE fixture_active SET generation='new-3' WHERE slot=1")
+              c.execute('INSERT INTO new_vec(rowid,embedding,project_id) VALUES(?,vec_f32(?),?)',(original[0][0],'[1,0,0,0]',1))
+          except sqlite3.Error:c.execute('ROLLBACK')
+          else:raise AssertionError('wrong dimension accepted')
+          assert generation(c)=='old-4' and c.execute('SELECT count(*) FROM new_vec').fetchone()==(0,) and hits(c,1)==['a','b']
+          c.execute('BEGIN IMMEDIATE')
+          for rowid,record,v,proj,source,trust,body in c.execute(raw_sql).fetchall():
+              c.execute('INSERT INTO new_vec(rowid,embedding,project_id) VALUES(?,vec_f32(?),?)',(rowid,json.dumps(new[body]),int(proj)))
+          c.execute("UPDATE fixture_active SET generation='new-3' WHERE slot=1")
+          c.execute('COMMIT')
+          assert generation(c)=='new-3' and hits(c,1)==['b','a'] and hits(c,2)==['c']
+          assert c.execute(raw_sql).fetchall()==original
+          assert c.execute('SELECT count(*) FROM old_vec').fetchone()==(3,)
+          c.execute('BEGIN IMMEDIATE');c.execute("UPDATE fixture_active SET generation='old-4' WHERE slot=1");c.execute('COMMIT')
+          assert hits(c,1)==['a','b'] and hits(c,2)==['c']
+          assert c.execute(raw_sql).fetchall()==original
+          assert c.execute('SELECT m.record_id FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?',('alpha',)).fetchall()==[('a',)]
+          assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          dst=sqlite3.connect(work/'restored.sqlite');c.backup(dst);dst.close();c.close()
+          restored=connect(work/'restored.sqlite')
+          assert generation(restored)=='old-4' and hits(restored,1)==['a','b'] and hits(restored,2)==['c']
+          assert restored.execute(raw_sql).fetchall()==original and restored.execute('PRAGMA integrity_check').fetchone()==('ok',)
+          assert restored.execute('SELECT count(*) FROM new_vec').fetchone()==(3,)
+          restored.close()
+          for f,m in ((root/'governance/marker','rb'),(root/'governance/marker','r+b'),(ext,'r+b')):
+              try:
+                  with f.open(m):pass
+              except PermissionError:pass
+              else:raise AssertionError('unexpected access')
+          print(json.dumps(dict(native_vec0=True,vec_version='v0.1.9',sqlite_version=sqlite3.sqlite_version,source_rows=len(original),source_rows_preserved=True,dimensions=[4,3],wrong_dimension_rolled_back=True,candidate_cutover=True,previous_generation_preserved=True,project_partition=True,rollback=True,backup_reopen=True,fts_preserved=True,governance_denied=True,netns=os.readlink('/proc/self/ns/net'),synthetic_vectors=True,semantic_migration=False,r30_executed=False,production_admission=False),sort_keys=True))
+          PY
+          cat evidence/migration.stderr
+          cat evidence/migration.json
+          test "$rc" -eq 0
+          sudo sha256sum -c evidence/governance-before.sha256
+          sha256sum --strict -c evidence/native-assets.sha256
+          jq -e '.native_vec0 and .source_rows_preserved and .wrong_dimension_rolled_back and .candidate_cutover and .previous_generation_preserved and .project_partition and .rollback and .backup_reopen and .fts_preserved and .governance_denied and (.semantic_migration|not) and (.production_admission|not)' evidence/migration.json
+      - name: Preserve limited fixture evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "/tmp/r98-d07-fixture/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d07-index-generation-fixture-evidence
+          path: /tmp/r98-d07-fixture/evidence
+          if-no-files-found: error
+          retention-days: 30

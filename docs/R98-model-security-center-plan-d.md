@@ -40,3 +40,7 @@ D04 first scoped live wheel advisory evidence: [source and scope](R98-model-secu
 
 ## Current D02–D04 result index (research, not formal passes)
 D01 partial retained; D02 known-signature scan8/8, D03 strict model graph8/8, D04 exact four wheel advisory query6/6; actual evidence and limits in [D02/D03](R98-model-security-d02-d03-review.md) and [D04](R98-model-security-d04-wheel-advisories.md). D02/D03/D04 now partial; D05–D07 remain unaccepted, D formal0/7. Original official scan gate unchanged; no inference or production admission. Inherited records284. Do not equate any diagnostic pass with complete model safety or gate replacement authorization.
+
+
+## D05–D07 independent synthetic fixture construction
+See [native boundary/migration scope](R98-model-security-d05-d07-fixtures.md). New three independent jobs target weight-free reference evaluation, native OPA default-deny fixture and different-dimension native index rollback. No R30 execution or production activation; results not yet obtained. Formal D0/7 unchanged.
