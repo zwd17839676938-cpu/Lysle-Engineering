@@ -121,3 +121,7 @@
 
 ## Plan D scoped evidence update (no formal status change)
 D02 known-signature scan [50676444039](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50676444039), D03 strict graph [50675842972](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50675842972), D04 scoped live advisory [50676625626](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50676625626) are new research evidence for R03/R06/R17 and A02/A03/A05, no change to original 78 row text or P/N counts. No complete source closure, production or model admission. See Plan D detailed reports. Other workstreams continue independently.
+
+
+## Plan D D05–D07 and scoped OPA provenance evidence (no formal status changes)
+Native research run50678030259: D05 isolated synthetic reference inference6/6 (not target runtime), D06 native default-deny policy fixture6/6 (not real Owner or production execution), D07 native distinct-dimension synthetic vector generation rollback8/8 (not semantic migration). D04 actual OPA source/module evidence50678580752 9/9 (84 actual h1/source root notice matches). Related original R03/R04/R05/R06/R08/R11/R17 and A02/A03/A05/A07/A08 stage evidence only. Original 78 rows, P/N status and all formal counts unchanged; real Owner, full P13, model admission and complete business acceptance remain open. No R99.

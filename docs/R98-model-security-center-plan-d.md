@@ -46,3 +46,5 @@ D01 partial retained; D02 known-signature scan8/8, D03 strict model graph8/8, D0
 See [native boundary/migration scope](R98-model-security-d05-d07-fixtures.md). New three independent jobs target weight-free reference evaluation, native OPA default-deny fixture and different-dimension native index rollback. No R30 execution or production activation; results not yet obtained. Formal D0/7 unchanged.
 
 D05–D07 actual independent fixture jobs6/6,6/6,8/8 success; all seven D targets now partial evidence only, formal0/7. See detailed fixture report. Archive287. D04 additional actual OPA module source/notice/advisory audit started, result pending; official gate unchanged.
+
+D04 OPA actual binary audit run50678580752 9/9; 84/84 embedded module h1/source/notice matches,58 distinct notices,86 actual public advisory queries zero matching at retrieval with positive control32. See [D04 OPA report](R98-model-security-d04-opa-build-provenance.md). D01–D07 partial7/7 only; formal0/7, archive288. No actual R30 inference, production authorization or gate replacement.
