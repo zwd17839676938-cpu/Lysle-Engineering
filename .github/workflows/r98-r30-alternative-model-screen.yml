@@ -1,0 +1,93 @@
+name: R98 R30 alternative embedding public metadata screen
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-r30-alternative-model-screen.yml']
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Read public candidate metadata and immutable expanded file trees
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r98-alternative"
+          cd "$RUNNER_TEMP/r98-alternative"
+          python3 - <<'PY'
+          import datetime,hashlib,json,urllib.request,urllib.error,concurrent.futures,re
+          from pathlib import Path
+          models=['sentence-transformers/all-MiniLM-L6-v2','onnx-community/all-MiniLM-L6-v2-ONNX','intfloat/multilingual-e5-small','Xenova/multilingual-e5-small','sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2','onnx-community/paraphrase-multilingual-MiniLM-L12-v2-ONNX','Xenova/bge-small-en-v1.5','Xenova/bge-small-zh-v1.5']
+          # Adapt the existing public metadata diagnostic. No credentials or model payload.
+          def fetch(url,name):
+              t=datetime.datetime.now(datetime.timezone.utc).isoformat()
+              record=dict(url=url,retrieved_at=t,http_status=None,raw_sha256=None,bytes=0,error=None)
+              try:
+                  request=urllib.request.Request(url,headers={'Accept':'application/json','User-Agent':'Lysle-R98-public-metadata-diagnostic/1.0'})
+                  try:
+                      with urllib.request.urlopen(request,timeout=25) as response:
+                          record['http_status']=response.status
+                          raw=response.read(4*1024*1024+1)
+                  except urllib.error.HTTPError as e:
+                      record['http_status']=e.code;raw=e.read(4*1024*1024+1)
+                  assert len(raw)<=4*1024*1024
+                  Path(name+'.raw').write_bytes(raw)
+                  record.update(raw_sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
+                  try:data=json.loads(raw)
+                  except (ValueError,UnicodeDecodeError):
+                      record['error']='invalid-json';data=None
+                  return record,data
+              except Exception as e:
+                  record['error']=type(e).__name__+': '+str(e)
+                  return record,None
+          def screen(model):
+              prefix=model.replace('/','--')
+              base='https://huggingface.co/api/models/'+model
+              info,b=fetch(base+'/revision/main?securityStatus=true&blobs=true',prefix+'-main')
+              r=dict(model=model,main=info,revision=None,diagnostic_only=True,full_gate_pass=False)
+              if not isinstance(b,dict) or info['http_status']!=200 or not re.fullmatch('[a-f0-9]{40}',str(b.get('sha',''))):return r
+              rev=b['sha'];r['revision']=rev
+              pin,p=fetch(base+'/revision/'+rev+'?securityStatus=true&blobs=true',prefix+'-pinned')
+              tree,f=fetch(base+'/tree/'+rev+'/onnx?expand=true',prefix+'-onnx')
+              root,g=fetch(base+'/tree/'+rev+'?expand=true',prefix+'-root')
+              p=p if isinstance(p,dict) else {}
+              r.update(pinned=pin,onnx_tree=tree,root_tree=root,exact_revision=pin['http_status']==200 and p.get('sha')==rev,repo_status=p.get('securityRepoStatus'),license=(p.get('cardData') or {}).get('license'),tags=p.get('tags',[]))
+              def records(fs):
+                  return [dict(path=x.get('path'),size=x.get('size'),oid=x.get('oid'),lfs=x.get('lfs'),securityFileStatus=x.get('securityFileStatus')) for x in fs if isinstance(x,dict) and x.get('type')=='file'] if isinstance(fs,list) else []
+              r['onnx_files']=[x for x in records(f) if str(x['path']).endswith('.onnx')]
+              r['root_files']=records(g)
+              r['onnx_count']=len(r['onnx_files'])
+              r['onnx_status_present']=sum(isinstance(x['securityFileStatus'],dict) for x in r['onnx_files'])
+              r['scans_done']=isinstance(r['repo_status'],dict) and r['repo_status'].get('scansDone') is True
+              return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:rows=list(ex.map(screen,models))
+          Path('diagnostic.json').write_text(json.dumps(dict(diagnostic_only=True,formal_repair51_accepted=False,full_r30_gate_evaluated=False,rows=rows),indent=2,sort_keys=True)+'\n')
+          for r in rows:
+              print(r['model'],r['revision'],r.get('scans_done'),r.get('onnx_status_present'),r.get('onnx_count'),r.get('license'),r.get('repo_status'))
+          assert len(rows)==len(models)
+          PY
+      - name: Verify raw response digests and diagnostic boundaries
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-alternative"
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          r=json.loads(Path('diagnostic.json').read_text())
+          assert r['diagnostic_only'] and not r['formal_repair51_accepted'] and not r['full_r30_gate_evaluated']
+          for row in r['rows']:
+              for kind,suffix in [('main','main'),('pinned','pinned'),('onnx_tree','onnx'),('root_tree','root')]:
+                  meta=row.get(kind,{})
+                  if meta.get('raw_sha256'):
+                      raw=Path(row['model'].replace('/','--')+'-'+suffix+'.raw').read_bytes()
+                      assert len(raw)==meta['bytes'] and hashlib.sha256(raw).hexdigest()==meta['raw_sha256']
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-r30-alternative-model-screen
+          path: ${{ runner.temp }}/r98-alternative/
+          retention-days: 30
