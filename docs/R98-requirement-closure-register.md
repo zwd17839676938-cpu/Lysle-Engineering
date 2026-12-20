@@ -125,3 +125,7 @@ D02 known-signature scan [50676444039](https://github.com/zwd17839676938-cpu/Lys
 
 ## Plan D D05–D07 and scoped OPA provenance evidence (no formal status changes)
 Native research run50678030259: D05 isolated synthetic reference inference6/6 (not target runtime), D06 native default-deny policy fixture6/6 (not real Owner or production execution), D07 native distinct-dimension synthetic vector generation rollback8/8 (not semantic migration). D04 actual OPA source/module evidence50678580752 9/9 (84 actual h1/source root notice matches). Related original R03/R04/R05/R06/R08/R11/R17 and A02/A03/A05/A07/A08 stage evidence only. Original 78 rows, P/N status and all formal counts unchanged; real Owner, full P13, model admission and complete business acceptance remain open. No R99.
+
+
+## Plan D joint evidence, retained rules and scoped target runtime (no formal status changes)
+Actual rule restoration50683087978 8/8 (three exact CVD bytes), corrected joint50683402897 7/7 (nine archived inputs and native signed test-only deny), actual target Node50684156798 8/8 (publisher root Node1.14.0 no-trained-weight fixture). Related R03/R04/R05/R06/R08/R17 and A02/A03/A05/A07/A08 stage evidence only. Original 78 requirement rows unchanged; production approval, actual model execution/semantic migration, real Owner and final P13 open. No R99.
