@@ -1,0 +1,171 @@
+name: R98 Plan D03 strict ONNX domain and external-data diagnostic
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-strict-checker.yml']
+permissions:
+  contents: read
+jobs:
+  checker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch fixed upstream source and license and record wheel identity
+        run: |
+          set -euo pipefail
+          root="/tmp/r98-model-security-d03"
+          mkdir -m 755 "$root"
+          mkdir -p "$root/evidence/source" "$root/wheels" "$root/quarantine"
+          chmod 755 "$root" "$root/quarantine"
+          cd "$root"
+          rev=1cdc48478a72bc507b0a1efce4188383ce28b22e
+          base="https://raw.githubusercontent.com/onnx/onnx/$rev"
+          curl -fsSL --retry 1 --max-time 40 "$base/LICENSE" -o evidence/source/LICENSE
+          curl -fsSL --retry 1 --max-time 40 "$base/onnx/checker.py" -o evidence/source/checker.py
+          curl -fsSL --retry 1 --max-time 40 "$base/docs/PythonAPIOverview.md" -o evidence/source/PythonAPIOverview.md
+          test "$(git hash-object evidence/source/LICENSE)" = d645695673349e3947e8e5ae42332d0ac3164cd7
+          test "$(git hash-object evidence/source/checker.py)" = 31f1e41b2f7b77f6e1741641dc918f4629079cf1
+          test "$(git hash-object evidence/source/PythonAPIOverview.md)" = 15bb71af523de620fa0a4527036efb742ffec0ed
+          python3 -m venv --copies "$root/venv"
+          cat > evidence/requirements.lock <<'LOCK'
+          onnx==1.24.0 --hash=sha256:da67a0d13099bcaf833890bc173e1a5b69687259188e8f56f7e497e2a2156c78
+          ml_dtypes==0.7.0 --hash=sha256:3c4e47f553a04d33886160a9600e2313e5bee8c1c3da997baa23c8fecbfab189
+          numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+          protobuf==7.37.1 --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417
+          LOCK
+          "$root/venv/bin/python" -m pip download --only-binary=:all: --disable-pip-version-check --dest wheels --require-hashes -r evidence/requirements.lock > evidence/pip-download.txt 2>&1 || { cat evidence/pip-download.txt; exit 1; }
+          sha256sum wheels/* > evidence/wheels.sha256
+          sha256sum --strict -c evidence/wheels.sha256
+          "$root/venv/bin/python" -m pip install --no-index --find-links wheels --only-binary=:all: --disable-pip-version-check --require-hashes -r evidence/requirements.lock > evidence/pip-install.txt 2>&1 || { cat evidence/pip-install.txt; exit 1; }
+          "$root/venv/bin/python" -m pip freeze --all > evidence/pip-freeze.txt
+          "$root/venv/bin/python" -m pip check > evidence/pip-check.txt
+          printf '%s\n' 'Research diagnostic. No production admission; no inference; dependency and binary provenance review open.' > evidence/scope.txt
+      - name: Quarantine only exact historical embedding weight and verify immutable digest
+        run: |
+          set -euo pipefail
+          cd "/tmp/r98-model-security-d03"
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 33554432 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model_quantized.onnx' -o quarantine/model.onnx
+          echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  quarantine/model.onnx' | sha256sum --strict -c | tee evidence/original-weight.txt
+          sha256sum quarantine/model.onnx > evidence/weight.sha256
+          stat -c '%s' quarantine/model.onnx > evidence/weight-size.txt
+          if echo '0000000000000000000000000000000000000000000000000000000000000000  quarantine/model.onnx' | sha256sum --strict -c > evidence/wrong-hash.txt 2>&1; then
+            echo 'Unexpected wrong digest acceptance' >&2; exit 1
+          fi
+          grep -q 'FAILED' evidence/wrong-hash.txt
+          printf '%s\n' 'not an ONNX protobuf' > quarantine/invalid.onnx
+          chmod 444 quarantine/*
+      - name: Verify native upstream test source and strict domain and external-data control cases
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-model-security-d03
+          cd "$root"
+          curl -fsSL --max-time 40 https://raw.githubusercontent.com/onnx/onnx/1cdc48478a72bc507b0a1efce4188383ce28b22e/tests/python/checker_test.py -o evidence/source/checker_test.py
+          test "$(git hash-object evidence/source/checker_test.py)" = cd4d489f3d99d2ade79f26e2155360fc945c29ad
+          chmod -R a+rX venv
+          sudo install -d -o 65534 -g 65534 -m 700 "$root/testcases"
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 2097152; ulimit -n 128; id; readlink /proc/self/ns/net; ip -o link show; exec "$1" - "$2"' _ "$root/venv/bin/python" "$root/testcases" > evidence/strict-controls.txt 2>&1 <<'PY'
+          import sys
+          from pathlib import Path
+          import numpy as np
+          import onnx
+          from onnx import checker, helper, TensorProto, numpy_helper
+          # Adapted directly from fixed upstream test_skip_schema_check_on_non_standard_domain
+          node = helper.make_node("NonExistOp", ["X"], ["Y"], name="test", domain="test.domain")
+          graph = helper.make_graph([node], "test", [helper.make_tensor_value_info("X", TensorProto.FLOAT, [1, 2])], [helper.make_tensor_value_info("Y", TensorProto.FLOAT, [1, 2])])
+          model = helper.make_model(graph, producer_name="test", opset_imports=[helper.make_opsetid("test.domain", 1)])
+          checker.check_model(model)
+          print("upstream-default-custom-domain=accepted")
+          try:
+              checker.check_model(model, check_custom_domain=True)
+          except checker.ValidationError as e:
+              print("strict-custom-domain=rejected", getattr(e, "code", None), str(e))
+          else:
+              raise AssertionError("strict custom-domain check accepted unknown operator")
+          # Adapted from upstream _IDENTITY_MODEL and test_external_data parameter table.
+          identity = '<ir_version: 10, opset_import: ["" : 21]> agraph (float[2] x) => (float[2] y) { y = Identity(x) }'
+          checker.check_model(onnx.parser.parse_model(identity), full_check=True, check_custom_domain=True)
+          print("standard-identity=passed")
+          cases = [
+              ("file_missing", {"location":"w.bin"}, None, "external-data-file-missing"),
+              ("outside_model_directory", {"location":"../w.bin"}, b"\x00"*8, "external-data-location-invalid"),
+              ("directory", {"location":"subdir"}, None, "external-data-location-invalid"),
+              ("offset_not_an_integer", {"location":"w.bin","offset":"abc"}, b"\x00"*8, "external-data-entry-invalid"),
+              ("offset_past_end", {"location":"w.bin","offset":"100"}, b"\x00"*8, "external-data-out-of-range"),
+              ("file_too_small", {"location":"w.bin"}, b"\x00"*4, "external-data-out-of-range"),
+          ]
+          for name, external_data, file_contents, code in cases:
+              tmp_path = Path(sys.argv[1]) / name
+              tmp_path.mkdir()
+              (tmp_path / "subdir").mkdir()
+              if file_contents is not None:
+                  (tmp_path / "w.bin").write_bytes(file_contents)
+              model = onnx.parser.parse_model(identity)
+              tensor = numpy_helper.from_array(np.zeros(2,dtype=np.float32), "w")
+              tensor.ClearField("raw_data")
+              tensor.data_location = TensorProto.EXTERNAL
+              for key, value in external_data.items():
+                  tensor.external_data.add(key=key,value=value)
+              model.graph.initializer.append(tensor)
+              model_path=tmp_path/"model.onnx"
+              model_path.write_bytes(model.SerializeToString())
+              try:
+                  checker.check_model(model_path)
+              except checker.ValidationError as e:
+                  print(name, e.code)
+                  assert e.code == code, (name, e.code, code)
+              else:
+                  raise AssertionError(name+" accepted")
+          print("external-data-rejections=6/6")
+          PY
+          cat evidence/strict-controls.txt
+          grep -q 'strict-custom-domain=rejected' evidence/strict-controls.txt
+          grep -q 'external-data-rejections=6/6' evidence/strict-controls.txt
+          grep -q 'uid=65534' evidence/strict-controls.txt
+          grep -E '^net:\[[0-9]+\]$' evidence/strict-controls.txt > evidence/controls-netns.txt
+          test "$(cat evidence/host-netns.txt)" != "$(cat evidence/controls-netns.txt)"
+          test "$(grep -Ec '^[0-9]+: ' evidence/strict-controls.txt)" -eq 1
+          grep -Eq '^1: lo:' evidence/strict-controls.txt
+      - name: Inspect exact R30 model domains and run strict native check without inference
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-model-security-d03
+          cd "$root"
+          rc=0
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 2097152; ulimit -n 128; id; readlink /proc/self/ns/net; ip -o link show; exec "$1" - "$2"' _ "$root/venv/bin/python" "$root/quarantine/model.onnx" > evidence/model-strict.txt 2>&1 <<'PY' || rc=$?
+          import sys
+          import onnx
+          from collections import Counter
+          model = onnx.load(sys.argv[1], load_external_data=False)
+          print("opset_imports", [(x.domain,x.version) for x in model.opset_import], flush=True)
+          print("top_level_node_domains", dict(Counter(n.domain for n in model.graph.node)), flush=True)
+          print("top_level_operator_counts", dict(Counter((n.domain,n.op_type) for n in model.graph.node)), flush=True)
+          print("top_level_external_initializers", sum(t.data_location==onnx.TensorProto.EXTERNAL for t in model.graph.initializer), flush=True)
+          onnx.checker.check_model(sys.argv[1], full_check=True, check_custom_domain=True)
+          print("strict-native-check=passed")
+          PY
+          cat evidence/model-strict.txt
+          printf '%s\n' "$rc" > evidence/model-strict-exit.txt
+          sha256sum --strict -c evidence/weight.sha256
+          test "$rc" -eq 0
+          grep -q 'strict-native-check=passed' evidence/model-strict.txt
+          grep -q 'uid=65534' evidence/model-strict.txt
+          grep -E '^net:\[[0-9]+\]$' evidence/model-strict.txt > evidence/model-netns.txt
+          test "$(cat evidence/host-netns.txt)" != "$(cat evidence/model-netns.txt)"
+          test "$(grep -Ec '^[0-9]+: ' evidence/model-strict.txt)" -eq 1
+          grep -Eq '^1: lo:' evidence/model-strict.txt
+          printf '%s\n' 'strict_structure_only=true' 'production_admission=false' 'official_gate_unchanged=true' 'inference=false' > evidence/result.txt
+      - name: Preserve diagnostic evidence digests
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "/tmp/r98-model-security-d03/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-model-security-d03-strict-checker-evidence
+          path: /tmp/r98-model-security-d03/evidence
+          if-no-files-found: error
+          retention-days: 30

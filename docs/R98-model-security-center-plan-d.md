@@ -28,3 +28,7 @@ Run 50673727741 / job156363398329 终态6成功1失败。首次原始权重实�
 ## 首个独立结构检测实测通过（仅阶段证据）
 Run [50674198167](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50674198167), job156364889216, 7/7成功。源代码固定blob及四个wheel版本/hash锁安装通过。实际原R30 ONNX权重22972370 bytes，SHA256 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1 正确，负例错误摘要拒绝，检测前后真实权重摘要不变。ONNX官方checker1.24.0对上游Pad示例及实际原模型结构检查通过；无效protobuf文件被DecodeError真实拒绝。正例原生checker进程UID65534，host net:[4026531833]，checker net:[4026532311]，实际ip只见lo且DOWN，其他检查分别使用同样的低权限unshare与超时资源限制；未独立记录每个进程命名空间标识，不证明完整生产隔离。未运行模型推理、未检测恶意文件/自定义算子/外部数据全部覆盖、未验收运行时漏洞、签名、完整许可、独立安全执行点或迁移。D01/D03仅阶段证据，D01—D07正式0/7；原正式0/78、V01—V08 0/8、A01—A08 0/8保持。官方硬门禁及repair51不变。
 实际artifact17385337887,16838 bytes SHA256d4e0f6ffee63fb1df526cf563c2d0928b806cf333f07b00033314bb294a11938，独立ZIP CRC21/21、内部SHA25620/20，私有Library上传和单独回读字节完全一致。首次失败原件也保存，277+2=279份继承归档记录。下一专项D02：固定扫描器与规则库、ONNX实际覆盖矩阵、无害正负例；D03扩展外部数据/算子/资源拒绝；D04—D07继续独立建设。不得因结构通过直接放行原模型。
+
+
+## D02/D03 independent new diagnostics
+See [D02/D03 scope and provenance](R98-model-security-d02-d03-review.md). Native scan and strict graph controls are separate new test targets, not yet formal passes.

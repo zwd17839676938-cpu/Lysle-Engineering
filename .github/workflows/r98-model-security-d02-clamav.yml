@@ -1,0 +1,126 @@
+name: R98 Plan D02 official ClamAV signatures isolated model scan
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d02-clamav.yml']
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch fixed scanner source evidence and release package
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d02-clamav
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source package db quarantine
+          base=https://raw.githubusercontent.com/Cisco-Talos/clamav/fef3d620025bbf4342535157fe553bd37c5fa801
+          curl -fsSL --max-time 40 "$base/COPYING.txt" -o evidence/source/COPYING.txt
+          curl -fsSL --max-time 40 "$base/docs/man/clamscan.1.in" -o evidence/source/clamscan.1.in
+          curl -fsSL --max-time 40 "$base/docs/man/sigtool.1.in" -o evidence/source/sigtool.1.in
+          curl -fsSL --max-time 40 "$base/etc/freshclam.conf.sample" -o evidence/source/freshclam.conf.sample
+          test "$(git hash-object evidence/source/COPYING.txt)" = dd64af39b2201563b04baafb15fc389aa85e2ec8
+          test "$(git hash-object evidence/source/clamscan.1.in)" = 4069d9b51dec49a53016d112393a2d6b4ae2825a
+          test "$(git hash-object evidence/source/sigtool.1.in)" = a28e2b6ce7dbcd47c3bcbae403700a70d425fddd
+          test "$(git hash-object evidence/source/freshclam.conf.sample)" = cc437ebf4a97884cfb7d3395ec213181a14e0de3
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 120000000 https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.linux.x86_64.deb -o clamav.deb
+          echo 'fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c  clamav.deb' | sha256sum --strict -c | tee evidence/release-check.txt
+          dpkg-deb -I clamav.deb > evidence/deb-control.txt
+          dpkg-deb -x clamav.deb package
+          find package -name 'libclamav.so*' -o -name 'libfreshclam.so*' > evidence/library-paths.txt
+          bin="$(dirname "$(find "$root/package" -type f -name clamscan -print -quit)")"
+          test -x "$bin/clamscan"
+          test -x "$bin/freshclam"
+          test -x "$bin/sigtool"
+          libs="$(find "$root/package" -name 'libclamav.so*' -printf '%h\n' | sort -u | paste -sd:)"
+          printf '%s\n' "$bin" > bin.path
+          printf '%s\n' "$libs" > libs.path
+          export LD_LIBRARY_PATH="$libs"
+          ldd "$bin/clamscan" > evidence/clamscan-ldd.txt
+          if grep -q 'not found' evidence/clamscan-ldd.txt; then cat evidence/clamscan-ldd.txt; exit 1; fi
+          "$bin/clamscan" --version | tee evidence/scanner-version.txt
+          grep -q 'ClamAV 1.5.5' evidence/scanner-version.txt
+          sha256sum "$bin/clamscan" "$bin/freshclam" "$bin/sigtool" > evidence/scanner-binaries.sha256
+          printf '%s\n' 'Research diagnostic. Release digest pinned, detached release signature and binary/source equivalence not verified. No production admission.' > evidence/scope.txt
+      - name: Retrieve official signed rule databases once and record exact identities
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d02-clamav
+          cd "$root"
+          bin="$(cat bin.path)"
+          export LD_LIBRARY_PATH="$(cat libs.path)"
+          printf '%s\n' "DatabaseDirectory $root/db" "DatabaseOwner $(id -un)" 'DatabaseMirror database.clamav.net' 'TestDatabases yes' 'Bytecode yes' 'MaxAttempts 1' > evidence/freshclam.conf
+          timeout 300s "$bin/freshclam" --config-file="$root/evidence/freshclam.conf" --stdout > evidence/freshclam.txt 2>&1 || { cat evidence/freshclam.txt; exit 1; }
+          cat evidence/freshclam.txt
+          for name in main daily bytecode; do
+            test -s "db/$name.cvd"
+            "$bin/sigtool" --info "db/$name.cvd" > "evidence/$name-info.txt" 2>&1
+            cat "evidence/$name-info.txt"
+            grep -Ei 'verification OK|signature.*(valid|verified)' "evidence/$name-info.txt"
+          done
+          sha256sum db/*.cvd > evidence/databases.sha256
+          sha256sum --strict -c evidence/databases.sha256
+      - name: Stage exact R30 public ONNX and official harmless EICAR control
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d02-clamav
+          curl -fsSL --retry 1 --max-time 120 --max-filesize 33554432 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model_quantized.onnx' -o quarantine/model.onnx
+          echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  quarantine/model.onnx' | sha256sum --strict -c | tee evidence/model-hash-check.txt
+          curl -fsSL --max-time 30 --max-filesize 128 https://secure.eicar.org/eicar.com.txt -o quarantine/eicar-test.txt
+          test "$(wc -c < quarantine/eicar-test.txt)" -eq 68
+          echo '275a021bbfb6489e54d471899f7dbd1663fc695ec2fe2a2c4538aabf651fd0f9  quarantine/eicar-test.txt' | sha256sum --strict -c
+          printf '%s\n' 'Ordinary harmless text control for file scanning.' > quarantine/clean.txt
+          sha256sum quarantine/* > evidence/input.sha256
+          chmod 444 quarantine/*
+          chmod -R a+rX package db
+      - name: Run real scanner with official rules and verify distinct exit paths
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d02-clamav
+          cd "$root"
+          bin="$(cat bin.path)"
+          libs="$(cat libs.path)"
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          # ClamAV's native CLI exit codes: 0 no detection, 1 detection, 2 error.
+          scan() {
+            local label="$1" file="$2" expected="$3" rc=0
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_LIBRARY_PATH="$libs" timeout 120s bash -c 'ulimit -v 4194304; ulimit -n 128; id; readlink /proc/self/ns/net; ip -o link show; exec "$1" --database="$2" --official-db-only=yes --bytecode-unsigned=no --alert-exceeds-max=yes --max-filesize=64M --max-scansize=128M --max-scantime=60000 --fail-if-cvd-older-than=7 "$3"' _ "$bin/clamscan" "$root/db" "$root/quarantine/$file" > "evidence/$label.txt" 2>&1 || rc=$?
+            cat "evidence/$label.txt"
+            printf '%s\n' "$rc" > "evidence/$label-exit.txt"
+            test "$rc" -eq "$expected"
+            grep -q 'uid=65534' "evidence/$label.txt"
+            grep -E '^net:\[[0-9]+\]$' "evidence/$label.txt" > "evidence/$label-netns.txt"
+            test "$(cat evidence/host-netns.txt)" != "$(cat "evidence/$label-netns.txt")"
+            test "$(grep -Ec '^[0-9]+: ' "evidence/$label.txt")" -eq 1
+            grep -Eq '^1: lo:' "evidence/$label.txt"
+          }
+          scan clean clean.txt 0
+          grep -Eq 'Scanned files: *1' evidence/clean.txt
+          grep -Eq 'Infected files: *0' evidence/clean.txt
+          scan eicar eicar-test.txt 1
+          grep -Ei 'Eicar.*FOUND' evidence/eicar.txt
+          grep -Eq 'Infected files: *1' evidence/eicar.txt
+          scan absent absent.txt 2
+          scan original model.onnx 0
+          grep -Eq 'Scanned files: *1' evidence/original.txt
+          grep -Eq 'Infected files: *0' evidence/original.txt
+          sha256sum --strict -c evidence/input.sha256
+          sha256sum --strict -c evidence/databases.sha256
+          printf '%s\n' 'scope=known_signature_scan_only' 'production_admission=false' 'official_hf_gate_unchanged=true' 'inference=false' > evidence/result.txt
+      - name: Preserve scanner evidence, not weight or test payload or database bytes
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d02-clamav/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d02-clamav-evidence
+          path: /tmp/r98-d02-clamav/evidence
+          if-no-files-found: error
+          retention-days: 30
