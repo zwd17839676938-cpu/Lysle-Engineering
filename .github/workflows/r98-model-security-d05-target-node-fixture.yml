@@ -1,0 +1,180 @@
+name: R98 Plan D05 native target Node CPU binding with exact upstream no-weight fixture
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d05-target-node-fixture.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - name: Fetch fixed upstream source and license and record wheel identity
+        run: |
+          set -euo pipefail
+          root="/tmp/r98-d05-target-node"
+          mkdir -m 755 "$root"
+          mkdir -p "$root/evidence/source" "$root/wheels" "$root/quarantine"
+          chmod 755 "$root" "$root/quarantine"
+          cd "$root"
+          rev=1cdc48478a72bc507b0a1efce4188383ce28b22e
+          base="https://raw.githubusercontent.com/onnx/onnx/$rev"
+          curl -fsSL --retry 1 --max-time 40 "$base/LICENSE" -o evidence/source/LICENSE
+          curl -fsSL --retry 1 --max-time 40 "$base/onnx/checker.py" -o evidence/source/checker.py
+          curl -fsSL --retry 1 --max-time 40 "$base/docs/PythonAPIOverview.md" -o evidence/source/PythonAPIOverview.md
+          test "$(git hash-object evidence/source/LICENSE)" = d645695673349e3947e8e5ae42332d0ac3164cd7
+          test "$(git hash-object evidence/source/checker.py)" = 31f1e41b2f7b77f6e1741641dc918f4629079cf1
+          test "$(git hash-object evidence/source/PythonAPIOverview.md)" = 15bb71af523de620fa0a4527036efb742ffec0ed
+          python3 -m venv --copies "$root/venv"
+          cat > evidence/requirements.lock <<'LOCK'
+          onnx==1.24.0 --hash=sha256:da67a0d13099bcaf833890bc173e1a5b69687259188e8f56f7e497e2a2156c78
+          ml_dtypes==0.7.0 --hash=sha256:3c4e47f553a04d33886160a9600e2313e5bee8c1c3da997baa23c8fecbfab189
+          numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+          protobuf==7.37.1 --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417
+          LOCK
+          "$root/venv/bin/python" -m pip download --only-binary=:all: --disable-pip-version-check --dest wheels --require-hashes -r evidence/requirements.lock > evidence/pip-download.txt 2>&1 || { cat evidence/pip-download.txt; exit 1; }
+          sha256sum wheels/* > evidence/wheels.sha256
+          sha256sum --strict -c evidence/wheels.sha256
+          "$root/venv/bin/python" -m pip install --no-index --find-links wheels --only-binary=:all: --disable-pip-version-check --require-hashes -r evidence/requirements.lock > evidence/pip-install.txt 2>&1 || { cat evidence/pip-install.txt; exit 1; }
+          "$root/venv/bin/python" -m pip freeze --all > evidence/pip-freeze.txt
+          "$root/venv/bin/python" -m pip check > evidence/pip-check.txt
+          printf '%s\n' 'Synthetic-only fixture structure parser. No actual model retrieval; no production admission.' > evidence/scope.txt
+      - name: Verify accepted50 measured dependency identities against fixed source and package bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d05-target-node
+          cd "$root"
+          mkdir -p original component/node_modules evidence/target-source
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17051460613/zip" > original/accepted50.zip
+          test "$(stat -c %s original/accepted50.zip)" = 8119364
+          echo '9c53e570159925a3cf32badb871671acf7f34ac92f68181a66d0d319ce2b2f15  original/accepted50.zip' | sha256sum --strict -c
+          prefix=Lysle-Engineering/Lysle-Engineering/r26-source-evidence/r98-ajv8-joint
+          unzip -p original/accepted50.zip "$prefix/restored-physical.json" > original/restored-physical.json
+          unzip -p original/accepted50.zip "$prefix/osv-result.json" > original/osv-result.json
+          echo '653e02552ee3e2dbc9397c4ed9c2976db375a1fa3b72d5dc32a0d8348a1773a3  original/restored-physical.json' | sha256sum --strict -c
+          echo '21ecaa8d73dc770d36766582055d58887b5998fa29d1a11678b6013dc651f9b3  original/osv-result.json' | sha256sum --strict -c
+          jq '[.rows[]|select(.name=="@xenova/transformers" or .name=="onnxruntime-node" or .name=="onnxruntime-common" or .name=="onnxruntime-web")]' original/restored-physical.json > evidence/target-installed-rows.json
+          jq -e 'length==8 and any(.[];.path=="node_modules/onnxruntime-node" and .version=="1.14.0" and .manifest_sha256=="61eebd888cc23a8f477f330954c3c66b04dcb6706ed75beebec4e4462c0577c9") and any(.[];.path=="node_modules/onnxruntime-common" and .version=="1.14.0" and .manifest_sha256=="654be701f79ac4f786862f931b9be402a2e8d649536359e804afa22ddd5135d8")' evidence/target-installed-rows.json
+          jq '[.results[].packages[]|select(.package.name=="@xenova/transformers" or .package.name=="onnxruntime-node" or .package.name=="onnxruntime-common" or .package.name=="onnxruntime-web")|{package:.package,advisories:[.vulnerabilities[]?.id]}]' original/osv-result.json > evidence/target-historical-osv.json
+          jq -e 'length==8 and all(.[];.advisories|length==0)' evidence/target-historical-osv.json
+          base=https://raw.githubusercontent.com/Mintplex-Labs/anything-llm/6addb45d6659a573e35d7b33794d2e9e81c7e0ba
+          curl -fsSL --max-time 40 "$base/server/yarn.lock" -o evidence/target-source/anythingllm-yarn.lock
+          curl -fsSL --max-time 40 "$base/server/utils/EmbeddingEngines/native/index.js" -o evidence/target-source/native-index.js
+          test "$(git hash-object evidence/target-source/anythingllm-yarn.lock)" = c167b6b6d2bffb20442f8f86caa6f8d7eb9c329d
+          test "$(git hash-object evidence/target-source/native-index.js)" = 763b7b9ad5c19905d3a0d1ef304e62c4011f518a
+          base=https://raw.githubusercontent.com/microsoft/onnxruntime/6ccaeddefa65ccac402a47fa4d9cad8229794bb2
+          curl -fsSL --max-time 40 "$base/LICENSE" -o evidence/target-source/LICENSE
+          curl -fsSL --max-time 40 "$base/js/node/test/e2e/simple-e2e-tests.ts" -o evidence/target-source/simple-e2e-tests.ts
+          curl -fsSL --max-time 40 "$base/js/node/README.md" -o evidence/target-source/node-README.md
+          curl -fsSL --max-time 40 "$base/js/node/test/testdata/test_types_float.onnx" -o component/test_types_float.onnx
+          test "$(git hash-object evidence/target-source/LICENSE)" = 48bc6bb4996ac924359e8e28b9ae88970e5ed3fc
+          test "$(git hash-object evidence/target-source/simple-e2e-tests.ts)" = 70ac6ca1e0f9449c870d53a806b875159cba28e4
+          test "$(git hash-object evidence/target-source/node-README.md)" = 24995e0012c457588ac2b39e91db2a05ea1dfb35
+          test "$(git hash-object component/test_types_float.onnx)" = 91bdef98910ecf54690719f9c01bfb960e63493b
+          test "$(stat -c %s component/test_types_float.onnx)" = 226
+          cat > evidence/publisher-package-integrities.tsv <<'EOF'
+          onnxruntime-node 5ba7TWomIV/9b6NH/1x/8QEeowsb+jBEvFzU6z0T4mNsFwdPqXeFUM7uxC6QeSRkEbWu3qEB0VMjrvzN/0S9+w== 61eebd888cc23a8f477f330954c3c66b04dcb6706ed75beebec4e4462c0577c9
+          onnxruntime-common 3LJpegM2iMNRX2wUmtYfeX/ytfOzNwAWKSq1HbRrKc9+uqG/FsEA0bbKZl1btQeZaXhC26l44NWpNUeXPII7Ew== 654be701f79ac4f786862f931b9be402a2e8d649536359e804afa22ddd5135d8
+          EOF
+          while read -r name expected manifest; do
+            curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 "https://registry.npmjs.org/$name/-/$name-1.14.0.tgz" -o "original/$name.tgz"
+            test "$(openssl dgst -sha512 -binary "original/$name.tgz" | openssl base64 -A)" = "$expected"
+            grep -F "$expected" evidence/target-source/anythingllm-yarn.lock
+            mkdir "component/node_modules/$name"
+            tar -tzf "original/$name.tgz" > "evidence/$name-members.txt"
+            tar -xzf "original/$name.tgz" --strip-components=1 -C "component/node_modules/$name"
+            echo "$manifest  component/node_modules/$name/package.json" | sha256sum --strict -c
+            jq -e --arg name "$name" '.name==$name and .version=="1.14.0"' "component/node_modules/$name/package.json"
+            cp "component/node_modules/$name/package.json" "evidence/$name-package.json"
+          done < evidence/publisher-package-integrities.tsv
+          sha256sum original/*.tgz component/test_types_float.onnx > evidence/publisher-payloads.sha256
+          find component/node_modules/onnxruntime-node/bin -type f -print0 | sort -z | xargs -0 sha256sum > evidence/native-binary-sha256.txt
+          node --version > evidence/runner-node-version.txt
+          command -v node > evidence/runner-node-path.txt
+          printf '%s\n' 'Publisher npm tarballs match upstream lock SRI and accepted50 physical package manifest hashes; no install scripts; not exact deployed native binary equivalence or full source/rebuild.' > evidence/target-scope.txt
+      - name: Inspect exact official synthetic graph before any target-runtime invocation
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d05-target-node
+          cd "$root"
+          chmod -R a+rX venv component
+          sudo unshare --net --mount --propagation private -- setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin OPENBLAS_NUM_THREADS=1 timeout 60s "$root/venv/bin/python" - "$root/component/test_types_float.onnx" > evidence/fixture-graph.json <<'PY'
+          import json,sys,onnx
+          m=onnx.load(sys.argv[1],load_external_data=False)
+          onnx.checker.check_model(m,full_check=True,check_custom_domain=True)
+          assert not m.graph.initializer and not m.graph.sparse_initializer and not m.functions
+          assert [n.op_type for n in m.graph.node]==["Constant","Constant","Constant","Slice"]
+          assert all(n.domain=="" for n in m.graph.node)
+          for n in m.graph.node:
+              for a in n.attribute:
+                  assert a.type==onnx.AttributeProto.TENSOR and a.t.data_location!=onnx.TensorProto.EXTERNAL and not a.t.external_data
+                  assert a.t.data_type==onnx.TensorProto.INT64 and list(a.t.dims)==[2]
+          print(json.dumps({"ops":[n.op_type for n in m.graph.node],"initializers":len(m.graph.initializer),"external_data":False,"ir_version":m.ir_version,"opsets":[[o.domain,o.version] for o in m.opset_import],"synthetic_fixture_only":True}))
+          PY
+          cat evidence/fixture-graph.json
+          jq -e '.initializers==0 and (.external_data|not) and .synthetic_fixture_only' evidence/fixture-graph.json
+      - name: Run exact native Node binding with official float fixture in isolated test process
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d05-target-node
+          cd "$root"
+          nodebin="$(cat evidence/runner-node-path.txt)"
+          cat > component/test.cjs <<'JS'
+          // Adapted from upstream simple-e2e-tests.ts float case, no external model.
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const {execFileSync}=require('node:child_process');
+          const path=require('node:path');
+          const ort=require('onnxruntime-node');
+          (async()=>{
+            const root=__dirname;
+            assert.equal(process.getuid(),65534);assert.equal(process.getgid(),65534);
+            const status=fs.readFileSync('/proc/self/status','utf8');
+            for(const k of ['CapInh','CapPrm','CapEff','CapBnd','CapAmb'])assert.match(status,new RegExp('^'+k+':\\s*0+$','m'));
+            assert.match(status,/^NoNewPrivs:\s*1$/m);
+            const links=JSON.parse(execFileSync('ip',['-json','link','show']));
+            assert.deepEqual(links.map(x=>x.ifname),['lo']);
+            assert.deepEqual(JSON.parse(execFileSync('ip',['-json','route','show','default'])),[]);
+            const model=path.join(root,'test_types_float.onnx');
+            const session=await ort.InferenceSession.create(model,{executionProviders:['cpu'],intraOpNumThreads:1,interOpNumThreads:1});
+            const data=Float32Array.from([1,2,3,4,5]);
+            const output=await session.run({input:new ort.Tensor('float32',data,[1,5])});
+            assert.equal(output.output.type,'float32');
+            assert.equal(output.output.size,5);
+            assert.deepEqual(Array.from(output.output.data),Array.from(data));
+            const native=Object.keys(require.cache).filter(p=>p.endsWith('.node'));
+            assert(native.length>0);
+            console.log(JSON.stringify({native_node_binding:true,package_version:require('onnxruntime-node/package.json').version,runner_node:process.version,native_addons:native,output:Array.from(output.output.data),uid:process.getuid(),capabilities_zero:true,no_new_privs:true,interfaces:links.map(x=>x.ifname),synthetic_fixture_only:true,r30_executed:false,production_admission:false}));
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          chmod 0444 component/test.cjs
+          cp component/test.cjs evidence/target-fixture-adapter.cjs
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          rc=0
+          sudo unshare --net --mount --propagation private -- setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin timeout 45s bash -c 'ulimit -t 30; ulimit -n 128; readlink /proc/self/ns/net >&2; exec "$1" --max-old-space-size=256 "$2"' _ "$nodebin" "$root/component/test.cjs" > evidence/target-runtime.json 2> evidence/target-runtime.stderr || rc=$?
+          cat evidence/target-runtime.stderr
+          cat evidence/target-runtime.json
+          test "$rc" -eq 0
+          jq -e '.native_node_binding and .package_version=="1.14.0" and .output==[1,2,3,4,5] and .uid==65534 and .capabilities_zero and .no_new_privs and .synthetic_fixture_only and (.r30_executed|not) and (.production_admission|not)' evidence/target-runtime.json
+          grep -E '^net:\[[0-9]+\]$' evidence/target-runtime.stderr > evidence/runtime-netns.txt
+          test "$(cat evidence/host-netns.txt)" != "$(cat evidence/runtime-netns.txt)"
+          sha256sum --strict -c evidence/publisher-payloads.sha256
+          sha256sum --strict -c evidence/native-binary-sha256.txt
+      - name: Preserve limited scoped provenance and test evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d05-target-node/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d05-target-node-fixture-evidence
+          path: /tmp/r98-d05-target-node/evidence
+          if-no-files-found: error
+          retention-days: 30
