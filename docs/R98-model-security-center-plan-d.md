@@ -23,3 +23,8 @@ ONNX 官方 v1.24.0 fixed commit 1cdc48478a72bc507b0a1efce4188383ce28b22e。上�
 Run 50673727741 / job156363398329 终态6成功1失败。首次原始权重实际22,972,370字节，SHA256 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1 正确，错误摘要负例真实拒绝，ONNX及依赖安装与原始固定源码校验通过。但低权限UID65534无法穿过Runner私有目录执行venv Python，exit126 Permission denied，未发生ONNX结构校验；/sys/class/net未作为隔离证明。原始失败证据 artifact17384234414,15092 bytes,SHA25640c0e4478b3172bdf4226ac4b0f760f866bb334482d90c2ab93ad1de1b9ced66，本地ZIP15/15、内部14/14、私有库上传与独立回读字节一致。277+1=278归档记录。修复：使用新鲜/tmp检疫目录而不放宽Runner家目录权限，venv --copies，首次实际4个wheel精确版本和摘要锁定，实际ip link及网络命名空间标识核对，不依赖sysfs。原始模型与正式门禁不变。本修复后运行结果尚未取得；四wheel锁只是首次观察的包身份固定，不声称独立发布者签名或漏洞清除。
 
 修复提交5bcc7c2424db878aedfc966bc172ff2b56b76521触发run50674071924终态failure、0 jobs，实际回读发现配置替换误展开后缀使正则行截断且尾部重复，未执行检测。修正该YAML文本、保留严格校验；结果待实际任务完成。
+
+
+## 首个独立结构检测实测通过（仅阶段证据）
+Run [50674198167](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50674198167), job156364889216, 7/7成功。源代码固定blob及四个wheel版本/hash锁安装通过。实际原R30 ONNX权重22972370 bytes，SHA256 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1 正确，负例错误摘要拒绝，检测前后真实权重摘要不变。ONNX官方checker1.24.0对上游Pad示例及实际原模型结构检查通过；无效protobuf文件被DecodeError真实拒绝。正例原生checker进程UID65534，host net:[4026531833]，checker net:[4026532311]，实际ip只见lo且DOWN，其他检查分别使用同样的低权限unshare与超时资源限制；未独立记录每个进程命名空间标识，不证明完整生产隔离。未运行模型推理、未检测恶意文件/自定义算子/外部数据全部覆盖、未验收运行时漏洞、签名、完整许可、独立安全执行点或迁移。D01/D03仅阶段证据，D01—D07正式0/7；原正式0/78、V01—V08 0/8、A01—A08 0/8保持。官方硬门禁及repair51不变。
+实际artifact17385337887,16838 bytes SHA256d4e0f6ffee63fb1df526cf563c2d0928b806cf333f07b00033314bb294a11938，独立ZIP CRC21/21、内部SHA25620/20，私有Library上传和单独回读字节完全一致。首次失败原件也保存，277+2=279份继承归档记录。下一专项D02：固定扫描器与规则库、ONNX实际覆盖矩阵、无害正负例；D03扩展外部数据/算子/资源拒绝；D04—D07继续独立建设。不得因结构通过直接放行原模型。
