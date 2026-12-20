@@ -35,3 +35,16 @@ The expanded tree endpoints are https://huggingface.co/api/models/Xenova/all-Min
 Thank you.
 
 Engineering gate: retain the exact historical response and 28-file manifest gates, require the existing current file-level gate; no repository-level status substitution, no scan status fabrication, no private weights/credentials attached. A support reply is not itself a successful scan. The official malware scanning documentation (https://huggingface.co/docs/hub/security-malware) describes commit-triggered scanning and missing badges; no documented public historical-revision rescan API has been established. This draft has not been sent.
+
+## Additional upstream reproduction (2026-12-20 UTC; draft remains unsent)
+
+Fresh unauthenticated public GETs in diagnostic run 50562615901 (artifact 17340076054, ZIP SHA256 388e8bc94702d6d5ae6fb45c6090976ee68cce63e01865bec4cd37acd4488e3a) returned HTTP 200 on all four endpoints already listed above:
+
+| Fixed revision | UTC retrieval | Endpoint | Raw response SHA256 |
+|---|---|---|---|
+| 751bff37182d3f1213fa05d7196b954e230abad9 | 01:02:17.697335 | model-info | 41e6dce4ed12a48880e2e2c6ece3fd149154026b8b96eb69df0829c383d3bcf3 |
+| 751bff37182d3f1213fa05d7196b954e230abad9 | 01:02:18.832626 | expanded onnx tree | 43d23d519a81c6c4c35459bed493f5418c901a3b1b070db45ffd0d045b41e42e |
+| cb3d680149bf9a3209564e1b27ab3bb355b65707 | 01:02:19.253128 | model-info | 89734003436094b2655db51f85d5a6887681405bb1e6358c13eb1093e56aa205 |
+| cb3d680149bf9a3209564e1b27ab3bb355b65707 | 01:02:20.334736 | expanded onnx tree | 658766e5d42f1e4cbbcb64285666328bb6bb24b3e3f85dbae72b3578daa5e304 |
+
+Independent inspection of the original raw responses confirms exact requested revisions, both scansDone=false and filesWithIssues=[], and the securityFileStatus key absent in all 8+4 ONNX file records. All four response digests match the previous 2026-12-19 20:25 UTC retrieval. This is a new metadata observation, not an initiated rescan, a completed scan, or a full R30 gate evaluation. No model payload download, publisher change, or credentials included. Request remains unsent; existing full gate unchanged.
