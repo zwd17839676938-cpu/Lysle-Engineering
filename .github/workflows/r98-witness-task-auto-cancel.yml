@@ -724,7 +724,7 @@ jobs:
               atomic(root/'launch/observed.json',canon(task),0o400)
               before_db=db.read_bytes();before_chain=chain.read_bytes();before_pub=sha(pub);before_key=sha(key)
               before=call('boundary');old_pid=before['pid'];assert int(props()['MainPID'])==old_pid
-              run('systemd-run','--unit='+timer_unit,'--on-active=1s','--on-unit-active=1s','--timer-property=AccuracySec=100ms','--property=Type=oneshot','--property=TimeoutStartSec=25s','--property=NoNewPrivileges=yes','--property=PrivateNetwork=yes','--property=PrivateTmp=yes','--property=ProtectSystem=strict','--property=ReadWritePaths='+str(db.parent),'--','/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'timer-reconcile')
+              run('systemd-run','--unit='+timer_unit,'--on-active=1s','--on-unit-inactive=3s','--timer-property=AccuracySec=100ms','--property=Type=oneshot','--property=TimeoutStartSec=25s','--property=NoNewPrivileges=yes','--property=PrivateNetwork=yes','--property=PrivateTmp=yes','--property=ProtectSystem=strict','--property=ReadWritePaths='+str(db.parent),'--','/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'timer-reconcile')
               timer_started=True
               def journal():
                   return subprocess.run(['journalctl','-u',timer_unit+'.service','--no-pager','-o','cat'],capture_output=True,text=True,check=True).stdout
@@ -860,6 +860,8 @@ jobs:
           log=Path('cancel-timer-journal.txt').read_text()
           marks=['R98_CANCEL_LIVE_TASK','R98_CANCEL_WITNESS_OFFLINE','R98_CANCEL_COMMITTED','R98_CANCEL_NOOP']
           assert all(m in log for m in marks) and [log.index(m) for m in marks]==sorted(log.index(m) for m in marks)
+          assert log.splitlines().count('R98_CANCEL_COMMITTED')==1
+          assert 'Start request repeated too quickly' not in log
           assert len(Path('upstream-provenance.tsv').read_text().splitlines())==9
           assert not any(r[k] for k in ('real_owner','real_physical_device','production_service','external_hardware_anchor','privileged_host_compromise_protected','formal_system','r30_gate'))
           PY
