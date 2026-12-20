@@ -128,6 +128,10 @@ jobs:
           def denied(path,mode='rb'):
               try:open(path,mode).close()
               except PermissionError:return True
+              except OSError as e:
+                  import errno
+                  assert mode=='r+b' and e.errno==errno.EROFS,(str(path),e)
+                  return True
               raise AssertionError('unexpected access '+str(path))
           def isolated(uid):
               assert os.geteuid()==os.getegid()==uid and not os.getgroups()
@@ -426,10 +430,6 @@ jobs:
               good=record('registered-mtls',dict(http=200,bound=True),identity('device-e'))
               record('unregistered-mtls',dict(http=403,bound=False),identity('unknown'))
               record('missing-mtls',dict(http=None,bound=False),identity('none'))
-              record('native-opa-deny-unbound',False,invoke('writer-policy','false','task.prepare','2'))
-              record('native-opa-deny-wrong-action',False,invoke('writer-policy','true','task.execute','2'))
-              record('native-opa-deny-stale',False,invoke('writer-policy','true','task.prepare','1'))
-              record('native-opa-allow',True,invoke('writer-policy',str(good['bound']).lower(),'task.prepare','2'))
               # Reuse trusted synthetic task input from inherited prior audited plan, not actual model inference.
               c=sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True);c.row_factory=sqlite3.Row
               row=dict(c.execute("SELECT * FROM authorization WHERE device='device-c'").fetchone());c.close()
@@ -449,6 +449,10 @@ jobs:
               fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_RDONLY,0o644);os.close(fd)
               assert invoke('witness-init')=='initialized';atomic(pin,(sha(pub)+'\n').encode(),0o444)
               writer_boundary=invoke('writer-boundary')
+              record('native-opa-deny-unbound',False,invoke('writer-policy','false','task.prepare','2'))
+              record('native-opa-deny-wrong-action',False,invoke('writer-policy','true','task.execute','2'))
+              record('native-opa-deny-stale',False,invoke('writer-policy','true','task.prepare','1'))
+              record('native-opa-allow',True,invoke('writer-policy',str(good['bound']).lower(),'task.prepare','2'))
               # Actual long-lived systemd service, independent nonroot identity and read-only DB view.
               run('systemd-run','--unit='+service_unit,'--property=Type=exec','--property=User=65534','--property=Group=65534','--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=PrivateNetwork=yes','--property=PrivateTmp=yes','--property=PrivateDevices=yes','--property=ProtectSystem=strict','--property=ProtectHome=yes','--property=ReadWritePaths='+str(wd),'--property=TasksMax=16','--property=MemoryMax=128M','--property=UMask=0027','--','/usr/bin/python3','-B',str(root/'test.py'),str(root),str(out),'witness-service')
               service_started=True
@@ -530,7 +534,7 @@ jobs:
               final=read_db();assert (final['claim_count'],final['event_count'])==(8,19)
               entries,head,state,pending,used=load_chain();assert state==final and pending is None and len(entries)==9 and len(used)==4
               assert invoke('writer-gate')=='current'
-              assert len(cases)==37,len(cases)
+              assert len(cases)==41,len(cases)
               # Keep only public certificates, signed data and original test results.
               for name,data in [('prior-witness-chain.json',prior_chain),('prior-witness-public.pem',prior_pub),('origin.json',origin_file.read_bytes()),('witness-public.pem',pub.read_bytes()),('witness-chain.json',chain.read_bytes()),('authorization.sqlite',db.read_bytes()),('memory-manifest.json',raw),('memory-manifest.sig',sig),('memory-public.pem',memory_pub),('memory.rego',policy),('device-public.crt',(tls/'device-e.crt').read_bytes())]:
                   (out/name).write_bytes(data)
@@ -590,7 +594,7 @@ jobs:
           body=json.loads(row['body']);payload=canon(body['plan']['input'])
           assert row['result_digest']==r['native_task']['digest']==h(payload)
           assert [x['state'] for x in ev if x['claim']==r['claim']]==['reserved','started','completed','revoked']
-          assert len(r['cases'])==37 and all(x['actual']==x['expected'] for x in r['cases'])
+          assert len(r['cases'])==41 and all(x['actual']==x['expected'] for x in r['cases'])
           assert not any(r[k] for k in ('real_owner','real_physical_device','production_service','external_hardware_anchor','privileged_host_compromise_protected','formal_system','r30_gate'))
           PY
           find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
