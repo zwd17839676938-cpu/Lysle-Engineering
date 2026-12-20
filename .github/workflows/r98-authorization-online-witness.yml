@@ -207,10 +207,19 @@ jobs:
                   elif mode=='writer-commit':result=writer_commit(sys.argv[4],sys.argv[5])
                   elif mode=='writer-gate':result=gate()
                   elif mode=='writer-normalize':
+                      # SQLite can leave a non-hot rollback journal after death before dirty-page spill.
+                      # Native transaction rollback, never manual unlink or authorization commit.
+                      _,_,_,pending,_=load_chain();assert pending is not None
                       c=write_db()
-                      try:summary(c)
+                      try:
+                          c.execute('BEGIN IMMEDIATE')
+                          assert summary(c)==pending['base']
+                          apply(c,pending['op']);assert summary(c)==pending['next']
+                          c.execute('ROLLBACK')
+                          assert summary(c)==pending['base']
                       finally:c.close()
-                      assert not sidecars();result='normalized'
+                      assert not sidecars(),sidecars()
+                      result='normalized'
                   elif mode=='writer-tamper':
                       c=write_db()
                       try:
