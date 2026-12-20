@@ -1,0 +1,97 @@
+name: R98 model security D isolated ONNX checker research
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d-onnx-checker.yml']
+permissions:
+  contents: read
+jobs:
+  checker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch fixed upstream source and license and record wheel identity
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/r98-model-security-d"
+          mkdir -p "$root/evidence/source" "$root/wheels" "$root/quarantine"
+          chmod 755 "$root" "$root/quarantine"
+          cd "$root"
+          rev=1cdc48478a72bc507b0a1efce4188383ce28b22e
+          base="https://raw.githubusercontent.com/onnx/onnx/$rev"
+          curl -fsSL --retry 1 --max-time 40 "$base/LICENSE" -o evidence/source/LICENSE
+          curl -fsSL --retry 1 --max-time 40 "$base/onnx/checker.py" -o evidence/source/checker.py
+          curl -fsSL --retry 1 --max-time 40 "$base/docs/PythonAPIOverview.md" -o evidence/source/PythonAPIOverview.md
+          test "$(git hash-object evidence/source/LICENSE)" = d645695673349e3947e8e5ae42332d0ac3164cd7
+          test "$(git hash-object evidence/source/checker.py)" = 31f1e41b2f7b77f6e1741641dc918f4629079cf1
+          test "$(git hash-object evidence/source/PythonAPIOverview.md)" = 15bb71af523de620fa0a4527036efb742ffec0ed
+          python3 -m venv "$root/venv"
+          "$root/venv/bin/python" -m pip download --only-binary=:all: --disable-pip-version-check --dest wheels 'onnx==1.24.0' > evidence/pip-download.txt 2>&1 || { cat evidence/pip-download.txt; exit 1; }
+          sha256sum wheels/* > evidence/wheels.sha256
+          sha256sum --strict -c evidence/wheels.sha256
+          "$root/venv/bin/python" -m pip install --no-index --find-links wheels --only-binary=:all: --disable-pip-version-check 'onnx==1.24.0' > evidence/pip-install.txt 2>&1 || { cat evidence/pip-install.txt; exit 1; }
+          "$root/venv/bin/python" -m pip freeze --all > evidence/pip-freeze.txt
+          "$root/venv/bin/python" -m pip check > evidence/pip-check.txt
+          printf '%s\n' 'Research diagnostic. No production admission; no inference; dependency and binary provenance review open.' > evidence/scope.txt
+      - name: Quarantine only exact historical embedding weight and verify immutable digest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-model-security-d"
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 33554432 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model_quantized.onnx' -o quarantine/model.onnx
+          echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  quarantine/model.onnx' | sha256sum --strict -c | tee evidence/original-weight.txt
+          sha256sum quarantine/model.onnx > evidence/weight.sha256
+          stat -c '%s' quarantine/model.onnx > evidence/weight-size.txt
+          if echo '0000000000000000000000000000000000000000000000000000000000000000  quarantine/model.onnx' | sha256sum --strict -c > evidence/wrong-hash.txt 2>&1; then
+            echo 'Unexpected wrong digest acceptance' >&2; exit 1
+          fi
+          grep -q 'FAILED' evidence/wrong-hash.txt
+          printf '%s\n' 'not an ONNX protobuf' > quarantine/invalid.onnx
+          chmod 444 quarantine/*
+      - name: Run native structural checker in separate network namespace with no production credentials
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/r98-model-security-d"
+          cd "$root"
+          # The upstream documented example is reused verbatim except output format.
+          # This runs only the checker, not model inference or external data loading.
+          chmod -R a+rX venv
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin OPENBLAS_NUM_THREADS=1 timeout 60s bash -c 'ulimit -v 2097152; ulimit -n 128; id; ls /sys/class/net; exec "$1" -' _ "$root/venv/bin/python" > evidence/positive-example.txt 2>&1 <<'PY'
+          import onnx
+          from onnx import helper, TensorProto
+          X = helper.make_tensor_value_info("X", TensorProto.FLOAT, [3, 2])
+          pads = helper.make_tensor_value_info("pads", TensorProto.INT64, [4])
+          Y = helper.make_tensor_value_info("Y", TensorProto.FLOAT, [5, 4])
+          node_def = helper.make_node("Pad", inputs=["X", "pads"], outputs=["Y"], mode="constant")
+          graph_def = helper.make_graph([node_def], "test-model", [X, pads], [Y])
+          model_def = helper.make_model(graph_def, producer_name="onnx-example", opset_imports=[helper.make_opsetid("", 11)])
+          onnx.checker.check_model(model_def)
+          print("Model is valid!")
+          PY
+          cat evidence/positive-example.txt
+          grep -q 'Model is valid!' evidence/positive-example.txt
+          grep -q 'uid=65534' evidence/positive-example.txt
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin OPENBLAS_NUM_THREADS=1 timeout 60s bash -c 'ulimit -v 2097152; ulimit -n 128; exec "$1" -c "import onnx,sys; print(onnx.__version__); onnx.checker.check_model(onnx.load(sys.argv[1], load_external_data=False)); print(\"Structure check passed\")" "$2"' _ "$root/venv/bin/python" "$root/quarantine/model.onnx" > evidence/model-check.txt 2>&1 || { cat evidence/model-check.txt; exit 1; }
+          cat evidence/model-check.txt
+          grep -q '^1.24.0$' evidence/model-check.txt
+          grep -q 'Structure check passed' evidence/model-check.txt
+          if sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs env -i HOME=/tmp PATH=/usr/bin:/bin OPENBLAS_NUM_THREADS=1 timeout 60s bash -c 'ulimit -v 2097152; ulimit -n 128; exec "$1" -c "import onnx,sys; onnx.checker.check_model(onnx.load(sys.argv[1], load_external_data=False))" "$2"' _ "$root/venv/bin/python" "$root/quarantine/invalid.onnx" > evidence/invalid-check.txt 2>&1; then
+            echo 'Invalid file was accepted' >&2; exit 1
+          fi
+          cat evidence/invalid-check.txt
+          grep -Eq 'DecodeError|ValidationError|Error parsing|ParseError' evidence/invalid-check.txt
+          sha256sum --strict -c evidence/weight.sha256
+          printf '%s\n' 'structure_only=true' 'production_admission=false' 'official_gate_unchanged=true' 'inference=false' > evidence/result.txt
+      - name: Preserve diagnostic evidence digests
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-model-security-d/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-model-security-d-onnx-checker-evidence
+          path: ${{ runner.temp }}/r98-model-security-d/evidence
+          if-no-files-found: error
+          retention-days: 30
