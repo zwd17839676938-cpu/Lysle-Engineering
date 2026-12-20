@@ -36,3 +36,7 @@ See [D02/D03 scope and provenance](R98-model-security-d02-d03-review.md). Native
 D03 strict full/native custom-domain check and six external-data controls passed in run50675842972; partial evidence only. D02 run50675843013 failed at portable CA path initialization; corrected native CA configuration. See detailed D02/D03 review; formal0/7 unchanged.
 
 D04 first scoped live wheel advisory evidence: [source and scope](R98-model-security-d04-wheel-advisories.md). No formal D04 result yet.
+
+
+## Current D02–D04 result index (research, not formal passes)
+D01 partial retained; D02 known-signature scan8/8, D03 strict model graph8/8, D04 exact four wheel advisory query6/6; actual evidence and limits in [D02/D03](R98-model-security-d02-d03-review.md) and [D04](R98-model-security-d04-wheel-advisories.md). D02/D03/D04 now partial; D05–D07 remain unaccepted, D formal0/7. Original official scan gate unchanged; no inference or production admission. Inherited records284. Do not equate any diagnostic pass with complete model safety or gate replacement authorization.

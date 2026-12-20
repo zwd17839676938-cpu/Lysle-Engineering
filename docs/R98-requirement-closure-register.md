@@ -117,3 +117,7 @@
 | F 发布 | 不发布，不采购 | 附录V逐项端到端与所有硬门禁；最终一次性完整可部署源码 |
 
 本索引不宣布 R99，不替代原始 R1/R2 及 V1.8.0 历史原件；现行专项修订按V1.9.0治理规范执行，不降低任何正式门禁。
+
+
+## Plan D scoped evidence update (no formal status change)
+D02 known-signature scan [50676444039](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50676444039), D03 strict graph [50675842972](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50675842972), D04 scoped live advisory [50676625626](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/50676625626) are new research evidence for R03/R06/R17 and A02/A03/A05, no change to original 78 row text or P/N counts. No complete source closure, production or model admission. See Plan D detailed reports. Other workstreams continue independently.
