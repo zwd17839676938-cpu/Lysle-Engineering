@@ -17,3 +17,7 @@ D01—D07 是原 R03、R06、R08、R17、A02/A03/A05/A07/A08 的专项分解，�
 
 ## 第一个隔离诊断：D01/D03 部分
 ONNX 官方 v1.24.0 fixed commit 1cdc48478a72bc507b0a1efce4188383ce28b22e。上游原始 LICENSE blob d645695673349e3947e8e5ae42332d0ac3164cd7、onnx/checker.py blob 31f1e41b2f7b77f6e1741641dc918f4629079cf1、docs/PythonAPIOverview.md blob 15bb71af523de620fa0a4527036efb742ffec0ed；Apache-2.0 源码，不等于依赖及二进制完全证明。复用文档原生 Pad 示例和 checker API，继承 R30 固定下载及sha256sum方式（.github/workflows/r30-model-provenance.yml blob 1f5cfa3fa1262f276386092016868fe95b8b6745）。原生已验证模型归档身份来自 manifests/r30-model-provenance.json blob d35a2711a615529a00a4eb069fa13d9ea9aedf9b。新增工作流仅为研究诊断的编排：固定原生工具版本、下载并记录实际wheel依赖摘要、隔离结构解析；未完成二进制复建等价或全部P13。读取固定原始模型公开权重到临时检疫目录，先核验原SHA256；不恢复或执行未经准入模型，不进行推理，不触碰长期记忆。正例原生示例、无效文件负例、摘要不符负例，记录非零拒绝。诊断环境使用独立网络命名空间、低权限用户、清理环境变量、超时/资源限制；不是正式三环境隔离或生产准入。工具或网络失败保留失败证据，不跳过。正式R30、repair51、A05均保持未通过。
+
+
+## 首次诊断失败及实际修复
+Run 50673727741 / job156363398329 终态6成功1失败。首次原始权重实际22,972,370字节，SHA256 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1 正确，错误摘要负例真实拒绝，ONNX及依赖安装与原始固定源码校验通过。但低权限UID65534无法穿过Runner私有目录执行venv Python，exit126 Permission denied，未发生ONNX结构校验；/sys/class/net未作为隔离证明。原始失败证据 artifact17384234414,15092 bytes,SHA25640c0e4478b3172bdf4226ac4b0f760f866bb334482d90c2ab93ad1de1b9ced66，本地ZIP15/15、内部14/14、私有库上传与独立回读字节一致。277+1=278归档记录。修复：使用新鲜/tmp检疫目录而不放宽Runner家目录权限，venv --copies，首次实际4个wheel精确版本和摘要锁定，实际ip link及网络命名空间标识核对，不依赖sysfs。原始模型与正式门禁不变。本修复后运行结果尚未取得；四wheel锁只是首次观察的包身份固定，不声称独立发布者签名或漏洞清除。
