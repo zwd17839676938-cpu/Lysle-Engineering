@@ -1,0 +1,64 @@
+name: R98 fixed source delivery inventory and native Gitea API provenance
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-p13-delivery-source-inventory.yml']
+permissions:
+  contents: read
+jobs:
+  source-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 83d2370692e0cd16b176788c6666080959cff1ec
+          persist-credentials: false
+          path: baseline
+      - name: Native Git inventory of immutable engineering baseline
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C baseline rev-parse HEAD)" = 83d2370692e0cd16b176788c6666080959cff1ec
+          git -C baseline ls-tree -r --full-tree HEAD > evidence/baseline-tracked-tree.tsv
+          git -C baseline ls-tree -d HEAD > evidence/top-level-tree.txt
+          git -C baseline ls-tree -r --name-only HEAD | awk -F/ '{print $1}' | sort | uniq -c > evidence/path-groups.txt
+          git -C baseline ls-tree -r --full-tree HEAD -- upstream manifests integrations deploy patches scripts tests .github/workflows > evidence/source-and-adapter-inventory.tsv
+          git -C baseline ls-tree -r --name-only HEAD -- manifests > evidence/manifest-paths.txt
+          wc -l evidence/baseline-tracked-tree.tsv evidence/source-and-adapter-inventory.tsv evidence/manifest-paths.txt > evidence/counts.txt
+          test "$(git -C baseline hash-object manifests/r98-ajv8-repair50-accepted-baseline.json)" = 56433d14710966e77d6f7c963d7167e9a91727c2
+          test "$(git -C baseline hash-object manifests/r98-multer-repair51-publisher-native-candidate.json)" = 5accd6378e23c024ae9f5fea3065f255111b9cc1
+          test "$(git -C baseline hash-object integrations/project/r13-test/app.ini)" = c84cc0cd139aadc341d5d5e3ab70bda2dedd1817
+          cat evidence/counts.txt evidence/path-groups.txt
+      - name: Fetch fixed upstream native API implementation and license references
+        run: |
+          set -euo pipefail
+          ref=2e315998d3ea05cdb674568ec7eb96871a1c709e
+          while read -r file blob; do
+            p="evidence/upstream/gitea/$file"
+            mkdir -p "$(dirname "$p")"
+            curl -fsSL --retry 2 "https://raw.githubusercontent.com/go-gitea/gitea/$ref/$file" -o "$p"
+            test "$(git hash-object "$p")" = "$blob"
+            printf '%s\t%s\t%s\n' "$ref" "$file" "$blob" >> evidence/gitea-api-provenance.tsv
+          done <<'SOURCES'
+          LICENSE a8d4b49dd073a4a38a7e58385eeff7cc52568697
+          custom/conf/app.example.ini ed2276d4b8e1949b79c8f38ecd1cfef2e999a3fc
+          routers/api/v1/api.go de92d505e323841fe5597c5bd978d6f64fede24b
+          routers/api/v1/repo/file.go 6222c93bdcebfd9df15df0ee45998c7c3843a1bf
+          routers/api/v1/repo/tag.go 5769bb0542eec42ea196cdd9f1f32ada7b1cdb0c
+          routers/api/v1/repo/issue.go 6a0a5a0d92e8c40a6fcd72f9e84b4aa065e7cc07
+          routers/api/v1/shared/project.go 323d1d6a97b294453e040144db723ac2d3fa4b47
+          SOURCES
+          test "$(wc -l < evidence/gitea-api-provenance.tsv)" = 7
+          grep -F 'func CreateFile(' evidence/upstream/gitea/routers/api/v1/repo/file.go
+          grep -F 'func CreateTag(' evidence/upstream/gitea/routers/api/v1/repo/tag.go
+          grep -F 'func CreateProject(' evidence/upstream/gitea/routers/api/v1/shared/project.go
+          grep -F 'func EditIssue(' evidence/upstream/gitea/routers/api/v1/repo/issue.go
+          printf '%s\n' 'Inventory enumerates tracked paths at frozen baseline, not a P13 pass or final source manifest. Upstream Gitea source references correspond to version identity in retained build ldflags; full dependency licensing, build equivalence and local test adapter source provenance still open.' > evidence/scope.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-p13-delivery-source-inventory
+          path: evidence/
+          retention-days: 30
