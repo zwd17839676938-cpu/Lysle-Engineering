@@ -1,0 +1,114 @@
+name: R98 D03 fixed GGUF complete package and upstream native tests
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-gguf-upstream-package.yml']
+permissions:
+  contents: read
+jobs:
+  upstream-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover complete fixed upstream GGUF Python subtree
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-upstream-package
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source evidence/wheels
+          ref=3432cc9afa7624e8ce6bf6d6da65f7cf05a40f41
+          printf '%s\n' "$ref" > evidence/upstream-commit.txt
+          cat > evidence/source-identities.tsv <<'EOF'
+          gguf-py/LICENSE 76f67efdc6470081b512a8db5bf2b1d4962d9c3c
+          gguf-py/README.md ca7e09c68184f28b23a35ec7d611ff6ca117433c
+          gguf-py/examples/reader.py 703b782b5fa6672020492918fa498a77f0e96dfa
+          gguf-py/examples/writer.py 731873a7d666ca5a58dfb95a42bb809fe92fe747
+          gguf-py/gguf/__init__.py 243defc4c1ca42d3713017d8902592f54ac849cd
+          gguf-py/gguf/constants.py 1ab6ae9aa56efb1f766ec4b586f57e33a3967112
+          gguf-py/gguf/gguf.py 651a81eb828248728f854c85c1a437b52892f275
+          gguf-py/gguf/gguf_reader.py e81268c12eafd1da3e99df6900d04526d928c53b
+          gguf-py/gguf/gguf_writer.py 6c46a1dc6970ef6b99123402ffda5d64628f2b70
+          gguf-py/gguf/lazy.py 3aa10ec5e3d58a0576e6732e821bd1b2dd438e7e
+          gguf-py/gguf/metadata.py d5836cc68d7a96cd267e70800994bb3cc7bfcad0
+          gguf-py/gguf/py.typed e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+          gguf-py/gguf/quants.py 4d0159af46d68f2f9e083156b51e4c1f9a42a1ba
+          gguf-py/gguf/scripts/gguf_bpw.py b6577ff66a37fc27e239312e4ec54cf014704756
+          gguf-py/gguf/scripts/gguf_convert_endian.py c8d14b1fce568f53dbf8901278a2fac2f5c5a0e2
+          gguf-py/gguf/scripts/gguf_dump.py 8177dff386c7ee1e130ed0a013c2d297ee866439
+          gguf-py/gguf/scripts/gguf_editor_gui.py 293316afed4e497ce3e426243d9fbd30193f5c30
+          gguf-py/gguf/scripts/gguf_hash.py 3ef98992197e987d8aefc8fb5f5bf9c787e9d06a
+          gguf-py/gguf/scripts/gguf_new_metadata.py c67436bad4af6dfcf662b23aff3d3a5bb1d26257
+          gguf-py/gguf/scripts/gguf_set_metadata.py 34c15073b03a7c9cda9c979371addff12344adc1
+          gguf-py/gguf/tensor_mapping.py 493b392071a44bf91acb6e5ea46ac925aaae431b
+          gguf-py/gguf/utility.py 154351d8ed63c50f8a66cc0bb9152ec020414077
+          gguf-py/gguf/vocab.py 9b8b87cf6be72c83cd945c8adf89eeeb0fd82a25
+          gguf-py/pyproject.toml 3059e3716f9160dcdcf6a7232e70e5ebf54fe2cf
+          gguf-py/tests/__init__.py d23ff9cb7380c5e0f9e246398f2ad0bee49e6981
+          gguf-py/tests/test_gguf_reader_validation.py e6564ed7d592911c19dd815afb64d90ede5d9afc
+          gguf-py/tests/test_gguf_writer.py ed09199bcce7918dd012e53c5ef718a0b09efd05
+          gguf-py/tests/test_metadata.py b77c563ff25efddbd958744cf7fbc743a495a083
+          gguf-py/tests/test_quants.py cfbc4ca2256d71ff313b1969634c2f167345e798
+          EOF
+          while read -r path expected; do
+            mkdir -p "evidence/source/$(dirname "$path")"
+            curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/ggml-org/llama.cpp/$ref/$path" > "evidence/source/$path"
+            test "$(git hash-object "evidence/source/$path")" = "$expected"
+          done < evidence/source-identities.tsv
+          test "$(find evidence/source -type f | wc -l)" = 29
+          cat evidence/source-identities.tsv
+      - name: Resolve test-only binary wheels and install without network resolution
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-upstream-package
+          python3 -m venv --copies venv
+          printf '%s\n' 'numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507' > evidence/numpy.lock
+          venv/bin/python -m pip download --only-binary=:all: --require-hashes --dest evidence/wheels -r evidence/numpy.lock > evidence/numpy-download.log 2>&1 || { cat evidence/numpy-download.log; exit 1; }
+          venv/bin/python -m pip download --only-binary=:all: --dest evidence/wheels 'numpy==2.5.5' 'tqdm>=4.27' 'pyyaml>=5.1' 'requests>=2.25' pytest poetry-core > evidence/test-wheel-download.log 2>&1 || { cat evidence/test-wheel-download.log; exit 1; }
+          (cd evidence; sha256sum wheels/* > wheel.sha256; sha256sum --strict -c wheel.sha256)
+          venv/bin/python -m pip install --no-index --find-links evidence/wheels 'numpy==2.5.5' 'tqdm>=4.27' 'pyyaml>=5.1' 'requests>=2.25' pytest poetry-core > evidence/test-wheel-install.log 2>&1 || { cat evidence/test-wheel-install.log; exit 1; }
+          venv/bin/python -m pip check | tee evidence/pip-check.txt
+          venv/bin/python -m pip freeze --all > evidence/pip-freeze.txt
+          chmod -R a+rX evidence/source venv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$PWD/fixtures"
+          sudo cp -a evidence/source/gguf-py "$PWD/fixtures/gguf-py"
+          sudo chown -R 65534:65534 "$PWD/fixtures/gguf-py"
+      - name: Native upstream reader writer and metadata tests in offline bounded account
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-upstream-package
+          cd "$root"
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 \
+              timeout 120s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures/gguf-py" "$@"
+          }
+          bounded sh -c 'id; readlink /proc/self/ns/net; grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status' > evidence/test-identity.txt
+          cat evidence/test-identity.txt
+          bounded "$root/venv/bin/python" -m pytest -v -p no:cacheprovider tests/test_gguf_reader_validation.py tests/test_gguf_writer.py tests/test_metadata.py --junitxml="$root/fixtures/test-results.xml" > evidence/upstream-tests.log 2>&1 || { cat evidence/upstream-tests.log; exit 1; }
+          cat evidence/upstream-tests.log
+          sudo cat fixtures/test-results.xml > evidence/test-results.xml
+          bounded "$root/venv/bin/python" -m pip wheel --no-index --no-build-isolation --no-deps --wheel-dir "$root/fixtures" . > evidence/build.log 2>&1 || { cat evidence/build.log; exit 1; }
+          cat evidence/build.log
+          sudo find fixtures -maxdepth 1 -name '*.whl' -exec cp '{}' evidence/ \;
+          test "$(find evidence -maxdepth 1 -name 'gguf-0.19.0-*.whl' | wc -l)" = 1
+          unzip -t evidence/gguf-0.19.0-*.whl > evidence/wheel-integrity.txt
+          while read -r path expected; do
+            test "$(git hash-object "evidence/source/$path")" = "$expected"
+          done < evidence/source-identities.tsv
+          printf '%s\n' 'Complete fixed GGUF Python subtree and unchanged upstream reader/writer/metadata tests; test-only wheel resolution frozen at observation; NumPy original hash retained. Native CLI quantizer tests may skip without native binary; no real model execution, publishing, full dependency provenance, P13 closure or production admission.' > evidence/scope.txt
+      - name: Preserve actual evidence including failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-upstream-package/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-gguf-upstream-package
+          path: /tmp/r98-gguf-upstream-package/evidence
+          if-no-files-found: error
+          retention-days: 30
