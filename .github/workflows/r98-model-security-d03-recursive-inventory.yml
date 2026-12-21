@@ -1,0 +1,136 @@
+name: R98 Plan D03 recursive ONNX graph and tensor inventory
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-recursive-inventory.yml']
+permissions:
+  contents: read
+jobs:
+  checker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch fixed upstream source and license and record wheel identity
+        run: |
+          set -euo pipefail
+          root="/tmp/r98-model-security-d03-recursive"
+          mkdir -m 755 "$root"
+          mkdir -p "$root/evidence/source" "$root/wheels" "$root/quarantine"
+          chmod 755 "$root" "$root/quarantine"
+          cd "$root"
+          rev=1cdc48478a72bc507b0a1efce4188383ce28b22e
+          base="https://raw.githubusercontent.com/onnx/onnx/$rev"
+          curl -fsSL --retry 1 --max-time 40 "$base/LICENSE" -o evidence/source/LICENSE
+          curl -fsSL --retry 1 --max-time 40 "$base/onnx/checker.py" -o evidence/source/checker.py
+          curl -fsSL --retry 1 --max-time 40 "$base/docs/PythonAPIOverview.md" -o evidence/source/PythonAPIOverview.md
+          test "$(git hash-object evidence/source/LICENSE)" = d645695673349e3947e8e5ae42332d0ac3164cd7
+          test "$(git hash-object evidence/source/checker.py)" = 31f1e41b2f7b77f6e1741641dc918f4629079cf1
+          test "$(git hash-object evidence/source/PythonAPIOverview.md)" = 15bb71af523de620fa0a4527036efb742ffec0ed
+          python3 -m venv --copies "$root/venv"
+          cat > evidence/requirements.lock <<'LOCK'
+          onnx==1.24.0 --hash=sha256:da67a0d13099bcaf833890bc173e1a5b69687259188e8f56f7e497e2a2156c78
+          ml_dtypes==0.7.0 --hash=sha256:3c4e47f553a04d33886160a9600e2313e5bee8c1c3da997baa23c8fecbfab189
+          numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+          protobuf==7.37.1 --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417
+          LOCK
+          "$root/venv/bin/python" -m pip download --only-binary=:all: --disable-pip-version-check --dest wheels --require-hashes -r evidence/requirements.lock > evidence/pip-download.txt 2>&1 || { cat evidence/pip-download.txt; exit 1; }
+          sha256sum wheels/* > evidence/wheels.sha256
+          sha256sum --strict -c evidence/wheels.sha256
+          "$root/venv/bin/python" -m pip install --no-index --find-links wheels --only-binary=:all: --disable-pip-version-check --require-hashes -r evidence/requirements.lock > evidence/pip-install.txt 2>&1 || { cat evidence/pip-install.txt; exit 1; }
+          "$root/venv/bin/python" -m pip freeze --all > evidence/pip-freeze.txt
+          "$root/venv/bin/python" -m pip check > evidence/pip-check.txt
+          printf '%s\n' 'Research diagnostic. No production admission; no inference; dependency and binary provenance review open.' > evidence/scope.txt
+      - name: Quarantine only exact historical embedding weight and verify immutable digest
+        run: |
+          set -euo pipefail
+          cd "/tmp/r98-model-security-d03-recursive"
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 33554432 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model_quantized.onnx' -o quarantine/model.onnx
+          echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  quarantine/model.onnx' | sha256sum --strict -c | tee evidence/original-weight.txt
+          sha256sum quarantine/model.onnx > evidence/weight.sha256
+          stat -c '%s' quarantine/model.onnx > evidence/weight-size.txt
+          chmod 0444 quarantine/model.onnx
+      - name: Recursively inventory actual exact R30 protobuf without external data reads or inference
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-model-security-d03-recursive
+          cd "$root"
+          chmod -R a+rX venv
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          cat > evidence/recursive-inventory.py <<'PY'
+          # Diagnostic adapter: native ONNX load without external data, reused from strict checker.
+          # Native protobuf ListFields traverses actual present message fields, including graph attributes.
+          import collections, json, math, os, resource, sys
+          from pathlib import Path
+          import onnx
+          model = onnx.load(sys.argv[1], load_external_data=False)
+          counts=collections.Counter()
+          ops=collections.Counter()
+          tensors=[]
+          graphs=[]
+          functions=[]
+          externals=[]
+          stack=[("model",model,0)]
+          maxdepth=0
+          while stack:
+              path,m,depth=stack.pop()
+              maxdepth=max(maxdepth,depth)
+              if depth>64 or sum(counts.values())>=200000:
+                  raise RuntimeError("bounded diagnostic message traversal exceeded")
+              kind=m.DESCRIPTOR.name
+              counts[kind]+=1
+              if kind=="NodeProto":
+                  ops[(m.domain,m.op_type)]+=1
+              elif kind=="GraphProto":
+                  graphs.append({"path":path,"name":m.name,"nodes":len(m.node)})
+              elif kind=="FunctionProto":
+                  functions.append({"path":path,"name":m.name,"domain":m.domain})
+              elif kind=="TensorProto":
+                  dims=list(m.dims)
+                  elements=1
+                  for d in dims:
+                      if d<0 or d>2**40:
+                          raise RuntimeError("unexpected dimension")
+                      elements*=d
+                      if elements>2**40:
+                          raise RuntimeError("diagnostic element bound exceeded")
+                  external=[{"key":x.key,"value":x.value} for x in m.external_data]
+                  row={"path":path,"name":m.name,"data_type":onnx.TensorProto.DataType.Name(m.data_type),"dimensions":dims,"elements":elements,"raw_bytes":len(m.raw_data),"serialized_bytes":m.ByteSize(),"data_location":m.data_location,"external_data":external}
+                  tensors.append(row)
+                  if external or m.data_location==onnx.TensorProto.EXTERNAL:
+                      externals.append(path)
+              for field,value in m.ListFields():
+                  if field.type!=field.TYPE_MESSAGE:
+                      continue
+                  if field.is_repeated:
+                      for i,child in enumerate(value):
+                          stack.append((f"{path}.{field.name}[{i}]",child,depth+1))
+                  else:
+                      stack.append((f"{path}.{field.name}",value,depth+1))
+          status=dict(z.split(":",1) for z in Path("/proc/self/status").read_text().splitlines() if ":" in z)
+          assert os.geteuid()==65534 and os.getegid()==65534 and not os.getgroups()
+          assert status["NoNewPrivs"].strip()=="1" and all(int(status[k],16)==0 for k in ("CapInh","CapPrm","CapEff","CapBnd","CapAmb"))
+          print(json.dumps({"actual_model_sha256_preverified":True,"onnx_version":onnx.__version__,"uid":os.geteuid(),"netns":os.readlink("/proc/self/ns/net"),"message_counts":dict(counts),"max_message_depth":maxdepth,"graphs":graphs,"functions":functions,"operator_counts":[{"domain":d,"op":o,"count":n} for (d,o),n in sorted(ops.items())],"tensor_count":len(tensors),"tensor_elements_total":sum(t["elements"] for t in tensors),"largest_tensor_elements":max((t["elements"] for t in tensors),default=0),"tensor_raw_bytes_total":sum(t["raw_bytes"] for t in tensors),"external_references":externals,"tensors":tensors,"inference":False,"production_admission":False,"coverage":"known protobuf message fields only; not unknown wire fields, GGUF, runtime activation bounds or semantic safety"},sort_keys=True))
+          PY
+          rc=0
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 2097152; ulimit -n 128; exec "$1" "$2" "$3"' _ "$root/venv/bin/python" "$root/evidence/recursive-inventory.py" "$root/quarantine/model.onnx" > evidence/inventory.json 2> evidence/inventory.stderr || rc=$?
+          printf '%s\n' "$rc" > evidence/inventory-exit.txt
+          test "$rc" = 0
+          jq -e '(.tensor_count>0) and (.message_counts.NodeProto>0) and (.inference|not) and (.production_admission|not)' evidence/inventory.json
+          test "$(jq -r .netns evidence/inventory.json)" != "$(cat evidence/host-netns.txt)"
+          sha256sum --strict -c evidence/weight.sha256
+          jq '{message_counts,tensor_count,tensor_elements_total,largest_tensor_elements,tensor_raw_bytes_total,external_references,functions,graphs}' evidence/inventory.json
+          printf '%s\n' 'New recursive inventory of exact fixed public R30 ONNX bytes using pinned ONNX and protobuf; no execution, no external data reads, no repetition of previous strict checker controls, no new admission. Bounds are diagnostic not final runtime policy; no complete P13 provenance claimed.' > evidence/scope.txt
+      - name: Preserve diagnostic evidence digests
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "/tmp/r98-model-security-d03-recursive/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-recursive-inventory
+          path: /tmp/r98-model-security-d03-recursive/evidence
+          if-no-files-found: error
+          retention-days: 30
