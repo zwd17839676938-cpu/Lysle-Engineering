@@ -95,4 +95,6 @@ jobs:
           name: r98-d04-native-elf-notices-evidence
           path: /tmp/r98-d04-native-elf/evidence
           if-no-files-found: error
+          # Evidence directory contains only fixed public source and static reports; preserve two upstream .npmignore originals.
+          include-hidden-files: true
           retention-days: 30
