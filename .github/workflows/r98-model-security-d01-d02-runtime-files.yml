@@ -63,7 +63,7 @@ jobs:
           mkdir rule-original
           unzip -q rules.zip -d rule-original
           (cd rule-original; sha256sum --strict -c SHA256SUMS)
-          cp rule-original/*.cvd db/
+          cp rule-original/db/*.cvd db/
           bin="$(cat bin.path)"
           export LD_LIBRARY_PATH="$(cat libs.path)" CVD_CERTS_DIR="$PWD/certs"
           for name in main daily bytecode; do
