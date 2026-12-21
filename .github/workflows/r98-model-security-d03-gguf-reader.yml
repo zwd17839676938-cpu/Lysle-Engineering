@@ -1,0 +1,124 @@
+name: R98 D03 fixed native GGUF reader and bounded layout inventory
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-gguf-reader.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable upstream reader module files and exact NumPy wheel
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-inspect
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source modules/gguf quarantine wheels
+          ref=3432cc9afa7624e8ce6bf6d6da65f7cf05a40f41
+          printf '%s\n' "$ref" > evidence/upstream-commit.txt
+          cat > evidence/source-identities.tsv <<'EOF'
+          LICENSE e7dca554bcb802f98408383a864404e3aa4eacca
+          gguf-py/pyproject.toml 3059e3716f9160dcdcf6a7232e70e5ebf54fe2cf
+          gguf-py/gguf/__init__.py 243defc4c1ca42d3713017d8902592f54ac849cd
+          gguf-py/gguf/gguf_reader.py e81268c12eafd1da3e99df6900d04526d928c53b
+          gguf-py/gguf/constants.py 1ab6ae9aa56efb1f766ec4b586f57e33a3967112
+          gguf-py/gguf/quants.py 4d0159af46d68f2f9e083156b51e4c1f9a42a1ba
+          gguf-py/gguf/lazy.py 3aa10ec5e3d58a0576e6732e821bd1b2dd438e7e
+          gguf-py/gguf/scripts/gguf_dump.py 8177dff386c7ee1e130ed0a013c2d297ee866439
+          EOF
+          while read -r path expected; do
+            mkdir -p "evidence/source/$(dirname "$path")"
+            curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/ggml-org/llama.cpp/$ref/$path" > "evidence/source/$path"
+            test "$(git hash-object "evidence/source/$path")" = "$expected"
+          done < evidence/source-identities.tsv
+          # Namespace package contains only the unchanged reader's dependency closure.
+          # Original package initializer is retained as provenance but not imported.
+          for name in gguf_reader constants quants lazy; do
+            cp "evidence/source/gguf-py/gguf/$name.py" "modules/gguf/$name.py"
+            cmp "evidence/source/gguf-py/gguf/$name.py" "modules/gguf/$name.py"
+          done
+          python3 -m venv --copies venv
+          printf '%s\n' 'numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507' > evidence/requirements.lock
+          venv/bin/python -m pip download --only-binary=:all: --require-hashes --dest wheels -r evidence/requirements.lock > evidence/pip-download.txt 2>&1 || { cat evidence/pip-download.txt; exit 1; }
+          venv/bin/python -m pip install --no-index --find-links wheels --require-hashes -r evidence/requirements.lock > evidence/pip-install.txt 2>&1
+          venv/bin/python -m pip freeze --all > evidence/pip-freeze.txt
+          sha256sum wheels/* > evidence/wheel.sha256
+          chmod -R a+rX modules venv
+      - name: Verify fixed actual R30 GGUF bytes and native read-only layout inspection
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-inspect
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 500000000 'https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/a41486f827d17edd055fe6b3b0ba3f8d427c0519/Qwen3-0.6B-Q4_0.gguf' > quarantine/model.gguf
+          echo 'da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  quarantine/model.gguf' | sha256sum --strict -c
+          sha256sum quarantine/model.gguf > evidence/model.sha256
+          test "$(stat -c %s quarantine/model.gguf)" = 428970080
+          chmod 0444 quarantine/model.gguf
+          cat > evidence/inspect.py <<'PY'
+          import collections, json, os, struct, sys
+          from pathlib import Path
+          from gguf.gguf_reader import GGUFReader
+          from gguf.constants import GGML_QUANT_SIZES
+          path=Path(sys.argv[1])
+          size=path.stat().st_size
+          # Deliberately restricted diagnostic scope: known little-endian v3 layout,
+          # bounded counts before handing bytes to upstream reader.
+          with path.open("rb") as f:
+              magic, version, nt, nk=struct.unpack("<4sIQQ",f.read(24))
+          if magic!=b"GGUF" or version!=3 or not (0<nt<=4096 and 0<nk<=1024):
+              raise ValueError("outside bounded fixed-model diagnostic header scope")
+          reader=GGUFReader(path,mode="r")
+          assert len(reader.tensors)==nt and len(reader.fields)==nk+3
+          alignment=int(reader.alignment)
+          data_start=int(reader.data_offset)
+          assert alignment>0 and alignment<=4096 and alignment&(alignment-1)==0
+          assert data_start%alignment==0 and 24<=data_start<size
+          rows=[]
+          for t in reader.tensors:
+              shape=[int(d) for d in t.shape]
+              assert 1<=len(shape)<=4 and all(0<d<=2**31 for d in shape)
+              block,width=GGML_QUANT_SIZES[t.tensor_type]
+              elements=int(t.n_elements)
+              start=int(t.data_offset)
+              nbytes=int(t.n_bytes)
+              assert shape[0]%block==0 and elements%block==0
+              assert nbytes==elements//block*width and t.data.nbytes==nbytes
+              assert start>=data_start and (start-data_start)%alignment==0 and start+nbytes<=size
+              rows.append({"name":t.name,"shape":shape,"quant":t.tensor_type.name,"elements":elements,"offset":start,"bytes":nbytes})
+          assert len({t["name"] for t in rows})==nt
+          ordered=sorted(rows,key=lambda t:t["offset"])
+          end=data_start
+          for row in ordered:
+              assert row["offset"]>=end,"tensor spans overlap"
+              end=row["offset"]+row["bytes"]
+          status=dict(z.split(":",1) for z in Path("/proc/self/status").read_text().splitlines() if ":" in z)
+          assert os.geteuid()==65534 and not os.getgroups()
+          assert status["NoNewPrivs"].strip()=="1" and all(int(status[k],16)==0 for k in ("CapInh","CapPrm","CapEff","CapBnd","CapAmb"))
+          architecture=reader.get_field("general.architecture").contents()
+          metadata=[{"key":k,"types":[t.name for t in v.types],"items":len(v.data)} for k,v in reader.fields.items()]
+          print(json.dumps({"version":version,"size":size,"tensor_count":nt,"metadata_count":nk,"architecture":architecture,"alignment":alignment,"data_start":data_start,"last_tensor_end":end,"trailing_bytes":size-end,"total_elements":sum(t["elements"] for t in rows),"total_tensor_bytes":sum(t["bytes"] for t in rows),"quant_counts":dict(collections.Counter(t["quant"] for t in rows)),"uid":os.geteuid(),"netns":os.readlink("/proc/self/ns/net"),"tensors":rows,"metadata":metadata,"inference":False,"production_admission":False},sort_keys=True))
+          PY
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          # Native reader can map model bytes but cannot execute model or use a network.
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONPATH="$PWD/modules" OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 3145728; ulimit -n 128; exec "$1" "$2" "$3"' _ "$PWD/venv/bin/python" "$PWD/evidence/inspect.py" "$PWD/quarantine/model.gguf" > evidence/inventory.json 2> evidence/inventory.stderr
+          test "$(jq -r .netns evidence/inventory.json)" != "$(cat evidence/host-netns.txt)"
+          jq -e '.architecture=="qwen3" and (.inference|not) and (.production_admission|not)' evidence/inventory.json
+          sha256sum --strict -c evidence/model.sha256
+          jq 'del(.metadata,.tensors)' evidence/inventory.json
+          printf '%s\n' 'Read-only fixed upstream GGUF Python reader, four original dependency modules without modification, native NumPy pinned to prior wheel. Supplemental bounded header and tensor interval diagnostic, not general untrusted-input parser or full GGUF coverage. No inference, no dequantization, no model bytes uploaded, no approval. Full P13 orchestration provenance open.' > evidence/scope.txt
+      - name: Preserve actual evidence including failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-inspect/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-gguf-reader
+          path: /tmp/r98-gguf-inspect/evidence
+          if-no-files-found: error
+          retention-days: 30
