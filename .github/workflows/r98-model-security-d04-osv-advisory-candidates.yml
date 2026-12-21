@@ -87,7 +87,8 @@ jobs:
             if test -z "$source"; then source="$binary"; fi
             srcname="${source%% *}"
             srcver="$actual"
-            if [[ "$source" =~ \(([^)]*)\) ]]; then srcver="${BASH_REMATCH[1]}"; fi
+            source_version_pattern='[(]([^)]*)[)]'
+            if [[ "$source" =~ $source_version_pattern ]]; then srcver="${BASH_REMATCH[1]}"; fi
             grep -Fx "$srcname" evidence/matched-source-packages.txt
             dpkg-deb -f "$deb" > "evidence/candidates/$stem-control.txt"
             printf '%s\t%s\t%s\t%s\t%s\n' "$pkg" "$candidate" "$srcname" "$srcver" "$expected" >> evidence/candidate-identities.tsv
