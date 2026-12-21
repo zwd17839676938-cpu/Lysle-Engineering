@@ -55,20 +55,20 @@ jobs:
           # Public archive snapshot is a separate source; missing PPA versions remain open.
           cat > historical.sources <<EOF
           Types: deb
-          URIs: https://archive.ubuntu.com/ubuntu/
+          URIs: https://snapshot.ubuntu.com/ubuntu/$snapshot/
           Suites: noble
           Components: main universe
           Architectures: amd64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          Snapshot: $snapshot
+          Snapshot: no
 
           Types: deb
-          URIs: https://security.ubuntu.com/ubuntu/
+          URIs: https://snapshot.ubuntu.com/ubuntu/$snapshot/
           Suites: noble-security
           Components: main universe
           Architectures: amd64
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          Snapshot: $snapshot
+          Snapshot: no
           EOF
           cp historical.sources evidence/
           cp /usr/share/keyrings/ubuntu-archive-keyring.gpg evidence/signed-index/
