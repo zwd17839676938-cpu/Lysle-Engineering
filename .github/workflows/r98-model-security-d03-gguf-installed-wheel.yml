@@ -1,0 +1,95 @@
+name: R98 D03 independent offline installed GGUF package and publisher wheel identities
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-gguf-installed-wheel.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover exact retained original wheel and tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-installed
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17489445475/zip" > prior.zip
+          echo 'd5969af323704c19cd278668b14140a998bf1dc3653b041f4c4d2e5b6267b622  prior.zip' | sha256sum --strict -c | tee evidence/original.zip-check
+          unzip -t prior.zip > evidence/original-zip-crc.txt
+          unzip -q prior.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS; sha256sum --strict -c wheel.sha256) > evidence/original-member-check.txt
+          echo '43379aa75acca20ecd2c5a696e4b5b3a2ed9c252c283edef2fe1b747d4f6fd39  original/gguf-0.19.0-py3-none-any.whl' | sha256sum --strict -c
+          cp original/wheel.sha256 evidence/
+          sha256sum original/gguf-0.19.0-py3-none-any.whl > evidence/installed-candidate.sha256
+          python3 -m venv --copies venv
+          chmod -R a+rX original venv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/fixtures"
+          sudo chown -R 65534:65534 "$root/venv"
+          sudo cp original/source/gguf-py/tests/{test_gguf_reader_validation,test_gguf_writer,test_metadata}.py "$root/fixtures/"
+          sudo cp original/source/gguf-py/examples/{writer,reader}.py "$root/fixtures/"
+          for p in test_gguf_reader_validation test_gguf_writer test_metadata; do
+            sudo cmp "original/source/gguf-py/tests/$p.py" "fixtures/$p.py"
+          done
+      - name: Install exact wheels and exercise the installed candidate with no network
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-installed
+          cd "$root"
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME=/tmp PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 NO_LOCAL_GGUF=1 \
+              timeout 120s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          bounded sh -c 'id; readlink /proc/self/ns/net; grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status' > evidence/test-identity.txt
+          bounded "$root/venv/bin/python" -I -m pip install --no-index --no-deps "$root"/original/wheels/*.whl "$root"/original/gguf-0.19.0-py3-none-any.whl > evidence/install.log 2>&1 || { cat evidence/install.log; exit 1; }
+          bounded "$root/venv/bin/python" -I -m pip check | tee evidence/pip-check.txt
+          bounded "$root/venv/bin/python" -I -m pip freeze --all > evidence/pip-freeze.txt
+          bounded "$root/venv/bin/python" -I -c 'import gguf,importlib.metadata as m; print(gguf.__file__); print(m.version("gguf")); assert m.version("gguf")=="0.19.0"' > evidence/import-path.txt
+          grep -F "$root/venv/lib/python3.12/site-packages/gguf/__init__.py" evidence/import-path.txt
+          bounded "$root/venv/bin/python" -I -m pytest -v -p no:cacheprovider --junitxml="$root/fixtures/installed-tests.xml" -k 'not test_ptq1_quantize_cli_roundtrip' test_gguf_reader_validation.py test_gguf_writer.py test_metadata.py > evidence/installed-tests.log 2>&1 || { cat evidence/installed-tests.log; exit 1; }
+          cat evidence/installed-tests.log
+          sudo cat fixtures/installed-tests.xml > evidence/installed-tests.xml
+          python3 -c 'import xml.etree.ElementTree as E; s=E.parse("evidence/installed-tests.xml").getroot().find("testsuite"); assert all(s.get(k)==v for k,v in {"tests":"12","failures":"0","errors":"0","skipped":"0"}.items())'
+          bounded "$root/venv/bin/python" -I "$root/fixtures/writer.py" > evidence/example-writer.log 2>&1
+          bounded "$root/venv/bin/python" -I "$root/fixtures/reader.py" "$root/fixtures/example.gguf" > evidence/example-reader.log 2>&1
+          sudo cat fixtures/example.gguf > evidence/official-example.gguf
+          test "$(stat -c %s evidence/official-example.gguf)" = 1088
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/original-postcheck.txt
+      - name: Independently match observed dependency bytes to PyPI publisher release metadata
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-installed
+          mkdir evidence/pypi
+          : > evidence/publisher-match.tsv
+          while read -r expected relative; do
+            name=$(basename "$relative")
+            IFS=- read -r project version rest <<< "$name"
+            curl -fsSL --retry 1 --max-time 40 "https://pypi.org/pypi/$project/$version/json" > "evidence/pypi/$project-$version.json"
+            jq -e --arg filename "$name" --arg digest "$expected" '.urls | map(select(.filename==$filename and .digests.sha256==$digest and .yanked==false)) | length==1' "evidence/pypi/$project-$version.json" > /dev/null
+            printf '%s\t%s\t%s\n' "$project" "$version" "$expected" >> evidence/publisher-match.tsv
+          done < original/wheel.sha256
+          test "$(wc -l < evidence/publisher-match.tsv)" = 14
+          cat evidence/publisher-match.tsv
+          printf '%s\n' 'Exact prior locally built wheel installed in new venv; unchanged upstream tests in separate directory, no source imports. Prior three native CLI tests excluded here and handled independently. Publisher TLS JSON digest correspondence is not a signature, advisory clearance, source build equivalence, or P13 closure. No trained weights, inference or production admission.' > evidence/scope.txt
+      - name: Preserve actual evidence including failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-installed/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-gguf-installed-wheel
+          path: /tmp/r98-gguf-installed/evidence
+          if-no-files-found: error
+          retention-days: 30
