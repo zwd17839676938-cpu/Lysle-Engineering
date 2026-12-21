@@ -1,0 +1,168 @@
+name: R98 D04 native Ubuntu libbpf and libzstd source package rebuild
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-native-package-rebuild.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Recover signed source and binary originals and prepare independent build inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-native-rebuild
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original source candidate input work evidence/build-results evidence/licenses
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17406230060/zip" > original/source.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17405042477/zip" > original/candidate.zip
+          echo '398f78f50e8547af1ca9dcaae2a1ec5a8dabec9ec90f2ac783af5c24250f2540  original/source.zip' | sha256sum --strict -c
+          echo '5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566  original/candidate.zip' | sha256sum --strict -c
+          unzip -q original/source.zip -d source
+          unzip -q original/candidate.zip -d candidate
+          (cd source; sha256sum --strict -c SHA256SUMS)
+          (cd candidate; sha256sum --strict -c SHA256SUMS)
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          cp source/source-file-identities.tsv candidate/retained-candidates.tsv evidence/
+          for pkg in libbpf libzstd; do
+            mkdir -p "input/$pkg"
+            cp source/source-originals/"$pkg"/* "input/$pkg/"
+            while IFS=$'\t' read -r p version name size hash; do
+              if test "$p" != "$pkg"; then continue; fi
+              test "$(stat -c %s "input/$pkg/$name")" = "$size"
+              echo "$hash  input/$pkg/$name" | sha256sum --strict -c
+            done < source/source-file-identities.tsv
+            sudo install -d -m 0755 -o 65534 -g 65534 "work/$pkg"
+          done
+          cp candidate/official.sources input/official.sources
+          chmod -R a+rX input candidate
+      - name: Prepare disposable official Ubuntu build tool environment with native signed APT
+        run: |
+          set -euo pipefail
+          cd /opt/r98-native-rebuild
+          base=ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          docker pull "$base" > evidence/base-pull.log 2>&1
+          docker image inspect "$base" > evidence/base-image-inspect.json
+          cat > input/build-deps.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          test -s /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+          apt-get "${opts[@]}" -y --no-install-recommends install build-essential dpkg-dev fakeroot debhelper dh-package-notes dpkg-build-api cmake help2man liblz4-dev liblzma-dev zlib1g-dev libelf-dev pkg-config python3 less
+          dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > /tmp/build-tool-packages.tsv
+          gcc --version
+          dpkg-buildpackage --version
+          SH
+          c="r98-build-deps-$GITHUB_RUN_ID"
+          docker create --name "$c" \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/etc/ssl/certs/ca-certificates.crt,readonly" \
+            "$base" /bin/bash /input/build-deps.sh > evidence/build-deps-container-id.txt
+          rc=0
+          docker start -a "$c" > evidence/build-deps.log 2>&1 || rc=$?
+          tail -80 evidence/build-deps.log
+          test "$rc" = 0
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/build-deps.log; then exit 31; fi
+          docker cp "$c:/tmp/build-tool-packages.tsv" evidence/build-tool-packages.tsv
+          docker commit --change 'CMD ["/bin/bash"]' "$c" r98-source-build-env:scoped > evidence/build-image-id.txt
+          docker rm "$c"
+          docker image inspect r98-source-build-env:scoped > evidence/build-image-inspect.json
+      - name: Execute native distribution build rules as unprivileged user without network
+        run: |
+          set -euo pipefail
+          cd /opt/r98-native-rebuild
+          cat > input/build-native.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEB_BUILD_OPTIONS="parallel=2 nocheck" HOME=/work
+          umask 022
+          pkg="$1"
+          test "$(id -u)" = 65534
+          grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          test "$(cat /sys/fs/cgroup/memory.max)" = 3221225472
+          cd /work
+          dpkg-source -x /input/"$pkg"/*.dsc source
+          cd source
+          dpkg-checkbuilddeps
+          dpkg-buildpackage -b -us -uc -j2
+          SH
+          for pkg in libbpf libzstd; do
+            c="r98-rebuild-$pkg-$GITHUB_RUN_ID"
+            docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+              --security-opt no-new-privileges --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 \
+              --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+              --mount "type=bind,src=$PWD/work/$pkg,dst=/work" \
+              r98-source-build-env:scoped /bin/bash /input/build-native.sh "$pkg" > "evidence/$pkg-build-container-id.txt"
+            docker inspect "$c" --format '{{json .HostConfig}}' > "evidence/$pkg-build-hostconfig.json"
+            rc=0
+            timeout 480s docker start -a "$c" > "evidence/$pkg-build.log" 2>&1 || rc=$?
+            printf '%s\n' "$rc" > "evidence/$pkg-build-exit.txt"
+            docker inspect "$c" --format '{{json .State}}' > "evidence/$pkg-build-state.json"
+            tail -70 "evidence/$pkg-build.log"
+            test "$rc" = 0
+            docker rm "$c"
+            mkdir -p "evidence/build-results/$pkg" "evidence/licenses/$pkg"
+            cp "work/$pkg/source/debian/rules" "work/$pkg/source/debian/control" "work/$pkg/source/debian/copyright" "evidence/licenses/$pkg/"
+            find "work/$pkg/source" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'COPYING*' \) -exec cp '{}' "evidence/licenses/$pkg/" \;
+            find "work/$pkg" -maxdepth 1 -type f \( -name '*.buildinfo' -o -name '*.changes' \) -exec cp '{}' "evidence/build-results/$pkg/" \;
+            target="$pkg"1
+            count=0
+            for deb in "work/$pkg"/*.deb; do
+              if test "$(dpkg-deb -f "$deb" Package)" = "$target"; then
+                cp "$deb" "evidence/build-results/$pkg/rebuilt.deb"
+                count=$((count+1))
+              fi
+            done
+            test "$count" = 1
+          done
+      - name: Compare actual rebuilt package and shared library bytes with signed publisher originals
+        run: |
+          set -euo pipefail
+          cd /opt/r98-native-rebuild
+          : > evidence/binary-comparison.tsv
+          for pkg in libbpf libzstd; do
+            d="evidence/build-results/$pkg"
+            pub="candidate/payloads/${pkg}1_amd64.deb"
+            test "$(dpkg-deb -f "$d/rebuilt.deb" Version)" = "$(dpkg-deb -f "$pub" Version)"
+            mkdir -p "work/compare-$pkg/published" "work/compare-$pkg/rebuilt"
+            dpkg-deb -x "$pub" "work/compare-$pkg/published"
+            dpkg-deb -x "$d/rebuilt.deb" "work/compare-$pkg/rebuilt"
+            if test "$pkg" = libbpf; then rel=usr/lib/x86_64-linux-gnu/libbpf.so.1.3.0; else rel=usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5; fi
+            a="work/compare-$pkg/published/$rel"; b="work/compare-$pkg/rebuilt/$rel"
+            test -f "$a" && test -f "$b"
+            for pair in published rebuilt; do
+              f="work/compare-$pkg/$pair/$rel"
+              readelf -W -h -d -n -V "$f" > "$d/$pair-elf.txt"
+              nm -D --defined-only --format=posix "$f" | awk '{print $1"\t"$2}' | LC_ALL=C sort -u > "$d/$pair-exported-symbols.tsv"
+              dpkg-deb -f "$d/rebuilt.deb" > "$d/rebuilt-control.txt"
+            done
+            diff -u "$d/published-exported-symbols.tsv" "$d/rebuilt-exported-symbols.tsv" > "$d/exported-symbol-diff.txt" || test "$?" = 1
+            deb_equal=no; elf_equal=no; symbol_equal=no
+            if cmp -s "$pub" "$d/rebuilt.deb"; then deb_equal=yes; fi
+            if cmp -s "$a" "$b"; then elf_equal=yes; fi
+            if cmp -s "$d/published-exported-symbols.tsv" "$d/rebuilt-exported-symbols.tsv"; then symbol_equal=yes; fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$(sha256sum "$a"|cut -d' ' -f1)" "$(sha256sum "$b"|cut -d' ' -f1)" "$deb_equal" "$elf_equal" "$symbol_equal" "$(wc -l < "$d/rebuilt-exported-symbols.tsv")" >> evidence/binary-comparison.tsv
+          done
+          cat evidence/binary-comparison.tsv
+          printf '%s\n' 'Actual native package builds using authenticated distribution source, current observed tool packages, offline unprivileged containers. DEB_BUILD_OPTIONS=nocheck: upstream suites not executed. Byte and dynamic exported symbol comparisons are observations, not full ABI or reproducibility acceptance; no publication/production promotion or R30 execution. GCC/glibc not rebuilt.' > evidence/scope.txt
+      - name: Hash scoped build evidence and rebuilt packages
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-native-rebuild/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-libbpf-libzstd-rebuild
+          path: /opt/r98-native-rebuild/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
