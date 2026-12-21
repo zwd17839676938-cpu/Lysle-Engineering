@@ -1,0 +1,134 @@
+name: R98 D03 bounded GGUF format rejection controls
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-gguf-negative-controls.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover immutable successful reader and official writer example
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-controls
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source original modules/gguf wheels
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17478958375/zip" > original/reader.zip
+          echo 'e2693197276f33693a24700182c8d5cb8893887548238d54e917a24efbda31f0  original/reader.zip' | sha256sum --strict -c
+          unzip -q original/reader.zip -d original/reader
+          (cd original/reader; sha256sum --strict -c SHA256SUMS)
+          cp original/reader/{gguf_layout_probe.py,requirements.lock,source-identities.tsv,upstream-commit.txt} evidence/
+          cp -a original/reader/source/. evidence/source/
+          for name in gguf_reader constants quants lazy; do
+            cp "evidence/source/gguf-py/gguf/$name.py" "modules/gguf/$name.py"
+          done
+          ref=3432cc9afa7624e8ce6bf6d6da65f7cf05a40f41
+          for record in 'gguf-py/gguf/gguf_writer.py 6c46a1dc6970ef6b99123402ffda5d64628f2b70' 'gguf-py/examples/writer.py 731873a7d666ca5a58dfb95a42bb809fe92fe747' 'gguf-py/README.md ca7e09c68184f28b23a35ec7d611ff6ca117433c'; do
+            read -r path expected <<< "$record"
+            mkdir -p "evidence/source/$(dirname "$path")"
+            curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/ggml-org/llama.cpp/$ref/$path" > "evidence/source/$path"
+            test "$(git hash-object "evidence/source/$path")" = "$expected"
+            printf '%s %s\n' "$path" "$expected" >> evidence/source-identities.tsv
+          done
+          cp evidence/source/gguf-py/gguf/gguf_writer.py modules/gguf/
+          # Minimal namespace export for unchanged official example; no inference modules.
+          printf '%s\n' 'from .gguf_writer import GGUFWriter' > modules/gguf/__init__.py
+          cp modules/gguf/__init__.py evidence/namespace-shim.py
+          python3 -m venv --copies venv
+          venv/bin/python -m pip download --only-binary=:all: --require-hashes --dest wheels -r evidence/requirements.lock > evidence/pip-download.txt 2>&1
+          venv/bin/python -m pip install --no-index --find-links wheels --require-hashes -r evidence/requirements.lock > evidence/pip-install.txt 2>&1
+          sha256sum wheels/* > evidence/wheel.sha256
+          sha256sum original/reader.zip > evidence/inherited.sha256
+          chmod -R a+rX modules venv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/fixtures"
+      - name: Generate harmless official example and exercise new rejection conditions
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-controls
+          cd "$root"
+          cat > evidence/derive-controls.py <<'PY'
+          # Only mutate tiny official writer-example synthetic bytes. No real model.
+          import struct
+          from pathlib import Path
+          from gguf.gguf_reader import GGUFReader
+          p=Path("example.gguf")
+          raw=p.read_bytes()
+          assert len(raw)<16384
+          r=GGUFReader(p,mode="r")
+          assert len(r.tensors)==3
+          assert [t.name for t in r.tensors]==["tensor1","tensor2","tensor3"]
+          def change(name,offset,value):
+              b=bytearray(raw)
+              assert 0<=offset<=len(b)-len(value)
+              b[offset:offset+len(value)]=value
+              Path(name+".gguf").write_bytes(b)
+          change("bad-magic",0,b"BAD!")
+          change("bad-version",4,struct.pack("<I",99))
+          change("excess-count",8,struct.pack("<Q",4097))
+          Path("truncated.gguf").write_bytes(raw[:-1-((len(raw)-int(r.tensors[-1].data_offset)-int(r.tensors[-1].n_bytes)))])
+          t0,t1=r.tensors[:2]
+          change("duplicate-name",int(t1.field.offset)+int(t1.field.parts[0].nbytes),b"tensor1")
+          relative_offset=int(t1.field.offset)+sum(int(x.nbytes) for x in t1.field.parts[:-1])
+          change("overlap",relative_offset,struct.pack("<Q",int(t0.data_offset)-int(r.data_offset)))
+          change("out-of-range",relative_offset,struct.pack("<Q",((len(raw)+63)//64+1)*64))
+          f=r.get_field("general.alignment")
+          change("bad-alignment",int(f.offset)+sum(int(x.nbytes) for x in f.parts[:-1]),struct.pack("<I",3))
+          PY
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONPATH="$root/modules" OPENBLAS_NUM_THREADS=1 \
+              timeout 45s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          bounded "$root/venv/bin/python" "$root/evidence/source/gguf-py/examples/writer.py" > evidence/writer.log 2>&1 || { cat evidence/writer.log; exit 31; }
+          bounded "$root/venv/bin/python" "$root/evidence/derive-controls.py" > evidence/derive.log 2>&1 || { cat evidence/derive.log; exit 32; }
+          sudo -u '#65534' bash -c 'cd "$1"; chmod 0444 *.gguf; sha256sum *.gguf' _ "$root/fixtures" > evidence/fixture-inputs.sha256
+          # Each parser invocation uses the exact successful inventory adapter without changes.
+          : > evidence/verdict.tsv
+          for name in example bad-magic bad-version excess-count truncated duplicate-name overlap out-of-range bad-alignment; do
+            rc=0
+            bounded "$root/venv/bin/python" "$root/evidence/gguf_layout_probe.py" "$root/fixtures/$name.gguf" > "evidence/$name.json" 2> "evidence/$name.stderr" || rc=$?
+            printf '%s\t%s\n' "$name" "$rc" >> evidence/verdict.tsv
+            if test "$name" = example; then
+              test "$rc" = 0
+              jq -e '.architecture=="llama" and .tensor_count==3 and (.inference|not)' "evidence/$name.json"
+              test "$(jq -r .netns "evidence/$name.json")" != "$(cat evidence/host-netns.txt)"
+              continue
+            fi
+            test "$rc" = 1
+            test ! -s "evidence/$name.json"
+            case "$name" in
+              bad-magic|bad-version|excess-count) grep -F 'outside bounded fixed-model diagnostic header scope' "evidence/$name.stderr";;
+              truncated|out-of-range) grep -F 'data exceeds file size' "evidence/$name.stderr";;
+              duplicate-name) grep -F 'Found duplicated tensor with name' "evidence/$name.stderr";;
+              overlap) grep -F 'tensor spans overlap' "evidence/$name.stderr";;
+              bad-alignment) grep -F 'Invalid alignment: must be a non-zero power of two' "evidence/$name.stderr";;
+            esac
+          done
+          sudo -u '#65534' bash -c 'cd "$1"; sha256sum --strict -c "$2"' _ "$root/fixtures" "$root/evidence/fixture-inputs.sha256"
+          # Original positive is harmless upstream illustrative data, not a trained model.
+          sudo -u '#65534' cat "$root/fixtures/example.gguf" > evidence/official-example.gguf
+          test "$(wc -l < evidence/verdict.tsv)" = 9
+          cat evidence/verdict.tsv
+          printf '%s\n' 'New scoped malformed synthetic format controls generated from unchanged fixed official writer example and unchanged prior reader/probe. No real model bytes or inference. Rejections are from measured specific header/layout conditions, not general parser safety or production admission. Mutated test bytes not uploaded. Full P13 diagnostic adaptation provenance remains open.' > evidence/scope.txt
+      - name: Preserve actual evidence including failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-controls/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-gguf-negative-controls
+          path: /tmp/r98-gguf-controls/evidence
+          if-no-files-found: error
+          retention-days: 30
