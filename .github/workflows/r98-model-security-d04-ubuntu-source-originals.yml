@@ -1,0 +1,114 @@
+name: R98 D04 exact Ubuntu candidate source package originals and signed source indexes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-ubuntu-source-originals.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable signed binary evidence and fixed candidate source identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-d04-source-originals
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original candidate evidence/signed-index evidence/source-originals evidence/metadata
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17405042477/zip" > original/candidate.zip
+          echo '5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566  original/candidate.zip' | sha256sum --strict -c
+          unzip -q original/candidate.zip -d candidate
+          (cd candidate; sha256sum --strict -c SHA256SUMS)
+          cut -f3,4 candidate/retained-candidates.tsv | sort -u > evidence/source-identities.tsv
+          test "$(wc -l < evidence/source-identities.tsv)" = 4
+          sed 's/^Types: deb$/Types: deb-src/' candidate/official.sources > source-only.sources
+          cp source-only.sources evidence/
+          cp candidate/inrelease-comparison.tsv evidence/previous-inrelease-comparison.tsv
+          cp /usr/share/keyrings/ubuntu-archive-keyring.gpg evidence/signed-index/
+          sudo install -d -m 0755 lists download
+          sudo install -d -m 0700 -o _apt -g root lists/partial
+          sudo -u _apt test -w "$PWD/lists/partial"
+          sudo -u _apt test -r "$PWD/source-only.sources"
+          id _apt > evidence/apt-identity.txt
+          dpkg-query -W apt ubuntu-keyring gpgv dpkg-dev > evidence/tool-packages.txt
+      - name: Verify native signed source archive indexes and retain current exact signed originals
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-d04-source-originals
+          opts=(-o "Dir::Etc::sourcelist=$PWD/source-only.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > evidence/apt-update.log 2>&1 || { cat evidence/apt-update.log; exit 1; }
+          cat evidence/apt-update.log
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|Sandbox user.*does not exist' evidence/apt-update.log; then exit 31; fi
+          find lists -maxdepth 1 -type f -name '*InRelease' -print0 | sort -z | xargs -0 -r -I '{}' cp '{}' evidence/signed-index/
+          test "$(find evidence/signed-index -name '*InRelease' -type f | wc -l)" = 3
+          while IFS= read -r -d '' p; do
+            name="$(basename "$p")"
+            gpgv --status-fd 1 --keyring "$PWD/evidence/signed-index/ubuntu-archive-keyring.gpg" "$p" > "evidence/metadata/$name-gpgv.txt" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "evidence/metadata/$name-gpgv.txt"
+            printf '%s\t%s\t%s\n' "$name" "$(sha256sum "candidate/signed-index/$name" | cut -d' ' -f1)" "$(sha256sum "$p" | cut -d' ' -f1)"
+          done < <(find evidence/signed-index -name '*InRelease' -type f -print0 | sort -z) > evidence/inrelease-comparison.tsv
+          while IFS= read -r -d '' p; do
+            name="$(basename "$p")"
+            prefix="${name%_main_source_Sources*}"
+            test "$prefix" != "$name"
+            release="evidence/signed-index/${prefix}_InRelease"
+            /usr/lib/apt/apt-helper cat-file "$p" > "evidence/signed-index/${prefix}_Sources"
+            expected="$(awk '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3=="main/source/Sources"{print $1}' "$release")"
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            echo "$expected  evidence/signed-index/${prefix}_Sources" | sha256sum --strict -c
+          done < <(find lists -maxdepth 1 -type f -name '*_main_source_Sources*' -print0 | sort -z)
+          test "$(find evidence/signed-index -name '*_Sources' -type f | wc -l)" = 3
+      - name: Recover exact four source package publisher files using _apt without executing source
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-d04-source-originals
+          opts=(-o "Dir::Etc::sourcelist=$PWD/source-only.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          : > evidence/source-file-identities.tsv
+          while IFS=$'\t' read -r pkg version; do
+            apt-cache "${opts[@]}" showsrc "$pkg" > "evidence/metadata/$pkg-showsrc.txt"
+            # Exact source stanzas from raw signed indexes; choose one and require native strong checksums.
+            awk -v p="$pkg" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' evidence/signed-index/*_Sources > "evidence/metadata/$pkg-signed-stanza.txt"
+            test -s "evidence/metadata/$pkg-signed-stanza.txt"
+            awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "evidence/metadata/$pkg-signed-stanza.txt" > "evidence/metadata/$pkg-expected.tsv"
+            test "$(wc -l < "evidence/metadata/$pkg-expected.tsv")" -ge 2
+            awk -F '\t' 'NF!=3 || $2<=0 || $3~/\// || $3!~/^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$/ {exit 1} {sum+=$2} END{if(sum>220000000)exit 1}' "evidence/metadata/$pkg-expected.tsv"
+            sudo install -d -m 0755 -o _apt -g root "download/$pkg"
+            (cd "download/$pkg"; sudo -u _apt env -i HOME=/tmp PATH=/usr/bin:/bin LC_ALL=C /bin/bash -c 'id; exec apt-get "$@"' _ "${opts[@]}" source --download-only --only-source "$pkg=$version") > "evidence/metadata/$pkg-download.txt" 2>&1
+            cat "evidence/metadata/$pkg-download.txt"
+            grep -F '(_apt)' "evidence/metadata/$pkg-download.txt"
+            if grep -Ei 'unsandboxed|couldn.t be accessed by user' "evidence/metadata/$pkg-download.txt"; then exit 32; fi
+            mkdir -p "evidence/source-originals/$pkg"
+            while IFS=$'\t' read -r hash size name; do
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              test "$(stat -c %s "download/$pkg/$name")" = "$size"
+              echo "$hash  download/$pkg/$name" | sha256sum --strict -c
+              cp "download/$pkg/$name" "evidence/source-originals/$pkg/$name"
+              printf '%s\t%s\t%s\t%s\t%s\n' "$pkg" "$version" "$name" "$size" "$hash" >> evidence/source-file-identities.tsv
+            done < "evidence/metadata/$pkg-expected.tsv"
+            test "$(find "download/$pkg" -maxdepth 1 -type f | wc -l)" = "$(wc -l < "evidence/metadata/$pkg-expected.tsv")"
+            test "$(find "evidence/source-originals/$pkg" -maxdepth 1 -name '*.dsc' -type f | wc -l)" = 1
+          done < evidence/source-identities.tsv
+          cat evidence/source-file-identities.tsv
+          printf '%s\n' 'Exact Ubuntu source package publisher files authenticated by signed archive Sources metadata. Source files retained, no build, no extraction or source execution, no maintainer-key signature claim for dsc, no source-to-binary equivalence or complete license acceptance. No R30 admission.' > evidence/scope.txt
+      - name: Hash and retain all source evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-d04-source-originals/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-ubuntu-source-originals
+          path: /opt/r98-d04-source-originals/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
