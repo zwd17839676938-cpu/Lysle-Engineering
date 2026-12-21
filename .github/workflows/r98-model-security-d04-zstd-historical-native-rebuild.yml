@@ -181,7 +181,7 @@ jobs:
           test "$(df -B1 --output=avail "$PWD/work" | tail -1)" -ge 10737418240
           c="r98-zstd-historical-build-$GITHUB_RUN_ID"
           docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
-            --security-opt no-new-privileges --memory 5g --memory-swap 5g --cpus 2 --pids-limit 256 \
+            --security-opt no-new-privileges --memory 5g --memory-swap 5g --cpus 2 --pids-limit 512 \
             --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
             --mount "type=bind,src=$PWD/work,dst=/build" r98-zstd-historical:scoped \
             /bin/bash /input/build.sh > evidence/build-container.txt
@@ -197,7 +197,7 @@ jobs:
                 cg="$(sudo awk -F: '$1=="0"{print $3}' "/proc/$pid/cgroup" 2>/dev/null || true)"
                 if test -n "$cg"; then
                   printf '%s\n' "$(date -u +%FT%TZ)"
-                  for field in memory.current memory.peak memory.events memory.max memory.swap.max; do
+                  for field in memory.current memory.peak memory.events memory.max memory.swap.max pids.current pids.max pids.events; do
                     printf '%s ' "$field"
                     sudo cat "/sys/fs/cgroup$cg/$field" 2>/dev/null || true
                   done
