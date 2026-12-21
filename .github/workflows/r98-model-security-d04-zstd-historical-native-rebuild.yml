@@ -9,7 +9,7 @@ permissions:
 jobs:
   rebuild:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Recover immutable signed historical inputs and exact publisher output
         env:
@@ -174,15 +174,42 @@ jobs:
           dpkg-checkbuilddeps
           dpkg-buildpackage -b -us -uc -j8
           SH
+          # Dedicated disposable build resource profile, never production D05 limits.
+          cat /proc/meminfo > evidence/runner-meminfo.txt
+          df -B1 "$PWD/work" > evidence/runner-disk.txt
+          awk '/^MemAvailable:/{exit !($2 >= 6291456)}' /proc/meminfo
+          test "$(df -B1 --output=avail "$PWD/work" | tail -1)" -ge 10737418240
           c="r98-zstd-historical-build-$GITHUB_RUN_ID"
           docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
-            --security-opt no-new-privileges --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 \
+            --security-opt no-new-privileges --memory 5g --memory-swap 5g --cpus 2 --pids-limit 256 \
             --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
             --mount "type=bind,src=$PWD/work,dst=/build" r98-zstd-historical:scoped \
             /bin/bash /input/build.sh > evidence/build-container.txt
           docker inspect "$c" --format '{{json .HostConfig}}' > evidence/build-hostconfig.json
           rc=0
-          timeout 720s docker start -a "$c" > evidence/build.log 2>&1 || rc=$?
+          # Bounded cgroup telemetry, no extra resources purchased.
+          (
+            for i in $(seq 1 300); do
+              state="$(docker inspect "$c" --format '{{.State.Status}}' 2>/dev/null || true)"
+              if test "$state" = exited || test "$state" = dead; then break; fi
+              pid="$(docker inspect "$c" --format '{{.State.Pid}}' 2>/dev/null || true)"
+              if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+                cg="$(sudo awk -F: '$1=="0"{print $3}' "/proc/$pid/cgroup" 2>/dev/null || true)"
+                if test -n "$cg"; then
+                  printf '%s\n' "$(date -u +%FT%TZ)"
+                  for field in memory.current memory.peak memory.events memory.max memory.swap.max; do
+                    printf '%s ' "$field"
+                    sudo cat "/sys/fs/cgroup$cg/$field" 2>/dev/null || true
+                  done
+                fi
+              fi
+              sleep 5
+            done
+          ) > evidence/build-cgroup-samples.txt 2>&1 &
+          monitor=$!
+          timeout 1500s docker start -a "$c" > evidence/build.log 2>&1 || rc=$?
+          kill "$monitor" 2>/dev/null || true
+          wait "$monitor" 2>/dev/null || true
           printf '%s\n' "$rc" > evidence/build-exit.txt
           docker inspect "$c" --format '{{json .State}}' > evidence/build-state.json
           tail -80 evidence/build.log
