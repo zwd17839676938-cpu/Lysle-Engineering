@@ -1,0 +1,84 @@
+name: R98 R30 pinned public security metadata recheck 2026-12-21
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-r30-public-metadata-recheck-20261221.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read current public metadata without model downloads or credentials
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r98-r30-live-probe"
+          cd "$RUNNER_TEMP/r98-r30-live-probe"
+          python3 - <<'PY'
+          import datetime,hashlib,json,urllib.request,urllib.error
+          from pathlib import Path
+          revisions=[('751bff37182d3f1213fa05d7196b954e230abad9',8),('cb3d680149bf9a3209564e1b27ab3bb355b65707',4)]
+          base='https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2'
+          def fetch(url,name):
+              t=datetime.datetime.now(datetime.timezone.utc).isoformat()
+              record=dict(url=url,retrieved_at=t,http_status=None,raw_sha256=None,bytes=0,error=None)
+              try:
+                  request=urllib.request.Request(url,headers={'Accept':'application/json','User-Agent':'Lysle-R98-public-metadata-diagnostic/1.0'})
+                  try:
+                      with urllib.request.urlopen(request,timeout=20) as response:
+                          record['http_status']=response.status
+                          raw=response.read(4*1024*1024+1)
+                  except urllib.error.HTTPError as e:
+                      record['http_status']=e.code;raw=e.read(4*1024*1024+1)
+                  assert len(raw)<=4*1024*1024
+                  Path(name+'.raw').write_bytes(raw)
+                  record.update(raw_sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
+                  try:data=json.loads(raw)
+                  except (ValueError,UnicodeDecodeError):
+                      record['error']='invalid-json';data=None
+                  return record,data
+              except Exception as e:
+                  record['error']=type(e).__name__+': '+str(e)
+                  return record,None
+          rows=[]
+          for rev,count in revisions:
+              info,body=fetch(base+'/revision/'+rev+'?securityStatus=true&blobs=true',rev+'-info')
+              tree,files=fetch(base+'/tree/'+rev+'/onnx?expand=true',rev+'-tree')
+              info_body=body if isinstance(body,dict) else {}
+              repo_status=info_body.get('securityRepoStatus')
+              entries=[f for f in files if isinstance(f,dict) and str(f.get('path','')).endswith('.onnx')] if isinstance(files,list) else []
+              records=[dict(path=f.get('path'),securityFileStatus_present='securityFileStatus' in f,securityFileStatus=f.get('securityFileStatus')) for f in entries]
+              rows.append(dict(revision=rev,expected_onnx_files=count,info=info,tree=tree,exact_info_revision=info['http_status']==200 and info_body.get('sha')==rev,repo_status=repo_status,repo_scans_done=isinstance(repo_status,dict) and repo_status.get('scansDone') is True,onnx_file_count=len(entries),file_records=records,missing_file_security_status=sum(f['securityFileStatus'] is None for f in records)))
+          report=dict(diagnostic_only=True,full_r30_gate_evaluated=False,formal_repair51_accepted=False,exact_historical_payload_verified=False,rows=rows)
+          Path('diagnostic.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+          for r in rows:
+              print(r['revision'], 'info',r['info']['http_status'],'tree',r['tree']['http_status'],'exact',r['exact_info_revision'],'scansDone',r['repo_scans_done'],'onnx',r['onnx_file_count'],'missing status',r['missing_file_security_status'])
+          assert len(rows)==2 and not report['full_r30_gate_evaluated'] and not report['formal_repair51_accepted']
+          assert all(r['info']['http_status']==200 and r['tree']['http_status']==200 and r['exact_info_revision'] and r['onnx_file_count']==r['expected_onnx_files'] for r in rows),rows
+          PY
+      - name: Verify raw metadata diagnostic evidence
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-r30-live-probe"
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          r=json.loads(Path('diagnostic.json').read_text())
+          assert len(r['rows'])==2 and r['diagnostic_only'] and not r['full_r30_gate_evaluated']
+          for row in r['rows']:
+              for kind in ('info','tree'):
+                  meta=row[kind]
+                  if meta['raw_sha256'] is not None:
+                      raw=Path(row['revision']+'-'+kind+'.raw').read_bytes()
+                      assert len(raw)==meta['bytes'] and hashlib.sha256(raw).hexdigest()==meta['raw_sha256']
+          PY
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-r30-public-metadata-recheck-20261221
+          path: ${{ runner.temp }}/r98-r30-live-probe/
+          retention-days: 30
