@@ -40,7 +40,10 @@ jobs:
             done < source/source-file-identities.tsv
             sudo install -d -m 0755 -o 65534 -g 65534 "work/$pkg"
           done
-          cp candidate/official.sources input/official.sources
+          # Native package build dependencies require signed Ubuntu universe as well as main.
+          sed 's/^Components: main$/Components: main universe/' candidate/official.sources > input/official.sources
+          cp input/official.sources evidence/build-official.sources
+          grep -Fx 'Components: main universe' input/official.sources
           chmod -R a+rX input candidate
       - name: Prepare disposable official Ubuntu build tool environment with native signed APT
         run: |
