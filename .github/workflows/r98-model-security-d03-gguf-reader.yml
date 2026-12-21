@@ -71,7 +71,7 @@ jobs:
           sha256sum quarantine/model.gguf > evidence/model.sha256
           test "$(stat -c %s quarantine/model.gguf)" = 428970080
           chmod 0444 quarantine/model.gguf
-          cat > evidence/inspect.py <<'PY'
+          cat > evidence/gguf_layout_probe.py <<'PY'
           import collections, json, os, struct, sys
           from pathlib import Path
           from gguf.gguf_reader import GGUFReader
@@ -117,7 +117,7 @@ jobs:
           PY
           readlink /proc/self/ns/net > evidence/host-netns.txt
           # Native reader can map model bytes but cannot execute model or use a network.
-          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONPATH="$PWD/modules" OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 3145728; ulimit -n 128; exec "$1" "$2" "$3"' _ "$PWD/venv/bin/python" "$PWD/evidence/inspect.py" "$PWD/quarantine/model.gguf" > evidence/inventory.json 2> evidence/inventory.stderr || { cat evidence/inventory.stderr; exit 31; }
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONPATH="$PWD/modules" OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 3145728; ulimit -n 128; exec "$1" "$2" "$3"' _ "$PWD/venv/bin/python" "$PWD/evidence/gguf_layout_probe.py" "$PWD/quarantine/model.gguf" > evidence/inventory.json 2> evidence/inventory.stderr || { cat evidence/inventory.stderr; exit 31; }
           test "$(jq -r .netns evidence/inventory.json)" != "$(cat evidence/host-netns.txt)"
           jq -e '.architecture=="qwen3" and (.inference|not) and (.production_admission|not)' evidence/inventory.json
           sha256sum --strict -c evidence/model.sha256
