@@ -54,6 +54,24 @@ jobs:
           sudo install -m 0555 opa "$base/opa"
           sudo install -m 0444 evidence/fixture-policy.rego "$base/policy.rego"
           sudo install -m 0444 evidence/fixture-data.json "$base/data.json"
+          # OPA --fail checks undefined/error, not the boolean truth of a defined result.
+          # Explicitly require the exact native boolean true before ExecStart may run.
+          cat > evidence/condition.sh <<'SH'
+          #!/bin/sh
+          set -eu
+          base=/run/r98-d06-native-gate
+          if result="$("$base/opa" eval --fail --format=raw --data "$base/policy.rego" --data "$base/data.json" --input "$1" 'data.lysle.fixture.model_gate.allow')"; then
+            if test "$result" = true; then
+              printf '%s\n' 'gate-decision=allow'
+              exit 0
+            fi
+            printf '%s\n' 'gate-decision=deny'
+            exit 1
+          fi
+          printf '%s\n' 'gate-decision=engine-error'
+          exit 1
+          SH
+          sudo install -m 0555 evidence/condition.sh "$base/condition.sh"
           sudo install -d -m 0700 -o 65534 -g 65534 "$base/output"
           cleanup() {
             for name in positive no-official revoked engine-error; do
@@ -64,7 +82,7 @@ jobs:
             sudo rm -rf "$base"
           }
           trap cleanup EXIT
-          sudo sha256sum "$base/policy.rego" "$base/data.json" "$base/opa" > evidence/protected-before.sha256
+          sudo sha256sum "$base/policy.rego" "$base/data.json" "$base/opa" "$base/condition.sh" > evidence/protected-before.sha256
           for name in positive no-official revoked engine-error; do
             sudo install -m 0444 "fixtures/$name.json" "$base/$name.json"
             cat > "evidence/$name.service" <<EOF
@@ -86,20 +104,20 @@ jobs:
           TasksMax=64
           CPUQuota=50%
           TimeoutStartSec=45
-          ExecCondition=$base/opa eval --fail --format=raw --data $base/policy.rego --data $base/data.json --input $base/$name.json "data.lysle.fixture.model_gate.allow == true"
+          ExecCondition=$base/condition.sh $base/$name.json
           ExecStart=/bin/sh -c 'id; grep -E "^(CapEff|NoNewPrivs):" /proc/self/status; printf "synthetic-only\n" > $base/output/$name'
           EOF
             sudo install -m 0644 "evidence/$name.service" "/run/systemd/system/r98-d06-$name.service"
           done
           sudo systemctl daemon-reload
           # Actual unprivileged caller cannot alter root-owned policy/input/unit or create worker's output.
-          for target in "$base/policy.rego" "$base/no-official.json" /run/systemd/system/r98-d06-no-official.service "$base/output/no-official"; do
+          for target in "$base/condition.sh" "$base/policy.rego" "$base/no-official.json" /run/systemd/system/r98-d06-no-official.service "$base/output/no-official"; do
             rc=0
             sudo setpriv --reuid=65533 --regid=65533 --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c ': >> "$1"' _ "$target" >> evidence/caller-denials.log 2>&1 || rc=$?
             test "$rc" -ne 0
             printf '%s\t%s\n' "$target" "$rc" >> evidence/caller-denials.tsv
           done
-          test "$(wc -l < evidence/caller-denials.tsv)" = 4
+          test "$(wc -l < evidence/caller-denials.tsv)" = 5
           : > evidence/execution-verdict.tsv
           for name in positive no-official revoked engine-error; do
             unit="r98-d06-$name.service"
@@ -112,6 +130,7 @@ jobs:
               sudo test -f "$base/output/$name"
               sudo cat "$base/output/$name" > evidence/positive-marker.txt
               grep -Fx synthetic-only evidence/positive-marker.txt
+              grep -Fx gate-decision=allow "evidence/$name-journal.txt"
               grep -F 'uid=65534' "evidence/$name-journal.txt"
               grep -E '^CapEff:[[:space:]]*0+$' "evidence/$name-journal.txt"
               grep -E '^NoNewPrivs:[[:space:]]*1$' "evidence/$name-journal.txt"
@@ -119,7 +138,12 @@ jobs:
             else
               sudo test ! -e "$base/output/$name"
               grep -Fx 'ExecMainStartTimestampMonotonic=0' "evidence/$name-state.txt"
-              grep -E '^ExecCondition=.*code=exited.*status=[1-9][0-9]*' "evidence/$name-state.txt"
+              if test "$name" = engine-error; then
+                grep -Fx gate-decision=engine-error "evidence/$name-journal.txt"
+              else
+                grep -Fx gate-decision=deny "evidence/$name-journal.txt"
+              fi
+              if grep -F 'uid=65534' "evidence/$name-journal.txt"; then exit 31; fi
               printf '%s\tactual-not-executed\n' "$name" >> evidence/execution-verdict.tsv
             fi
           done
