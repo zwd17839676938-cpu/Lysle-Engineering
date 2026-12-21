@@ -1,0 +1,123 @@
+name: R98 Plan D04 actual Ubuntu advisory details and signed repository candidates
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-osv-advisory-candidates.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable measured loader/advisory evidence and fixed OSV documentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/r98-d04-osv-candidates"
+          mkdir -p "$root/original" "$root/evidence/source" "$root/evidence/advisories"
+          cd "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17401424542/zip" > original/prior.zip
+          echo '0dc260edea731cc510f5966a9acf3b3da2e7b9962136b8bcf932c5ea49395702  original/prior.zip' | sha256sum --strict -c
+          unzip -q original/prior.zip -d original/prior
+          (cd original/prior; sha256sum --strict -c SHA256SUMS)
+          cp original/prior/osv-summary.json original/prior/osv-request.json original/prior/osv-raw.json original/prior/loaded-library-packages.tsv evidence/
+          sha256sum original/prior.zip > evidence/inherited-archive.sha256
+          base=https://raw.githubusercontent.com/google/osv.dev/5625762225087d4a44bec8593b9c630e34fe2894
+          curl -fsSL --max-time 40 "$base/docs/api/get-v1-vulns.md" -o evidence/source/get-v1-vulns.md
+          curl -fsSL --max-time 40 "$base/docs/api/post-v1-querybatch.md" -o evidence/source/post-v1-querybatch.md
+          test "$(git hash-object evidence/source/get-v1-vulns.md)" = 47f5b18c98e4b65d49d5664b060e457a589510be
+          test "$(git hash-object evidence/source/post-v1-querybatch.md)" = 6580d089a1607d8669270f99a4cdff6356f5e061
+          jq -r '.[]|select(.query.package.ecosystem=="Ubuntu:24.04:LTS")|.advisories[]' evidence/osv-summary.json | sort -u > evidence/advisory-ids.txt
+          test "$(wc -l < evidence/advisory-ids.txt)" -eq 24
+          jq -r '.[]|select(.query.package.ecosystem=="Ubuntu:24.04:LTS" and (.advisories|length)>0)|.query.package.name' evidence/osv-summary.json | sort -u > evidence/matched-source-packages.txt
+          test "$(wc -l < evidence/matched-source-packages.txt)" -eq 4
+      - name: Retain every current official OSV advisory record for observed matches
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-d04-osv-candidates"
+          date -u +%FT%TZ > evidence/advisory-retrieved.txt
+          while IFS= read -r id; do
+            [[ "$id" =~ ^(UBUNTU-CVE-[0-9]{4}-[0-9]+|USN-[0-9]+-[0-9]+)$ ]]
+            curl -fsSL --retry 1 --max-time 35 "https://api.osv.dev/v1/vulns/$id" -o "evidence/advisories/$id.json"
+            jq -e --arg id "$id" '.id==$id and (.affected|type)=="array"' "evidence/advisories/$id.json"
+          done < evidence/advisory-ids.txt
+          jq -s '[.[]|{id,aliases,related,withdrawn,modified,summary,affected:[.affected[]|select(.package.ecosystem=="Ubuntu:24.04:LTS")|{package,ranges,ecosystem_specific}]}]' evidence/advisories/*.json > evidence/advisory-details-summary.json
+          jq -e 'length==24 and all(.[];(.affected|length)>0)' evidence/advisory-details-summary.json
+      - name: Inspect signed Ubuntu archive candidates without installing packages
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd "$RUNNER_TEMP/r98-d04-osv-candidates"
+          mkdir -p evidence/candidates downloaded
+          cp /etc/os-release evidence/os-release.txt
+          grep -Fx 'VERSION_ID="24.04"' evidence/os-release.txt
+          src=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$src"
+          cp "$src" evidence/ubuntu.sources
+          # Never use unrelated third-party package repositories or unauthenticated overrides.
+          awk '/^URIs:/{for(i=2;i<=NF;i++) if($i !~ /^https?:\/\/([a-z0-9.-]+\.)?(archive|security)\.ubuntu\.com\/ubuntu\/?$/)exit 1; n++} END{if(!n)exit 1}' "$src"
+          sudo apt-get -o "Dir::Etc::sourcelist=$src" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any update > evidence/apt-update.log 2>&1 || { cat evidence/apt-update.log; exit 1; }
+          opts=(-o "Dir::Etc::sourcelist=$src" -o Dir::Etc::sourceparts=-)
+          awk -F '\t' 'NR==FNR{source[$1]=1;next} $4 in source{print $2}' evidence/matched-source-packages.txt evidence/loaded-library-packages.tsv | sort -u > evidence/candidate-binary-names.txt
+          test "$(wc -l < evidence/candidate-binary-names.txt)" -eq 5
+          : > evidence/candidate-identities.tsv
+          while IFS= read -r pkg; do
+            stem="${pkg//:/_}"
+            apt-cache "${opts[@]}" policy "$pkg" > "evidence/candidates/$stem-policy.txt"
+            candidate="$(awk '$1=="Candidate:"{print $2}' "evidence/candidates/$stem-policy.txt")"
+            test -n "$candidate" && test "$candidate" != '(none)'
+            apt-cache "${opts[@]}" show "$pkg=$candidate" > "evidence/candidates/$stem-apt-show.txt"
+            expected="$(awk '$1=="SHA256:"{print $2}' "evidence/candidates/$stem-apt-show.txt" | sort -u)"
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            mkdir "downloaded/$stem"
+            (cd "downloaded/$stem"; apt-get "${opts[@]}" download "$pkg=$candidate") > "evidence/candidates/$stem-download.txt" 2>&1
+            mapfile -t debs < <(find "downloaded/$stem" -maxdepth 1 -type f -name '*.deb')
+            test "${#debs[@]}" -eq 1
+            deb="${debs[0]}"
+            echo "$expected  $deb" | sha256sum --strict -c
+            actual="$(dpkg-deb -f "$deb" Version)"
+            test "$actual" = "$candidate"
+            binary="$(dpkg-deb -f "$deb" Package)"
+            arch="$(dpkg-deb -f "$deb" Architecture)"
+            test "$binary:$arch" = "$pkg"
+            source="$(dpkg-deb -f "$deb" Source)"
+            if test -z "$source"; then source="$binary"; fi
+            srcname="${source%% *}"
+            srcver="$actual"
+            if [[ "$source" =~ \(([^)]*)\) ]]; then srcver="${BASH_REMATCH[1]}"; fi
+            grep -Fx "$srcname" evidence/matched-source-packages.txt
+            dpkg-deb -f "$deb" > "evidence/candidates/$stem-control.txt"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$pkg" "$candidate" "$srcname" "$srcver" "$expected" >> evidence/candidate-identities.tsv
+          done < evidence/candidate-binary-names.txt
+          cat evidence/candidate-identities.tsv
+          # Candidate binaries inspected and hashed, not installed or redistributed in evidence ZIP.
+      - name: Query exact candidate source identities and compare only against the same observed scope
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-d04-osv-candidates"
+          cut -f3,4 evidence/candidate-identities.tsv | sort -u > evidence/candidate-source-identities.tsv
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]+[{package:{ecosystem:"PyPI",name:"jinja2"},version:"2.4.1"}]|{queries:.}' < evidence/candidate-source-identities.tsv > evidence/candidate-osv-request.json
+          date -u +%FT%TZ > evidence/candidate-osv-retrieved.txt
+          curl -fsSL --retry 1 --max-time 50 -H 'Content-Type: application/json' --data-binary @evidence/candidate-osv-request.json https://api.osv.dev/v1/querybatch > evidence/candidate-osv-raw.json
+          jq -e --slurpfile req evidence/candidate-osv-request.json '(.results|length)==($req[0].queries|length) and all(.results[];(.next_page_token//"")=="" and (.nextPageToken//"")=="") and (.results[-1].vulns|length)>0' evidence/candidate-osv-raw.json
+          jq -n --slurpfile q evidence/candidate-osv-request.json --slurpfile r evidence/candidate-osv-raw.json '[range(0;($q[0].queries|length)) as $i|{query:$q[0].queries[$i],advisories:[$r[0].results[$i].vulns[]?.id]}]' > evidence/candidate-osv-summary.json
+          cat evidence/candidate-osv-summary.json
+          printf '%s\n' 'Current official advisory details and signed APT repository candidate package bytes checked by metadata digest, no package install, no actual patched runtime or source-to-binary rebuild, no R30 model or admission. Source-level matches not proven reachable; fresh API changes may alter counts. No candidate promotion.' > evidence/scope.txt
+      - name: Hash scoped original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-d04-osv-candidates/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-osv-advisory-candidates-evidence
+          path: ${{ runner.temp }}/r98-d04-osv-candidates/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
