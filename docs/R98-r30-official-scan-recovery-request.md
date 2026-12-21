@@ -61,3 +61,12 @@ Diagnostic run 50629626790, job 156225233932, artifact 17367267760 (ZIP SHA256 3
 | cb3d680149bf9a3209564e1b27ab3bb355b65707 | 13:12:21.862093 | expanded onnx tree | 658766e5d42f1e4cbbcb64285666328bb6bb24b3e3f85dbae72b3578daa5e304 |
 
 Independent raw JSON comparison with the 01:02 UTC originals shows only top-level downloads (7104098 -> 7335977) and likes (180 -> 181) changed in each model-info response; both ONNX tree responses are byte-identical. Both exact revisions still report scansDone=false and filesWithIssues=[], with securityFileStatus absent in all 8+4 ONNX records. No model payload download, initiated rescan, publisher mutation, completed scan, or full R30 gate evaluation. Existing formal acceptance gate unchanged. This request is still unsent.
+
+
+## Current status: request sent and new original evidence retained (2026-12-21 UTC)
+
+The preceding unsent statements are historical. The user explicitly authorized sending the existing Gmail draft; Gmail send_draft returned SENT for the request to security@huggingface.co. No upstream acknowledgement, support case number, rescan or new qualifying scan is confirmed. No private model bytes or credentials attached. The engineering authorization does not activate Lysle's real Owner runtime identity or authorize gate replacement.
+
+Actual diagnostic commit e09fe2524d29345db044de17f8128fcd0342727a, run 50712484912/job 156485897447 terminal success 5/5. Four public GET responses HTTP 200, exact revisions, both scansDone=false and filesWithIssues=[], all 12 ONNX records omit securityFileStatus. Independent raw JSON verification confirms these results. All four raw response digests are byte-identical to the 2026-12-20 13:12 UTC originals in the table above. New retrieval timestamps in corresponding table order: 2026-12-21T02:11:21.347017Z, 02:11:22.391700Z, 02:11:22.764575Z, 02:11:23.784110Z.
+
+Original artifact 17399899765, 10220 bytes, SHA256 264df4d4e30f34d517cfc4707ec990420ca62b7d4220a10b24bfb4c11f2853f3, independently checked CRC 6/6 and inner SHA256 5/5. Private Library original upload and separately materialized byte-identical readback repeated checks. 298+1=299 inherited original records; no full historical re-audit or perpetual retention guarantee. No full R30 gate evaluation, model execution, formal repair51 acceptance, or official file-level gate change.
