@@ -1,0 +1,103 @@
+name: R98 D04 isolate native zstd worker allocation from memory and PID bounds
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-zstd-thread-allocation-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover immutable compiled CLI and original build failure without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-zstd-worker
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir evidence original
+          for record in '17464167400 cli 3e2cf960f4232f3a45a3bee58bfbb6eab6aa1a9f6a0572d23fcae0952656512a' '17467257251 failure 59d7e7be57107632a6291876f0ca2ae6441eda648cd6ab0f2a46ed50cdf49b54'; do
+            read -r id name hash <<< "$record"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "original/$name.zip"
+            echo "$hash  original/$name.zip" | sha256sum --strict -c
+            unzip -q "original/$name.zip" -d "$name"
+            (cd "$name"; sha256sum --strict -c SHA256SUMS)
+          done
+          cp cli/diagnostic-zstd evidence/
+          echo '9ffc76ca491480779d43d5e17e0ae0ad05b3d9e899708871c122c5dfa661f251  evidence/diagnostic-zstd' | sha256sum --strict -c
+          chmod 0555 evidence/diagnostic-zstd
+          ldd evidence/diagnostic-zstd > evidence/ldd.txt
+          if grep -F 'not found' evidence/ldd.txt; then exit 31; fi
+          cp failure/{build-state.json,build-hostconfig.json,build-cgroup-samples.txt} evidence/
+          grep -F -A6 -- '-T999' failure/build.log > evidence/prior-test.txt
+          grep -F -- 'roundTripTest -g500000000 -P97 "1 -T999"' cli/playTests.sh > evidence/upstream-test.txt
+          sha256sum original/*.zip > evidence/inherited.sha256
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/output"
+          sudo setfacl -k "$root/output"
+          sudo chmod 0700 "$root/output"
+      - name: Measure bounded synthetic allocation at two distinct task limits
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-worker
+          root="$PWD"
+          cat > evidence/probe.sh <<'SH'
+          set -euo pipefail
+          root=/opt/r98-zstd-worker
+          test "$(id -u)" = 65534
+          grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          grep -E '^CapEff:[[:space:]]*0+$' /proc/self/status
+          cg="/sys/fs/cgroup$(awk -F: '$1=="0"{print $3}' /proc/self/cgroup)"
+          test "$(cat "$cg/memory.max")" = 5368709120
+          test "$(cat "$cg/memory.swap.max")" = 0
+          test "$(cat "$cg/pids.max")" = "$1"
+          printf '%s\n' 'before'
+          cat "$cg/pids.events" "$cg/memory.events"
+          before="$(awk '$1=="max"{print $2}' "$cg/pids.events")"
+          rc=0
+          # Bounded harmless data, not a repeat of the full 500MB upstream case.
+          head -c 8388608 /dev/zero | "$root/evidence/diagnostic-zstd" -1 -T999 -c > "$root/output/$1.zst" || rc=$?
+          printf 'pipeline-exit=%s\n' "$rc"
+          printf '%s\n' 'after'
+          cat "$cg/pids.events" "$cg/memory.events" "$cg/memory.peak"
+          after="$(awk '$1=="max"{print $2}' "$cg/pids.events")"
+          printf 'pids-denied-delta=%s\n' "$((after-before))"
+          if test "$rc" = 0; then
+            "$root/evidence/diagnostic-zstd" -dc "$root/output/$1.zst" | sha256sum
+            head -c 8388608 /dev/zero | sha256sum
+            cmp <("$root/evidence/diagnostic-zstd" -dc "$root/output/$1.zst") <(head -c 8388608 /dev/zero)
+            printf '%s\n' 'roundtrip=exact'
+          fi
+          printf '%s\n' 'diagnostic-finished'
+          SH
+          for limit in 256 512; do
+            rc=0
+            sudo systemd-run --unit="r98-zstd-worker-$limit" --wait --pipe \
+              -p User=65534 -p Group=65534 -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=' \
+              -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes \
+              -p "ReadWritePaths=$root/output" -p MemoryMax=5G -p MemorySwapMax=0 -p CPUQuota=200% \
+              -p "TasksMax=$limit" -p RuntimeMaxSec=90s /bin/bash "$root/evidence/probe.sh" "$limit" \
+              > "evidence/limit-$limit.log" 2>&1 || rc=$?
+            cat "evidence/limit-$limit.log"
+            printf '%s\n' "$rc" > "evidence/limit-$limit.exit"
+            test "$rc" = 0
+            grep -Fx diagnostic-finished "evidence/limit-$limit.log"
+          done
+          printf '%s\n' 'Diagnostic uses prior exact CLI with current runner libc and bounded synthetic input. Same 5GiB/zero swap, 256 versus 512 tasks; actual kernel pids.events and memory.events retained. Not the historical full build or a repeat of full upstream test; no production limit modification. Do not infer root cause without actual paired outcomes.' > evidence/scope.txt
+      - name: Preserve actual evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-worker/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-zstd-worker-allocation-diagnostic
+          path: /opt/r98-zstd-worker/evidence
+          if-no-files-found: error
+          retention-days: 30
