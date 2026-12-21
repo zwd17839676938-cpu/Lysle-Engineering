@@ -1,0 +1,98 @@
+name: R98 Plan D04 exact native ELF dynamic dependencies and notices
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-native-elf-notices.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover fixed publisher source records and exact previously observed npm tarballs
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d04-native-elf
+          mkdir -p "$root/evidence/source" "$root/original" "$root/component/node_modules"
+          cd "$root"
+          # Acquisition adapted from D05 workflow blob a130a15e695e4ec1c734dcb3a8f657dfc5e2a330.
+          base=https://raw.githubusercontent.com/microsoft/onnxruntime/6ccaeddefa65ccac402a47fa4d9cad8229794bb2
+          cat > evidence/source-identities.tsv <<'EOF'
+          LICENSE 48bc6bb4996ac924359e8e28b9ae88970e5ed3fc
+          ThirdPartyNotices.txt e925f75090a4666e1f8d0b76cec7ec85d696747e
+          cmake/deps.txt d16245ba833cb4df8194552fa90e1ab6f067498a
+          js/node/package.json 085048f275a3e2b6676b7e9e26acfee5b0947b0a
+          js/common/package.json cbd056f5a660f5ffb0f165a75ae9673cba217590
+          js/node/script/prepack.ts be86c5687bec0b2481f1d0cf837e1fb0283c20d1
+          js/node/script/build.ts 0f2d4d157d4524cd9c2e644e46ad3d52b4092a2d
+          js/node/.npmignore fa6a6a56745eeadbcc57bb927ae52f5181598b19
+          js/common/.npmignore 64e6b50c6fd79a2d2ed785bd684b35a96f6413b6
+          EOF
+          while read -r path expected; do
+            mkdir -p "evidence/source/$(dirname "$path")"
+            curl -fsSL --retry 1 --max-time 40 "$base/$path" -o "evidence/source/$path"
+            test "$(git hash-object "evidence/source/$path")" = "$expected"
+          done < evidence/source-identities.tsv
+          cat > evidence/publisher-package-integrities.tsv <<'EOF'
+          onnxruntime-node 5ba7TWomIV/9b6NH/1x/8QEeowsb+jBEvFzU6z0T4mNsFwdPqXeFUM7uxC6QeSRkEbWu3qEB0VMjrvzN/0S9+w== 61eebd888cc23a8f477f330954c3c66b04dcb6706ed75beebec4e4462c0577c9 aca88b04a478f9c09e3f9d80294ae315e4e654ca92e60dda0dec805c4a3b84c5
+          onnxruntime-common 3LJpegM2iMNRX2wUmtYfeX/ytfOzNwAWKSq1HbRrKc9+uqG/FsEA0bbKZl1btQeZaXhC26l44NWpNUeXPII7Ew== 654be701f79ac4f786862f931b9be402a2e8d649536359e804afa22ddd5135d8 b3c49d192bb8b9d872a53e37fd7636f69e3b3cdf26f49fc50390a801b7462a10
+          EOF
+          while read -r name expected manifest prior; do
+            curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 "https://registry.npmjs.org/$name/-/$name-1.14.0.tgz" -o "original/$name.tgz"
+            test "$(openssl dgst -sha512 -binary "original/$name.tgz" | openssl base64 -A)" = "$expected"
+            echo "$prior  original/$name.tgz" | sha256sum --strict -c
+            mkdir "component/node_modules/$name"
+            tar -tzf "original/$name.tgz" > "evidence/$name-members.txt"
+            tar -xzf "original/$name.tgz" --strip-components=1 -C "component/node_modules/$name"
+            echo "$manifest  component/node_modules/$name/package.json" | sha256sum --strict -c
+            jq -e --arg name "$name" '.name==$name and .version=="1.14.0"' "component/node_modules/$name/package.json"
+            cp "component/node_modules/$name/package.json" "evidence/$name-package.json"
+          done < evidence/publisher-package-integrities.tsv
+          sha256sum original/*.tgz > evidence/publisher-payloads.sha256
+          find component/node_modules/onnxruntime-node/bin -type f -print0 | sort -z | xargs -0 sha256sum > evidence/native-binary-sha256.txt
+          grep -F '8fda025ebb427e3977d3a09bef9e0d58a01e3fd3e60e08c3471049034408c320' evidence/native-binary-sha256.txt
+          grep -F '535abc9e9908093b0e2fbb621db6d9a66b36d477288c3d75085fda171233d214' evidence/native-binary-sha256.txt
+      - name: Inspect static ELF metadata and actual packaged legal notice files without running binaries
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d04-native-elf
+          mkdir -p evidence/elf evidence/packaged-notices
+          readelf --version > evidence/readelf-version.txt
+          readelf --help > evidence/readelf-help.txt
+          dpkg-query -W binutils binutils-x86-64-linux-gnu > evidence/runner-binutils-packages.txt
+          file --version > evidence/file-version.txt
+          # Native GNU readelf -h/-d/-V reads headers, dynamic dependencies and symbol-version metadata; no ldd, loader invocation, or disassembly.
+          while IFS= read -r -d '' f; do
+            file "$f" >> evidence/native-file-types.txt
+            if file -b "$f" | grep -q '^ELF'; then
+              report="evidence/elf/$(basename "$(dirname "$f")")-$(basename "$f").txt"
+              test ! -e "$report"
+              readelf -W -h -d -V "$f" > "$report"
+              grep -F '(NEEDED)' "$report" || true
+            fi
+          done < <(find component/node_modules/onnxruntime-node/bin -type f -print0 | sort -z)
+          test "$(find evidence/elf -type f | wc -l)" -ge 2
+          grep -l 'Shared library: \[libonnxruntime.so.1.14.0\]' evidence/elf/* > evidence/native-linkage-matches.txt
+          find component/node_modules -type f \( -iname '*license*' -o -iname '*notice*' -o -iname '*copying*' \) -print0 | sort -z | xargs -0 -r sha256sum > evidence/packaged-notice-sha256.txt
+          while IFS= read -r -d '' f; do
+            cp --parents "$f" evidence/packaged-notices
+          done < <(find component/node_modules -type f \( -iname '*license*' -o -iname '*notice*' -o -iname '*copying*' \) -print0 | sort -z)
+          cat evidence/packaged-notice-sha256.txt
+          sha256sum --strict -c evidence/publisher-payloads.sha256
+          sha256sum --strict -c evidence/native-binary-sha256.txt
+          printf '%s\n' 'Static publisher artifact inventory only; no model, native binary execution, source build equivalence, dynamic library resolution, complete license applicability or gate approval. Upstream CMake dependency list is not a measured linked-component SBOM.' > evidence/scope.txt
+      - name: Hash scoped original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d04-native-elf/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-native-elf-notices-evidence
+          path: /tmp/r98-d04-native-elf/evidence
+          if-no-files-found: error
+          retention-days: 30
