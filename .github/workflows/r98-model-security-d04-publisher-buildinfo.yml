@@ -1,0 +1,105 @@
+name: R98 D04 exact official Launchpad build records and buildinfo
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-publisher-buildinfo.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover immutable signed binary and source identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/r98-publisher-buildinfo"
+          mkdir -p "$root/original" "$root/evidence"
+          cd "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17405042477/zip" > original/candidate.zip
+          echo '5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566  original/candidate.zip' | sha256sum --strict -c
+          unzip -q original/candidate.zip -d original/candidate
+          (cd original/candidate; sha256sum --strict -c SHA256SUMS)
+          cp original/candidate/retained-candidates.tsv evidence/
+          cut -f3,4 evidence/retained-candidates.tsv | sort -u > evidence/source-identities.tsv
+          test "$(wc -l < evidence/source-identities.tsv)" = 4
+      - name: Recover native public Launchpad publication and amd64 build records
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-publisher-buildinfo"
+          date -u +%FT%TZ > evidence/retrieved.txt
+          # Official Launchpad API getPublishedSources and publication getBuilds.
+          # https://api.launchpad.net/1.0.html
+          # No credentials or private source data are sent.
+          while IFS=$'\t' read -r pkg version; do
+            d="evidence/$pkg"; mkdir -p "$d"
+            curl -fsSL --retry 1 --max-time 40 --get \
+              --data-urlencode ws.op=getPublishedSources \
+              --data-urlencode "source_name=$pkg" --data-urlencode "version=$version" \
+              --data-urlencode exact_match=true \
+              --data-urlencode distro_series=https://api.launchpad.net/1.0/ubuntu/noble \
+              https://api.launchpad.net/1.0/ubuntu/+archive/primary > "$d/publications.json"
+            jq -e '(.entries|length)>0 and (.next_collection_link//"")==""' "$d/publications.json"
+            jq -r --arg pkg "$pkg" --arg version "$version" '.entries[]|select(.source_package_name==$pkg and .source_package_version==$version)|.self_link' "$d/publications.json" | sort -u > "$d/publication-links.txt"
+            test -s "$d/publication-links.txt"
+            i=0
+            while IFS= read -r link; do
+              [[ "$link" =~ ^https://api\.launchpad\.net/1\.0/ubuntu/\+archive/primary/\+sourcepub/[0-9]+$ ]]
+              i=$((i+1))
+              curl -fsSL --retry 1 --max-time 40 --get --data-urlencode ws.op=getBuilds "$link" > "$d/builds-$i.json"
+              jq -e '(.next_collection_link//"")==""' "$d/builds-$i.json"
+            done < "$d/publication-links.txt"
+            jq -s --arg version "$version" '[.[].entries[]|select(.arch_tag=="amd64" and .buildstate=="Successfully built" and .source_package_version==$version)]|unique_by(.self_link)' "$d"/builds-*.json > "$d/amd64-builds.json"
+            jq -e 'length>0' "$d/amd64-builds.json"
+          done < evidence/source-identities.tsv
+      - name: Retrieve official buildinfo records and require signed binary hashes in matching output
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-publisher-buildinfo"
+          : > evidence/matched-builds.tsv
+          while IFS=$'\t' read -r pkg version; do
+            d="evidence/$pkg"
+            jq -r '.[]|[.self_link,(.buildinfo_url//""),(.build_log_url//"")]|@tsv' "$d/amd64-builds.json" > "$d/build-links.tsv"
+            i=0
+            matched=0
+            while IFS=$'\t' read -r self info log; do
+              i=$((i+1))
+              if ! [[ "$info" =~ ^https://(launchpad\.net|[a-z0-9.-]+\.launchpad\.net|launchpadlibrarian\.net|[a-z0-9.-]+\.launchpadlibrarian\.net)/ ]]; then continue; fi
+              curl -fsSL --retry 1 --max-time 45 --max-filesize 5000000 "$info" > "$d/publisher-$i.buildinfo"
+              all=yes
+              while IFS=$'\t' read -r binary bv src sv hash rel; do
+                if test "$src" != "$pkg"; then continue; fi
+                if ! awk -v h="$hash" '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $1==h{found=1} END{exit !found}' "$d/publisher-$i.buildinfo"; then all=no; fi
+              done < evidence/retained-candidates.tsv
+              if test "$all" = yes; then
+                matched=$((matched+1))
+                printf '%s\t%s\t%s\t%s\n' "$pkg" "$version" "$self" "publisher-$i.buildinfo" >> evidence/matched-builds.tsv
+                if [[ "$log" =~ ^https://(launchpad\.net|[a-z0-9.-]+\.launchpad\.net|launchpadlibrarian\.net|[a-z0-9.-]+\.launchpadlibrarian\.net)/ ]]; then
+                  curl -fsSL --retry 1 --max-time 60 --max-filesize 30000000 "$log" > "$d/publisher-$i.buildlog"
+                fi
+                sed -n '/^Installed-Build-Depends:/,/^[^ ]/p' "$d/publisher-$i.buildinfo" > "$d/publisher-$i-installed-build-depends.txt"
+                test -s "$d/publisher-$i-installed-build-depends.txt"
+              fi
+            done < "$d/build-links.tsv"
+            test "$matched" -ge 1
+          done < evidence/source-identities.tsv
+          test "$(cut -f1 evidence/matched-builds.tsv | sort -u | wc -l)" = 4
+          cat evidence/matched-builds.tsv
+          printf '%s\n' 'Public official Launchpad build records correlated to retained signed binary SHA256 values. No assertion of independently validated buildinfo signature or historic build dependency payload recovery, no reproducibility acceptance.' > evidence/scope.txt
+      - name: Hash scoped originals even on failure
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-publisher-buildinfo/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-publisher-buildinfo
+          path: ${{ runner.temp }}/r98-publisher-buildinfo/evidence
+          if-no-files-found: error
+          retention-days: 30
