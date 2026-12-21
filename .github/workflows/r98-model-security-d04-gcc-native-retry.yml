@@ -127,10 +127,14 @@ jobs:
             /bin/bash /input/build.sh "$PKG" > evidence/build-container.txt
           docker inspect "$c" --format '{{json .HostConfig}}' > evidence/build-hostconfig.json
           rc=0
-          timeout 900s docker start -a "$c" > evidence/native-build.log 2>&1 || rc=$?
+          timeout 1500s docker start -a "$c" > evidence/native-build.log 2>&1 || rc=$?
           printf '%s\n' "$rc" > evidence/build-exit.txt
           docker inspect "$c" --format '{{json .State}}' > evidence/build-state.json
           tail -80 evidence/native-build.log
+          if test "$rc" = 124; then
+            docker stop --time 5 "$c" > evidence/timeout-stop.txt
+            docker inspect "$c" --format '{{json .State}}' > evidence/build-final-state.json
+          fi
           docker rm -f "$c"
           test "$rc" = 0
       - name: Compare native output with retained publisher library without installing
