@@ -176,12 +176,19 @@ jobs:
               /lib/*|/lib64/*|/usr/lib/*|/usr/lib64/*) ;;
               *) printf '%s\n' "$real" >> evidence/unmapped-library-paths.txt; continue ;;
             esac
-            owner="$(dpkg-query -S "$path" 2>/dev/null || dpkg-query -S "$real" 2>/dev/null || dpkg-query -S "/usr$path" 2>/dev/null || dpkg-query -S "${real#/usr}" 2>/dev/null || true)"
-            if test -z "$owner"; then printf '%s\n' "$real" >> evidence/unmapped-library-paths.txt; continue; fi
-            pkg="$(printf '%s\n' "$owner" | sed -n '1s/: .*//p')"
-            test -n "$pkg"
-            printf '%s\t' "$real" >> evidence/loaded-library-packages.tsv
-            dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' "$pkg" >> evidence/loaded-library-packages.tsv
+            # Query canonical file and actual resolving aliases, record native output, exclude diversion diagnostic lines.
+            raw="evidence/os-ownership/$(basename "$real").txt"
+            mkdir -p evidence/os-ownership
+            : > "$raw"
+            while IFS= read -r alias; do
+              if ! test -e "$alias" || test "$(readlink -f "$alias")" != "$real"; then continue; fi
+              printf 'query %s\n' "$alias" >> "$raw"
+              dpkg-query -S "$alias" >> "$raw" 2>&1 || true
+            done < <(printf '%s\n' "$real" "$path" "/usr$path" "${real#/usr}" | sort -u)
+            pkg="$(sed -nE 's/^([a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?): \/.*$/\1/p' "$raw" | sort -u)"
+            if test -z "$pkg" || test "$(printf '%s\n' "$pkg" | wc -l)" -ne 1; then printf '%s\n' "$real" >> evidence/unmapped-library-paths.txt; continue; fi
+            record="$(dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' "$pkg")"
+            printf '%s\t%s\n' "$real" "$record" >> evidence/loaded-library-packages.tsv
             doc="/usr/share/doc/${pkg%%:*}/copyright"
             if test -f "$doc"; then cp -L "$doc" "evidence/os-notices/${pkg%%:*}.copyright"; fi
           done < evidence/loaded-library-paths.txt
