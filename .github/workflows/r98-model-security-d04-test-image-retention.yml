@@ -1,0 +1,126 @@
+name: R98 D04 reconstruct and retain complete scoped offline test image
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-test-image-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover immutable signed candidates and exact prior installation dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-image-retention
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original candidate prior input evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17405042477/zip" > original/candidate.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17406065564/zip" > original/prior.zip
+          echo '5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566  original/candidate.zip' | sha256sum --strict -c
+          echo '332b21832a40969eb68e5727a9e1b64d31d3f61c4e649e550f2f164d39855004  original/prior.zip' | sha256sum --strict -c
+          unzip -q original/candidate.zip -d candidate
+          unzip -q original/prior.zip -d prior
+          (cd candidate; sha256sum --strict -c SHA256SUMS)
+          (cd prior; sha256sum --strict -c SHA256SUMS)
+          cp candidate/retained-candidates.tsv input/
+          cp prior/installed-packages.tsv prior/loaded-candidate-deb-file-matches.tsv prior/installed-image-id.txt prior/base-image-ref.txt evidence/
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          test "$(cat prior/base-image-ref.txt)" = 'ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09'
+          test "$(find prior/extra-debs -name '*.deb' | wc -l)" = 6
+          test "$(find candidate/payloads -name '*.deb' | wc -l)" = 5
+          while IFS=$'\t' read -r pkg version src srcversion expected rel; do
+            echo "$expected  candidate/$rel" | sha256sum --strict -c
+          done < input/retained-candidates.tsv
+          for deb in prior/extra-debs/*.deb; do
+            pkg="$(dpkg-deb -f "$deb" Package)"
+            ver="$(dpkg-deb -f "$deb" Version)"
+            hash="$(sha256sum "$deb" | cut -d' ' -f1)"
+            awk -v p="$pkg" -v v="$ver" -v h="$hash" 'BEGIN{RS="";FS="\n"} {a=b=c=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1;if($i=="SHA256: "h)c=1}if(a&&b&&c)found=1} END{exit !found}' candidate/signed-index/*_Packages
+            printf '%s\t%s\t%s\n' "$pkg" "$ver" "$hash"
+          done > evidence/signed-extra-debs.tsv
+      - name: Reconstruct prior test environment from pinned base and exact retained packages without network
+        run: |
+          set -euo pipefail
+          cd /opt/r98-image-retention
+          base="$(cat prior/base-image-ref.txt)"
+          docker pull "$base" > evidence/base-pull.log 2>&1
+          docker image inspect "$base" > evidence/base-image-inspect.json
+          cat > input/install.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          extra=()
+          for deb in /deps/*.deb; do
+            if test "$(dpkg-deb -f "$deb" Package)" = libbpf1; then
+              cmp "$deb" /candidate/libbpf1_amd64.deb
+              continue
+            fi
+            extra+=("$deb")
+          done
+          test "${#extra[@]}" = 5
+          dpkg --install /candidate/*.deb "${extra[@]}"
+          test -z "$(dpkg --audit)"
+          dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\t${db:Status-Abbrev}\n' > /tmp/installed-packages.tsv
+          SH
+          c="r98-retain-$GITHUB_RUN_ID"
+          docker create --network none --name "$c" \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=$PWD/candidate/payloads,dst=/candidate,readonly" \
+            --mount "type=bind,src=$PWD/prior/extra-debs,dst=/deps,readonly" \
+            "$base" /bin/bash /input/install.sh > evidence/install-container-id.txt
+          rc=0
+          docker start -a "$c" > evidence/install.log 2>&1 || rc=$?
+          cat evidence/install.log
+          docker inspect "$c" --format '{{json .State}}' > evidence/install-state.json
+          docker inspect "$c" --format '{{json .HostConfig.NetworkMode}}' > evidence/install-network.json
+          test "$rc" = 0
+          jq -e '.=="none"' evidence/install-network.json
+          docker cp "$c:/tmp/installed-packages.tsv" evidence/reconstructed-packages.tsv
+          cmp prior/installed-packages.tsv evidence/reconstructed-packages.tsv
+          tag=r98-disposable-runtime:retained
+          docker commit --change 'CMD ["/bin/bash"]' "$c" "$tag" > evidence/reconstructed-image-id.txt
+          docker rm "$c"
+          docker image inspect "$tag" > evidence/reconstructed-image-inspect.json
+          printf '%s\n' 'New reconstruction, not original unexported prior image ID; identical measured package inventory required. Contains OS packages only, no private files, credentials, fixture mount or actual R30 model.' > evidence/scope.txt
+      - name: Export image and verify offline reload identity and prior measured library bytes
+        run: |
+          set -euo pipefail
+          cd /opt/r98-image-retention
+          tag=r98-disposable-runtime:retained
+          docker save "$tag" | gzip -n > evidence/reconstructed-runtime-image.tar.gz
+          test -s evidence/reconstructed-runtime-image.tar.gz
+          gzip -t evidence/reconstructed-runtime-image.tar.gz
+          sha256sum evidence/reconstructed-runtime-image.tar.gz > evidence/image-archive.sha256
+          docker image rm "$tag"
+          gunzip -c evidence/reconstructed-runtime-image.tar.gz | docker load > evidence/docker-load.log
+          docker image inspect "$tag" --format '{{.Id}}' > evidence/reloaded-image-id.txt
+          cmp evidence/reconstructed-image-id.txt evidence/reloaded-image-id.txt
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only "$tag" \
+            dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\t${db:Status-Abbrev}\n' > evidence/reloaded-packages.tsv
+          cmp prior/installed-packages.tsv evidence/reloaded-packages.tsv
+          awk -F '\t' '{print $3"  "$2}' prior/loaded-candidate-deb-file-matches.tsv > input/expected-loaded.sha256
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" "$tag" sha256sum --strict -c /input/expected-loaded.sha256 > evidence/reloaded-library-check.txt
+          test "$(grep -c ': OK$' evidence/reloaded-library-check.txt)" = 10
+          cat evidence/reloaded-library-check.txt
+          printf '%s\n' 'Complete Docker save of reconstructed disposable OS image, verified by offline load, exact prior package manifest and ten exact previously loaded candidate library hashes. Prior image exact bytes never exported; no claim of historical ID recovery or full production acceptance.' >> evidence/scope.txt
+      - name: Hash all scoped originals
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-image-retention/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-reconstructed-offline-runtime-image
+          path: /opt/r98-image-retention/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
