@@ -1,0 +1,148 @@
+name: R98 D04 retain only remaining exact zstd historical dependency payloads
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-zstd-historical-complete-payloads.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover exact prior signed dependencies and select only unretained zstd payloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-historical-build
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original prior later evidence/metadata evidence/payloads evidence/signed-index
+          for record in '17441951521 prior 17943459658d5066a6bee4796c2151dd146f7f5ea07d53f9d95d6a775266a21a' '17448055066 later 6e23f03424e5aa001ba0b4261d33521aa7a1036a0b887a5c6a04703b463f8680'; do
+            read -r id name hash <<< "$record"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "original/$name.zip"
+            echo "$hash  original/$name.zip" | sha256sum --strict -c
+            unzip -q "original/$name.zip" -d "$name"
+            (cd "$name"; sha256sum --strict -c SHA256SUMS)
+          done
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          LC_ALL=C sort -u prior/publisher-dependencies.tsv > evidence/full-publisher-dependencies.tsv
+          test "$(wc -l < evidence/full-publisher-dependencies.tsv)" = 202
+          cut -f1,2 prior/retained-payloads.tsv | LC_ALL=C sort -u > evidence/prior-75.tsv
+          test "$(wc -l < evidence/prior-75.tsv)" = 75
+          cut -f1,2 later/retained-payloads.tsv | LC_ALL=C sort -u > later-rows.tsv
+          LC_ALL=C comm -12 evidence/full-publisher-dependencies.tsv later-rows.tsv > evidence/later-3.tsv
+          test "$(wc -l < evidence/later-3.tsv)" = 3
+          cat evidence/prior-75.tsv evidence/later-3.tsv | LC_ALL=C sort -u > evidence/already-retained.tsv
+          test "$(wc -l < evidence/already-retained.tsv)" = 78
+          LC_ALL=C comm -23 evidence/full-publisher-dependencies.tsv evidence/already-retained.tsv > evidence/publisher-dependencies.tsv
+          test "$(wc -l < evidence/publisher-dependencies.tsv)" = 124
+          cp evidence/publisher-dependencies.tsv evidence/target-differences.tsv
+          cp prior/availability.tsv evidence/prior-availability.tsv
+          cp prior/historical.sources historical.sources
+          cp prior/historical.sources evidence/
+          cp prior/snapshot-id.txt evidence/
+          cmp prior/signed-index/ubuntu-archive-keyring.gpg /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cp /usr/share/keyrings/ubuntu-archive-keyring.gpg evidence/signed-index/
+          sudo install -d -m 0755 lists download
+          sudo install -d -m 0700 -o _apt -g root lists/partial
+          sudo -u _apt test -w "$PWD/lists/partial"
+          sudo -u _apt test -r "$PWD/historical.sources"
+          id _apt > evidence/apt-identity.txt
+          apt-get --version > evidence/apt-version.txt
+      - name: Obtain official historical archive indexes with native signature verification
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-historical-build
+          opts=(-o "Dir::Etc::sourcelist=$PWD/historical.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > evidence/apt-update.log 2>&1 || { cat evidence/apt-update.log; exit 1; }
+          cat evidence/apt-update.log
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/apt-update.log; then exit 31; fi
+          grep -F 'snapshot.ubuntu.com' evidence/apt-update.log
+          find lists -maxdepth 1 -name '*InRelease' -type f -exec cp '{}' evidence/signed-index/ \;
+          test "$(find evidence/signed-index -name '*InRelease' | wc -l)" = 2
+          for f in evidence/signed-index/*InRelease; do
+            gpgv --status-fd 1 --keyring "$PWD/evidence/signed-index/ubuntu-archive-keyring.gpg" "$f" > "evidence/metadata/$(basename "$f").gpgv.txt" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "evidence/metadata/$(basename "$f").gpgv.txt"
+          done
+          while IFS= read -r -d '' p; do
+            name="$(basename "$p")"
+            prefix="${name%_main_binary-amd64_Packages*}"
+            component=main
+            if test "$prefix" = "$name"; then prefix="${name%_universe_binary-amd64_Packages*}"; component=universe; fi
+            test "$prefix" != "$name"
+            release="evidence/signed-index/${prefix}_InRelease"
+            /usr/lib/apt/apt-helper cat-file "$p" > "evidence/signed-index/${prefix}_${component}_Packages"
+            expected="$(awk -v path="$component/binary-amd64/Packages" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1}' "$release")"
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            echo "$expected  evidence/signed-index/${prefix}_${component}_Packages" | sha256sum --strict -c
+          done < <(find lists -maxdepth 1 -type f -name '*_binary-amd64_Packages*' -print0 | sort -z)
+          test "$(find evidence/signed-index -name '*_Packages' | wc -l)" = 4
+          for f in evidence/signed-index/*; do
+            cmp "$f" "prior/signed-index/$(basename "$f")"
+          done
+      - name: Resolve all publisher dependency identities and retain available exact changed payloads
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-historical-build
+          opts=(-o "Dir::Etc::sourcelist=$PWD/historical.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          : > evidence/availability.tsv
+          : > evidence/retained-payloads.tsv
+          while IFS=$'\t' read -r pkg version; do
+            stem="${pkg//:/_}"
+            if ! apt-cache "${opts[@]}" show "$pkg=$version" > "evidence/metadata/$stem.txt" 2> "evidence/metadata/$stem.stderr"; then
+              printf '%s\t%s\tunavailable\n' "$pkg" "$version" >> evidence/availability.tsv
+              continue
+            fi
+            expected="$(awk '$1=="SHA256:"{print $2}' "evidence/metadata/$stem.txt" | sort -u)"
+            if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+              printf '%s\t%s\tunavailable-or-ambiguous\n' "$pkg" "$version" >> evidence/availability.tsv
+              continue
+            fi
+            binary="${pkg%%:*}"
+            awk -v p="$binary" -v v="$version" -v h="$expected" 'BEGIN{RS="";FS="\n"} {a=b=c=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1;if($i=="SHA256: "h)c=1}if(a&&b&&c)found=1} END{exit !found}' evidence/signed-index/*_Packages
+            grep -Fx "$(printf '%s\t%s\tavailable\t%s' "$pkg" "$version" "$expected")" evidence/prior-availability.tsv
+            printf '%s\t%s\tavailable\t%s\n' "$pkg" "$version" "$expected" >> evidence/availability.tsv
+            if ! grep -Fxq "$(printf '%s\t%s' "$pkg" "$version")" evidence/target-differences.tsv; then continue; fi
+            sudo install -d -m 0755 -o _apt -g root "download/$stem"
+            (cd "download/$stem"; sudo -u _apt env -i HOME=/tmp PATH=/usr/bin:/bin LC_ALL=C /bin/bash -c 'id; exec apt-get "$@"' _ "${opts[@]}" download "$pkg=$version") > "evidence/metadata/$stem-download.txt" 2>&1
+            grep -F '(_apt)' "evidence/metadata/$stem-download.txt"
+            if grep -Ei 'unsandboxed|couldn.t be accessed by user' "evidence/metadata/$stem-download.txt"; then exit 32; fi
+            mapfile -t debs < <(find "download/$stem" -maxdepth 1 -type f -name '*.deb')
+            test "${#debs[@]}" = 1
+            deb="${debs[0]}"
+            echo "$expected  $deb" | sha256sum --strict -c
+            test "$(dpkg-deb -f "$deb" Package)" = "$binary"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            arch="$(dpkg-deb -f "$deb" Architecture)"
+            [[ "$arch" = amd64 || "$arch" = all ]]
+            cp "$deb" "evidence/payloads/$stem.deb"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$pkg" "$version" "$arch" "$expected" "payloads/$stem.deb" >> evidence/retained-payloads.tsv
+          done < evidence/publisher-dependencies.tsv
+          test "$(wc -l < evidence/availability.tsv)" = "$(wc -l < evidence/publisher-dependencies.tsv)"
+          awk -F '\t' '{n[$3]++} END{for(k in n)print k,n[k]}' evidence/availability.tsv | sort > evidence/availability-counts.txt
+          cat evidence/availability-counts.txt
+          wc -l evidence/retained-payloads.tsv
+          test "$(wc -l < evidence/retained-payloads.tsv)" = 124
+          cut -f1,2 evidence/retained-payloads.tsv | LC_ALL=C sort -u > evidence/new-124.tsv
+          cat evidence/already-retained.tsv evidence/new-124.tsv | LC_ALL=C sort -u > evidence/combined-202.tsv
+          cmp evidence/full-publisher-dependencies.tsv evidence/combined-202.tsv
+          printf '%s\n' 'Recovery of only 124 previously unretained exact libzstd publisher dependency payloads; use prior immutable 75 and later 3, historical signed index byte equality and exact signed package hashes. 202 dependency rows, not a restored installed chroot, no install or build, no stable promotion.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-historical-build/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-zstd-historical-complete-payloads
+          path: /opt/r98-historical-build/evidence
+          if-no-files-found: error
+          retention-days: 30
