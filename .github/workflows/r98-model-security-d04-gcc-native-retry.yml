@@ -1,0 +1,176 @@
+name: R98 D04 GCC native libstdc++ build targeted dependency retry
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-gcc-native-retry.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [gcc-14]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Recover authenticated source and binary inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-large-native
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original source candidate input work evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17406230060/zip" > original/source.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17405042477/zip" > original/candidate.zip
+          echo '398f78f50e8547af1ca9dcaae2a1ec5a8dabec9ec90f2ac783af5c24250f2540  original/source.zip' | sha256sum --strict -c
+          echo '5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566  original/candidate.zip' | sha256sum --strict -c
+          unzip -q original/source.zip -d source
+          unzip -q original/candidate.zip -d candidate
+          (cd source; sha256sum --strict -c SHA256SUMS)
+          (cd candidate; sha256sum --strict -c SHA256SUMS)
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          awk -F '\t' -v p="$PKG" '$1==p' source/source-file-identities.tsv > evidence/source-identities.tsv
+          test -s evidence/source-identities.tsv
+          cp source/source-originals/"$PKG"/* input/
+          while IFS=$'\t' read -r pkg version name size hash; do
+            test "$(stat -c %s "input/$name")" = "$size"
+            echo "$hash  input/$name" | sha256sum --strict -c
+          done < evidence/source-identities.tsv
+          sed -e 's/^Types: deb$/Types: deb deb-src/' -e 's/^Components: main$/Components: main universe/' candidate/official.sources > input/official.sources
+          cp input/official.sources evidence/
+          sudo chown 65534:65534 work
+          chmod -R a+rX input candidate
+      - name: Prepare official signed native build dependencies in isolated container
+        env:
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          cd /opt/r98-large-native
+          base=ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          docker pull "$base" > evidence/base-pull.log 2>&1
+          docker image inspect "$base" > evidence/base-inspect.json
+          version="$(cut -f2 evidence/source-identities.tsv | sort -u)"
+          cat > input/deps.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          pkg="$1"; version="$2"
+          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=_apt -o Acquire::https::CaInfo=/input/bootstrap-ca.crt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+          apt-get "${opts[@]}" -y --no-install-recommends install build-essential dpkg-dev fakeroot quilt xz-utils ca-certificates
+          if test "$pkg" = glibc; then
+            apt-get "${opts[@]}" -y --no-install-recommends build-dep "$pkg=$version"
+          else
+            # Bounded native GCC C/C++ and libstdc++ build, not the complete distribution bootstrap.
+            apt-get "${opts[@]}" -y --no-install-recommends install g++-14 gcc-14 libgmp-dev libmpfr-dev libmpc-dev flex bison gettext gawk texinfo patchutils autoconf2.69
+          fi
+          dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > /tmp/tools.tsv
+          gcc --version
+          SH
+          cp /etc/ssl/certs/ca-certificates.crt input/bootstrap-ca.crt
+          chmod 0444 input/bootstrap-ca.crt
+          c="r98-large-deps-$GITHUB_RUN_ID"
+          docker create --name "$c" --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            "$base" /bin/bash /input/deps.sh "$PKG" "$version" > evidence/deps-container.txt
+          rc=0
+          docker start -a "$c" > evidence/deps.log 2>&1 || rc=$?
+          tail -50 evidence/deps.log
+          test "$rc" = 0
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/deps.log; then exit 31; fi
+          docker cp "$c:/tmp/tools.tsv" evidence/build-tools.tsv
+          docker commit --change 'CMD ["/bin/bash"]' "$c" r98-large-build:scoped > evidence/build-image-id.txt
+          docker rm "$c"
+      - name: Run native scoped build from retained source as nonroot offline
+        env:
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          cd /opt/r98-large-native
+          cat > input/build.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C HOME=/work DEB_BUILD_OPTIONS="parallel=2 nocheck"
+          test "$(id -u)" = 65534
+          grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          cd /work
+          dpkg-source -x /input/*.dsc source
+          cd source
+          if test "$1" = glibc; then
+            dpkg-checkbuilddeps
+            # Native distro rule for the primary libc pass; not all debs or full tests.
+            debian/rules "$PWD/stamp-dir/build_libc"
+            test -f build-tree/amd64-libc/libc.so
+            cp build-tree/amd64-libc/libc.so /work/rebuilt-libc.so
+          else
+            # Native distro unpack/patch rules before using original upstream configure.
+            debian/rules patch
+            cfg="$(find . -maxdepth 3 -type f -path '*/libstdc++-v3/configure' | head -1)"
+            test -n "$cfg"
+            top="$(realpath "$(dirname "$cfg")/..")"
+            mkdir /work/gcc-build
+            cd /work/gcc-build
+            CC=gcc-14 CXX=g++-14 "$top/configure" --disable-bootstrap --enable-languages=c,c++ --disable-multilib --disable-libsanitizer --disable-libgomp --disable-libquadmath --disable-libssp --disable-libvtv --disable-libatomic --disable-nls
+            make -j2 all-target-libstdc++-v3
+            f="$(find . -type f -name 'libstdc++.so.6.0.33' | head -1)"
+            test -n "$f"
+            cp "$f" /work/rebuilt-libstdc++.so
+          fi
+          SH
+          c="r98-large-build-$GITHUB_RUN_ID"
+          docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 4g --memory-swap 4g --cpus 2 --pids-limit 256 \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=$PWD/work,dst=/work" r98-large-build:scoped \
+            /bin/bash /input/build.sh "$PKG" > evidence/build-container.txt
+          docker inspect "$c" --format '{{json .HostConfig}}' > evidence/build-hostconfig.json
+          rc=0
+          timeout 900s docker start -a "$c" > evidence/native-build.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/build-exit.txt
+          docker inspect "$c" --format '{{json .State}}' > evidence/build-state.json
+          tail -80 evidence/native-build.log
+          docker rm -f "$c"
+          test "$rc" = 0
+      - name: Compare native output with retained publisher library without installing
+        env:
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          cd /opt/r98-large-native
+          mkdir published
+          if test "$PKG" = glibc; then
+            dpkg-deb -x candidate/payloads/libc6_amd64.deb published
+            pub=published/usr/lib/x86_64-linux-gnu/libc.so.6
+            new=work/rebuilt-libc.so
+          else
+            dpkg-deb -x candidate/payloads/libstdc++6_amd64.deb published
+            pub=published/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33
+            new=work/rebuilt-libstdc++.so
+          fi
+          test -f "$pub" && test -f "$new"
+          cp "$new" evidence/
+          sha256sum "$pub" "$new" > evidence/library-comparison.sha256
+          for name in published rebuilt; do
+            if test "$name" = published; then f="$pub"; else f="$new"; fi
+            readelf -W -h -d -n -V "$f" > "evidence/$name-elf.txt"
+            nm -D --defined-only --format=posix "$f" | awk '{print $1"\t"$2}' | LC_ALL=C sort -u > "evidence/$name-exports.tsv"
+          done
+          if cmp -s "$pub" "$new"; then echo yes; else echo no; fi > evidence/byte-equal.txt
+          diff -u evidence/published-exports.tsv evidence/rebuilt-exports.tsv > evidence/export-diff.txt || test "$?" = 1
+          printf '%s\n' 'Scoped native build attempt, not full Debian binary package, no install, full suite or byte equivalence assertion. No model or production execution.' > evidence/scope.txt
+      - name: Preserve scoped evidence including failed attempts
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-large-native/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-native-${{ matrix.package }}
+          path: /opt/r98-large-native/evidence
+          if-no-files-found: error
+          retention-days: 30
