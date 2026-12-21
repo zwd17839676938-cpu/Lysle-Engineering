@@ -1,0 +1,262 @@
+name: R98 D04 D05 offline candidate package installation and isolated native fixture
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-d05-offline-candidate-runtime.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover immutable candidate and prior native runtime evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-candidate-runtime
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original candidate prior component/node_modules input deps evidence/installed-notices
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17405042477/zip" > original/candidate.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17401424542/zip" > original/prior.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17402620947/zip" > original/advisory.zip
+          echo '5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566  original/candidate.zip' | sha256sum --strict -c
+          echo '0dc260edea731cc510f5966a9acf3b3da2e7b9962136b8bcf932c5ea49395702  original/prior.zip' | sha256sum --strict -c
+          echo '62c9eb4bb885a035bd18c5a8632893a7664e9b296d07dff724f4514ee6907a26  original/advisory.zip' | sha256sum --strict -c
+          unzip -q original/candidate.zip -d candidate
+          unzip -q original/prior.zip -d prior
+          unzip -q original/advisory.zip -d original/advisory
+          (cd candidate; sha256sum --strict -c SHA256SUMS)
+          (cd prior; sha256sum --strict -c SHA256SUMS)
+          (cd original/advisory; sha256sum --strict -c SHA256SUMS)
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          cp candidate/retained-candidates.tsv input/
+          cp candidate/official.sources input/official.sources
+          cp candidate/inrelease-comparison.tsv evidence/
+          cp prior/loaded-library-packages.tsv evidence/old-loaded-library-packages.tsv
+          cp prior/osv-summary.json evidence/old-osv-summary.json
+          cp original/advisory/candidate-osv-summary.json evidence/prior-candidate-osv-summary.json
+          cp prior/target-fixture-adapter.cjs component/test.cjs
+          cp prior/target-fixture-adapter.cjs prior/fixture-graph.json evidence/
+          jq -e '.synthetic_fixture_only and .initializers==0 and (.external_data|not)' prior/fixture-graph.json
+          curl -fsSL --max-time 40 https://raw.githubusercontent.com/microsoft/onnxruntime/6ccaeddefa65ccac402a47fa4d9cad8229794bb2/js/node/test/testdata/test_types_float.onnx -o component/test_types_float.onnx
+          test "$(git hash-object component/test_types_float.onnx)" = 91bdef98910ecf54690719f9c01bfb960e63493b
+          test "$(stat -c %s component/test_types_float.onnx)" = 226
+          cat > input/ort-integrity.tsv <<'EOF'
+          onnxruntime-node 5ba7TWomIV/9b6NH/1x/8QEeowsb+jBEvFzU6z0T4mNsFwdPqXeFUM7uxC6QeSRkEbWu3qEB0VMjrvzN/0S9+w== aca88b04a478f9c09e3f9d80294ae315e4e654ca92e60dda0dec805c4a3b84c5
+          onnxruntime-common 3LJpegM2iMNRX2wUmtYfeX/ytfOzNwAWKSq1HbRrKc9+uqG/FsEA0bbKZl1btQeZaXhC26l44NWpNUeXPII7Ew== b3c49d192bb8b9d872a53e37fd7636f69e3b3cdf26f49fc50390a801b7462a10
+          EOF
+          while read -r name sri expected; do
+            curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 "https://registry.npmjs.org/$name/-/$name-1.14.0.tgz" -o "original/$name.tgz"
+            test "$(openssl dgst -sha512 -binary "original/$name.tgz" | openssl base64 -A)" = "$sri"
+            echo "$expected  original/$name.tgz" | sha256sum --strict -c
+            mkdir "component/node_modules/$name"
+            tar -xzf "original/$name.tgz" --strip-components=1 -C "component/node_modules/$name"
+          done < input/ort-integrity.tsv
+          sha256sum --strict -c prior/publisher-payloads.sha256
+          sha256sum --strict -c prior/native-binary-sha256.txt
+          cp prior/publisher-payloads.sha256 prior/native-binary-sha256.txt evidence/
+          cp -L "$(command -v node)" component/node
+          test "$(sha256sum component/node | cut -d' ' -f1)" = "$(cut -d' ' -f1 prior/node-binary.sha256)"
+          component/node --version > evidence/node-version.txt
+          sha256sum component/node component/test.cjs > evidence/fixture-runner.sha256
+          chmod -R a+rX candidate component input
+          docker version > evidence/docker-version.txt
+          docker info --format '{{json .CgroupVersion}}' > evidence/docker-cgroup-version.txt
+      - name: Resolve official disposable Ubuntu base and download signed install dependencies without installing
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          docker pull docker.io/library/ubuntu:24.04 > evidence/base-pull.log 2>&1
+          base="$(docker image inspect docker.io/library/ubuntu:24.04 --format '{{index .RepoDigests 0}}')"
+          [[ "$base" =~ ^(ubuntu|docker.io/library/ubuntu)@sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$base" > evidence/base-image-ref.txt
+          docker image inspect "$base" > evidence/base-image-inspect.json
+          cat > input/download-deps.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          dpkg-query -W > /tmp/base-packages.tsv
+          test -s /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+          apt-get "${opts[@]}" -y --download-only --no-install-recommends install /candidate/*.deb iproute2
+          SH
+          fetch="r98-candidate-fetch-$GITHUB_RUN_ID"
+          docker create --name "$fetch" \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=$PWD/candidate/payloads,dst=/candidate,readonly" \
+            --mount "type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/etc/ssl/certs/ca-certificates.crt,readonly" \
+            "$base" /bin/bash /input/download-deps.sh > evidence/dependency-container-id.txt
+          rc=0
+          docker start -a "$fetch" > evidence/dependency-download.log 2>&1 || rc=$?
+          cat evidence/dependency-download.log
+          test "$rc" = 0
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/dependency-download.log; then exit 41; fi
+          docker cp "$fetch:/tmp/base-packages.tsv" evidence/base-packages.tsv
+          mkdir -p downloaded-cache
+          docker cp "$fetch:/var/cache/apt/archives/." downloaded-cache/
+          find downloaded-cache -maxdepth 1 -type f -name '*.deb' -exec cp '{}' deps/ \;
+          test -n "$(find deps -name '*.deb' -type f)"
+          sha256sum deps/*.deb > evidence/extra-deps.sha256
+          for deb in deps/*.deb; do
+            printf '%s\t%s\t%s\n' "$(basename "$deb")" "$(dpkg-deb -f "$deb" Package)" "$(dpkg-deb -f "$deb" Version)"
+          done > evidence/extra-deps.tsv
+          docker rm "$fetch"
+      - name: Install exact five verified candidates offline in a separate disposable container
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          base="$(cat evidence/base-image-ref.txt)"
+          cat > input/install-offline.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          while IFS=$'\t' read -r pkg version src srcversion expected rel; do
+            old="$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)"
+            if test -n "$old"; then dpkg --compare-versions "$old" le "$version"; fi
+            stem="${pkg//:/_}"
+            echo "$expected  /candidate/$stem.deb" | sha256sum --strict -c
+          done < /input/retained-candidates.tsv
+          apt-get -y --no-download --no-install-recommends install /candidate/*.deb /deps/*.deb
+          test -z "$(dpkg --audit)"
+          command -v ip
+          dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\t${db:Status-Abbrev}\n' > /tmp/installed-packages.tsv
+          while IFS=$'\t' read -r pkg version src srcversion expected rel; do
+            actual="$(dpkg-query -W -f='${Version}\t${source:Package}\t${source:Version}\t${db:Status-Abbrev}' "$pkg")"
+            test "$actual" = "$(printf '%s\t%s\t%s\tii ' "$version" "$src" "$srcversion")"
+            printf '%s\t%s\n' "$pkg" "$actual"
+          done < /input/retained-candidates.tsv
+          SH
+          inst="r98-candidate-install-$GITHUB_RUN_ID"
+          docker create --network none --name "$inst" \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=$PWD/candidate/payloads,dst=/candidate,readonly" \
+            --mount "type=bind,src=$PWD/deps,dst=/deps,readonly" \
+            "$base" /bin/bash /input/install-offline.sh > evidence/install-container-id.txt
+          rc=0
+          docker start -a "$inst" > evidence/install.log 2>&1 || rc=$?
+          cat evidence/install.log
+          docker inspect "$inst" --format '{{json .State}}' > evidence/install-state.json
+          docker inspect "$inst" --format '{{json .HostConfig.NetworkMode}}' > evidence/install-network.json
+          test "$rc" = 0
+          jq -e '.=="none"' evidence/install-network.json
+          docker cp "$inst:/tmp/installed-packages.tsv" evidence/installed-packages.tsv
+          image="$(docker commit "$inst")"
+          printf '%s\n' "$image" > evidence/installed-image-id.txt
+          docker image inspect "$image" > evidence/installed-image-inspect.json
+          docker rm "$inst"
+      - name: Run unchanged official weight-free fixture with real container resource limits
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          image="$(cat evidence/installed-image-id.txt)"
+          chmod -R a+rX component
+          run="r98-candidate-native-$GITHUB_RUN_ID"
+          docker create --name "$run" --network none --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 512m --memory-swap 512m --cpus .5 --pids-limit 64 \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
+            --mount "type=bind,src=$PWD/component,dst=/opt/fixture,readonly" \
+            "$image" /bin/bash -c 'set -e; for f in memory.max memory.swap.max pids.max cpu.max; do printf "%s=" "$f"; cat "/sys/fs/cgroup/$f"; done >&2; test "$(cat /sys/fs/cgroup/memory.max)" = 536870912; test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0; test "$(cat /sys/fs/cgroup/pids.max)" = 64; read -r quota period < /sys/fs/cgroup/cpu.max; test "$((quota*2))" = "$period"; exec /usr/bin/env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_DEBUG=libs /opt/fixture/node --max-old-space-size=256 /opt/fixture/test.cjs' > evidence/runtime-container-id.txt
+          docker inspect "$run" --format '{{json .HostConfig}}' > evidence/runtime-hostconfig.json
+          rc=0
+          timeout 60s docker start -a "$run" > evidence/runtime.json 2> evidence/runtime-loader.stderr || rc=$?
+          printf '%s\n' "$rc" > evidence/runtime-exit.txt
+          docker inspect "$run" --format '{{json .State}}' > evidence/runtime-state.json
+          cat evidence/runtime.json
+          test "$rc" = 0
+          jq -e '.native_node_binding and .package_version=="1.14.0" and .output==[1,2,3,4,5] and .uid==65534 and .capabilities_zero and .no_new_privs and .interfaces==["lo"] and .synthetic_fixture_only and (.r30_executed|not) and (.production_admission|not)' evidence/runtime.json
+          grep -Fx memory.max=536870912 evidence/runtime-loader.stderr
+          grep -Fx memory.swap.max=0 evidence/runtime-loader.stderr
+          grep -Fx pids.max=64 evidence/runtime-loader.stderr
+          sha256sum --strict -c evidence/fixture-runner.sha256
+          sha256sum --strict -c evidence/native-binary-sha256.txt
+          docker rm "$run"
+      - name: Record actual resolved library bytes and installed package identities
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          image="$(cat evidence/installed-image-id.txt)"
+          sed -n 's/^.*calling init: \(\/.*\)$/\1/p' evidence/runtime-loader.stderr | sort -u > evidence/loaded-library-paths.txt
+          grep -F 'libonnxruntime.so.1.14.0' evidence/loaded-library-paths.txt
+          grep -F 'onnxruntime_binding.node' evidence/loaded-library-paths.txt
+          cat > input/inspect-installed.sh <<'SH'
+          set -euo pipefail
+          while IFS= read -r path; do
+            real="$(readlink -f "$path")"
+            test -f "$real"
+            hash="$(sha256sum "$real" | cut -d' ' -f1)"
+            case "$real" in /opt/fixture/*) printf '%s\t%s\t%s\n' "$real" "$hash" 'fixture'; continue;; esac
+            owners="$(for alias in "$path" "$real" "/usr$path" "${real#/usr}"; do if test -e "$alias" && test "$(readlink -f "$alias")" = "$real"; then dpkg-query -S "$alias" 2>/dev/null || true; fi; done)"
+            pkg="$(printf '%s\n' "$owners" | sed -nE 's/^([a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?): \/.*$/\1/p' | sort -u)"
+            if test -z "$pkg" || test "$(printf '%s\n' "$pkg" | wc -l)" -ne 1; then printf '%s\t%s\t%s\n' "$real" "$hash" 'unmapped'; continue; fi
+            printf '%s\t%s\t' "$real" "$hash"
+            dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' "$pkg"
+          done < /input/loaded-library-paths.txt
+          SH
+          cp evidence/loaded-library-paths.txt input/
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --mount "type=bind,src=$PWD/component,dst=/opt/fixture,readonly" --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            "$image" /bin/bash /input/inspect-installed.sh > evidence/loaded-library-identities.tsv
+          cat evidence/loaded-library-identities.tsv
+          awk -F '\t' 'NF==6 {print $3"\t"$4"\t"$5"\t"$6}' evidence/loaded-library-identities.tsv | sort -u > evidence/loaded-system-packages.tsv
+          test -s evidence/loaded-system-packages.tsv
+          ! grep -F $'\tunmapped' evidence/loaded-library-identities.tsv
+          while IFS=$'\t' read -r pkg version src sv expected rel; do
+            grep -Fx "$(printf '%s\t%s\t%s\t%s' "$pkg" "$version" "$src" "$sv")" evidence/loaded-system-packages.tsv
+          done < input/retained-candidates.tsv
+          c="r98-candidate-notices-$GITHUB_RUN_ID"
+          docker create --name "$c" --network none "$image" /bin/true > /dev/null
+          while IFS=$'\t' read -r pkg version src sv; do
+            docker cp "$c:/usr/share/doc/${pkg%%:*}/copyright" "evidence/installed-notices/${pkg%%:*}.copyright" || exit 42
+          done < evidence/loaded-system-packages.tsv
+          docker rm "$c"
+      - name: Query actual loaded source versions and prior source versions in one live batch
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          cut -f4,5 evidence/old-loaded-library-packages.tsv | sort -u > evidence/old-source-versions.tsv
+          cut -f3,4 evidence/loaded-system-packages.tsv | sort -u > evidence/installed-source-versions.tsv
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/old-source-versions.tsv > evidence/old-queries.json
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/installed-source-versions.tsv > evidence/installed-queries.json
+          jq -n --slurpfile old evidence/old-queries.json --slurpfile installed evidence/installed-queries.json '{queries:($old[0]+$installed[0]+[{package:{ecosystem:"npm",name:"onnxruntime-node"},version:"1.14.0"},{package:{ecosystem:"npm",name:"onnxruntime-common"},version:"1.14.0"},{package:{ecosystem:"PyPI",name:"jinja2"},version:"2.4.1"}])}' > evidence/osv-request.json
+          date -u +%FT%TZ > evidence/osv-retrieved.txt
+          curl -fsSL --retry 1 --max-time 50 -H 'Content-Type: application/json' --data-binary @evidence/osv-request.json https://api.osv.dev/v1/querybatch > evidence/osv-raw.json
+          jq -e --slurpfile req evidence/osv-request.json '(.results|length)==($req[0].queries|length) and all(.results[];(.next_page_token//"")=="" and (.nextPageToken//"")=="") and (.results[-1].vulns|length)>0' evidence/osv-raw.json
+          jq -n --slurpfile q evidence/osv-request.json --slurpfile r evidence/osv-raw.json '[range(0;($q[0].queries|length)) as $i|{query:$q[0].queries[$i],advisories:[$r[0].results[$i].vulns[]?.id]}]' > evidence/osv-summary.json
+          cat evidence/osv-summary.json
+          printf '%s\n' 'Exact prior five candidates installed in disposable network-none container; runtime is unchanged weight-free fixture only. Fresh paired query on observed library source versions, not full image scan or proven reachability. New official base image resolved and retained by digest; no production image, no real model or Owner, full P13 build equivalence unproven.' > evidence/scope.txt
+      - name: Test bounded memory exhaustion in a separate disposable cgroup
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          image="$(cat evidence/installed-image-id.txt)"
+          oom="r98-candidate-oom-$GITHUB_RUN_ID"
+          docker create --name "$oom" --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+            --memory 32m --memory-swap 32m --pids-limit 16 --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777 \
+            "$image" /bin/dd if=/dev/zero of=/tmp/bounded-probe bs=1M count=64 status=none > evidence/oom-container-id.txt
+          rc=0
+          timeout 20s docker start -a "$oom" > evidence/oom.stdout 2> evidence/oom.stderr || rc=$?
+          printf '%s\n' "$rc" > evidence/oom-exit.txt
+          docker inspect "$oom" --format '{{json .State}}' > evidence/oom-state.json
+          cat evidence/oom-state.json
+          test "$rc" = 137
+          jq -e '.OOMKilled==true and .ExitCode==137 and (.Running|not)' evidence/oom-state.json
+          docker rm "$oom"
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only "$image" /bin/true
+      - name: Preserve scoped evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-d05-offline-candidate-runtime
+          path: /opt/r98-candidate-runtime/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
