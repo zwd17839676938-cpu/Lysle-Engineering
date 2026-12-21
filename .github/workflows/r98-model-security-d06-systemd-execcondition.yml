@@ -1,0 +1,144 @@
+name: R98 D06 native independent execution point using retained model-gate policy
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d06-systemd-execcondition.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover immutable native policy and systemd source documentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/r98-d06-native-gate"
+          mkdir -p "$root/evidence/source" "$root/fixtures"
+          cd "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17387240964/zip" > prior.zip
+          echo '98a9cee3bf975edf7db13b122e144293d5b51f95b59f3554122a91d39da56974  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS)
+          cp prior/{fixture-policy.rego,fixture-data.json,fixture-inputs.sha256} evidence/
+          cp prior/source/{LICENSE,policy-language.md,upstream-digest.rego} evidence/source/
+          sha256sum prior.zip > evidence/inherited.sha256
+          rev=387a14a7b67b8b76adaed4175e14bb7e39b2f738
+          curl -fsSL --max-time 40 "https://raw.githubusercontent.com/systemd/systemd/$rev/man/systemd.service.xml" > evidence/source/systemd.service.xml
+          test "$(git hash-object evidence/source/systemd.service.xml)" = a5f6179ec3d7f4a10b2f210673869292712b51da
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static -o opa
+          echo 'eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  opa' | sha256sum --strict -c > evidence/opa-release.sha256
+          chmod 0555 opa
+          ./opa version > evidence/opa-version.txt
+          systemd --version > evidence/systemd-version.txt
+          grep -q 'Version: 1.23.3' evidence/opa-version.txt
+          digest="$(jq -er .fixture.expected_digest evidence/fixture-data.json)"
+          jq -n --arg d "$digest" '{scope:"synthetic-fixture-only",official_scan:true,independent_checks:true,approval:"synthetic-review-only",revoked:false,policy_version:1,payload:"disposable synthetic fixture only",approved_digest:$d}' > fixtures/positive.json
+          jq '.official_scan=false' fixtures/positive.json > fixtures/no-official.json
+          jq '.revoked=true' fixtures/positive.json > fixtures/revoked.json
+          for name in positive no-official revoked; do
+            grep -F "  fixtures/$name.json" evidence/fixture-inputs.sha256 | sha256sum --strict -c
+          done
+          printf '{invalid\n' > fixtures/engine-error.json
+          cp fixtures/*.json evidence/
+          printf '%s\n' 'New scope: native systemd ExecCondition actually controls a harmless marker service. Reuse unchanged prior test policy and positive/negative fixture bytes. Not a real Owner approval or model runtime; no real model fetched or executed. Full P13 orchestration provenance and production isolation remain open.' > evidence/scope.txt
+      - name: Enforce retained decision at root-controlled native service execution point
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-d06-native-gate"
+          base=/run/r98-d06-native-gate
+          sudo install -d -m 0755 "$base"
+          sudo install -m 0555 opa "$base/opa"
+          sudo install -m 0444 evidence/fixture-policy.rego "$base/policy.rego"
+          sudo install -m 0444 evidence/fixture-data.json "$base/data.json"
+          sudo install -d -m 0700 -o 65534 -g 65534 "$base/output"
+          cleanup() {
+            for name in positive no-official revoked engine-error; do
+              sudo systemctl stop "r98-d06-$name.service" 2>/dev/null || true
+              sudo rm -f "/run/systemd/system/r98-d06-$name.service"
+            done
+            sudo systemctl daemon-reload || true
+            sudo rm -rf "$base"
+          }
+          trap cleanup EXIT
+          sudo sha256sum "$base/policy.rego" "$base/data.json" "$base/opa" > evidence/protected-before.sha256
+          for name in positive no-official revoked engine-error; do
+            sudo install -m 0444 "fixtures/$name.json" "$base/$name.json"
+            cat > "evidence/$name.service" <<EOF
+          [Unit]
+          Description=R98 isolated synthetic model-gate execution marker $name
+          [Service]
+          Type=oneshot
+          User=nobody
+          Group=nogroup
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+          PrivateNetwork=yes
+          PrivateTmp=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          ReadWritePaths=$base/output
+          MemoryMax=512M
+          MemorySwapMax=0
+          TasksMax=64
+          CPUQuota=50%
+          TimeoutStartSec=45
+          ExecCondition=$base/opa eval --fail --format=raw --data $base/policy.rego --data $base/data.json --input $base/$name.json "data.lysle.fixture.model_gate.allow == true"
+          ExecStart=/bin/sh -c 'id; grep -E "^(CapEff|NoNewPrivs):" /proc/self/status; printf "synthetic-only\n" > $base/output/$name'
+          EOF
+            sudo install -m 0644 "evidence/$name.service" "/run/systemd/system/r98-d06-$name.service"
+          done
+          sudo systemctl daemon-reload
+          # Actual unprivileged caller cannot alter root-owned policy/input/unit or create worker's output.
+          for target in "$base/policy.rego" "$base/no-official.json" /run/systemd/system/r98-d06-no-official.service "$base/output/no-official"; do
+            rc=0
+            sudo setpriv --reuid=65533 --regid=65533 --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c ': >> "$1"' _ "$target" >> evidence/caller-denials.log 2>&1 || rc=$?
+            test "$rc" -ne 0
+            printf '%s\t%s\n' "$target" "$rc" >> evidence/caller-denials.tsv
+          done
+          test "$(wc -l < evidence/caller-denials.tsv)" = 4
+          : > evidence/execution-verdict.tsv
+          for name in positive no-official revoked engine-error; do
+            unit="r98-d06-$name.service"
+            rc=0
+            sudo systemctl start "$unit" || rc=$?
+            sudo systemctl show "$unit" -p Result -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p NoNewPrivileges -p PrivateNetwork -p MemoryMax -p MemorySwapMax -p TasksMax > "evidence/$name-state.txt"
+            sudo journalctl -u "$unit" --no-pager -o cat > "evidence/$name-journal.txt"
+            if test "$name" = positive; then
+              test "$rc" = 0
+              sudo test -f "$base/output/$name"
+              sudo cat "$base/output/$name" > evidence/positive-marker.txt
+              grep -Fx synthetic-only evidence/positive-marker.txt
+              grep -F 'uid=65534' "evidence/$name-journal.txt"
+              grep -E '^CapEff:[[:space:]]*0+$' "evidence/$name-journal.txt"
+              grep -E '^NoNewPrivs:[[:space:]]*1$' "evidence/$name-journal.txt"
+              printf '%s\tactual-executed\n' "$name" >> evidence/execution-verdict.tsv
+            else
+              sudo test ! -e "$base/output/$name"
+              grep -Fx 'ExecMainStartTimestampMonotonic=0' "evidence/$name-state.txt"
+              grep -E '^ExecCondition=.*code=exited.*status=[1-9][0-9]*' "evidence/$name-state.txt"
+              printf '%s\tactual-not-executed\n' "$name" >> evidence/execution-verdict.tsv
+            fi
+          done
+          sudo sha256sum --strict -c evidence/protected-before.sha256
+          sudo find "$base/output" -maxdepth 1 -type f -printf '%f\n' > evidence/actual-output-files.txt
+          grep -Fx positive evidence/actual-output-files.txt
+          test "$(wc -l < evidence/actual-output-files.txt)" = 1
+          cat evidence/execution-verdict.tsv
+      - name: Preserve limited public fixture evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-d06-native-gate/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d06-native-execcondition
+          path: ${{ runner.temp }}/r98-d06-native-gate/evidence
+          if-no-files-found: error
+          retention-days: 30
