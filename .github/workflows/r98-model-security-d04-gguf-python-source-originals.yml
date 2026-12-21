@@ -1,0 +1,73 @@
+name: R98 D04 P13 exact Python dependency source originals and notice inventory
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-gguf-python-source-originals.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-originals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover immutable publisher metadata from prior independent match
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-python-source
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original evidence/sdists evidence/notices
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17490432028/zip" > prior.zip
+          echo '3f336939056db1f6ceb9b3ad6c8a1582ac70f24956f8ce665777f8d40567af88  prior.zip' | sha256sum --strict -c | tee evidence/inherited-check.txt
+          unzip -q prior.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/inherited-member-check.txt
+          cp -a original/pypi evidence/
+          cp original/publisher-match.tsv evidence/
+      - name: Recover exact publisher source distribution archives
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-python-source
+          : > evidence/source-originals.tsv
+          while IFS=$'\t' read -r project version wheelhash; do
+            metadata="evidence/pypi/$project-$version.json"
+            jq -e '[.urls[]|select(.packagetype=="sdist" and .yanked==false)]|length==1' "$metadata" > /dev/null
+            IFS=$'\t' read -r name size expected url < <(jq -r '.urls[]|select(.packagetype=="sdist" and .yanked==false)|[.filename,.size,.digests.sha256,.url]|@tsv' "$metadata")
+            case "$name" in *.tar.gz) ;; *) exit 40;; esac
+            test "$name" = "$(basename "$name")"
+            case "$url" in https://files.pythonhosted.org/*) ;; *) exit 41;; esac
+            test "$size" -gt 0 && test "$size" -le 40000000
+            curl -fsS --retry 1 --max-time 100 --max-filesize 40000000 "$url" > "evidence/sdists/$name"
+            test "$(stat -c %s "evidence/sdists/$name")" = "$size"
+            echo "$expected  evidence/sdists/$name" | sha256sum --strict -c
+            gzip -t "evidence/sdists/$name"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$project" "$version" "$name" "$size" "$expected" >> evidence/source-originals.tsv
+          done < evidence/publisher-match.tsv
+          test "$(wc -l < evidence/source-originals.tsv)" = 14
+      - name: Inventory source license and notice paths without extraction or execution
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-python-source
+          for archive in evidence/sdists/*.tar.gz; do
+            name=$(basename "$archive" .tar.gz)
+            tar -tzf "$archive" > "evidence/notices/$name.members.txt"
+            grep -Ei '(^|/)(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE|AUTHORS)([._/-]|$)' "evidence/notices/$name.members.txt" > "evidence/notices/$name.notice-paths.txt" || true
+            printf '%s\t%s\n' "$name" "$(wc -l < "evidence/notices/$name.notice-paths.txt")"
+          done | tee evidence/notice-counts.tsv
+          printf '%s\n' 'Exact PyPI source-distribution archives matched against retained version-specific publisher metadata. Archive integrity and notice path inventory only; no extraction, code execution, package rebuild, legal conclusion, binary equivalence, transitive vendored dependency or vulnerability closure. No production authorization.' > evidence/scope.txt
+      - name: Preserve actual evidence including failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-python-source/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-gguf-python-source-originals
+          path: /tmp/r98-gguf-python-source/evidence
+          if-no-files-found: error
+          retention-days: 30
