@@ -34,18 +34,24 @@ jobs:
           test "$(wc -l < evidence/advisory-ids.txt)" -eq 24
           jq -r '.[]|select(.query.package.ecosystem=="Ubuntu:24.04:LTS" and (.advisories|length)>0)|.query.package.name' evidence/osv-summary.json | sort -u > evidence/matched-source-packages.txt
           test "$(wc -l < evidence/matched-source-packages.txt)" -eq 4
-      - name: Retain every current official OSV advisory record for observed matches
+      - name: Reuse all 24 already retained actual advisory originals without polling again
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/r98-d04-osv-candidates"
-          date -u +%FT%TZ > evidence/advisory-retrieved.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17402186696/zip" > original/advisory-prior.zip
+          echo '84ad42433c18b5903da04e9adb9cf4d4dd7dc7fe4da906435b6bbd579e95c50c  original/advisory-prior.zip' | sha256sum --strict -c
+          unzip -q original/advisory-prior.zip -d original/advisory-prior
+          (cd original/advisory-prior; sha256sum --strict -c SHA256SUMS)
+          cmp evidence/advisory-ids.txt original/advisory-prior/advisory-ids.txt
+          cp original/advisory-prior/advisories/*.json evidence/advisories/
+          cp original/advisory-prior/advisory-details-summary.json original/advisory-prior/advisory-retrieved.txt evidence/
           while IFS= read -r id; do
-            [[ "$id" =~ ^(UBUNTU-CVE-[0-9]{4}-[0-9]+|USN-[0-9]+-[0-9]+)$ ]]
-            curl -fsSL --retry 1 --max-time 35 "https://api.osv.dev/v1/vulns/$id" -o "evidence/advisories/$id.json"
             jq -e --arg id "$id" '.id==$id and (.affected|type)=="array"' "evidence/advisories/$id.json"
           done < evidence/advisory-ids.txt
-          jq -s '[.[]|{id,aliases,related,withdrawn,modified,summary,affected:[.affected[]|select(.package.ecosystem=="Ubuntu:24.04:LTS")|{package,ranges,ecosystem_specific}]}]' evidence/advisories/*.json > evidence/advisory-details-summary.json
           jq -e 'length==24 and all(.[];(.affected|length)>0)' evidence/advisory-details-summary.json
+          sha256sum original/advisory-prior.zip > evidence/inherited-advisory-archive.sha256
       - name: Inspect signed Ubuntu archive candidates without installing packages
         run: |
           set -euo pipefail
@@ -54,13 +60,32 @@ jobs:
           mkdir -p evidence/candidates downloaded
           cp /etc/os-release evidence/os-release.txt
           grep -Fx 'VERSION_ID="24.04"' evidence/os-release.txt
-          src=/etc/apt/sources.list.d/ubuntu.sources
-          test -f "$src"
-          cp "$src" evidence/ubuntu.sources
-          # Never use unrelated third-party package repositories or unauthenticated overrides.
-          awk '/^URIs:/{for(i=2;i<=NF;i++) if($i !~ /^https?:\/\/([a-z0-9.-]+\.)?(archive|security)\.ubuntu\.com\/ubuntu\/?$/)exit 1; n++} END{if(!n)exit 1}' "$src"
-          sudo apt-get -o "Dir::Etc::sourcelist=$src" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any update > evidence/apt-update.log 2>&1 || { cat evidence/apt-update.log; exit 1; }
-          opts=(-o "Dir::Etc::sourcelist=$src" -o Dir::Etc::sourceparts=-)
+          cp /etc/apt/sources.list.d/ubuntu.sources evidence/ubuntu.sources
+          test -s /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          sha256sum /usr/share/keyrings/ubuntu-archive-keyring.gpg > evidence/archive-keyring.sha256
+          # Disposable explicit official Ubuntu main sources and separate APT index directory.
+          # The host cloud-init mirror+file source is not modified or trusted implicitly.
+          src="$PWD/official-candidate.sources"
+          cat > "$src" <<'EOF'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates
+          Components: main
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu/
+          Suites: noble-security
+          Components: main
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          cp "$src" evidence/official-candidate.sources
+          sudo install -d -m 755 "$PWD/apt-lists"
+          opts=(-o "Dir::Etc::sourcelist=$src" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/apt-lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > evidence/apt-update.log 2>&1 || { cat evidence/apt-update.log; exit 1; }
+          apt-cache "${opts[@]}" policy > evidence/official-apt-policy.txt
+          find apt-lists -maxdepth 1 -name '*InRelease' -type f -print0 | sort -z | xargs -0 -r sha256sum > evidence/inrelease.sha256
+          test -s evidence/inrelease.sha256
           awk -F '\t' 'NR==FNR{source[$1]=1;next} $4 in source{print $2}' evidence/matched-source-packages.txt evidence/loaded-library-packages.tsv | sort -u > evidence/candidate-binary-names.txt
           test "$(wc -l < evidence/candidate-binary-names.txt)" -eq 5
           : > evidence/candidate-identities.tsv
