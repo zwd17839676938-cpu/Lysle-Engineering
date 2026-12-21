@@ -1,0 +1,121 @@
+name: R98 D04 exact candidate originals and unprivileged signed archive acquisition
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-candidate-originals.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover prior fixed candidate evidence and prepare disposable APT paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-d04-candidate-originals
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original evidence/payloads evidence/signed-index evidence/metadata download
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17402620947/zip" > original/prior.zip
+          echo '62c9eb4bb885a035bd18c5a8632893a7664e9b296d07dff724f4514ee6907a26  original/prior.zip' | sha256sum --strict -c
+          unzip -q original/prior.zip -d original/prior
+          (cd original/prior; sha256sum --strict -c SHA256SUMS)
+          cp original/prior/candidate-identities.tsv original/prior/inrelease.sha256 original/prior/candidate-osv-summary.json evidence/
+          cp original/prior/official-candidate.sources official.sources
+          cp official.sources evidence/official.sources
+          cp /usr/share/keyrings/ubuntu-archive-keyring.gpg evidence/signed-index/
+          sha256sum /usr/share/keyrings/ubuntu-archive-keyring.gpg > evidence/keyring.sha256
+          sudo install -d -m 0755 "$root/lists"
+          sudo install -d -m 0700 -o _apt -g root "$root/lists/partial"
+          sudo install -d -m 0755 -o _apt -g root "$root/download/packages"
+          id _apt > evidence/apt-identity.txt
+          namei -l "$root/lists/partial" "$root/download/packages" > evidence/path-permissions.txt
+          sudo -u _apt test -r "$root/official.sources"
+          sudo -u _apt test -w "$root/lists/partial"
+          sudo -u _apt test -w "$root/download/packages"
+          apt-get --version > evidence/apt-version.txt
+          dpkg-query -W apt ubuntu-keyring gpgv > evidence/apt-installed-versions.txt
+      - name: Native APT signed index refresh with actual _apt path checks and retained originals
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-d04-candidate-originals
+          opts=(-o "Dir::Etc::sourcelist=$PWD/official.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > evidence/apt-update.log 2>&1 || { cat evidence/apt-update.log; exit 1; }
+          cat evidence/apt-update.log
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|Sandbox user.*does not exist' evidence/apt-update.log; then exit 31; fi
+          find lists -maxdepth 1 -type f -name '*InRelease' -print0 | sort -z | xargs -0 -r -I '{}' cp '{}' evidence/signed-index/
+          test "$(find evidence/signed-index -name '*InRelease' -type f | wc -l)" -eq 3
+          : > evidence/inrelease-comparison.tsv
+          while IFS= read -r -d '' p; do
+            name="$(basename "$p")"
+            gpgv --status-fd 1 --keyring "$PWD/evidence/signed-index/ubuntu-archive-keyring.gpg" "$p" > "evidence/metadata/$name-gpgv.txt" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "evidence/metadata/$name-gpgv.txt"
+            current="$(sha256sum "$p" | cut -d' ' -f1)"
+            prior="$(awk -v n="$name" '$2=="apt-lists/"n{print $1}' evidence/inrelease.sha256)"
+            test -n "$prior"
+            printf '%s\t%s\t%s\n' "$name" "$prior" "$current" >> evidence/inrelease-comparison.tsv
+          done < <(find evidence/signed-index -type f -name '*InRelease' -print0 | sort -z)
+          # Preserve actual APT indexes and independently check the decompressed bytes
+          # against the SHA256 entry in the corresponding signed Release.
+          while IFS= read -r -d '' p; do
+            name="$(basename "$p")"
+            prefix="${name%_main_binary-amd64_Packages*}"
+            test "$prefix" != "$name"
+            release="evidence/signed-index/${prefix}_InRelease"
+            test -f "$release"
+            /usr/lib/apt/apt-helper cat-file "$p" > "evidence/signed-index/${prefix}_Packages"
+            expected="$(awk '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3=="main/binary-amd64/Packages"{print $1}' "$release")"
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            echo "$expected  evidence/signed-index/${prefix}_Packages" | sha256sum --strict -c
+          done < <(find lists -maxdepth 1 -type f -name '*_main_binary-amd64_Packages*' -print0 | sort -z)
+          test "$(find evidence/signed-index -name '*_Packages' -type f | wc -l)" -eq 3
+      - name: Download exact five previous candidate payloads as _apt and verify identities
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-d04-candidate-originals
+          opts=(-o "Dir::Etc::sourcelist=$PWD/official.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          : > evidence/retained-candidates.tsv
+          while IFS=$'\t' read -r pkg version src srcversion expected; do
+            stem="${pkg//:/_}"
+            apt-cache "${opts[@]}" show "$pkg=$version" > "evidence/metadata/$stem-apt-show.txt"
+            test "$(awk '$1=="SHA256:"{print $2}' "evidence/metadata/$stem-apt-show.txt" | sort -u)" = "$expected"
+            sudo install -d -o _apt -g root -m 0755 "$PWD/download/packages/$stem"
+            (cd "download/packages/$stem"; sudo -u _apt env -i HOME=/tmp PATH=/usr/bin:/bin LC_ALL=C /bin/bash -c 'id; exec apt-get "$@"' _ "${opts[@]}" download "$pkg=$version") > "evidence/metadata/$stem-download.txt" 2>&1
+            cat "evidence/metadata/$stem-download.txt"
+            grep -F '(_apt)' "evidence/metadata/$stem-download.txt"
+            if grep -Ei 'unsandboxed|couldn.t be accessed by user' "evidence/metadata/$stem-download.txt"; then exit 32; fi
+            mapfile -t debs < <(find "download/packages/$stem" -maxdepth 1 -type f -name '*.deb')
+            test "${#debs[@]}" -eq 1
+            deb="${debs[0]}"
+            echo "$expected  $deb" | sha256sum --strict -c
+            test "$(dpkg-deb -f "$deb" Package):$(dpkg-deb -f "$deb" Architecture)" = "$pkg"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            dpkg-deb -f "$deb" > "evidence/metadata/$stem-control.txt"
+            cp "$deb" "evidence/payloads/$stem.deb"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$version" "$src" "$srcversion" "$expected" "payloads/$stem.deb" >> evidence/retained-candidates.tsv
+          done < evidence/candidate-identities.tsv
+          test "$(wc -l < evidence/retained-candidates.tsv)" = 5
+          cat evidence/retained-candidates.tsv
+          cat evidence/inrelease-comparison.tsv
+          printf '%s\n' 'Exact previously observed candidate deb SHA256 identities; current official signed InRelease original bytes compared with prior digest, not claimed historical byte equality if changed. APT native acquisition, no install or R30 execution. Full P13 and vulnerability reachability unproven.' > evidence/scope.txt
+      - name: Preserve original bytes and checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-d04-candidate-originals/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-candidate-originals
+          path: /opt/r98-d04-candidate-originals/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
