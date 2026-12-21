@@ -1,0 +1,211 @@
+name: R98 D06 signed exact native fixture launcher and dedicated service identity
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d06-native-fixture-launcher.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable earlier test artifacts and exact publisher package bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-d05-systemd
+          sudo install -d -m 755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original/d05 original/d04 component/node_modules evidence/source
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17389646333/zip" > original/d05.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17401337409/zip" > original/d04.zip
+          echo '1bf19cd735d876d48b15de5824715d6cb8ff0349b85ad6c700c102f5f88c62ad  original/d05.zip' | sha256sum --strict -c
+          echo '97fe2bec532c1187eb051b5d3c0e808ccc1d4a23b6f2eaf7eb5224f8a154d4b5  original/d04.zip' | sha256sum --strict -c
+          unzip -q original/d05.zip -d original/d05
+          unzip -q original/d04.zip -d original/d04
+          (cd original/d05; sha256sum --strict -c SHA256SUMS)
+          (cd original/d04; sha256sum --strict -c SHA256SUMS)
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          jq -e '.synthetic_fixture_only and .initializers==0 and (.external_data|not)' original/d05/fixture-graph.json
+          cp original/d05/target-fixture-adapter.cjs component/test.cjs
+          cp original/d05/target-fixture-adapter.cjs original/d05/fixture-graph.json evidence/
+          base=https://raw.githubusercontent.com/microsoft/onnxruntime/6ccaeddefa65ccac402a47fa4d9cad8229794bb2
+          curl -fsSL --max-time 40 "$base/js/node/test/testdata/test_types_float.onnx" -o component/test_types_float.onnx
+          test "$(git hash-object component/test_types_float.onnx)" = 91bdef98910ecf54690719f9c01bfb960e63493b
+          test "$(stat -c %s component/test_types_float.onnx)" = 226
+          while read -r name expected manifest prior; do
+            curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 "https://registry.npmjs.org/$name/-/$name-1.14.0.tgz" -o "original/$name.tgz"
+            test "$(openssl dgst -sha512 -binary "original/$name.tgz" | openssl base64 -A)" = "$expected"
+            echo "$prior  original/$name.tgz" | sha256sum --strict -c
+            mkdir "component/node_modules/$name"
+            tar -xzf "original/$name.tgz" --strip-components=1 -C "component/node_modules/$name"
+            echo "$manifest  component/node_modules/$name/package.json" | sha256sum --strict -c
+          done < original/d04/publisher-package-integrities.tsv
+          sha256sum --strict -c original/d05/publisher-payloads.sha256
+          sha256sum --strict -c original/d05/native-binary-sha256.txt
+          cp original/d05/publisher-payloads.sha256 original/d05/native-binary-sha256.txt evidence/
+          sha256sum component/test.cjs > evidence/adapter.sha256
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17467360818/zip" > original/gate.zip
+          echo 'c58e57f8f15442e166e3183964c6da02ecd594df01666cc75fb96d60bb7fe226  original/gate.zip' | sha256sum --strict -c
+          unzip -q original/gate.zip -d original/gate
+          (cd original/gate; sha256sum --strict -c SHA256SUMS)
+          cp original/gate/{fixture-policy.rego,fixture-data.json,positive.json,no-official.json,condition.sh} evidence/
+          cp original/gate/source/systemd.service.xml evidence/source/
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static -o opa
+          echo 'eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  opa' | sha256sum --strict -c > evidence/opa-release.sha256
+          chmod 0555 opa
+          ./opa version > evidence/opa-version.txt
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          systemd --version > evidence/systemd-version.txt
+          node --version > evidence/node-version.txt
+          readlink -f "$(command -v node)" > evidence/node-path.txt
+          sha256sum "$(cat evidence/node-path.txt)" > evidence/node-binary.sha256
+      - name: Bind independent native execution to signed exact weight-free fixture and dedicated identity
+        run: |
+          set -euo pipefail
+          root=/opt/r98-d05-systemd
+          cd "$root"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98d06fixture
+          uid="$(id -u r98d06fixture)"
+          gid="$(id -g r98d06fixture)"
+          test "$uid" -ne 0
+          test "$uid" -ne 65534
+          id r98d06fixture > evidence/service-identity.txt
+          # Original adapter's two fixed nobody-ID assertions are the only adjusted lines.
+          sed -i "s/assert.equal(process.getuid(),65534);assert.equal(process.getgid(),65534);/assert.equal(process.getuid(),$uid);assert.equal(process.getgid(),$gid);/" component/test.cjs
+          rc=0
+          diff -u original/d05/target-fixture-adapter.cjs component/test.cjs > evidence/adapter.diff || rc=$?
+          test "$rc" = 1
+          cp component/test.cjs evidence/adapter.cjs
+          base=/run/r98-d06-native-gate
+          sudo install -d -m 0755 "$base"
+          sudo install -m 0555 opa "$base/opa"
+          sudo install -m 0444 evidence/fixture-policy.rego "$base/policy.rego"
+          sudo install -m 0444 evidence/fixture-data.json "$base/data.json"
+          sudo install -m 0555 evidence/condition.sh "$base/condition.sh"
+          sudo install -m 0444 evidence/positive.json "$base/positive.json"
+          sudo install -m 0444 evidence/no-official.json "$base/no-official.json"
+          # Seal existing npm package tree, source fixture, adapter and root path.
+          chmod -R a+rX component
+          sudo chown -R root:root component
+          sudo chmod -R go-w component
+          sudo chown root:root "$root"
+          sudo chmod 0755 "$root"
+          # No private/real model bytes enter this test. Sign only a disposable fixture manifest.
+          (cd component; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > evidence/fixture-files.sha256
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/r98-d06-fixture-key.pem"
+          chmod 0600 "$RUNNER_TEMP/r98-d06-fixture-key.pem"
+          openssl pkey -in "$RUNNER_TEMP/r98-d06-fixture-key.pem" -pubout -out evidence/fixture-public.pem
+          openssl pkeyutl -sign -inkey "$RUNNER_TEMP/r98-d06-fixture-key.pem" -rawin -in evidence/fixture-files.sha256 -out evidence/fixture-manifest.sig
+          rm "$RUNNER_TEMP/r98-d06-fixture-key.pem"
+          sudo install -m 0444 evidence/fixture-files.sha256 evidence/fixture-public.pem evidence/fixture-manifest.sig "$base/"
+          sudo install -d -m 0700 -o "$uid" -g "$gid" "$base/output"
+          cat > evidence/launcher-condition.sh <<'SH'
+          #!/bin/sh
+          set -eu
+          base=/run/r98-d06-native-gate
+          root=/opt/r98-d05-systemd
+          if ! "$base/condition.sh" "$1"; then exit 1; fi
+          if ! /usr/bin/openssl pkeyutl -verify -pubin -inkey "$base/fixture-public.pem" -rawin -in "$2" -sigfile "$base/fixture-manifest.sig"; then
+            echo fixture-signature=denied; exit 1
+          fi
+          if ! (cd "$root/component"; /usr/bin/sha256sum --strict -c --quiet "$2"); then
+            echo fixture-digest=denied; exit 1
+          fi
+          echo fixture-verified=allow
+          SH
+          sudo install -m 0555 evidence/launcher-condition.sh "$base/launcher-condition.sh"
+          # Negative manifest is harmless but not signed; exact positive fixture stays unchanged.
+          sed '1s/^[0-9a-f]/0/' evidence/fixture-files.sha256 > evidence/tampered-manifest.sha256
+          if cmp -s evidence/fixture-files.sha256 evidence/tampered-manifest.sha256; then
+            sed '1s/^0/1/' evidence/fixture-files.sha256 > evidence/tampered-manifest.sha256
+          fi
+          sudo install -m 0444 evidence/tampered-manifest.sha256 "$base/"
+          nodebin="$(cat evidence/node-path.txt)"
+          cleanup() {
+            for name in positive no-official tampered; do
+              sudo systemctl stop "r98-d06-launch-$name.service" 2>/dev/null || true
+              sudo rm -f "/run/systemd/system/r98-d06-launch-$name.service"
+            done
+            sudo systemctl daemon-reload || true
+            sudo rm -rf "$base"
+          }
+          trap cleanup EXIT
+          for name in positive no-official tampered; do
+            input=positive.json; manifest=fixture-files.sha256
+            if test "$name" = no-official; then input=no-official.json; fi
+            if test "$name" = tampered; then manifest=tampered-manifest.sha256; fi
+            cat > "evidence/$name.service" <<EOF
+          [Unit]
+          Description=R98 independent native fixture launcher $name
+          [Service]
+          Type=oneshot
+          User=r98d06fixture
+          Group=r98d06fixture
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+          PrivateNetwork=yes
+          PrivateTmp=yes
+          PrivateDevices=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          ProtectControlGroups=yes
+          ReadWritePaths=$base/output
+          MemoryMax=512M
+          MemorySwapMax=0
+          TasksMax=64
+          CPUQuota=50%
+          LimitNOFILE=128
+          TimeoutStartSec=90
+          ExecCondition=$base/launcher-condition.sh $base/$input $base/$manifest
+          ExecStart=/bin/sh -c 'exec $nodebin --max-old-space-size=256 $root/component/test.cjs > $base/output/$name.json'
+          EOF
+            sudo install -m 0644 "evidence/$name.service" "/run/systemd/system/r98-d06-launch-$name.service"
+          done
+          sudo systemctl daemon-reload
+          for target in "$base/launcher-condition.sh" "$base/fixture-files.sha256" "$root/component/test_types_float.onnx" "$base/policy.rego" /run/systemd/system/r98-d06-launch-positive.service; do
+            rc=0
+            sudo -u r98d06fixture /bin/sh -c ': >> "$1"' _ "$target" >> evidence/write-denials.log 2>&1 || rc=$?
+            test "$rc" -ne 0
+            printf '%s\t%s\n' "$target" "$rc" >> evidence/write-denials.tsv
+          done
+          : > evidence/verdict.tsv
+          for name in positive no-official tampered; do
+            unit="r98-d06-launch-$name.service"
+            rc=0
+            sudo systemctl start "$unit" || rc=$?
+            sudo systemctl show "$unit" -p Result -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p MemoryMax -p MemorySwapMax -p TasksMax > "evidence/$name-state.txt"
+            sudo journalctl -u "$unit" --no-pager -o cat > "evidence/$name-journal.txt"
+            if test "$name" = positive; then
+              test "$rc" = 0
+              sudo cat "$base/output/$name.json" > evidence/runtime.json
+              jq -e --argjson uid "$uid" '.native_node_binding and .package_version=="1.14.0" and .output==[1,2,3,4,5] and .uid==$uid and .capabilities_zero and .no_new_privs and .interfaces==["lo"] and .synthetic_fixture_only and (.r30_executed|not) and (.production_admission|not)' evidence/runtime.json
+              grep -Fx fixture-verified=allow "evidence/$name-journal.txt"
+              printf '%s\tactual-runtime-executed\n' "$name" >> evidence/verdict.tsv
+            else
+              sudo test ! -e "$base/output/$name.json"
+              grep -Fx 'ExecMainStartTimestampMonotonic=0' "evidence/$name-state.txt"
+              if test "$name" = no-official; then grep -Fx gate-decision=deny "evidence/$name-journal.txt"; else grep -Fx fixture-signature=denied "evidence/$name-journal.txt"; fi
+              printf '%s\tactual-runtime-not-executed\n' "$name" >> evidence/verdict.tsv
+            fi
+          done
+          (cd component; sha256sum --strict -c --quiet ../evidence/fixture-files.sha256)
+          printf '%s\n' 'New scope: prior strict true-only OPA condition plus signed immutable official weight-free runtime fixture, dedicated disposable non-nobody service UID, native actual Node runtime only when condition permits. Ephemeral fixture signing key is not Owner or production trust. No R30 execution, model admission or full P13.' > evidence/scope.txt
+      - name: Hash scoped original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-d05-systemd/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d06-native-fixture-launcher
+          path: /opt/r98-d05-systemd/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
