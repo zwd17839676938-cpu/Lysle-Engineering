@@ -1,0 +1,78 @@
+name: R98 D04 exact remaining 11 package publication histories
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-unresolved-publication-history.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover immutable prior signed result and isolate unresolved identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/r98-pubhistory"
+          mkdir -p "$root/original" "$root/evidence"
+          cd "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17448055066/zip" > original/later.zip
+          echo '6e23f03424e5aa001ba0b4261d33521aa7a1036a0b887a5c6a04703b463f8680  original/later.zip' | sha256sum --strict -c
+          unzip -q original/later.zip -d original/later
+          (cd original/later; sha256sum --strict -c SHA256SUMS)
+          cp original/later/availability.tsv evidence/prior-availability.tsv
+          awk -F '\t' '$3!="available"{print $1"\t"$2}' evidence/prior-availability.tsv > evidence/unresolved.tsv
+          test "$(wc -l < evidence/unresolved.tsv)" = 11
+          sha256sum original/later.zip > evidence/inherited-archive.sha256
+      - name: Retrieve exact public Launchpad binary publishing history without trust changes
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-pubhistory"
+          date -u +%FT%TZ > evidence/retrieved.txt
+          : > evidence/publication-records.tsv
+          : > evidence/query-counts.tsv
+          # Official Launchpad API: getPublishedBinaries with exact name/version and Noble amd64.
+          # https://api.launchpad.net/devel/#archive
+          for archive in primary ppa; do
+            if test "$archive" = primary; then
+              endpoint=https://api.launchpad.net/devel/ubuntu/+archive/primary
+            else
+              endpoint=https://api.launchpad.net/devel/~ubuntu-security-proposed/+archive/ubuntu/ppa
+            fi
+            mkdir -p "evidence/$archive"
+            while IFS=$'\t' read -r pkg version; do
+              stem="${pkg//:/_}"
+              curl -fsSL --retry 1 --max-time 25 --get \
+                --data-urlencode ws.op=getPublishedBinaries \
+                --data-urlencode "binary_name=$pkg" \
+                --data-urlencode "version=$version" \
+                --data-urlencode exact_match=true \
+                --data-urlencode distro_arch_series=https://api.launchpad.net/devel/ubuntu/noble/amd64 \
+                "$endpoint" > "evidence/$archive/$stem.json"
+              jq -e '(.entries|type)=="array" and (.next_collection_link//"")=="" and .total_size==(.entries|length)' "evidence/$archive/$stem.json"
+              jq -e --arg p "$pkg" --arg v "$version" 'all(.entries[];.binary_package_name==$p and .binary_package_version==$v)' "evidence/$archive/$stem.json"
+              count="$(jq -r '.entries|length' "evidence/$archive/$stem.json")"
+              printf '%s\t%s\t%s\t%s\n' "$archive" "$pkg" "$version" "$count" >> evidence/query-counts.tsv
+              jq -r --arg a "$archive" '.entries[]|[$a,.binary_package_name,.binary_package_version,.status,.pocket,(.date_published//""),(.date_superseded//""),.self_link,(.build_link//"")]|@tsv' "evidence/$archive/$stem.json" >> evidence/publication-records.tsv
+            done < evidence/unresolved.tsv
+          done
+          test "$(wc -l < evidence/query-counts.tsv)" = 22
+          cat evidence/query-counts.tsv evidence/publication-records.tsv
+          printf '%s\n' 'Exact public Launchpad API publication history for previously unresolved package/version rows. HTTPS records are source attribution and publication-date diagnostics only, not a signed package index or payload acceptance. No key import, payload download, installation or deployment. Default API status scope retained without assuming zero records means no historical publication.' > evidence/scope.txt
+      - name: Preserve actual original responses even on failure
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-pubhistory/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-unresolved-publication-history
+          path: ${{ runner.temp }}/r98-pubhistory/evidence
+          if-no-files-found: error
+          retention-days: 30
