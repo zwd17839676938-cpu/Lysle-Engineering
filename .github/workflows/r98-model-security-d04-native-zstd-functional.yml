@@ -37,7 +37,8 @@ jobs:
           done
           grep -F '05321a36c964ac042689b635bb13a90d4cc550c4d4cef8d099f8f3a413333114' evidence/libraries.sha256
           grep -F '1d6f327c00b679a3367b1f02b7a6226df5bb7b44876b01310c6591d25579f16f' evidence/libraries.sha256
-          cp candidate/official.sources input/official.sources
+          sed 's/^Components: main$/Components: main universe/' candidate/official.sources > input/official.sources
+          cp input/official.sources evidence/build-official.sources
           cp /etc/ssl/certs/ca-certificates.crt input/bootstrap-ca.crt
           chmod -R a+rX input
           sudo chown 65534:65534 work
