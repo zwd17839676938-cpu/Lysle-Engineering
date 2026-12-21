@@ -1,0 +1,117 @@
+name: R98 P13 preserve actual OPA compiled module source originals
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-p13-opa-module-original-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      GOSUMDB: sum.golang.org
+      GOPROXY: https://proxy.golang.org
+      GOTOOLCHAIN: local
+      GOWORK: off
+    steps:
+      - name: Set up fixed prior Go download toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Recover immutable actual binary dependency evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence original prior scratch retained
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17386204917/zip" > original/prior.zip
+          test "$(stat -c %s original/prior.zip)" = 158649
+          echo 'c54ed5e587cf0c83622008ce0f884ed7634ae028a4744add456b018f3327486f  original/prior.zip' | sha256sum --strict -c
+          unzip -tq original/prior.zip
+          unzip -q original/prior.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS)
+          jq -e 'length==84 and all(.[];.status=="exact-build-sum-notice-present" and .matches_publisher_go_sum and (.actual_build_sums|length==1) and .actual_build_sums[0]==.module_sum)' prior/module-license-records.json
+          test "$(git hash-object prior/source/go.mod)" = bdd8dc639f1f4ec3bf08eaaccf8ab575cdc28e73
+          test "$(git hash-object prior/source/go.sum)" = 15cc65c7c7a37eef56effa596641b1b31e124fd3
+          cp prior/module-license-records.json evidence/prior-module-identities.json
+          cp prior/actual-go-build-info.txt evidence/
+          sha256sum original/prior.zip > evidence/prior-archive.sha256
+      - name: Preserve exact native module zip mod and info bytes against previous observed digests
+        run: |
+          set -euo pipefail
+          # Adapt the previously verified native Go module download and identity inventory.
+          python3 - <<'PY'
+          import json,hashlib,pathlib,re,subprocess,concurrent.futures,shutil,zipfile
+          root=pathlib.Path.cwd()
+          prior=json.loads((root/'prior/module-license-records.json').read_text())
+          assert len(prior)==len({(r['name'],r['version']) for r in prior})==84
+          def sha(f):
+              with open(f,'rb') as h:return hashlib.file_digest(h,'sha256').hexdigest()
+          def work(item):
+              i,r=item;n,v=r['name'],r['version']
+              out=dict(index=i,name=n,version=v,status='unresolved')
+              try:
+                  assert re.fullmatch(r'[A-Za-z0-9._~+/-]+',n) and re.fullmatch(r'v[0-9][A-Za-z0-9.+-]*',v)
+                  p=subprocess.run(['go','mod','download','-json',n+'@'+v],cwd=root/'scratch',capture_output=True,text=True,timeout=120)
+                  x=json.loads(p.stdout)
+                  assert p.returncode==0 and not x.get('Error') and x['Path']==n and x['Version']==v
+                  assert x['Sum']==r['module_sum']==r['actual_build_sums'][0] and x['GoModSum']==r['go_mod_sum']
+                  assert sha(x['Zip'])==r['module_zip_sha256'],'historical zip digest mismatch'
+                  with zipfile.ZipFile(x['Zip']) as z:
+                      assert z.testzip() is None
+                      out['zip_members']=len(z.infolist())
+                  # Check every previously observed notice in the exact recovered module.
+                  for notice in r['notices']:
+                      assert sha(pathlib.Path(x['Dir'])/notice['path'])==notice['sha256']
+                  d=root/'retained'/f'{i:03d}';d.mkdir()
+                  files={}
+                  for k,dst in [('Zip','module.zip'),('GoMod','module.mod'),('Info','module.info')]:
+                      f=d/dst;shutil.copyfile(x[k],f)
+                      files[dst]={'sha256':sha(f),'bytes':f.stat().st_size}
+                  assert files['module.zip']['sha256']==r['module_zip_sha256']
+                  out.update(status='exact-original-retained',module_sum=x['Sum'],go_mod_sum=x['GoModSum'],notices_matched=len(r['notices']),files=files)
+              except Exception as e:out['reason']=str(e)[:300]
+              return out
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:rows=list(ex.map(work,enumerate(prior,1)))
+          (root/'evidence/module-retention.json').write_text(json.dumps(rows,indent=2))
+          good=[r for r in rows if r['status']=='exact-original-retained']
+          summary=dict(expected=84,exact_retained=len(good),failed=84-len(good),zip_members=sum(r['zip_members'] for r in good),notice_matches=sum(r['notices_matched'] for r in good),retained_bytes=sum(f['bytes'] for r in good for f in r['files'].values()),main_opa_source_included=False,complete_p13=False,production_admission=False)
+          (root/'evidence/summary.json').write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2))
+          assert len(good)==84,[(r['name'],r.get('reason')) for r in rows if r not in good]
+          PY
+      - name: Create retention index and independently verify original bytes without executing sources
+        run: |
+          set -euo pipefail
+          jq -e '.exact_retained==84 and .failed==0 and .notice_matches==92 and (.complete_p13|not)' evidence/summary.json
+          cp evidence/module-retention.json retained/
+          cp evidence/prior-module-identities.json retained/
+          (cd retained; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+          test "$(wc -l < retained/SHA256SUMS)" = 254
+          cp retained/SHA256SUMS evidence/retained-originals.sha256
+          printf '%s\n' 'Exact prior observed Go module source ZIPs and native mod/info files retained. No build, execution, fresh vulnerability scan, main module or stdlib source closure, or redistribution approval.' > evidence/scope.txt
+      - name: Upload complete source originals for independent private retention
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-p13-opa-module-originals
+          path: retained/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Preserve limited retention evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-p13-opa-module-retention-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
