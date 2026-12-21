@@ -5,11 +5,26 @@ on:
     paths: ['.github/workflows/r98-model-security-d03-gguf-reader.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   inspect:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
+      - name: Recover and display actual first failed reader evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r98-gguf-first"
+          cd "$RUNNER_TEMP/r98-gguf-first"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17478947735/zip" > prior.zip
+          echo '7728fcc22c148bb06ebdcb3d8526b834d5981b3740052a3d8e89a96c3d53ac65  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS)
+          cat prior/inventory.stderr
+          wc -c prior/inventory.json
+          if test -s prior/inventory.json; then jq 'del(.metadata,.tensors)' prior/inventory.json; fi
       - name: Recover immutable upstream reader module files and exact NumPy wheel
         run: |
           set -euo pipefail
@@ -102,7 +117,7 @@ jobs:
           PY
           readlink /proc/self/ns/net > evidence/host-netns.txt
           # Native reader can map model bytes but cannot execute model or use a network.
-          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONPATH="$PWD/modules" OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 3145728; ulimit -n 128; exec "$1" "$2" "$3"' _ "$PWD/venv/bin/python" "$PWD/evidence/inspect.py" "$PWD/quarantine/model.gguf" > evidence/inventory.json 2> evidence/inventory.stderr
+          sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONPATH="$PWD/modules" OPENBLAS_NUM_THREADS=1 timeout 90s bash -c 'ulimit -v 3145728; ulimit -n 128; exec "$1" "$2" "$3"' _ "$PWD/venv/bin/python" "$PWD/evidence/inspect.py" "$PWD/quarantine/model.gguf" > evidence/inventory.json 2> evidence/inventory.stderr || { cat evidence/inventory.stderr; exit 31; }
           test "$(jq -r .netns evidence/inventory.json)" != "$(cat evidence/host-netns.txt)"
           jq -e '.architecture=="qwen3" and (.inference|not) and (.production_admission|not)' evidence/inventory.json
           sha256sum --strict -c evidence/model.sha256
