@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Recover immutable source and failed build evidence
+      - name: Reuse already compiled and retained exact diagnostic CLI without recompiling
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -20,37 +20,20 @@ jobs:
           sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
           cd "$root"
           mkdir original input evidence
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17406230060/zip" > original/source.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17463652166/zip" > original/failure.zip
-          echo '398f78f50e8547af1ca9dcaae2a1ec5a8dabec9ec90f2ac783af5c24250f2540  original/source.zip' | sha256sum --strict -c
-          echo '601277b05bfc524e4fa3d279bf96d7b92de71acc09fe05985296a3291e362c4c  original/failure.zip' | sha256sum --strict -c
-          unzip -q original/source.zip -d original/source
-          unzip -q original/failure.zip -d original/failure
-          (cd original/source; sha256sum --strict -c SHA256SUMS)
-          (cd original/failure; sha256sum --strict -c SHA256SUMS)
-          cp original/source/source-originals/libzstd/* input/
-          cp original/failure/build-hostconfig.json original/failure/build-state.json evidence/
-          grep -F 'permissions on tmp1.zst' original/failure/build.log > evidence/prior-failure.txt
-          sha256sum original/*.zip > evidence/inherited.sha256
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17464108916/zip" > original/prior.zip
+          echo 'f67e69cdd7362f21efbc316202617a504215f0dcbd4bbd1cc4ca630949301109  original/prior.zip' | sha256sum --strict -c
+          unzip -q original/prior.zip -d original/prior
+          (cd original/prior; sha256sum --strict -c SHA256SUMS)
+          cp original/prior/{diagnostic-zstd,playTests.sh,fileio.c,diagnostic-source.sha256,cli-build.log,diagnostic-tool-versions.tsv,prior-failure.txt,inherited.sha256,build-hostconfig.json,build-state.json,native-test-excerpt.txt,zstd-version.txt} evidence/
+          cp original/prior/acl.txt evidence/prior-acl.txt
+          sha256sum --strict -c evidence/diagnostic-source.sha256
+          chmod 0755 evidence/diagnostic-zstd
+          sha256sum original/prior.zip > evidence/prior-diagnostic-archive.sha256
           sudo install -d -m 0700 -o 65534 -g 65534 work
-          # Original historical container image was not retained: do not reinstall the 202 packages.
-          # Reproduce the exact permission mechanism separately with native current runner tools.
           command -v setfacl
           command -v getfacl
           command -v setpriv
-          dpkg-query -W gcc make acl coreutils libc6 > evidence/diagnostic-tool-versions.tsv
-      - name: Build exact upstream CLI source only for scoped permission diagnosis
-        run: |
-          set -euo pipefail
-          cd /opt/r98-zstd-umask
-          sudo -u '#65534' bash -c 'cd work; dpkg-source -x ../input/*.dsc source; cd source; make -C programs -j2 zstd' > evidence/cli-build.log 2>&1
-          sudo -u '#65534' cat work/source/programs/zstd > evidence/diagnostic-zstd
-          chmod 0755 evidence/diagnostic-zstd
-          sudo -u '#65534' cat work/source/tests/playTests.sh > evidence/playTests.sh
-          sudo -u '#65534' cat work/source/programs/fileio.c > evidence/fileio.c
-          sha256sum evidence/diagnostic-zstd evidence/playTests.sh evidence/fileio.c > evidence/diagnostic-source.sha256
-          evidence/diagnostic-zstd --version > evidence/zstd-version.txt
-          grep -A10 -B5 'respect umask when compressing from stdin input' evidence/playTests.sh > evidence/native-test-excerpt.txt
+          dpkg-query -W acl coreutils libc6 > evidence/current-tool-versions.tsv
       - name: Execute original stdin permission assertions with controlled filesystem ACL
         run: |
           set -euo pipefail
@@ -59,8 +42,8 @@ jobs:
           # Remove inherited default ACL on the disposable control directory only.
           sudo setfacl -k work/plain
           sudo setfacl -d -m u::rwx,g::rwx,o::rwx work/default-acl
-          getfacl -p work work/plain work/default-acl > evidence/acl.txt
-          findmnt -T work > evidence/filesystem.txt
+          sudo getfacl -p /opt "$PWD" work work/plain work/default-acl > evidence/acl.txt
+          sudo findmnt -T work > evidence/filesystem.txt
           cat > input/probe.sh <<'SH'
           set -euo pipefail
           test "$(id -u)" = 65534
@@ -84,8 +67,7 @@ jobs:
           chmod 0600 tmp1.out
           cmp tmp1 tmp1.out
           SH
-          # Permit traversal of the private work parent, not access to other host files.
-          sudo chmod 0711 work
+          # Probe as directory owner; retain private parent mode0700.
           sudo unshare --net setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
             /bin/bash "$PWD/input/probe.sh" "$PWD/work/plain" "$PWD/evidence/diagnostic-zstd" 0 > evidence/plain.log 2>&1
           sudo unshare --net setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
