@@ -70,15 +70,50 @@ jobs:
           base=ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
           docker pull "$base" > evidence/base-pull.log 2>&1
           docker image inspect "$base" > evidence/base-inspect.json
+          # Native local repository metadata over exact previously authenticated inputs only.
+          # The short-lived signing key is locally generated, used only for this disposable
+          # index; it does not assert Ubuntu publisher identity or authorize PPA keys.
+          if ! command -v apt-ftparchive >/dev/null; then
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any update > evidence/index-tool-install.log 2>&1
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -y --no-install-recommends install apt-utils >> evidence/index-tool-install.log 2>&1
+          fi
+          dpkg-query -W apt-utils gnupg > evidence/local-index-tools.tsv
+          (cd input; apt-ftparchive packages payloads > Packages; apt-ftparchive release . > Release)
+          test "$(grep -c '^Package: ' input/Packages)" = 202
+          while IFS=$'\t' read -r pkg version arch hash rel; do
+            binary="${pkg%%:*}"
+            awk -v p="$binary" -v v="$version" -v a="$arch" -v h="$hash" 'BEGIN{RS="";FS="\n"} {x=y=z=w=0;for(i=1;i<=NF;i++){if($i=="Package: "p)x=1;if($i=="Version: "v)y=1;if($i=="Architecture: "a)z=1;if($i=="SHA256: "h)w=1}if(x&&y&&z&&w)found=1} END{exit !found}' input/Packages
+          done < input/payloads.tsv
+          export GNUPGHOME="$RUNNER_TEMP/r98-zstd-local-index-$GITHUB_RUN_ID"
+          install -d -m 0700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'R98 disposable local repository index' rsa3072 sign 1d
+          fp="$(gpg --batch --with-colons --list-keys | awk -F: '$1=="fpr"{print $10;exit}')"
+          [[ "$fp" =~ ^[A-F0-9]{40}$ ]]
+          printf '%s\n' "$fp" > evidence/local-index-fingerprint.txt
+          gpg --batch --export "$fp" > input/local-index-keyring.gpg
+          gpg --batch --pinentry-mode loopback --passphrase '' --local-user "$fp" --clearsign --output input/InRelease input/Release
+          gpgv --status-fd 1 --keyring "$PWD/input/local-index-keyring.gpg" input/InRelease > evidence/local-index-signature.txt 2>&1
+          grep -F "[GNUPG:] VALIDSIG $fp " evidence/local-index-signature.txt
+          rm -rf "$GNUPGHOME"
+          unset GNUPGHOME
+          cat > input/local.sources <<'EOF'
+          Types: deb
+          URIs: file:/input/
+          Suites: ./
+          Signed-By: /input/local-index-keyring.gpg
+          EOF
+          cp input/{Packages,Release,InRelease,local-index-keyring.gpg,local.sources} evidence/
           cat > input/install.sh <<'SH'
           set -euo pipefail
           export LC_ALL=C DEBIAN_FRONTEND=noninteractive
           dpkg-query -W -f='${binary:Package}\t${Version}\n' > /tmp/before.tsv
           # Historical downgrades permitted solely in this isolated disposable build environment.
-          # All file bytes independently authenticated; no external repository or download.
-          apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
-            -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false \
-            --no-download --no-install-recommends --no-remove --allow-downgrades --reinstall -y install /input/payloads/*.deb
+          # All file bytes independently authenticated; only the local signed file repository; network none.
+          opts=(-o Dir::Etc::sourcelist=/input/local.sources -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+          mapfile -t args < <(awk -F '\t' '{print $1"="$2}' /input/expected.tsv)
+          test "${#args[@]}" = 202
+          apt-get "${opts[@]}" --no-install-recommends --no-remove --allow-downgrades --reinstall -y install "${args[@]}"
           dpkg --audit > /tmp/audit.txt
           test ! -s /tmp/audit.txt
           dpkg-query -W -f='${binary:Package}\t${Version}\t${db:Status-Status}\n' | LC_ALL=C sort -u > /tmp/installed.tsv
