@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           export LC_ALL=C DEBIAN_FRONTEND=noninteractive
           pkg="$1"; version="$2"
-          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=_apt -o Acquire::https::CaInfo=/input/bootstrap-ca.crt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
           apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
           apt-get "${opts[@]}" -y --no-install-recommends install build-essential dpkg-dev fakeroot quilt xz-utils ca-certificates
           if test "$pkg" = glibc; then
@@ -71,9 +71,10 @@ jobs:
           dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > /tmp/tools.tsv
           gcc --version
           SH
+          cp /etc/ssl/certs/ca-certificates.crt input/bootstrap-ca.crt
+          chmod 0444 input/bootstrap-ca.crt
           c="r98-large-deps-$GITHUB_RUN_ID"
           docker create --name "$c" --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
-            --mount "type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/etc/ssl/certs/ca-certificates.crt,readonly" \
             "$base" /bin/bash /input/deps.sh "$PKG" "$version" > evidence/deps-container.txt
           rc=0
           docker start -a "$c" > evidence/deps.log 2>&1 || rc=$?
