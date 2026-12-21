@@ -1,0 +1,137 @@
+name: R98 D05 actual bounded CPU throttle and PID denial in retained offline test image
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d05-bounded-cpu-pids.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover immutable independently retained test image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-bounded-resource
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original image input evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17406872159/zip" > original/image.zip
+          echo '47114bb4b84ef3ea0add3d22fc0c35aafbc869fe8ca54bbdc0245283c34e7b69  original/image.zip' | sha256sum --strict -c
+          unzip -q original/image.zip -d image
+          (cd image; sha256sum --strict -c SHA256SUMS)
+          sha256sum original/image.zip > evidence/inherited-image-archive.sha256
+          gunzip -c image/reconstructed-runtime-image.tar.gz | docker load > evidence/docker-load.log
+          docker image inspect r98-disposable-runtime:retained --format '{{.Id}}' > evidence/loaded-image-id.txt
+          cmp image/reconstructed-image-id.txt evidence/loaded-image-id.txt
+          docker info --format '{{json .CgroupVersion}}' > evidence/cgroup-version.json
+          jq -e '.=="2"' evidence/cgroup-version.json
+      - name: Measure native CPU throttle under a finite isolated workload
+        run: |
+          set -euo pipefail
+          cd /opt/r98-bounded-resource
+          # Finite native dd workload in a separate cgroup, no external traffic or host writes.
+          cat > input/cpu-probe.sh <<'SH'
+          set -euo pipefail
+          test "$(id -u)" = 65534
+          grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          read -r quota period < /sys/fs/cgroup/cpu.max
+          test "$((quota*4))" = "$period"
+          test "$(cat /sys/fs/cgroup/memory.max)" = 67108864
+          test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+          printf 'quota=%s period=%s\n' "$quota" "$period"
+          before="$(awk '$1=="nr_throttled"{print $2}' /sys/fs/cgroup/cpu.stat)"
+          printf 'before=%s\n' "$before"
+          rc=0
+          timeout 3s dd if=/dev/zero of=/dev/null bs=64K status=none || rc=$?
+          test "$rc" = 124
+          after="$(awk '$1=="nr_throttled"{print $2}' /sys/fs/cgroup/cpu.stat)"
+          printf 'after=%s\n' "$after"
+          cat /sys/fs/cgroup/cpu.stat
+          test "$after" -gt "$before"
+          printf '%s\n' 'cpu_throttle=observed'
+          SH
+          c="r98-cpu-$GITHUB_RUN_ID"
+          docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 64m --memory-swap 64m --cpus .25 --pids-limit 16 --read-only \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" r98-disposable-runtime:retained /bin/bash /input/cpu-probe.sh > evidence/cpu-container-id.txt
+          docker inspect "$c" --format '{{json .HostConfig}}' > evidence/cpu-hostconfig.json
+          rc=0
+          timeout 15s docker start -a "$c" > evidence/cpu-probe.txt 2> evidence/cpu-stderr.txt || rc=$?
+          docker inspect "$c" --format '{{json .State}}' > evidence/cpu-state.json
+          cat evidence/cpu-probe.txt
+          test "$rc" = 0
+          grep -Fx 'cpu_throttle=observed' evidence/cpu-probe.txt
+          docker rm "$c"
+      - name: Measure finite PID-limit denial and recovery in an independent cgroup
+        run: |
+          set -euo pipefail
+          cd /opt/r98-bounded-resource
+          # No unbounded fork loop. Occupy seven slots with finite native sleep processes.
+          # At pids.max=8 (one bash plus seven sleep), one additional native command must fail.
+          cat > input/pids-probe.sh <<'SH'
+          set -euo pipefail
+          test "$(id -u)" = 65534
+          test "$(cat /sys/fs/cgroup/pids.max)" = 8
+          before=0
+          while read -r name value; do if test "$name" = max; then before="$value"; fi; done < /sys/fs/cgroup/pids.events
+          printf 'before=%s\n' "$before"
+          children=()
+          for i in 1 2 3 4 5 6 7; do
+            /bin/sleep 8 &
+            children+=("$!")
+          done
+          read -r current < /sys/fs/cgroup/pids.current
+          printf 'pids.current=%s\n' "$current"
+          test "$current" = 8
+          rc=0
+          /bin/true || rc=$?
+          printf 'denied_exit=%s\n' "$rc"
+          test "$rc" != 0
+          after=0
+          while read -r name value; do if test "$name" = max; then after="$value"; fi; done < /sys/fs/cgroup/pids.events
+          printf 'after=%s\n' "$after"
+          test "$after" -gt "$before"
+          for child in "${children[@]}"; do kill "$child" 2>/dev/null || true; done
+          for child in "${children[@]}"; do wait "$child" 2>/dev/null || true; done
+          /bin/true
+          read -r current < /sys/fs/cgroup/pids.current
+          printf 'recovered_pids.current=%s\n' "$current"
+          test "$current" = 1
+          printf '%s\n' 'pid_denial_and_recovery=observed'
+          SH
+          c="r98-pids-$GITHUB_RUN_ID"
+          docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 64m --memory-swap 64m --cpus .5 --pids-limit 8 --read-only \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" r98-disposable-runtime:retained /bin/bash /input/pids-probe.sh > evidence/pids-container-id.txt
+          docker inspect "$c" --format '{{json .HostConfig}}' > evidence/pids-hostconfig.json
+          rc=0
+          timeout 20s docker start -a "$c" > evidence/pids-probe.txt 2> evidence/pids-stderr.txt || rc=$?
+          docker inspect "$c" --format '{{json .State}}' > evidence/pids-state.json
+          cat evidence/pids-probe.txt
+          cat evidence/pids-stderr.txt
+          test "$rc" = 0
+          grep -Fx 'pid_denial_and_recovery=observed' evidence/pids-probe.txt
+          docker rm "$c"
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only r98-disposable-runtime:retained /bin/true
+          cp input/*.sh evidence/
+          printf '%s\n' 'Finite scoped native Linux cgroup CPU throttle and PID denial/recovery checks, no unbounded load, no production secrets, no actual R30 model, no real Owner or production execution point. Shell test orchestration, not a functional security policy. Prior memory OOM test not repeated.' > evidence/scope.txt
+      - name: Preserve scoped evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-bounded-resource/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d05-bounded-cpu-pids
+          path: /opt/r98-bounded-resource/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
