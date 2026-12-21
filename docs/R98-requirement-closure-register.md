@@ -133,3 +133,7 @@ Actual rule restoration50683087978 8/8 (three exact CVD bytes), corrected joint5
 
 ## P13 exact OPA module original retention (no formal status changes)
 Actual run50702558308 10/10: 84/84 exact previously observed Go module source ZIPs plus native mod/info files and two indexes, 92 notice references, private archive and independent readback. Related R03-03, R07-03, R15-01, R15-03 and D04 partial evidence; closes this scoped original-byte retention gap, not P13 or final delivery. Original78 requirement rows unchanged. Main OPA source, toolchain, build equivalence, full licenses and other delivery sources remain open. No R99.
+
+
+## Native protected candidate review and OPA/Go source original retention (no formal status changes)
+Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, protected stable branch write and policy-change denial403, merge denial405 before and after synthetic review caused by required status absence; source/review and stable commit persistent. Related R09-01/R09-04/R07-02/R07-05/R05-05. Actual run50710028475 7/7: fixed OPA and Go source snapshots,23756 native blobs matched and privately retained, inherits84 exact module originals; related R03-03/R07-03/R15-01/R15-03 and D04. Original78 requirement rows unchanged. Real Owner, independent status producer authority, actual workflow chain, complete build equivalence, licensing/P13 and final delivery remain open. No R99.

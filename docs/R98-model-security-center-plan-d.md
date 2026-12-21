@@ -60,3 +60,5 @@ Corrected joint run50683402897 7/7, archived292; actual gate still blocked. Addi
 Actual target Node run50684156798 8/8, root npm node/common1.14.0 exact locked publisher SRI and accepted50 manifest identities, official no-trained-weight float fixture actual CPU native binding output correct under scoped isolation. D05 partial strengthened, not actual R30 or deployment. Rule exact prior originals3/3 restored; joint evidence9/9 and refusal fixture7/7. 293 retained original records; formal0/7 and official gate unchanged.
 
 D04/P13 source retention gap for84 OPA compiled dependency identities closed: actual run50702558308 10/10, 84 exact prior ZIPs and native mod/info originals privately retained, archive295. Main source/toolchain/full P13 remain open, no formal admission or gate change.
+
+D04/P13 fixed publisher OPA and Go source snapshot originals preserved, run50710028475 7/7, all23756 Git blob hashes/modes matched, archive298; full build equivalence/license/P13 and formal D0/7 unchanged. No model admission or execution.
