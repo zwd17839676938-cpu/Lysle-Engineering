@@ -1,0 +1,186 @@
+name: R98 D04 isolated exact zstd historical dependency installation and native rebuild
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-zstd-historical-native-rebuild.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Recover immutable signed historical inputs and exact publisher output
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-zstd-historical
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original input/payloads input/source work evidence
+          for record in '17441951521 prior 17943459658d5066a6bee4796c2151dd146f7f5ea07d53f9d95d6a775266a21a' '17448055066 later 6e23f03424e5aa001ba0b4261d33521aa7a1036a0b887a5c6a04703b463f8680' '17461499522 complete 3972f9c772ed38c98969c6867ff6f4add77b17ee84102384c73c4035f03e11d7' '17406230060 source 398f78f50e8547af1ca9dcaae2a1ec5a8dabec9ec90f2ac783af5c24250f2540' '17405042477 candidate 5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566' '17410544448 publisher 132733eea84e6140efe66288b40c4074d944538603a642a251c460c1bbd1c750'; do
+            read -r id name hash <<< "$record"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "original/$name.zip"
+            echo "$hash  original/$name.zip" | sha256sum --strict -c
+            unzip -q "original/$name.zip" -d "$name"
+            (cd "$name"; sha256sum --strict -c SHA256SUMS)
+          done
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          LC_ALL=C sort -u prior/publisher-dependencies.tsv > input/expected.tsv
+          test "$(wc -l < input/expected.tsv)" = 202
+          : > input/payloads.tsv
+          # Each inherited archive's signed index and payloads were independently validated; recheck byte identity.
+          for group in prior later complete; do
+            while IFS=$'\t' read -r pkg version arch hash rel; do
+              if ! grep -Fxq "$(printf '%s\t%s' "$pkg" "$version")" input/expected.tsv; then continue; fi
+              binary="${pkg%%:*}"; stem="${pkg//:/_}"
+              test ! -e "input/payloads/$stem.deb"
+              echo "$hash  $group/$rel" | sha256sum --strict -c
+              test "$(dpkg-deb -f "$group/$rel" Package)" = "$binary"
+              test "$(dpkg-deb -f "$group/$rel" Version)" = "$version"
+              test "$(dpkg-deb -f "$group/$rel" Architecture)" = "$arch"
+              cp "$group/$rel" "input/payloads/$stem.deb"
+              printf '%s\t%s\t%s\t%s\t%s\n' "$pkg" "$version" "$arch" "$hash" "payloads/$stem.deb" >> input/payloads.tsv
+            done < "$group/retained-payloads.tsv"
+          done
+          test "$(wc -l < input/payloads.tsv)" = 202
+          cut -f1,2 input/payloads.tsv | LC_ALL=C sort -u > actual.tsv
+          cmp input/expected.tsv actual.tsv
+          cp input/expected.tsv input/payloads.tsv evidence/
+          cp source/source-originals/libzstd/* input/source/
+          awk -F '\t' '$1=="libzstd"' source/source-file-identities.tsv > evidence/source-identities.tsv
+          while IFS=$'\t' read -r pkg version name size hash; do
+            test "$(stat -c %s "input/source/$name")" = "$size"
+            echo "$hash  input/source/$name" | sha256sum --strict -c
+          done < evidence/source-identities.tsv
+          cp candidate/payloads/libzstd1_amd64.deb input/published.deb
+          cp publisher/libzstd/publisher-1.buildinfo evidence/publisher.buildinfo
+          grep -Fx 'Build-Path: /build/libzstd-XeChqm/libzstd-1.5.5+dfsg2' evidence/publisher.buildinfo
+          grep -Fx ' DEB_BUILD_OPTIONS="parallel=8"' evidence/publisher.buildinfo
+          grep -Fx ' DEB_BUILD_PROFILES="noudeb derivative.ubuntu"' evidence/publisher.buildinfo
+          grep -Fx ' SOURCE_DATE_EPOCH="1796455689"' evidence/publisher.buildinfo
+          sudo chown 65534:65534 work
+          chmod -R a+rX input
+      - name: Install only exact retained packages into disposable offline build container
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-historical
+          base=ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          docker pull "$base" > evidence/base-pull.log 2>&1
+          docker image inspect "$base" > evidence/base-inspect.json
+          cat > input/install.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          dpkg-query -W -f='${binary:Package}\t${Version}\n' > /tmp/before.tsv
+          # Historical downgrades permitted solely in this isolated disposable build environment.
+          # All file bytes independently authenticated; no external repository or download.
+          apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
+            -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false \
+            --no-download --no-install-recommends --no-remove --allow-downgrades --reinstall -y install /input/payloads/*.deb
+          dpkg --audit > /tmp/audit.txt
+          test ! -s /tmp/audit.txt
+          dpkg-query -W -f='${binary:Package}\t${Version}\t${db:Status-Status}\n' | LC_ALL=C sort -u > /tmp/installed.tsv
+          : > /tmp/verified.tsv
+          while IFS=$'\t' read -r pkg version; do
+            test "$(dpkg-query -W -f='${Version}' "$pkg")" = "$version"
+            test "$(dpkg-query -W -f='${db:Status-Status}' "$pkg")" = installed
+            printf '%s\t%s\n' "$pkg" "$version" >> /tmp/verified.tsv
+          done < /input/expected.tsv
+          cmp /input/expected.tsv /tmp/verified.tsv
+          SH
+          c="r98-zstd-historical-install-$GITHUB_RUN_ID"
+          docker create --name "$c" --network none --security-opt no-new-privileges \
+            --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" "$base" /bin/bash /input/install.sh > evidence/install-container.txt
+          docker inspect "$c" --format '{{json .HostConfig}}' > evidence/install-hostconfig.json
+          rc=0
+          timeout 360s docker start -a "$c" > evidence/install.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/install-exit.txt
+          docker inspect "$c" --format '{{json .State}}' > evidence/install-state.json
+          tail -70 evidence/install.log
+          for f in before.tsv audit.txt installed.tsv verified.tsv; do docker cp "$c:/tmp/$f" "evidence/$f" || true; done
+          test "$rc" = 0
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/install.log; then exit 31; fi
+          cmp input/expected.tsv evidence/verified.tsv
+          docker commit --change 'CMD ["/bin/bash"]' "$c" r98-zstd-historical:scoped > evidence/build-image-id.txt
+          docker rm "$c"
+      - name: Build original native Debian packages in exact recorded build path
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-historical
+          cat > input/build.sh <<'SH'
+          set -euo pipefail
+          export LANG=C.UTF-8 LC_ALL=C.UTF-8 LC_COLLATE=C.UTF-8 HOME=/build \
+            DEB_BUILD_OPTIONS="parallel=8" DEB_BUILD_PROFILES="noudeb derivative.ubuntu" SOURCE_DATE_EPOCH=1796455689
+          test "$(id -u)" = 65534
+          grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          mkdir -p /build/libzstd-XeChqm
+          cd /build/libzstd-XeChqm
+          dpkg-source -x /input/source/*.dsc libzstd-1.5.5+dfsg2
+          cd libzstd-1.5.5+dfsg2
+          test "$PWD" = /build/libzstd-XeChqm/libzstd-1.5.5+dfsg2
+          dpkg-checkbuilddeps
+          dpkg-buildpackage -b -us -uc -j8
+          SH
+          c="r98-zstd-historical-build-$GITHUB_RUN_ID"
+          docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=$PWD/work,dst=/build" r98-zstd-historical:scoped \
+            /bin/bash /input/build.sh > evidence/build-container.txt
+          docker inspect "$c" --format '{{json .HostConfig}}' > evidence/build-hostconfig.json
+          rc=0
+          timeout 720s docker start -a "$c" > evidence/build.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/build-exit.txt
+          docker inspect "$c" --format '{{json .State}}' > evidence/build-state.json
+          tail -80 evidence/build.log
+          if test "$rc" = 124; then
+            docker stop --time 5 "$c" > evidence/timeout-stop.txt
+            docker inspect "$c" --format '{{json .State}}' > evidence/build-final-state.json
+          fi
+          docker rm -f "$c"
+          test "$rc" = 0
+          cp work/libzstd-XeChqm/*.{deb,ddeb,buildinfo,changes} evidence/
+      - name: Compare original native outputs and publisher metadata without modification
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-historical
+          deb=evidence/libzstd1_1.5.5+dfsg2-2ubuntu0.1_amd64.deb
+          test -f "$deb"
+          mkdir published rebuilt
+          dpkg-deb -x input/published.deb published
+          dpkg-deb -x "$deb" rebuilt
+          sha256sum input/published.deb "$deb" > evidence/deb-comparison.sha256
+          for name in published rebuilt; do
+            lib="$name/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5"
+            sha256sum "$lib" >> evidence/elf-comparison.sha256
+            readelf -W -h -d -n -V "$lib" > "evidence/$name-elf.txt"
+          done
+          if cmp -s input/published.deb "$deb"; then echo yes; else echo no; fi > evidence/deb-byte-equal.txt
+          if cmp -s published/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5 rebuilt/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5; then echo yes; else echo no; fi > evidence/elf-byte-equal.txt
+          : > evidence/publisher-output-comparison.tsv
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{exit} insha{print $1"\t"$2"\t"$3}' evidence/publisher.buildinfo | while IFS=$'\t' read -r hash size name; do
+            if test -f "evidence/$name"; then
+              actual="$(sha256sum "evidence/$name" | cut -d' ' -f1)"
+              printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$hash" "$actual" "$size" "$(stat -c %s "evidence/$name")" >> evidence/publisher-output-comparison.tsv
+            else
+              printf '%s\t%s\tmissing\t%s\tmissing\n' "$name" "$hash" "$size" >> evidence/publisher-output-comparison.tsv
+            fi
+          done
+          printf '%s\n' 'Exact listed historical dependency version install plus native original source build in publisher-recorded path and options; isolated disposable environment only, extra base packages and builder/kernel differences possible. Output comparisons unmodified; no formal P13, runtime promotion or distribution clearance asserted.' > evidence/scope.txt
+      - name: Preserve actual evidence including failed attempts
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-historical/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-zstd-historical-native-rebuild
+          path: /opt/r98-zstd-historical/evidence
+          if-no-files-found: error
+          retention-days: 30
