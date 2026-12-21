@@ -1,0 +1,100 @@
+name: R98 P13 preserve fixed OPA and Go upstream source trees
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-p13-opa-go-source-originals.yml']
+permissions:
+  contents: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch fixed upstream commits without checking out or executing code
+        run: |
+          set -euo pipefail
+          mkdir -p evidence originals scratch
+          cat > evidence/source-identities.tsv <<'EOF'
+          opa open-policy-agent/opa 709b0ad609bf523d997db014361069a2e2ba56c2 09447aac6d2443327bf3df97337c867ae2400e60 8089 8f71f43fee3f78649d238238cbde51e6d7055c82
+          go golang/go f5502b774a978526436e7e00b1ddcdd37467d183 7a033dbb44ce2db730b1f2c75706bd1faa8ccdeb 15667 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4
+          EOF
+          while read -r label upstream commit tree count license; do
+            git init -q "scratch/$label"
+            git -C "scratch/$label" -c core.hooksPath=/dev/null -c protocol.file.allow=never fetch --depth=1 --no-tags "https://github.com/$upstream.git" "$commit"
+            test "$(git -C "scratch/$label" rev-parse FETCH_HEAD)" = "$commit"
+            test "$(git -C "scratch/$label" rev-parse 'FETCH_HEAD^{tree}')" = "$tree"
+            test "$(git -C "scratch/$label" rev-parse FETCH_HEAD:LICENSE)" = "$license"
+            git -C "scratch/$label" ls-tree -r -z FETCH_HEAD > "originals/$label.git-tree.nul"
+            git -C "scratch/$label" ls-tree -r FETCH_HEAD > "evidence/$label.git-tree.tsv"
+            test "$(wc -l < "evidence/$label.git-tree.tsv")" = "$count"
+            git -C "scratch/$label" show FETCH_HEAD:LICENSE > "evidence/$label.LICENSE"
+            git -C "scratch/$label" archive --format=tar.gz FETCH_HEAD > "originals/$label-source.tar.gz"
+            git -C "scratch/$label" cat-file commit FETCH_HEAD > "originals/$label.commit.txt"
+            git -C "scratch/$label" cat-file tree "$tree" > "originals/$label.root-tree.bin"
+            echo "$commit $tree $count" > "evidence/$label.identity.txt"
+          done < evidence/source-identities.tsv
+      - name: Verify archived source bytes and modes against every native Git blob
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          # Source retention audit only; native Git object format and prior inventory/hash pattern.
+          import hashlib,json,pathlib,tarfile,os
+          base=pathlib.Path("originals"); out={}
+          for label,count in [("opa",8089),("go",15667)]:
+              rows={}
+              for item in (base/(label+".git-tree.nul")).read_bytes().split(b"\0"):
+                  if not item:continue
+                  meta,p=item.split(b"\t",1);mode,kind,oid=meta.decode().split()
+                  assert kind=="blob",(label,kind)
+                  name=os.fsdecode(p)
+                  assert name not in rows
+                  rows[name]=(mode,oid)
+              assert len(rows)==count
+              seen=set();total=0
+              with tarfile.open(base/(label+"-source.tar.gz"),"r:gz") as t:
+                  for m in t:
+                      if m.isdir():continue
+                      assert m.name in rows and m.name not in seen,(label,m.name)
+                      mode,oid=rows[m.name]
+                      if m.issym():
+                          assert mode=="120000"
+                          b=os.fsencode(m.linkname)
+                      else:
+                          assert m.isfile() and mode in ("100644","100755"),(m.name,mode)
+                          assert bool(m.mode&0o111)==(mode=="100755")
+                          b=t.extractfile(m).read()
+                      h=hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+                      assert h==oid,(label,m.name,h,oid)
+                      total+=len(b);seen.add(m.name)
+              assert seen==set(rows),(label,len(seen),len(rows))
+              out[label]={"git_blobs":count,"archived_blob_bytes":total,"all_blob_hashes_and_modes_match":True,"archive_sha256":hashlib.sha256((base/(label+"-source.tar.gz")).read_bytes()).hexdigest()}
+          out["executed_sources"]=False;out["rebuild_equivalence"]=False;out["complete_p13"]=False
+          pathlib.Path("evidence/summary.json").write_text(json.dumps(out,indent=2));print(json.dumps(out,indent=2))
+          PY
+          cp evidence/source-identities.tsv evidence/summary.json evidence/opa.LICENSE evidence/go.LICENSE originals/
+          (cd originals; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+          cp originals/SHA256SUMS evidence/originals.sha256
+          printf '%s\n' 'Exact public Git source trees at fixed release commits; no source execution, toolchain binary reproduction, dependency redistribution approval, or full P13 closure.' > evidence/scope.txt
+      - name: Preserve source originals for independent private retention
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-p13-opa-go-source-originals
+          path: originals/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Preserve source verification evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-p13-opa-go-source-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
