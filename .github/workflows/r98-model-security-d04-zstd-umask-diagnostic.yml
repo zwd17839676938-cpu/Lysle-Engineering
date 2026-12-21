@@ -1,0 +1,106 @@
+name: R98 D04 isolate zstd stdin umask behavior and filesystem ACL
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-zstd-umask-diagnostic.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable source and failed build evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-zstd-umask
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir original input evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17406230060/zip" > original/source.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17463652166/zip" > original/failure.zip
+          echo '398f78f50e8547af1ca9dcaae2a1ec5a8dabec9ec90f2ac783af5c24250f2540  original/source.zip' | sha256sum --strict -c
+          echo '601277b05bfc524e4fa3d279bf96d7b92de71acc09fe05985296a3291e362c4c  original/failure.zip' | sha256sum --strict -c
+          unzip -q original/source.zip -d original/source
+          unzip -q original/failure.zip -d original/failure
+          (cd original/source; sha256sum --strict -c SHA256SUMS)
+          (cd original/failure; sha256sum --strict -c SHA256SUMS)
+          cp original/source/source-originals/libzstd/* input/
+          cp original/failure/build-hostconfig.json original/failure/build-state.json evidence/
+          grep -F 'permissions on tmp1.zst' original/failure/build.log > evidence/prior-failure.txt
+          sha256sum original/*.zip > evidence/inherited.sha256
+          sudo install -d -m 0700 -o 65534 -g 65534 work
+          # Original historical container image was not retained: do not reinstall the 202 packages.
+          # Reproduce the exact permission mechanism separately with native current runner tools.
+          command -v setfacl
+          command -v getfacl
+          command -v setpriv
+          dpkg-query -W gcc make acl coreutils libc6 > evidence/diagnostic-tool-versions.tsv
+      - name: Build exact upstream CLI source only for scoped permission diagnosis
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-umask
+          sudo -u '#65534' bash -c 'cd work; dpkg-source -x ../input/*.dsc source; cd source; make -C programs -j2 zstd' > evidence/cli-build.log 2>&1
+          cp work/source/programs/zstd evidence/diagnostic-zstd
+          cp work/source/tests/playTests.sh work/source/programs/fileio.c evidence/
+          sha256sum evidence/diagnostic-zstd evidence/playTests.sh evidence/fileio.c > evidence/diagnostic-source.sha256
+          evidence/diagnostic-zstd --version > evidence/zstd-version.txt
+          grep -A10 -B5 'respect umask when compressing from stdin input' evidence/playTests.sh > evidence/native-test-excerpt.txt
+      - name: Execute original stdin permission assertions with controlled filesystem ACL
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-umask
+          sudo install -d -m 0700 -o 65534 -g 65534 work/plain work/default-acl
+          # Remove inherited default ACL on the disposable control directory only.
+          sudo setfacl -k work/plain
+          sudo setfacl -d -m u::rwx,g::rwx,o::rwx work/default-acl
+          getfacl -p work work/plain work/default-acl > evidence/acl.txt
+          findmnt -T work > evidence/filesystem.txt
+          cat > input/probe.sh <<'SH'
+          set -euo pipefail
+          test "$(id -u)" = 65534
+          grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          cd "$1"
+          umask 0000
+          printf 'bounded harmless test\n' > tmp1
+          chmod 0666 tmp1
+          umask 0666
+          printf 'umask=%s\n' "$(umask)"
+          : > native-create
+          stat -c '%a %n' native-create
+          "$2" -f -o tmp1.zst < tmp1
+          stat -c '%a %n' tmp1.zst
+          test "$(stat -c %a native-create)" = "$3"
+          test "$(stat -c %a tmp1.zst)" = "$3"
+          chmod 0666 tmp1.zst
+          "$2" -f -d -o tmp1.out < tmp1.zst
+          stat -c '%a %n' tmp1.out
+          test "$(stat -c %a tmp1.out)" = "$3"
+          chmod 0600 tmp1.out
+          cmp tmp1 tmp1.out
+          SH
+          # Permit traversal of the private work parent, not access to other host files.
+          sudo chmod 0711 work
+          sudo unshare --net setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+            /bin/bash "$PWD/input/probe.sh" "$PWD/work/plain" "$PWD/evidence/diagnostic-zstd" 0 > evidence/plain.log 2>&1
+          sudo unshare --net setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+            /bin/bash "$PWD/input/probe.sh" "$PWD/work/default-acl" "$PWD/evidence/diagnostic-zstd" 666 > evidence/default-acl.log 2>&1
+          cat evidence/plain.log evidence/default-acl.log
+          printf '%s\n' 'Exact prior source CLI with current runner tools. Native file creation and original stdin compression/decompression permission checks in two disposable directories. Default ACL mechanism tested; historical build directory ACL was not retained, so historical root cause remains unproven. No historical 202 package install repeated, no original test edited or skipped, no model execution or promotion.' > evidence/scope.txt
+      - name: Preserve evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-umask/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-zstd-umask-diagnostic
+          path: /opt/r98-zstd-umask/evidence
+          if-no-files-found: error
+          retention-days: 30
