@@ -70,9 +70,10 @@ jobs:
         run: |
           set -euo pipefail
           cd /opt/r98-candidate-runtime
-          docker pull docker.io/library/ubuntu:24.04 > evidence/base-pull.log 2>&1
-          base="$(docker image inspect docker.io/library/ubuntu:24.04 --format '{{index .RepoDigests 0}}')"
-          [[ "$base" =~ ^(ubuntu|docker.io/library/ubuntu)@sha256:[0-9a-f]{64}$ ]]
+          # Pin the official base resolved in first actual failed run 50723769114.
+          base=ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          docker pull "$base" > evidence/base-pull.log 2>&1
+          docker image inspect "$base" --format '{{json .RepoDigests}}' | grep -F "$base"
           printf '%s\n' "$base" > evidence/base-image-ref.txt
           docker image inspect "$base" > evidence/base-image-inspect.json
           cat > input/download-deps.sh <<'SH'
@@ -104,6 +105,27 @@ jobs:
           for deb in deps/*.deb; do
             printf '%s\t%s\t%s\n' "$(basename "$deb")" "$(dpkg-deb -f "$deb" Package)" "$(dpkg-deb -f "$deb" Version)"
           done > evidence/extra-deps.tsv
+          # Recovered six prior exact dependency bytes; cross-check against the signed Packages originals.
+          cat > evidence/expected-extra-deps.sha256 <<'EOF'
+          f6c91ec6dba02f8965c88f901205c7db72bc8bf38ef1fdfaaee51030dfa145ea  deps/iproute2_6.1.0-1ubuntu6.4_amd64.deb
+          1c0677a80d29c4b7c0a3c6904893bac922f60d1e4cc0d731024b4722a8d9d30b  deps/libbpf1_1%3a1.3.0-2ubuntu0.1_amd64.deb
+          a8c875e1711a7a101e995814e6500c826cb658551660ef967ec15fbda79a3997  deps/libcap2-bin_1%3a2.66-5ubuntu2.4_amd64.deb
+          5c801e4dcaa377b8d122f55551d9a1b846c75f126608ab053636c1472b44a008  deps/libelf1t64_0.190-1.1ubuntu0.2_amd64.deb
+          5170658bf0eaf54a8c7d53061ca6b47a6cf33a83543a75fa521de7046cb7197a  deps/libmnl0_1.0.5-2build1_amd64.deb
+          c94063499d1b0b336f39607107efb7de95d52a5d4e7e6a9368a5f7308f05b714  deps/libxtables12_1.8.10-3ubuntu2_amd64.deb
+          EOF
+          sha256sum --strict -c evidence/expected-extra-deps.sha256
+          cmp evidence/expected-extra-deps.sha256 evidence/extra-deps.sha256
+          mkdir -p evidence/extra-debs
+          cp deps/*.deb evidence/extra-debs/
+          for deb in deps/*.deb; do
+            pkg="$(dpkg-deb -f "$deb" Package)"
+            ver="$(dpkg-deb -f "$deb" Version)"
+            hash="$(sha256sum "$deb" | cut -d' ' -f1)"
+            awk -v p="$pkg" -v v="$ver" -v h="$hash" 'BEGIN{RS="";FS="\n"} {a=b=c=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1;if($i=="SHA256: "h)c=1}if(a&&b&&c)found=1} END{exit !found}' candidate/signed-index/*_Packages
+            printf '%s\t%s\t%s\n' "$pkg" "$ver" "$hash"
+          done > evidence/extra-deps-signed-matches.tsv
+          test "$(wc -l < evidence/extra-deps-signed-matches.tsv)" = 6
           docker rm "$fetch"
       - name: Install exact five verified candidates offline in a separate disposable container
         run: |
@@ -119,7 +141,18 @@ jobs:
             stem="${pkg//:/_}"
             echo "$expected  /candidate/$stem.deb" | sha256sum --strict -c
           done < /input/retained-candidates.tsv
-          apt-get -y --no-download --no-install-recommends install /candidate/*.deb /deps/*.deb
+          # Native dpkg local absolute paths, no APT local archive path resolver or network.
+          # Reinstall all five exact bytes even when base already has the same version.
+          extra=()
+          for deb in /deps/*.deb; do
+            if test "$(dpkg-deb -f "$deb" Package)" = libbpf1; then
+              cmp "$deb" /candidate/libbpf1_amd64.deb
+              continue
+            fi
+            extra+=("$deb")
+          done
+          test "${#extra[@]}" = 5
+          dpkg --install /candidate/*.deb "${extra[@]}"
           test -z "$(dpkg --audit)"
           command -v ip
           dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\t${db:Status-Abbrev}\n' > /tmp/installed-packages.tsv
@@ -206,6 +239,183 @@ jobs:
           while IFS=$'\t' read -r pkg version src sv expected rel; do
             grep -Fx "$(printf '%s\t%s\t%s\t%s' "$pkg" "$version" "$src" "$sv")" evidence/loaded-system-packages.tsv
           done < input/retained-candidates.tsv
+          # Independently match actually loaded candidate file bytes to retained signed debs.
+          mkdir -p extracted
+          while IFS=
+          docker create --name "$c" --network none "$image" /bin/true > /dev/null
+          while IFS=$'\t' read -r pkg version src sv; do
+            docker cp -L "$c:/usr/share/doc/${pkg%%:*}/copyright" "evidence/installed-notices/${pkg%%:*}.copyright" || exit 42
+          done < evidence/loaded-system-packages.tsv
+          docker rm "$c"
+      - name: Query actual loaded source versions and prior source versions in one live batch
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          cut -f4,5 evidence/old-loaded-library-packages.tsv | sort -u > evidence/old-source-versions.tsv
+          cut -f3,4 evidence/loaded-system-packages.tsv | sort -u > evidence/installed-source-versions.tsv
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/old-source-versions.tsv > evidence/old-queries.json
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/installed-source-versions.tsv > evidence/installed-queries.json
+          jq -n --slurpfile old evidence/old-queries.json --slurpfile installed evidence/installed-queries.json '{queries:($old[0]+$installed[0]+[{package:{ecosystem:"npm",name:"onnxruntime-node"},version:"1.14.0"},{package:{ecosystem:"npm",name:"onnxruntime-common"},version:"1.14.0"},{package:{ecosystem:"PyPI",name:"jinja2"},version:"2.4.1"}])}' > evidence/osv-request.json
+          date -u +%FT%TZ > evidence/osv-retrieved.txt
+          curl -fsSL --retry 1 --max-time 50 -H 'Content-Type: application/json' --data-binary @evidence/osv-request.json https://api.osv.dev/v1/querybatch > evidence/osv-raw.json
+          jq -e --slurpfile req evidence/osv-request.json '(.results|length)==($req[0].queries|length) and all(.results[];(.next_page_token//"")=="" and (.nextPageToken//"")=="") and (.results[-1].vulns|length)>0' evidence/osv-raw.json
+          jq -n --slurpfile q evidence/osv-request.json --slurpfile r evidence/osv-raw.json '[range(0;($q[0].queries|length)) as $i|{query:$q[0].queries[$i],advisories:[$r[0].results[$i].vulns[]?.id]}]' > evidence/osv-summary.json
+          cat evidence/osv-summary.json
+          printf '%s\n' 'Exact prior five candidates installed in disposable network-none container; runtime is unchanged weight-free fixture only. Fresh paired query on observed library source versions, not full image scan or proven reachability. New official base image resolved and retained by digest; no production image, no real model or Owner, full P13 build equivalence unproven.' > evidence/scope.txt
+      - name: Test bounded memory exhaustion in a separate disposable cgroup
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          image="$(cat evidence/installed-image-id.txt)"
+          oom="r98-candidate-oom-$GITHUB_RUN_ID"
+          docker create --name "$oom" --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+            --memory 32m --memory-swap 32m --pids-limit 16 --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777 \
+            "$image" /bin/dd if=/dev/zero of=/tmp/bounded-probe bs=1M count=64 status=none > evidence/oom-container-id.txt
+          rc=0
+          timeout 20s docker start -a "$oom" > evidence/oom.stdout 2> evidence/oom.stderr || rc=$?
+          printf '%s\n' "$rc" > evidence/oom-exit.txt
+          docker inspect "$oom" --format '{{json .State}}' > evidence/oom-state.json
+          cat evidence/oom-state.json
+          test "$rc" = 137
+          jq -e '.OOMKilled==true and .ExitCode==137 and (.Running|not)' evidence/oom-state.json
+          docker rm "$oom"
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only "$image" /bin/true
+      - name: Preserve scoped evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-d05-offline-candidate-runtime
+          path: /opt/r98-candidate-runtime/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+\t' read -r pkg version src sv expected rel; do
+            mkdir -p "extracted/${pkg//:/_}"
+            dpkg-deb -x "candidate/$rel" "extracted/${pkg//:/_}"
+          done < input/retained-candidates.tsv
+          : > evidence/loaded-candidate-deb-file-matches.tsv
+          while IFS=
+          docker create --name "$c" --network none "$image" /bin/true > /dev/null
+          while IFS=$'\t' read -r pkg version src sv; do
+            docker cp "$c:/usr/share/doc/${pkg%%:*}/copyright" "evidence/installed-notices/${pkg%%:*}.copyright" || exit 42
+          done < evidence/loaded-system-packages.tsv
+          docker rm "$c"
+      - name: Query actual loaded source versions and prior source versions in one live batch
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          cut -f4,5 evidence/old-loaded-library-packages.tsv | sort -u > evidence/old-source-versions.tsv
+          cut -f3,4 evidence/loaded-system-packages.tsv | sort -u > evidence/installed-source-versions.tsv
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/old-source-versions.tsv > evidence/old-queries.json
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/installed-source-versions.tsv > evidence/installed-queries.json
+          jq -n --slurpfile old evidence/old-queries.json --slurpfile installed evidence/installed-queries.json '{queries:($old[0]+$installed[0]+[{package:{ecosystem:"npm",name:"onnxruntime-node"},version:"1.14.0"},{package:{ecosystem:"npm",name:"onnxruntime-common"},version:"1.14.0"},{package:{ecosystem:"PyPI",name:"jinja2"},version:"2.4.1"}])}' > evidence/osv-request.json
+          date -u +%FT%TZ > evidence/osv-retrieved.txt
+          curl -fsSL --retry 1 --max-time 50 -H 'Content-Type: application/json' --data-binary @evidence/osv-request.json https://api.osv.dev/v1/querybatch > evidence/osv-raw.json
+          jq -e --slurpfile req evidence/osv-request.json '(.results|length)==($req[0].queries|length) and all(.results[];(.next_page_token//"")=="" and (.nextPageToken//"")=="") and (.results[-1].vulns|length)>0' evidence/osv-raw.json
+          jq -n --slurpfile q evidence/osv-request.json --slurpfile r evidence/osv-raw.json '[range(0;($q[0].queries|length)) as $i|{query:$q[0].queries[$i],advisories:[$r[0].results[$i].vulns[]?.id]}]' > evidence/osv-summary.json
+          cat evidence/osv-summary.json
+          printf '%s\n' 'Exact prior five candidates installed in disposable network-none container; runtime is unchanged weight-free fixture only. Fresh paired query on observed library source versions, not full image scan or proven reachability. New official base image resolved and retained by digest; no production image, no real model or Owner, full P13 build equivalence unproven.' > evidence/scope.txt
+      - name: Test bounded memory exhaustion in a separate disposable cgroup
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          image="$(cat evidence/installed-image-id.txt)"
+          oom="r98-candidate-oom-$GITHUB_RUN_ID"
+          docker create --name "$oom" --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+            --memory 32m --memory-swap 32m --pids-limit 16 --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777 \
+            "$image" /bin/dd if=/dev/zero of=/tmp/bounded-probe bs=1M count=64 status=none > evidence/oom-container-id.txt
+          rc=0
+          timeout 20s docker start -a "$oom" > evidence/oom.stdout 2> evidence/oom.stderr || rc=$?
+          printf '%s\n' "$rc" > evidence/oom-exit.txt
+          docker inspect "$oom" --format '{{json .State}}' > evidence/oom-state.json
+          cat evidence/oom-state.json
+          test "$rc" = 137
+          jq -e '.OOMKilled==true and .ExitCode==137 and (.Running|not)' evidence/oom-state.json
+          docker rm "$oom"
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only "$image" /bin/true
+      - name: Preserve scoped evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-d05-offline-candidate-runtime
+          path: /opt/r98-candidate-runtime/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+\t' read -r real hash pkg version src sv; do
+            if ! grep -Fq "$pkg"
+          docker create --name "$c" --network none "$image" /bin/true > /dev/null
+          while IFS=$'\t' read -r pkg version src sv; do
+            docker cp "$c:/usr/share/doc/${pkg%%:*}/copyright" "evidence/installed-notices/${pkg%%:*}.copyright" || exit 42
+          done < evidence/loaded-system-packages.tsv
+          docker rm "$c"
+      - name: Query actual loaded source versions and prior source versions in one live batch
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          cut -f4,5 evidence/old-loaded-library-packages.tsv | sort -u > evidence/old-source-versions.tsv
+          cut -f3,4 evidence/loaded-system-packages.tsv | sort -u > evidence/installed-source-versions.tsv
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/old-source-versions.tsv > evidence/old-queries.json
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]' < evidence/installed-source-versions.tsv > evidence/installed-queries.json
+          jq -n --slurpfile old evidence/old-queries.json --slurpfile installed evidence/installed-queries.json '{queries:($old[0]+$installed[0]+[{package:{ecosystem:"npm",name:"onnxruntime-node"},version:"1.14.0"},{package:{ecosystem:"npm",name:"onnxruntime-common"},version:"1.14.0"},{package:{ecosystem:"PyPI",name:"jinja2"},version:"2.4.1"}])}' > evidence/osv-request.json
+          date -u +%FT%TZ > evidence/osv-retrieved.txt
+          curl -fsSL --retry 1 --max-time 50 -H 'Content-Type: application/json' --data-binary @evidence/osv-request.json https://api.osv.dev/v1/querybatch > evidence/osv-raw.json
+          jq -e --slurpfile req evidence/osv-request.json '(.results|length)==($req[0].queries|length) and all(.results[];(.next_page_token//"")=="" and (.nextPageToken//"")=="") and (.results[-1].vulns|length)>0' evidence/osv-raw.json
+          jq -n --slurpfile q evidence/osv-request.json --slurpfile r evidence/osv-raw.json '[range(0;($q[0].queries|length)) as $i|{query:$q[0].queries[$i],advisories:[$r[0].results[$i].vulns[]?.id]}]' > evidence/osv-summary.json
+          cat evidence/osv-summary.json
+          printf '%s\n' 'Exact prior five candidates installed in disposable network-none container; runtime is unchanged weight-free fixture only. Fresh paired query on observed library source versions, not full image scan or proven reachability. New official base image resolved and retained by digest; no production image, no real model or Owner, full P13 build equivalence unproven.' > evidence/scope.txt
+      - name: Test bounded memory exhaustion in a separate disposable cgroup
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime
+          image="$(cat evidence/installed-image-id.txt)"
+          oom="r98-candidate-oom-$GITHUB_RUN_ID"
+          docker create --name "$oom" --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+            --memory 32m --memory-swap 32m --pids-limit 16 --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777 \
+            "$image" /bin/dd if=/dev/zero of=/tmp/bounded-probe bs=1M count=64 status=none > evidence/oom-container-id.txt
+          rc=0
+          timeout 20s docker start -a "$oom" > evidence/oom.stdout 2> evidence/oom.stderr || rc=$?
+          printf '%s\n' "$rc" > evidence/oom-exit.txt
+          docker inspect "$oom" --format '{{json .State}}' > evidence/oom-state.json
+          cat evidence/oom-state.json
+          test "$rc" = 137
+          jq -e '.OOMKilled==true and .ExitCode==137 and (.Running|not)' evidence/oom-state.json
+          docker rm "$oom"
+          docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --read-only "$image" /bin/true
+      - name: Preserve scoped evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-candidate-runtime/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-d05-offline-candidate-runtime
+          path: /opt/r98-candidate-runtime/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+\t' input/retained-candidates.tsv; then continue; fi
+            file="extracted/${pkg//:/_}$real"
+            test -f "$file" && test ! -L "$file"
+            test "$(sha256sum "$file" | cut -d' ' -f1)" = "$hash"
+            printf '%s\t%s\t%s\n' "$pkg" "$real" "$hash" >> evidence/loaded-candidate-deb-file-matches.tsv
+          done < evidence/loaded-library-identities.tsv
+          test "$(cut -f1 evidence/loaded-candidate-deb-file-matches.tsv | sort -u | wc -l)" = 5
           c="r98-candidate-notices-$GITHUB_RUN_ID"
           docker create --name "$c" --network none "$image" /bin/true > /dev/null
           while IFS=$'\t' read -r pkg version src sv; do
