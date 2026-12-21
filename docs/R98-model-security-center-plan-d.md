@@ -58,3 +58,5 @@ Exact prior D02 signed CVD set recovered3/3, originals privately retained and in
 Corrected joint run50683402897 7/7, archived292; actual gate still blocked. Additional actual target Node1.14.0 scoped official no-weight fixture job started; result pending. See [target Node scope](R98-model-security-d05-target-node-fixture.md).
 
 Actual target Node run50684156798 8/8, root npm node/common1.14.0 exact locked publisher SRI and accepted50 manifest identities, official no-trained-weight float fixture actual CPU native binding output correct under scoped isolation. D05 partial strengthened, not actual R30 or deployment. Rule exact prior originals3/3 restored; joint evidence9/9 and refusal fixture7/7. 293 retained original records; formal0/7 and official gate unchanged.
+
+D04/P13 source retention gap for84 OPA compiled dependency identities closed: actual run50702558308 10/10, 84 exact prior ZIPs and native mod/info originals privately retained, archive295. Main source/toolchain/full P13 remain open, no formal admission or gate change.

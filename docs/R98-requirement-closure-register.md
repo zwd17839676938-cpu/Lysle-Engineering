@@ -129,3 +129,7 @@ Native research run50678030259: D05 isolated synthetic reference inference6/6 (n
 
 ## Plan D joint evidence, retained rules and scoped target runtime (no formal status changes)
 Actual rule restoration50683087978 8/8 (three exact CVD bytes), corrected joint50683402897 7/7 (nine archived inputs and native signed test-only deny), actual target Node50684156798 8/8 (publisher root Node1.14.0 no-trained-weight fixture). Related R03/R04/R05/R06/R08/R17 and A02/A03/A05/A07/A08 stage evidence only. Original 78 requirement rows unchanged; production approval, actual model execution/semantic migration, real Owner and final P13 open. No R99.
+
+
+## P13 exact OPA module original retention (no formal status changes)
+Actual run50702558308 10/10: 84/84 exact previously observed Go module source ZIPs plus native mod/info files and two indexes, 92 notice references, private archive and independent readback. Related R03-03, R07-03, R15-01, R15-03 and D04 partial evidence; closes this scoped original-byte retention gap, not P13 or final delivery. Original78 requirement rows unchanged. Main OPA source, toolchain, build equivalence, full licenses and other delivery sources remain open. No R99.
