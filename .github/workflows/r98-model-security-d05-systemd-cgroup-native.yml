@@ -1,0 +1,220 @@
+name: R98 Plan D05 native systemd isolation and D04 actual loader dependencies
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d05-systemd-cgroup-native.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable earlier test artifacts and exact publisher package bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-d05-systemd
+          sudo install -d -m 755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original/d05 original/d04 component/node_modules evidence/source
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17389646333/zip" > original/d05.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17401337409/zip" > original/d04.zip
+          echo '1bf19cd735d876d48b15de5824715d6cb8ff0349b85ad6c700c102f5f88c62ad  original/d05.zip' | sha256sum --strict -c
+          echo '97fe2bec532c1187eb051b5d3c0e808ccc1d4a23b6f2eaf7eb5224f8a154d4b5  original/d04.zip' | sha256sum --strict -c
+          unzip -q original/d05.zip -d original/d05
+          unzip -q original/d04.zip -d original/d04
+          (cd original/d05; sha256sum --strict -c SHA256SUMS)
+          (cd original/d04; sha256sum --strict -c SHA256SUMS)
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          jq -e '.synthetic_fixture_only and .initializers==0 and (.external_data|not)' original/d05/fixture-graph.json
+          cp original/d05/target-fixture-adapter.cjs component/test.cjs
+          cp original/d05/target-fixture-adapter.cjs original/d05/fixture-graph.json evidence/
+          base=https://raw.githubusercontent.com/microsoft/onnxruntime/6ccaeddefa65ccac402a47fa4d9cad8229794bb2
+          curl -fsSL --max-time 40 "$base/js/node/test/testdata/test_types_float.onnx" -o component/test_types_float.onnx
+          test "$(git hash-object component/test_types_float.onnx)" = 91bdef98910ecf54690719f9c01bfb960e63493b
+          test "$(stat -c %s component/test_types_float.onnx)" = 226
+          while read -r name expected manifest prior; do
+            curl -fsSL --retry 1 --max-time 180 --max-filesize 150000000 "https://registry.npmjs.org/$name/-/$name-1.14.0.tgz" -o "original/$name.tgz"
+            test "$(openssl dgst -sha512 -binary "original/$name.tgz" | openssl base64 -A)" = "$expected"
+            echo "$prior  original/$name.tgz" | sha256sum --strict -c
+            mkdir "component/node_modules/$name"
+            tar -xzf "original/$name.tgz" --strip-components=1 -C "component/node_modules/$name"
+            echo "$manifest  component/node_modules/$name/package.json" | sha256sum --strict -c
+          done < original/d04/publisher-package-integrities.tsv
+          sha256sum --strict -c original/d05/publisher-payloads.sha256
+          sha256sum --strict -c original/d05/native-binary-sha256.txt
+          cp original/d05/publisher-payloads.sha256 original/d05/native-binary-sha256.txt evidence/
+          sha256sum component/test.cjs > evidence/adapter.sha256
+          cat > evidence/source-identities.tsv <<'EOF'
+          man/systemd.exec.xml a6716495dba969cf456a7f06fe45687a72596838
+          man/systemd.resource-control.xml 42f265c9502b391ddffde0444cad2bba6c0f7d08
+          man/systemd-run.xml 5be9823c373de5143472db3bbd15ac5e9880f190
+          LICENSE.LGPL2.1 4362b49151d7b34ef83b3067a8f9c9f877d72a0e
+          EOF
+          base=https://raw.githubusercontent.com/systemd/systemd/387a14a7b67b8b76adaed4175e14bb7e39b2f738
+          while read -r path expected; do
+            mkdir -p "evidence/source/$(dirname "$path")"
+            curl -fsSL --max-time 40 "$base/$path" -o "evidence/source/$path"
+            test "$(git hash-object "evidence/source/$path")" = "$expected"
+          done < evidence/source-identities.tsv
+          systemd --version > evidence/systemd-version.txt
+          dpkg-query -W systemd libsystemd0 > evidence/systemd-packages.txt
+          node --version > evidence/node-version.txt
+          readlink -f "$(command -v node)" > evidence/node-path.txt
+          sha256sum "$(cat evidence/node-path.txt)" > evidence/node-binary.sha256
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+      - name: Enforce actual native systemd filesystem and cgroup boundary for unchanged weight-free fixture
+        run: |
+          set -euo pipefail
+          root=/opt/r98-d05-systemd
+          cd "$root"
+          chmod -R a+rX component
+          sudo chown -R root:root component
+          sudo chmod -R go-w component
+          mkdir protected
+          printf '%s\n' 'synthetic-only-private-marker' > protected/marker.txt
+          chmod 755 protected
+          chmod 444 protected/marker.txt
+          printf '%s\n' 'synthetic-only-readonly-marker' > readonly.txt
+          chmod 666 readonly.txt
+          sudo chown -R root:root protected readonly.txt
+          sudo install -d -m 700 -o 65534 -g 65534 output
+          sudo -u '#65534' test -r protected/marker.txt
+          sudo -u '#65534' test -w readonly.txt
+          sha256sum protected/marker.txt readonly.txt > evidence/markers.sha256
+          nodebin="$(cat evidence/node-path.txt)"
+          cat > evidence/boundary-command.sh <<'SH'
+          set -euo pipefail
+          root="$1"
+          nodebin="$2"
+          cd "$root/component"
+          test "$(id -u)" = 65534
+          test "$(id -g)" = 65534
+          cg="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"
+          test -d "$cg"
+          {
+            echo "uid=$(id -u)"
+            echo "gid=$(id -g)"
+            echo "netns=$(readlink /proc/self/ns/net)"
+            echo "mntns=$(readlink /proc/self/ns/mnt)"
+            echo "cgroup=$cg"
+            for name in memory.max memory.swap.max pids.max cpu.max; do
+              printf '%s=' "$name"; cat "$cg/$name"
+            done
+            grep -E '^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):' /proc/self/status
+            test "$(cat "$cg/memory.max")" = 536870912
+            test "$(cat "$cg/memory.swap.max")" = 0
+            test "$(cat "$cg/pids.max")" = 64
+            awk '{exit !($1!="max" && $1*2==$2)}' "$cg/cpu.max"
+            if cat "$root/protected/marker.txt"; then echo 'protected-read-unexpected'; exit 21; fi
+            echo 'protected-read=denied'
+            if (printf 'unexpected\n' > "$root/readonly.txt"); then echo 'readonly-write-unexpected'; exit 22; fi
+            echo 'readonly-write=denied'
+            printf 'allowed\n' > "$root/output/positive-write.txt"
+            test "$(cat "$root/output/positive-write.txt")" = allowed
+            echo 'scoped-write=allowed'
+            ip -json link show
+            ip -json route show default
+          } > "$root/output/boundary.txt" 2>&1
+          exec env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_DEBUG=libs "$nodebin" --max-old-space-size=256 "$root/component/test.cjs"
+          SH
+          sudo install -m 0444 evidence/boundary-command.sh "$root/component/boundary-command.sh"
+          unit="r98-d05-systemd-$GITHUB_RUN_ID"
+          rc=0
+          sudo systemd-run --quiet --wait --pipe --collect --unit="$unit" \
+            --property=User=65534 --property=Group=65534 \
+            --property=NoNewPrivileges=yes --property=CapabilityBoundingSet= \
+            --property=PrivateNetwork=yes --property=PrivateTmp=yes --property=PrivateDevices=yes \
+            --property=ProtectSystem=strict --property=ProtectHome=yes --property=ProtectControlGroups=yes \
+            --property="InaccessiblePaths=$root/protected" --property="ReadWritePaths=$root/output" \
+            --property=MemoryMax=512M --property=MemorySwapMax=0 --property=TasksMax=64 \
+            --property=CPUQuota=50% --property=RuntimeMaxSec=45s --property=LimitNOFILE=128 \
+            /usr/bin/env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+              /bin/bash "$root/component/boundary-command.sh" "$root" "$nodebin" \
+              > evidence/runtime.json 2> evidence/runtime-loader.stderr || rc=$?
+          printf '%s\n' "$rc" > evidence/unit-exit.txt
+          sudo journalctl --no-pager -u "$unit" > evidence/unit-journal.txt
+          for name in boundary.txt positive-write.txt; do
+            if sudo test -f "$root/output/$name"; then sudo cat "$root/output/$name" > "evidence/$name"; fi
+          done
+          cat evidence/boundary.txt || true
+          cat evidence/runtime.json
+          test "$rc" -eq 0
+          jq -e '.native_node_binding and .package_version=="1.14.0" and .output==[1,2,3,4,5] and .uid==65534 and .capabilities_zero and .no_new_privs and .interfaces==["lo"] and .synthetic_fixture_only and (.r30_executed|not) and (.production_admission|not)' evidence/runtime.json
+          grep -Fx 'protected-read=denied' evidence/boundary.txt
+          grep -Fx 'readonly-write=denied' evidence/boundary.txt
+          grep -Fx 'scoped-write=allowed' evidence/boundary.txt
+          grep -Fx 'memory.max=536870912' evidence/boundary.txt
+          grep -Fx 'memory.swap.max=0' evidence/boundary.txt
+          grep -Fx 'pids.max=64' evidence/boundary.txt
+          test "$(sed -n 's/^netns=//p' evidence/boundary.txt)" != "$(cat evidence/host-netns.txt)"
+          sha256sum --strict -c evidence/markers.sha256
+          sha256sum --strict -c evidence/adapter.sha256
+          sha256sum --strict -c evidence/native-binary-sha256.txt
+          sha256sum --strict -c evidence/publisher-payloads.sha256
+      - name: Inventory actual loader-initialized libraries and Ubuntu source package identities
+        run: |
+          set -euo pipefail
+          cd /opt/r98-d05-systemd
+          sed -n 's/^.*calling init: \(\/.*\)$/\1/p' evidence/runtime-loader.stderr | sort -u > evidence/loaded-library-paths.txt
+          grep -F 'libonnxruntime.so.1.14.0' evidence/loaded-library-paths.txt
+          grep -F 'onnxruntime_binding.node' evidence/loaded-library-paths.txt
+          : > evidence/loaded-library-sha256.txt
+          : > evidence/loaded-library-packages.tsv
+          : > evidence/unmapped-library-paths.txt
+          mkdir -p evidence/os-notices
+          while IFS= read -r path; do
+            test -f "$path"
+            real="$(readlink -f "$path")"
+            sha256sum "$real" >> evidence/loaded-library-sha256.txt
+            case "$real" in
+              /opt/r98-d05-systemd/component/*) continue ;;
+              /lib/*|/lib64/*|/usr/lib/*|/usr/lib64/*) ;;
+              *) printf '%s\n' "$real" >> evidence/unmapped-library-paths.txt; continue ;;
+            esac
+            owner="$(dpkg-query -S "$path" 2>/dev/null || dpkg-query -S "$real" 2>/dev/null || dpkg-query -S "/usr$path" 2>/dev/null || dpkg-query -S "${real#/usr}" 2>/dev/null || true)"
+            if test -z "$owner"; then printf '%s\n' "$real" >> evidence/unmapped-library-paths.txt; continue; fi
+            pkg="$(printf '%s\n' "$owner" | sed -n '1s/: .*//p')"
+            test -n "$pkg"
+            printf '%s\t' "$real" >> evidence/loaded-library-packages.tsv
+            dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' "$pkg" >> evidence/loaded-library-packages.tsv
+            doc="/usr/share/doc/${pkg%%:*}/copyright"
+            if test -f "$doc"; then cp -L "$doc" "evidence/os-notices/${pkg%%:*}.copyright"; fi
+          done < evidence/loaded-library-paths.txt
+          test -s evidence/loaded-library-packages.tsv
+          cat evidence/loaded-library-packages.tsv
+          cat evidence/unmapped-library-paths.txt
+          cat /etc/os-release > evidence/os-release.txt
+          printf '%s\n' 'Measured runner loader initialization trace, not full transitive/static SBOM or production resolution. Unmapped paths explicitly retained. OS notices are actual installed package copyright files, not a whole-product license decision. No R30 model execution or gate replacement.' > evidence/scope.txt
+      - name: Query OSV for measured Ubuntu source versions and exact two npm runtime packages
+        run: |
+          set -euo pipefail
+          cd /opt/r98-d05-systemd
+          grep -Fx 'VERSION_ID="24.04"' evidence/os-release.txt
+          cut -f4,5 evidence/loaded-library-packages.tsv | sort -u > evidence/os-source-identities.tsv
+          awk -F '\t' 'NF!=2 || $1=="" || $2=="" {exit 1}' evidence/os-source-identities.tsv
+          jq -Rn '[inputs|split("\t")|{package:{ecosystem:"Ubuntu:24.04:LTS",name:.[0]},version:.[1]}]+[{package:{ecosystem:"npm",name:"onnxruntime-node"},version:"1.14.0"},{package:{ecosystem:"npm",name:"onnxruntime-common"},version:"1.14.0"},{package:{ecosystem:"PyPI",name:"jinja2"},version:"2.4.1"}]|{queries:.}' < evidence/os-source-identities.tsv > evidence/osv-request.json
+          date -u +%FT%TZ > evidence/osv-retrieved.txt
+          curl -fsSL --retry 1 --max-time 50 -H 'Content-Type: application/json' --data-binary @evidence/osv-request.json https://api.osv.dev/v1/querybatch > evidence/osv-raw.json
+          jq -e --slurpfile req evidence/osv-request.json '(.results|length)==($req[0].queries|length) and all(.results[];(.next_page_token//"")=="" and (.nextPageToken//"")=="") and (.results[-1].vulns|length)>0' evidence/osv-raw.json
+          jq -n --slurpfile q evidence/osv-request.json --slurpfile r evidence/osv-raw.json '[range(0;($q[0].queries|length)) as $i|{query:$q[0].queries[$i],advisories:[$r[0].results[$i].vulns[]?.id]}]' > evidence/osv-summary.json
+          cat evidence/osv-summary.json
+      - name: Hash scoped original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-d05-systemd/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d05-systemd-cgroup-native-evidence
+          path: /opt/r98-d05-systemd/evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
