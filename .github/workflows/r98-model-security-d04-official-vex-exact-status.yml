@@ -1,0 +1,77 @@
+name: R98 D04 exact remaining Ubuntu source and binary VEX records
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-official-vex-exact-status.yml']
+permissions:
+  contents: read
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Retain original Canonical VEX records pinned to inspected commit and blob identities
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/r98-vex"
+          mkdir -p "$root/evidence/original"
+          cd "$root/evidence"
+          ref=66a4ca3e027887015efe653513f0f5a9aa63e5f2
+          printf '%s\n' "$ref" > publisher-commit.txt
+          date -u +%FT%TZ > retrieved.txt
+          cat > source-identities.tsv <<'EOF'
+          CVE-2016-20013 81266c589667652e6d9da65ad9a72cd253e982f5
+          CVE-2026-114690 9ee5ee519162466eac6b650750186d5f5f0337c8
+          CVE-2026-114691 055e77e72fc0e2967c4a34611c3b80306a4ebca1
+          CVE-2026-115455 e990234f3429ef0679e067c10dc735c9dc7a2ea8
+          CVE-2026-115456 67515e6bf451b8e68117fca289a569a937bb4bdb
+          CVE-2026-125709 b647380339d68aadddeb912e44c2a07e3ea3651b
+          CVE-2026-121757 b2e14c70ff64ee799e9cb288c5aec4e05f93124c
+          CVE-2026-145112 af801e7711b5684b1c82d6afef1296967b596375
+          CVE-2026-146837 f46b0c8aeb2af8507f2be4c8794642f4151dbb4a
+          CVE-2026-146838 3cf579b3cf908570c8fec302283f62b85e1a4fa4
+          CVE-2026-148716 aa27baf7cd1e41e65704ae529d1231fdda58713a
+          EOF
+          # Official Canonical VEX documentation: https://documentation.ubuntu.com/security/security-updates/vex/
+          while read -r id blob; do
+            year="$(cut -d- -f2 <<< "$id")"
+            curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/canonical/ubuntu-security-notices/$ref/vex/cve/$year/$id.json" > "original/$id.json"
+            test "$(git hash-object "original/$id.json")" = "$blob"
+            jq -e --arg id "$id" '.author=="Canonical Ltd." and all(.statements[];.vulnerability.name==$id)' "original/$id.json"
+          done < source-identities.tsv
+      - name: Select exact measured Noble source and binary version identities
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-vex/evidence"
+          : > exact-status.tsv
+          for f in original/*.json; do
+            id="$(basename "$f" .json)"
+            jq -r --arg id "$id" '
+              .statements[] as $s|$s.products[]|
+              .["@id"] as $p|
+              select($p=="pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?arch=source&distro=noble" or
+                $p=="pkg:deb/ubuntu/libstdc++6@14.2.0-4ubuntu2~24.04.2?arch=amd64&distro=noble" or
+                $p=="pkg:deb/ubuntu/libgcc-s1@14.2.0-4ubuntu2~24.04.2?arch=amd64&distro=noble" or
+                $p=="pkg:deb/ubuntu/glibc@2.39-0ubuntu8.13?arch=source&distro=noble" or
+                $p=="pkg:deb/ubuntu/libc6@2.39-0ubuntu8.13?arch=amd64&distro=noble")|
+              [$id,$p,$s.status,($s.justification//""),($s.action_statement//"")]|@tsv' "$f" >> exact-status.tsv
+          done
+          test "$(wc -l < exact-status.tsv)" = 27
+          awk -F '\t' '$2 ~ /arch=source&distro=noble$/{print $1"\t"$3}' exact-status.tsv | LC_ALL=C sort -u > source-status.tsv
+          test "$(wc -l < source-status.tsv)" = 11
+          cat source-status.tsv
+          printf '%s\n' 'Exact Canonical OpenVEX product status at retained public repository commit. Source/binary version status is not actual application call reachability, patch application, or repair acceptance. No vulnerable input execution, no model or gate change.' > scope.txt
+      - name: Hash scoped originals even on failure
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-vex/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-exact-official-vex
+          path: ${{ runner.temp }}/r98-vex/evidence
+          if-no-files-found: error
+          retention-days: 30
