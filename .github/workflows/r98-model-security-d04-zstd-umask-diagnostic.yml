@@ -44,8 +44,10 @@ jobs:
           set -euo pipefail
           cd /opt/r98-zstd-umask
           sudo -u '#65534' bash -c 'cd work; dpkg-source -x ../input/*.dsc source; cd source; make -C programs -j2 zstd' > evidence/cli-build.log 2>&1
-          cp work/source/programs/zstd evidence/diagnostic-zstd
-          cp work/source/tests/playTests.sh work/source/programs/fileio.c evidence/
+          sudo -u '#65534' cat work/source/programs/zstd > evidence/diagnostic-zstd
+          chmod 0755 evidence/diagnostic-zstd
+          sudo -u '#65534' cat work/source/tests/playTests.sh > evidence/playTests.sh
+          sudo -u '#65534' cat work/source/programs/fileio.c > evidence/fileio.c
           sha256sum evidence/diagnostic-zstd evidence/playTests.sh evidence/fileio.c > evidence/diagnostic-source.sha256
           evidence/diagnostic-zstd --version > evidence/zstd-version.txt
           grep -A10 -B5 'respect umask when compressing from stdin input' evidence/playTests.sh > evidence/native-test-excerpt.txt
