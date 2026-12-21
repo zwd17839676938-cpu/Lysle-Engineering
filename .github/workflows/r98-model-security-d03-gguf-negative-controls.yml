@@ -41,6 +41,9 @@ jobs:
           # Minimal namespace export for unchanged official example; no inference modules.
           printf '%s\n' 'from .gguf_writer import GGUFWriter' > modules/gguf/__init__.py
           cp modules/gguf/__init__.py evidence/namespace-shim.py
+          mkdir -p examples
+          cp evidence/source/gguf-py/examples/writer.py examples/writer.py
+          cmp evidence/source/gguf-py/examples/writer.py examples/writer.py
           python3 -m venv --copies venv
           venv/bin/python -m pip download --only-binary=:all: --require-hashes --dest wheels -r evidence/requirements.lock > evidence/pip-download.txt 2>&1
           venv/bin/python -m pip install --no-index --find-links wheels --require-hashes -r evidence/requirements.lock > evidence/pip-install.txt 2>&1
@@ -87,7 +90,7 @@ jobs:
               env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin PYTHONPATH="$root/modules" OPENBLAS_NUM_THREADS=1 \
               timeout 45s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
           }
-          bounded "$root/venv/bin/python" "$root/evidence/source/gguf-py/examples/writer.py" > evidence/writer.log 2>&1 || { cat evidence/writer.log; exit 31; }
+          bounded "$root/venv/bin/python" "$root/examples/writer.py" > evidence/writer.log 2>&1 || { cat evidence/writer.log; exit 31; }
           bounded "$root/venv/bin/python" "$root/evidence/derive-controls.py" > evidence/derive.log 2>&1 || { cat evidence/derive.log; exit 32; }
           sudo -u '#65534' bash -c 'cd "$1"; chmod 0444 *.gguf; sha256sum *.gguf' _ "$root/fixtures" > evidence/fixture-inputs.sha256
           # Each parser invocation uses the exact successful inventory adapter without changes.
