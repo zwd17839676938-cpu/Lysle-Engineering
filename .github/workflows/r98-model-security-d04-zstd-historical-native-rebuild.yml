@@ -61,7 +61,17 @@ jobs:
           grep -Fx ' DEB_BUILD_OPTIONS="parallel=8"' evidence/publisher.buildinfo
           grep -Fx ' DEB_BUILD_PROFILES="noudeb derivative.ubuntu"' evidence/publisher.buildinfo
           grep -Fx ' SOURCE_DATE_EPOCH="1796455689"' evidence/publisher.buildinfo
+          command -v setfacl
+          command -v getfacl
+          sudo getfacl -p /opt "$PWD" work > evidence/build-directory-acl-before.txt
           sudo chown 65534:65534 work
+          # Remove only default ACL on the new disposable build tree, not system or stable assets.
+          sudo setfacl -k work
+          sudo chmod 0700 work
+          sudo getfacl -p work > evidence/build-directory-acl-after.txt
+          if grep -q '^default:' evidence/build-directory-acl-after.txt; then exit 35; fi
+          test "$(stat -c %a work)" = 700
+          sudo -u '#65534' bash -c 'set -e; cd work; umask 0666; : > .permission-preflight; stat -c "%a %n" .permission-preflight; test "$(stat -c %a .permission-preflight)" = 0; rm .permission-preflight' > evidence/build-directory-permission-preflight.txt
           chmod -R a+rX input
       - name: Install only exact retained packages into disposable offline build container
         run: |
@@ -151,6 +161,11 @@ jobs:
             DEB_BUILD_OPTIONS="parallel=8" DEB_BUILD_PROFILES="noudeb derivative.ubuntu" SOURCE_DATE_EPOCH=1796455689
           test "$(id -u)" = 65534
           grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          umask 0666
+          : > /build/.container-permission-preflight
+          test "$(stat -c %a /build/.container-permission-preflight)" = 0
+          rm /build/.container-permission-preflight
+          umask 0022
           mkdir -p /build/libzstd-XeChqm
           cd /build/libzstd-XeChqm
           dpkg-source -x /input/source/*.dsc libzstd-1.5.5+dfsg2
@@ -177,7 +192,12 @@ jobs:
           fi
           docker rm -f "$c"
           test "$rc" = 0
-          cp work/libzstd-XeChqm/*.{deb,ddeb,buildinfo,changes} evidence/
+          # Export only native public package output as its directory owner; keep work private.
+          sudo -u '#65534' find work/libzstd-XeChqm -maxdepth 1 -type f \( -name '*.deb' -o -name '*.ddeb' -o -name '*.buildinfo' -o -name '*.changes' \) -printf '%f\n' > evidence/native-output-files.txt
+          test -s evidence/native-output-files.txt
+          while IFS= read -r name; do
+            sudo -u '#65534' cat "work/libzstd-XeChqm/$name" > "evidence/$name"
+          done < evidence/native-output-files.txt
       - name: Compare original native outputs and publisher metadata without modification
         run: |
           set -euo pipefail
