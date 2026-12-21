@@ -1,0 +1,131 @@
+name: R98 D04 native zstd upstream examples against publisher and rebuilt shared library
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-native-zstd-functional.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover immutable source publisher and rebuilt originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-zstd-functional
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original source candidate rebuilt input evidence work
+          for record in '17406230060 source 398f78f50e8547af1ca9dcaae2a1ec5a8dabec9ec90f2ac783af5c24250f2540' '17405042477 candidate 5ec69653ee102f4c03669bd5ff1d23f81ba645c244fb5e993e7aab43b248b566' '17406103815 rebuilt 079a670773f7cca7653d465dfde263c91744a4b71c0cca4770aafa2af3170a09'; do
+            read -r id name hash <<< "$record"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "original/$name.zip"
+            echo "$hash  original/$name.zip" | sha256sum --strict -c
+            unzip -q "original/$name.zip" -d "$name"
+            (cd "$name"; sha256sum --strict -c SHA256SUMS)
+          done
+          sha256sum original/*.zip > evidence/inherited-archives.sha256
+          cp source/source-originals/libzstd/* input/
+          dpkg-deb -x candidate/payloads/libzstd1_amd64.deb input/published
+          dpkg-deb -x rebuilt/build-results/libzstd/rebuilt.deb input/rebuilt
+          for name in published rebuilt; do
+            lib="input/$name/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5"
+            sha256sum "$lib" >> evidence/libraries.sha256
+          done
+          grep -F '05321a36c964ac042689b635bb13a90d4cc550c4d4cef8d099f8f3a413333114' evidence/libraries.sha256
+          grep -F '1d6f327c00b679a3367b1f02b7a6226df5bb7b44876b01310c6591d25579f16f' evidence/libraries.sha256
+          cp candidate/official.sources input/official.sources
+          cp /etc/ssl/certs/ca-certificates.crt input/bootstrap-ca.crt
+          chmod -R a+rX input
+          sudo chown 65534:65534 work
+      - name: Prepare disposable signed compiler environment
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-functional
+          base=ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          docker pull "$base" > evidence/base-pull.log 2>&1
+          cat > input/deps.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=_apt -o Acquire::https::CaInfo=/input/bootstrap-ca.crt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+          apt-get "${opts[@]}" -y --no-install-recommends install build-essential dpkg-dev xz-utils quilt
+          dpkg-query -W -f='${binary:Package}\t${Version}\n' > /tmp/tools.tsv
+          SH
+          c="r98-zstd-deps-$GITHUB_RUN_ID"
+          docker create --name "$c" --mount "type=bind,src=$PWD/input,dst=/input,readonly" "$base" /bin/bash /input/deps.sh > evidence/deps-container.txt
+          rc=0
+          docker start -a "$c" > evidence/deps.log 2>&1 || rc=$?
+          test "$rc" = 0
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/deps.log; then exit 31; fi
+          docker cp "$c:/tmp/tools.tsv" evidence/build-tools.tsv
+          docker commit --change 'CMD ["/bin/bash"]' "$c" r98-zstd-functional:scoped > evidence/build-image-id.txt
+          docker rm "$c"
+      - name: Run original upstream examples Makefile test with each exact dynamic library
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-functional
+          cat > input/test.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C HOME=/work
+          name="$1"
+          test "$(id -u)" = 65534
+          grep '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          cd /work
+          dpkg-source -x /input/*.dsc "$name"
+          cd "$name/examples"
+          libdir="/input/$name/usr/lib/x86_64-linux-gnu"
+          export LD_LIBRARY_PATH="$libdir"
+          # The upstream Makefile explicitly permits overriding LIB. Use actual preserved dynamic library instead of default static build.
+          make -j2 test LIB="$libdir/libzstd.so.1.5.5"
+          test -x simple_compression
+          readelf -d simple_compression > /work/"$name"-elf.txt
+          grep -F 'libzstd.so.1' /work/"$name"-elf.txt
+          cp README.md /work/"$name"-sample
+          LD_DEBUG=libs ./simple_compression /work/"$name"-sample 2> /work/"$name"-loader.txt
+          grep -F "calling init: $libdir/libzstd.so.1" /work/"$name"-loader.txt
+          ./simple_decompression /work/"$name"-sample.zst
+          ./streaming_decompression /work/"$name"-sample.zst > /work/"$name"-decoded
+          cmp /work/"$name"-sample /work/"$name"-decoded
+          sha256sum /work/"$name"-sample /work/"$name"-sample.zst /work/"$name"-decoded
+          SH
+          for name in published rebuilt; do
+            c="r98-zstd-$name-$GITHUB_RUN_ID"
+            docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+              --security-opt no-new-privileges --memory 1g --memory-swap 1g --cpus 2 --pids-limit 64 \
+              --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+              --mount "type=bind,src=$PWD/work,dst=/work" r98-zstd-functional:scoped /bin/bash /input/test.sh "$name" > "evidence/$name-container.txt"
+            docker inspect "$c" --format '{{json .HostConfig}}' > "evidence/$name-hostconfig.json"
+            rc=0
+            timeout 180s docker start -a "$c" > "evidence/$name-test.log" 2>&1 || rc=$?
+            printf '%s\n' "$rc" > "evidence/$name-exit.txt"
+            docker inspect "$c" --format '{{json .State}}' > "evidence/$name-state.json"
+            tail -50 "evidence/$name-test.log"
+            test "$rc" = 0
+            grep -Fx 'tests completed' "evidence/$name-test.log"
+            docker rm "$c"
+            cp work/"$name"-{elf.txt,loader.txt,sample,sample.zst,decoded} evidence/
+            mkdir -p "evidence/$name-source"
+            cp work/"$name"/examples/Makefile work/"$name"/examples/*.c work/"$name"/examples/common.h "evidence/$name-source/"
+          done
+          cmp evidence/published-sample evidence/rebuilt-sample
+          cmp evidence/published-decoded evidence/rebuilt-decoded
+          cmp evidence/published-sample.zst evidence/rebuilt-sample.zst
+          printf '%s\n' 'Original upstream examples test suite, exact dynamically loaded publisher and prior rebuilt libraries; selected functional evidence, not full upstream suite, ABI or binary equivalence, no R30 model or production deployment.' > evidence/scope.txt
+      - name: Hash scoped originals
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-zstd-functional/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-zstd-native-functional
+          path: /opt/r98-zstd-functional/evidence
+          if-no-files-found: error
+          retention-days: 30
