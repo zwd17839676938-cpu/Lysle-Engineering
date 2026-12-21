@@ -1,0 +1,102 @@
+name: R98 D03 retained native quantizer actual original CLI and C parity tests
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-gguf-retained-native-cli-tests.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retained-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover actual completed native binaries without recompilation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-retained-native
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original native
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17490817182/zip" > native.zip
+          echo '6f0457c4bd181f0652f06e38b8f2c44e628653a975b0a4aa0a15484b485b7ff4  native.zip' | sha256sum --strict -c | tee evidence/native-archive-check.txt
+          unzip -q native.zip -d native-original
+          (cd native-original; sha256sum --strict -c SHA256SUMS) > evidence/native-original-check.txt
+          echo '07f4a5c8db00a1f75593154f06db12605b40aab36a1ef82e736e78c0f74c8919  native-original/native-bin.tar.gz' | sha256sum --strict -c
+          tar -xzf native-original/native-bin.tar.gz -C native
+          cp native-original/native-binaries.sha256 evidence/
+          (cd native; sha256sum --strict -c ../evidence/native-binaries.sha256) > evidence/native-extracted-check.txt
+          echo '7c8ab902db3d9c7f8388fbf2a1d513f842d4a8a56ca4be2176ac4c1ff32fd3f0  native/llama-quantize' | sha256sum --strict -c
+          tar -xOzf native-original/upstream-source.tar.gz tools/quantize/quantize.cpp > evidence/upstream-quantize.cpp
+          test "$(git hash-object evidence/upstream-quantize.cpp)" = 8d2c408a0536b8b87a71fac386db35cf7a5c02f6
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17489445475/zip" > wheel.zip
+          echo 'd5969af323704c19cd278668b14140a998bf1dc3653b041f4c4d2e5b6267b622  wheel.zip' | sha256sum --strict -c | tee evidence/wheel-archive-check.txt
+          unzip -q wheel.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/wheel-original-check.txt
+          python3 -m venv --copies venv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/fixtures"
+          sudo cp original/source/gguf-py/tests/{test_gguf_writer,test_quants}.py "$root/fixtures/"
+          sudo chown -R 65534:65534 venv
+          sudo cmp original/source/gguf-py/tests/test_gguf_writer.py fixtures/test_gguf_writer.py
+          sudo cmp original/source/gguf-py/tests/test_quants.py fixtures/test_quants.py
+          chmod -R a+rX native original
+          readelf -d native/llama-quantize > evidence/native-dynamic.txt
+      - name: Validate original help return contract and exercise independent actual CLI and C parity
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-retained-native
+          cd "$root"
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME=/tmp PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" OPENBLAS_NUM_THREADS=1 NO_LOCAL_GGUF=1 \
+              LLAMA_TEST_QUANTIZE_BIN="$root/native/llama-quantize" LD_LIBRARY_PATH="$root/native" \
+              timeout 180s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          bounded sh -c 'id; readlink /proc/self/ns/net; grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status' > evidence/test-identity.txt
+          bounded "$root/venv/bin/python" -I -m pip install --no-index --no-deps "$root"/original/wheels/*.whl "$root"/original/gguf-0.19.0-py3-none-any.whl > evidence/install.log 2>&1
+          bounded "$root/venv/bin/python" -I -m pip check > evidence/pip-check.txt
+          bounded "$root/venv/bin/python" -I -c 'import gguf,importlib.metadata as m; print(gguf.__file__); assert m.version("gguf")=="0.19.0"' > evidence/import-path.txt
+          grep -F "$root/venv/lib/python3.12/site-packages/gguf/__init__.py" evidence/import-path.txt
+          # Original fixed upstream usage() is noreturn and calls exit(1).
+          # Explicitly require the observed original help contract; no test verdict bypass.
+          help_rc=0
+          bounded "$root/native/llama-quantize" --help > evidence/help.log 2>&1 || help_rc=$?
+          printf '%s\n' "$help_rc" > evidence/help-exit.txt
+          test "$help_rc" = 1
+          grep -F 'usage:' evidence/help.log
+          grep -F 'PTQ1_0' evidence/help.log
+          cli_rc=0
+          bounded "$root/venv/bin/python" -I -m pytest -v -p no:cacheprovider --basetemp="$root/fixtures/pytest-tmp" --junitxml="$root/fixtures/cli-tests.xml" -k test_ptq1_quantize_cli_roundtrip test_gguf_writer.py > evidence/cli-tests.log 2>&1 || cli_rc=$?
+          cat evidence/cli-tests.log
+          if sudo test -f fixtures/cli-tests.xml; then sudo cat fixtures/cli-tests.xml > evidence/cli-tests.xml; fi
+          parity_rc=0
+          bounded "$root/venv/bin/python" -I "$root/fixtures/test_quants.py" --libggml "$root/native/libggml.so" --ptq1-contract > evidence/ptq1-contract.log 2>&1 || parity_rc=$?
+          cat evidence/ptq1-contract.log
+          printf 'cli\t%s\nptq1-contract\t%s\n' "$cli_rc" "$parity_rc" > evidence/test-exits.tsv
+          if sudo test -d fixtures/pytest-tmp; then
+            sudo tar -C "$root/fixtures" -czf "$root/fixtures/synthetic-test-results.tar.gz" pytest-tmp
+            sudo cat fixtures/synthetic-test-results.tar.gz > evidence/synthetic-test-results.tar.gz
+          fi
+          (cd native; sha256sum --strict -c ../evidence/native-binaries.sha256) > evidence/native-postcheck.txt
+          test "$cli_rc" = 0
+          test "$parity_rc" = 0
+          python3 -c 'import xml.etree.ElementTree as E; s=E.parse("evidence/cli-tests.xml").getroot().find("testsuite"); assert all(s.get(k)==v for k,v in {"tests":"3","failures":"0","errors":"0","skipped":"0"}.items())'
+          grep -F 'PTQ1_0 contract: C/Python/scalar bytes, golden blocks, lossless g128, all-byte decode, TQ1_0 control, invalid widths passed' evidence/ptq1-contract.log
+          printf '%s\n' 'Exact previously linked binary and shared library originals, no recompilation. Unchanged upstream three CLI cases and bounded deterministic PTQ1_0 contract. No trained R30 model, no full format parity, no production admission or P13 closure.' > evidence/scope.txt
+      - name: Preserve actual evidence including failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-retained-native/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-gguf-retained-native-cli-tests
+          path: /tmp/r98-gguf-retained-native/evidence
+          if-no-files-found: error
+          retention-days: 30
