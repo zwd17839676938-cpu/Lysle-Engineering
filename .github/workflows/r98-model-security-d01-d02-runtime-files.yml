@@ -1,0 +1,161 @@
+name: R98 D01 D02 additional exact runtime asset provenance and signature scan
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d01-d02-runtime-files.yml']
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch fixed scanner source evidence and release package
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d02-runtime-files
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source package db quarantine certs
+          base=https://raw.githubusercontent.com/Cisco-Talos/clamav/fef3d620025bbf4342535157fe553bd37c5fa801
+          curl -fsSL --max-time 40 "$base/COPYING.txt" -o evidence/source/COPYING.txt
+          curl -fsSL --max-time 40 "$base/docs/man/clamscan.1.in" -o evidence/source/clamscan.1.in
+          curl -fsSL --max-time 40 "$base/docs/man/sigtool.1.in" -o evidence/source/sigtool.1.in
+          curl -fsSL --max-time 40 "$base/etc/freshclam.conf.sample" -o evidence/source/freshclam.conf.sample
+          test "$(git hash-object evidence/source/COPYING.txt)" = dd64af39b2201563b04baafb15fc389aa85e2ec8
+          test "$(git hash-object evidence/source/clamscan.1.in)" = 4069d9b51dec49a53016d112393a2d6b4ae2825a
+          test "$(git hash-object evidence/source/sigtool.1.in)" = a28e2b6ce7dbcd47c3bcbae403700a70d425fddd
+          test "$(git hash-object evidence/source/freshclam.conf.sample)" = cc437ebf4a97884cfb7d3395ec213181a14e0de3
+          curl -fsSL --max-time 40 "$base/certs/clamav.crt" -o certs/clamav.crt
+          test "$(git hash-object certs/clamav.crt)" = e15e461f5931f1001b3096aa35e1748b7509346c
+          cp certs/clamav.crt evidence/source/clamav.crt
+          openssl x509 -in certs/clamav.crt -noout -subject -issuer -dates -fingerprint -sha256 > evidence/ca-certificate.txt
+          sha256sum certs/clamav.crt > evidence/ca.sha256
+          curl -fsSL --max-time 40 "$base/docs/man/freshclam.1.in" -o evidence/source/freshclam.1.in
+          test "$(git hash-object evidence/source/freshclam.1.in)" = a8a7c65e6c95f3dbf5e11d6b2cefac470a41dd04
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 120000000 https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.linux.x86_64.deb -o clamav.deb
+          echo 'fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c  clamav.deb' | sha256sum --strict -c | tee evidence/release-check.txt
+          dpkg-deb -I clamav.deb > evidence/deb-control.txt
+          dpkg-deb -x clamav.deb package
+          find package -name 'libclamav.so*' -o -name 'libfreshclam.so*' > evidence/library-paths.txt
+          bin="$(dirname "$(find "$root/package" -type f -name clamscan -print -quit)")"
+          test -x "$bin/clamscan"
+          test -x "$bin/freshclam"
+          test -x "$bin/sigtool"
+          libs="$(find "$root/package" -name 'libclamav.so*' -printf '%h\n' | sort -u | paste -sd:)"
+          printf '%s\n' "$bin" > bin.path
+          printf '%s\n' "$libs" > libs.path
+          export LD_LIBRARY_PATH="$libs"
+          ldd "$bin/clamscan" > evidence/clamscan-ldd.txt
+          if grep -q 'not found' evidence/clamscan-ldd.txt; then cat evidence/clamscan-ldd.txt; exit 1; fi
+          "$bin/clamscan" --version | tee evidence/scanner-version.txt
+          grep -q 'ClamAV 1.5.5' evidence/scanner-version.txt
+          sha256sum "$bin/clamscan" "$bin/freshclam" "$bin/sigtool" > evidence/scanner-binaries.sha256
+          printf '%s\n' 'Research diagnostic. Release digest pinned, detached release signature and binary/source equivalence not verified. No production admission.' > evidence/scope.txt
+      - name: Reuse exact retained signed rule bytes and verify native signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d02-runtime-files
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17389545161/zip" > rules.zip
+          echo 'bf8315c3a4f020d5753f8588cdf70edefa70ec6d4185758008e7c2adc61892e6  rules.zip' | sha256sum --strict -c
+          mkdir rule-original
+          unzip -q rules.zip -d rule-original
+          (cd rule-original; sha256sum --strict -c SHA256SUMS)
+          cp rule-original/*.cvd db/
+          bin="$(cat bin.path)"
+          export LD_LIBRARY_PATH="$(cat libs.path)" CVD_CERTS_DIR="$PWD/certs"
+          for name in main daily bytecode; do
+            test -s "db/$name.cvd"
+            "$bin/sigtool" --info "db/$name.cvd" > "evidence/$name-info.txt" 2>&1
+            grep -Ei 'verification OK|signature.*(valid|verified)' "evidence/$name-info.txt"
+          done
+          sha256sum db/*.cvd > evidence/databases.sha256
+          sha256sum rules.zip > evidence/inherited-rules.sha256
+      - name: Obtain exact public runtime file identities and seven previously unscanned files
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d02-runtime-files
+          model=https://huggingface.co
+          repo=Xenova/all-MiniLM-L6-v2
+          rev=751bff37182d3f1213fa05d7196b954e230abad9
+          qrepo=ggml-org/Qwen3-0.6B-GGUF
+          qrev=a41486f827d17edd055fe6b3b0ba3f8d427c0519
+          curl -fsSL --max-time 60 "$model/api/models/$repo/tree/$rev?expand=true" > evidence/embedding-root-tree.json
+          curl -fsSL --max-time 60 "$model/api/models/$qrepo/tree/$qrev?expand=true" > evidence/qwen-root-tree.json
+          cat > evidence/expected.sha256 <<'EOF'
+          63ea99bf681a2e9eda4f6a537d5ed8fda95d1677111656da37e9cfd080c3af02  quarantine/README.md
+          7135149f7cffa1a573466c6e4d8423ed73b62fd2332c575bf738a0d033f70df7  quarantine/config.json
+          b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3  quarantine/special_tokens_map.json
+          da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0  quarantine/tokenizer.json
+          9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3  quarantine/tokenizer_config.json
+          07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3  quarantine/vocab.txt
+          da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4  quarantine/Qwen3-0.6B-Q4_0.gguf
+          EOF
+          : > evidence/public-file-identities.tsv
+          while read -r hash path; do
+            name="$(basename "$path")"
+            if test "$name" = Qwen3-0.6B-Q4_0.gguf; then
+              source="$qrepo"; revision="$qrev"; tree=evidence/qwen-root-tree.json
+            else
+              source="$repo"; revision="$rev"; tree=evidence/embedding-root-tree.json
+            fi
+            curl -fsSL --retry 1 --max-time 180 --max-filesize 500000000 "$model/$source/resolve/$revision/$name" -o "$path"
+            echo "$hash  $path" | sha256sum --strict -c
+            jq -e --arg p "$name" '[.[]|select(.path==$p and .type=="file")]|length==1' "$tree"
+            size="$(stat -c %s "$path")"
+            test "$(jq -r --arg p "$name" '.[]|select(.path==$p)|.size' "$tree")" = "$size"
+            oid="$(jq -r --arg p "$name" '.[]|select(.path==$p)|.oid' "$tree")"
+            lfs="$(jq -r --arg p "$name" '.[]|select(.path==$p)|.lfs.oid//""' "$tree")"
+            if test -n "$lfs"; then test "$lfs" = "$hash"; else test "$(git hash-object "$path")" = "$oid"; fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$source" "$revision" "$name" "$size" "$hash" "$oid" "$lfs" >> evidence/public-file-identities.tsv
+          done < evidence/expected.sha256
+          test "$(wc -l < evidence/public-file-identities.tsv)" = 7
+          chmod 0444 quarantine/*
+          chmod -R a+rX package db
+      - name: Scan seven additional exact files with retained rules, no model execution
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-d02-runtime-files
+          cd "$root"
+          bin="$(cat bin.path)"
+          libs="$(cat libs.path)"
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          : > evidence/scan-verdicts.tsv
+          while read -r hash path; do
+            name="$(basename "$path")"
+            rc=0
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all env -i HOME=/tmp PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_LIBRARY_PATH="$libs" CVD_CERTS_DIR="$root/certs" timeout 180s bash -c 'ulimit -v 4194304; ulimit -n 128; id; readlink /proc/self/ns/net; ip -o link show; grep -E "^(CapEff|NoNewPrivs):" /proc/self/status; exec "$1" --database="$2" --official-db-only=yes --bytecode-unsigned=no --alert-exceeds-max=yes --max-filesize=500M --max-scansize=512M --max-scantime=120000 --fail-if-cvd-older-than=7 "$3"' _ "$bin/clamscan" "$root/db" "$root/$path" > "evidence/$name.scan.txt" 2>&1 || rc=$?
+            cat "evidence/$name.scan.txt"
+            printf '%s\t%s\n' "$name" "$rc" >> evidence/scan-verdicts.tsv
+            grep -q 'uid=65534' "evidence/$name.scan.txt"
+            grep -E '^CapEff:[[:space:]]*0+$' "evidence/$name.scan.txt"
+            grep -E '^NoNewPrivs:[[:space:]]*1$' "evidence/$name.scan.txt"
+            test "$(grep -E '^net:\[[0-9]+\]$' "evidence/$name.scan.txt")" != "$(cat evidence/host-netns.txt)"
+            test "$(grep -Ec '^[0-9]+: ' "evidence/$name.scan.txt")" = 1
+            grep -Eq '^1: lo:' "evidence/$name.scan.txt"
+          done < evidence/expected.sha256
+          sha256sum --strict -c evidence/expected.sha256
+          sha256sum --strict -c evidence/databases.sha256
+          test "$(wc -l < evidence/scan-verdicts.tsv)" = 7
+          while IFS=$'\t' read -r name rc; do
+            test "$rc" = 0
+            grep -Eq 'Scanned files: *1' "evidence/$name.scan.txt"
+            grep -Eq 'Infected files: *0' "evidence/$name.scan.txt"
+          done < evidence/scan-verdicts.tsv
+          printf '%s\n' 'Exact public runtime asset provenance and bounded known-signature scan only. ONNX prior scan not repeated. Scanner raw bytes do not establish GGUF structural/semantic coverage. No model execution, formal admission or gate substitution. No weight bytes uploaded.' > evidence/scope.txt
+      - name: Preserve scanner evidence, not weight or test payload or database bytes
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-d02-runtime-files/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d01-d02-runtime-files
+          path: /tmp/r98-d02-runtime-files/evidence
+          if-no-files-found: error
+          retention-days: 30
