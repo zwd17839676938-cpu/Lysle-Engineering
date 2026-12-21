@@ -108,7 +108,13 @@ jobs:
           set -eu
           base=/run/r98-d06-native-gate
           root=/opt/r98-d05-systemd
+          # Capture phase evidence inside actual condition execution before every fail-closed check.
+          case "$3" in positive|no-official|tampered) ;; *) exit 1;; esac
+          exec >> "$base/output/condition-$3.log" 2>&1
+          printf 'condition-start\n'
+          id
           if ! "$base/condition.sh" "$1"; then exit 1; fi
+          echo policy=allow
           if ! /usr/bin/openssl pkeyutl -verify -pubin -inkey "$base/fixture-public.pem" -rawin -in "$2" -sigfile "$base/fixture-manifest.sig"; then
             echo fixture-signature=denied; exit 1
           fi
@@ -160,12 +166,22 @@ jobs:
           CPUQuota=50%
           LimitNOFILE=128
           TimeoutStartSec=90
-          ExecCondition=$base/launcher-condition.sh $base/$input $base/$manifest
+          StandardOutput=journal
+          StandardError=journal
+          WorkingDirectory=$root/component
+          Environment=HOME=/tmp
+          ExecCondition=$base/launcher-condition.sh $base/$input $base/$manifest $name
           ExecStart=/bin/sh -c 'exec $nodebin --max-old-space-size=256 $root/component/test.cjs > $base/output/$name.json'
           EOF
             sudo install -m 0644 "evidence/$name.service" "/run/systemd/system/r98-d06-launch-$name.service"
           done
           sudo systemctl daemon-reload
+          # Diagnose condition prerequisites only, never invoke the model launcher here.
+          sudo -u r98d06fixture /usr/bin/test -r "$base/fixture-public.pem"
+          sudo -u r98d06fixture /usr/bin/openssl pkeyutl -verify -pubin -inkey "$base/fixture-public.pem" -rawin -in "$base/fixture-files.sha256" -sigfile "$base/fixture-manifest.sig" > evidence/preflight-signature.txt 2>&1
+          (cd component; sudo -u r98d06fixture /usr/bin/sha256sum --strict -c --quiet "$base/fixture-files.sha256") > evidence/preflight-digest.txt 2>&1
+          sudo -u r98d06fixture "$base/condition.sh" "$base/positive.json" > evidence/preflight-policy.txt 2>&1
+          grep -Fx gate-decision=allow evidence/preflight-policy.txt
           for target in "$base/launcher-condition.sh" "$base/fixture-files.sha256" "$root/component/test_types_float.onnx" "$base/policy.rego" /run/systemd/system/r98-d06-launch-positive.service; do
             rc=0
             sudo -u r98d06fixture /bin/sh -c ': >> "$1"' _ "$target" >> evidence/write-denials.log 2>&1 || rc=$?
@@ -179,16 +195,18 @@ jobs:
             sudo systemctl start "$unit" || rc=$?
             sudo systemctl show "$unit" -p Result -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p MemoryMax -p MemorySwapMax -p TasksMax > "evidence/$name-state.txt"
             sudo journalctl -u "$unit" --no-pager -o cat > "evidence/$name-journal.txt"
+            if sudo test -f "$base/output/condition-$name.log"; then sudo cat "$base/output/condition-$name.log" > "evidence/$name-condition.log"; fi
+            test -s "evidence/$name-condition.log"
             if test "$name" = positive; then
               test "$rc" = 0
               sudo cat "$base/output/$name.json" > evidence/runtime.json
               jq -e --argjson uid "$uid" '.native_node_binding and .package_version=="1.14.0" and .output==[1,2,3,4,5] and .uid==$uid and .capabilities_zero and .no_new_privs and .interfaces==["lo"] and .synthetic_fixture_only and (.r30_executed|not) and (.production_admission|not)' evidence/runtime.json
-              grep -Fx fixture-verified=allow "evidence/$name-journal.txt"
+              grep -Fx fixture-verified=allow "evidence/$name-condition.log"
               printf '%s\tactual-runtime-executed\n' "$name" >> evidence/verdict.tsv
             else
               sudo test ! -e "$base/output/$name.json"
               grep -Fx 'ExecMainStartTimestampMonotonic=0' "evidence/$name-state.txt"
-              if test "$name" = no-official; then grep -Fx gate-decision=deny "evidence/$name-journal.txt"; else grep -Fx fixture-signature=denied "evidence/$name-journal.txt"; fi
+              if test "$name" = no-official; then grep -Fx gate-decision=deny "evidence/$name-condition.log"; else grep -Fx fixture-signature=denied "evidence/$name-condition.log"; fi
               printf '%s\tactual-runtime-not-executed\n' "$name" >> evidence/verdict.tsv
             fi
           done
