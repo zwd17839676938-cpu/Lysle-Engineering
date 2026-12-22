@@ -1,0 +1,126 @@
+name: R98 D04 current exact remaining util-linux publication and VEX identity refresh
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-remaining-publisher-refresh.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Query only seven unresolved exact package identities in current publisher records
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-publisher-refresh
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/primary evidence/ppa evidence/vex
+          date -u +%FT%TZ > evidence/retrieved.txt
+          cat > evidence/unresolved.tsv <<'EOF'
+          bsdextrautils	2.39.3-9ubuntu6.8
+          bsdutils	1:2.39.3-9ubuntu6.8
+          libblkid1	2.39.3-9ubuntu6.8
+          libmount1	2.39.3-9ubuntu6.8
+          libsmartcols1	2.39.3-9ubuntu6.8
+          libuuid1	2.39.3-9ubuntu6.8
+          util-linux	2.39.3-9ubuntu6.8
+          EOF
+          : > evidence/publication-records.tsv
+          : > evidence/query-counts.tsv
+          for archive in primary ppa; do
+            if test "$archive" = primary; then
+              endpoint=https://api.launchpad.net/devel/ubuntu/+archive/primary
+            else
+              endpoint=https://api.launchpad.net/devel/~ubuntu-security-proposed/+archive/ubuntu/ppa
+            fi
+            while IFS=$'\t' read -r pkg version; do
+              curl -fsSL --retry 1 --max-time 25 --get \
+                --data-urlencode ws.op=getPublishedBinaries \
+                --data-urlencode "binary_name=$pkg" \
+                --data-urlencode "version=$version" \
+                --data-urlencode exact_match=true \
+                --data-urlencode distro_arch_series=https://api.launchpad.net/devel/ubuntu/noble/amd64 \
+                "$endpoint" > "evidence/$archive/$pkg.json"
+              jq -e '(.entries|type)=="array" and (.next_collection_link//"")=="" and .total_size==(.entries|length)' "evidence/$archive/$pkg.json"
+              jq -e --arg p "$pkg" --arg v "$version" 'all(.entries[];.binary_package_name==$p and .binary_package_version==$v)' "evidence/$archive/$pkg.json"
+              printf '%s\t%s\t%s\t%s\n' "$archive" "$pkg" "$version" "$(jq -r '.entries|length' "evidence/$archive/$pkg.json")" >> evidence/query-counts.tsv
+              jq -r --arg a "$archive" '.entries[]|[$a,.binary_package_name,.binary_package_version,.status,.pocket,(.date_published//""),(.date_superseded//""),.self_link,(.build_link//"")]|@tsv' "evidence/$archive/$pkg.json" >> evidence/publication-records.tsv
+            done < evidence/unresolved.tsv
+          done
+          test "$(wc -l < evidence/query-counts.tsv)" = 14
+          cat evidence/query-counts.tsv evidence/publication-records.tsv
+      - name: Check current public signing identity without importing a new key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-publisher-refresh
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17446453688/zip" > prior.zip
+          echo 'fc4aaa6ccfedc19a48d5b4419aab940aac5192fc628061a8dcd9be5a5ae876cd  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS) > evidence/inherited-check.txt
+          cp prior/signed-index/ppa-keyring.gpg evidence/prior-keyring.gpg
+          curl -fsSL --retry 1 --max-time 40 https://api.launchpad.net/1.0/~ubuntu-security-proposed/+archive/ubuntu/ppa > evidence/current-archive.json
+          jq -e '.self_link=="https://api.launchpad.net/1.0/~ubuntu-security-proposed/+archive/ubuntu/ppa"' evidence/current-archive.json
+          jq -r '.signing_key_fingerprint' evidence/current-archive.json > evidence/current-fingerprint.txt
+          gpg --batch --show-keys --with-colons evidence/prior-keyring.gpg > evidence/prior-key-identities.txt
+          grep -F '3ED6F64F063EC04C1800DBA3B54BCAD9B8944AA6' evidence/prior-key-identities.txt
+          curl -fsSL --retry 1 --max-time 40 https://ppa.launchpadcontent.net/ubuntu-security-proposed/ppa/ubuntu/dists/noble/InRelease > evidence/current-InRelease
+          rc=0
+          gpgv --status-fd 1 --keyring "$PWD/evidence/prior-keyring.gpg" evidence/current-InRelease > evidence/current-gpgv.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/gpgv-exit.txt
+          cat evidence/current-fingerprint.txt evidence/current-gpgv.log
+          # A diagnostic result may be a rejection; it does not authorize any payload.
+          if test "$rc" = 0 && test "$(cat evidence/current-fingerprint.txt)" = 3ED6F64F063EC04C1800DBA3B54BCAD9B8944AA6; then
+            printf '%s\n' 'signature-passed-with-retained-key; separate index and payload gate required' > evidence/diagnostic-verdict.txt
+          else
+            printf '%s\n' 'signature-or-authority-not-closed; payload admission denied' > evidence/diagnostic-verdict.txt
+          fi
+          cat evidence/diagnostic-verdict.txt
+      - name: Compare exact 11 current publisher VEX originals to inherited identities
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-publisher-refresh
+          ref=2f9b97e9a4e80f9bb629b8a7d0a47664864ed32f
+          printf '%s\n' "$ref" > evidence/vex-current-commit.txt
+          cat > evidence/vex-prior-identities.tsv <<'EOF'
+          CVE-2016-20013 81266c589667652e6d9da65ad9a72cd253e982f5
+          CVE-2026-114690 9ee5ee519162466eac6b650750186d5f5f0337c8
+          CVE-2026-114691 055e77e72fc0e2967c4a34611c3b80306a4ebca1
+          CVE-2026-115455 e990234f3429ef0679e067c10dc735c9dc7a2ea8
+          CVE-2026-115456 67515e6bf451b8e68117fca289a569a937bb4bdb
+          CVE-2026-125709 b647380339d68aadddeb912e44c2a07e3ea3651b
+          CVE-2026-121757 b2e14c70ff64ee799e9cb288c5aec4e05f93124c
+          CVE-2026-145112 af801e7711b5684b1c82d6afef1296967b596375
+          CVE-2026-146837 f46b0c8aeb2af8507f2be4c8794642f4151dbb4a
+          CVE-2026-146838 3cf579b3cf908570c8fec302283f62b85e1a4fa4
+          CVE-2026-148716 aa27baf7cd1e41e65704ae529d1231fdda58713a
+          EOF
+          : > evidence/vex-comparison.tsv
+          while read -r id old; do
+            year="$(cut -d- -f2 <<< "$id")"
+            curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/canonical/ubuntu-security-notices/$ref/vex/cve/$year/$id.json" > "evidence/vex/$id.json"
+            actual="$(git hash-object "evidence/vex/$id.json")"
+            jq -e --arg id "$id" '.author=="Canonical Ltd." and all(.statements[];.vulnerability.name==$id)' "evidence/vex/$id.json"
+            printf '%s\t%s\t%s\n' "$id" "$old" "$actual" >> evidence/vex-comparison.tsv
+          done < evidence/vex-prior-identities.tsv
+          cat evidence/vex-comparison.tsv
+          test "$(wc -l < evidence/vex-comparison.tsv)" = 11
+          printf '%s\n' 'Current publication/authority diagnostics and current VEX file identity refresh only. No package installation, no unknown key import, no gate bypass or vulnerability closure. A successful evidence workflow is not package acceptance.' > evidence/scope.txt
+      - name: Preserve actual original responses
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-publisher-refresh/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-remaining-publisher-refresh
+          path: /tmp/r98-publisher-refresh/evidence
+          if-no-files-found: error
+          retention-days: 30
