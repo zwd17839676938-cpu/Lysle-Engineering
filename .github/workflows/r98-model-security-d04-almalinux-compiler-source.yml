@@ -62,7 +62,13 @@ jobs:
           done
           curl -fsSL --retry 1 --max-time 40 https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8 > input/official-key.asc
           gpg --batch --show-keys --with-colons input/official-key.asc > evidence/key-fingerprint.txt
-          grep -F E53CF5EF91CEB0AD1812ECB851D6647EC21AD6EA evidence/key-fingerprint.txt
+          grep -F BC5EDDCADF502C077F1582882AE81E8ACED7258B evidence/key-fingerprint.txt
+          # Isolate the current publisher-authorized key from any historical keys in the bundle.
+          mkdir -m 700 gnupg
+          gpg --homedir "$PWD/gnupg" --batch --import input/official-key.asc
+          gpg --homedir "$PWD/gnupg" --batch --armor --export BC5EDDCADF502C077F1582882AE81E8ACED7258B > input/current-key.asc
+          test -s input/current-key.asc
+          cp input/current-key.asc evidence/
           cp input/official-key.asc evidence/
           sha256sum input/*.rpm > evidence/rpm-sha256.txt
           cat evidence/acquisition.tsv evidence/rpm-sha256.txt
@@ -82,7 +88,7 @@ jobs:
             grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
             mkdir /output/rpmdb
             rpm --dbpath /output/rpmdb --initdb
-            rpm --dbpath /output/rpmdb --import /input/official-key.asc
+            rpm --dbpath /output/rpmdb --import /input/current-key.asc
             for p in /input/*.rpm; do
               rpm --dbpath /output/rpmdb -Kv "$p"
               rpm -qp --qf "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\t%{VENDOR}\n" "$p"
