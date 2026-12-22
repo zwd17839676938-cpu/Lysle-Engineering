@@ -60,7 +60,8 @@ jobs:
           cpio --version > evidence/cpio-version.txt
           sudo cat output/fortran.cpio | cpio -it --quiet > evidence/fortran-members.txt
           sudo cat output/source.cpio | cpio -it --quiet > evidence/source-members.txt
-          member=$(grep -E '(^|/)libgfortran\.a$' evidence/fortran-members.txt)
+          member='./opt/rh/gcc-toolset-14/root/usr/lib/gcc/x86_64-redhat-linux/14/libgfortran.a'
+          test "$(grep -Fxc "$member" evidence/fortran-members.txt)" = 1
           test "$(printf '%s\n' "$member" | wc -l)" = 1
           sudo cat output/fortran.cpio | cpio -i --to-stdout --quiet "$member" > evidence/rpm-libgfortran.a
           cmp evidence/rpm-libgfortran.a input/libgfortran.a
