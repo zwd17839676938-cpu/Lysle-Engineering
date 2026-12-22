@@ -85,7 +85,7 @@ jobs:
           # The verified source archive replaces online clean_code checkout. Use the
           # unchanged publisher build_lib and original version substitution, not a new implementation.
           rc=0
-          timeout 1500s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 5g --memory-swap 5g --pids-limit 512 --cpus 2 --tmpfs /tmp:rw,nosuid,size=256m --entrypoint /bin/bash -v "$PWD/project:/project:rw" -w /project -e HOME=/project/home -e BUILD_PREFIX=/project/install -e PLAT=x86_64 -e INTERFACE64=1 -e MB_ML_LIBC=manylinux -e MB_ML_VER=_2_28 -e OPENBLAS_VERSION=0.3.34.237.2 -e MAKEFLAGS=-j2 "$image" -euc '
+          timeout 1500s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 5g --memory-swap 5g --pids-limit 512 --cpus 2 --tmpfs /tmp:rw,nosuid,size=256m --entrypoint /bin/bash -v "$PWD/project:/project:rw" -w /project -e HOME=/project/home -e BUILD_PREFIX=/project/install -e PLAT=x86_64 -e INTERFACE64=1 -e MB_ML_LIBC=manylinux -e MB_ML_VER=_2_28 -e OPENBLAS_VERSION=0.3.34.237.2 -e MAKEFLAGS=-j2 "$image" -ec '
             set -eo pipefail
             id
             grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
