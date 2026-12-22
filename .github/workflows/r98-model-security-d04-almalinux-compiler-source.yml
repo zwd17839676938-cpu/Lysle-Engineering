@@ -104,31 +104,11 @@ jobs:
           grep -Ei 'signature.*OK' evidence/verification.log
           sudo cp output/*.members.txt output/*.signature.txt evidence/
           sudo chmod a+r output/verified-*.cpio
-          # The original historical image has rpm2cpio but lacks cpio; use the runner's
-          # native archive reader only, without extracting untrusted paths or executing payload.
           command -v cpio
           cpio --version > evidence/cpio-version.txt
           sudo cat output/verified-fortran.cpio | cpio -it --quiet > evidence/fortran-cpio-members.txt
           sudo cat output/verified-source.cpio | cpio -it --quiet > evidence/source-cpio-members.txt
-          member=$(grep -E '(^|/)libgfortran\.a
-          sudo chown -R "$(id -u):$(id -g)" evidence
-          cp input/*.rpm evidence/
-          printf '%s\n' 'Exact signed source and binary RPM acquisition plus isolated RPM verification and exact binary archive/member comparison. No RPM installation, no global key import, no compiler source-to-binary rebuild or full P13 closure.' > evidence/scope.txt
-      - name: Preserve original evidence
-        if: always()
-        run: |
-          set -euo pipefail
-          cd /tmp/r98-compiler-origin/evidence
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          sha256sum --strict -c SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: r98-d04-almalinux-compiler-source
-          path: /tmp/r98-compiler-origin/evidence
-          if-no-files-found: error
-          retention-days: 30
- evidence/fortran-cpio-members.txt)
+          member=$(grep -E '(^|/)libgfortran\.a$' evidence/fortran-cpio-members.txt)
           test "$(printf '%s\n' "$member" | wc -l)" = 1
           sudo cat output/verified-fortran.cpio | cpio -i --to-stdout --quiet "$member" > evidence/rpm-libgfortran.a
           cmp evidence/rpm-libgfortran.a input/libgfortran.a
@@ -138,25 +118,7 @@ jobs:
             cmp "evidence/rpm-$object" "input/$object"
           done
           sha256sum evidence/rpm-*.o > evidence/rpm-object-identities.sha256
-          spec=$(grep -E '(^|/)[^/]+\.spec
-          sudo chown -R "$(id -u):$(id -g)" evidence
-          cp input/*.rpm evidence/
-          printf '%s\n' 'Exact signed source and binary RPM acquisition plus isolated RPM verification and exact binary archive/member comparison. No RPM installation, no global key import, no compiler source-to-binary rebuild or full P13 closure.' > evidence/scope.txt
-      - name: Preserve original evidence
-        if: always()
-        run: |
-          set -euo pipefail
-          cd /tmp/r98-compiler-origin/evidence
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          sha256sum --strict -c SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: r98-d04-almalinux-compiler-source
-          path: /tmp/r98-compiler-origin/evidence
-          if-no-files-found: error
-          retention-days: 30
- evidence/source-cpio-members.txt)
+          spec=$(grep -E '(^|/)[^/]+\.spec$' evidence/source-cpio-members.txt)
           test "$(printf '%s\n' "$spec" | wc -l)" = 1
           sudo cat output/verified-source.cpio | cpio -i --to-stdout --quiet "$spec" > evidence/original-gcc.spec
           sudo chown -R "$(id -u):$(id -g)" evidence
