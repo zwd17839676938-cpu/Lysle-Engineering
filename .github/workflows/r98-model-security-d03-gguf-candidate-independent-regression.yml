@@ -31,7 +31,7 @@ jobs:
           tar -xzf native-original/native-bin.tar.gz -C native
           (cd native; sha256sum --strict -c ../native-original/native-binaries.sha256) > evidence/native-check.txt
           cp -a native/. candidate/
-          cp prior/candidate-libggml-base.so.1.3.0 candidate/
+          cp prior/candidate-libggml-base.so.1.3.0 candidate/libggml-base.so.1.3.0
           cp prior/test-gguf candidate/
           chmod 0555 candidate/test-gguf
           (cd candidate; sha256sum --strict -c ../prior/candidate-binaries.sha256) > evidence/candidate-check.txt
