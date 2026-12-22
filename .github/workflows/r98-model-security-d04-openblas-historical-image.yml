@@ -1,0 +1,102 @@
+name: R98 D04 historical pinned manylinux tool identity and OpenBLAS repair
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-openblas-historical-image.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical-repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover immutable binary originals and upstream pinned build configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-historical-repair
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17551508049/zip" > publisher.zip
+          echo '6a7d57e0eda74da1e8d3c22486c995c77883b8ceabe2961fea2b0d98e774f35b  publisher.zip' | sha256sum --strict -c
+          unzip -q publisher.zip -d publisher
+          (cd publisher; sha256sum --strict -c SHA256SUMS) > evidence/publisher-check.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17489445475/zip" > numpy.zip
+          echo 'd5969af323704c19cd278668b14140a998bf1dc3653b041f4c4d2e5b6267b622  numpy.zip' | sha256sum --strict -c
+          unzip -q numpy.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/numpy-check.txt
+          wheel=$(find original/wheels -maxdepth 1 -name 'numpy-2.5.5-*.whl')
+          unzip -p "$wheel" numpy.libs/libscipy_openblas64_-4b78795a.so > bundled.so
+          unzip -p publisher/scipy_openblas64-0.3.34.237.2-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl scipy_openblas64/lib/libscipy_openblas64_.so > publisher.so
+          echo 'ad494a874a8241624183202c0313c67605d648c3b3d6807d899bd6b350347472  bundled.so' | sha256sum --strict -c
+          echo '4b78795aad13ea4a4eea31ef69b31e95cc3df69261aa1fd1f6b8c5ac5dd300ef  publisher.so' | sha256sum --strict -c
+          ref=f9b966cfadf4109556cadc5bb39ddb72d0ce664e
+          curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/pypa/cibuildwheel/$ref/cibuildwheel/resources/pinned_docker_images.cfg" > evidence/pinned_docker_images.cfg
+          echo '6cf917d1e54dcbd74566119c8a145298bb210e99' > evidence/pinned-config.blob
+          test "$(git hash-object evidence/pinned_docker_images.cfg)" = "$(cat evidence/pinned-config.blob)"
+          curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/pypa/cibuildwheel/$ref/cibuildwheel/resources/defaults.toml" > evidence/defaults.toml
+          test "$(git hash-object evidence/defaults.toml)" = 4024697a90d9ca85aeecc329677cdc89b2da8791
+          grep -F 'manylinux_2_28 = quay.io/pypa/manylinux_2_28_x86_64@sha256:e0adf18521ad35192df733a6c62d35df7801957d24e0470238aacecfab2188a3' evidence/pinned_docker_images.cfg
+          grep -F 'auditwheel repair -w {dest_dir} {wheel}' evidence/defaults.toml
+          mkdir -m 755 input
+          cp publisher.so input/
+          chmod 0444 input/publisher.so
+          sudo install -d -m 0700 -o 65534 -g 65534 output
+      - name: Recover exact configured image and verify tool identity in disposable isolation
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-historical-repair
+          image=quay.io/pypa/manylinux_2_28_x86_64@sha256:e0adf18521ad35192df733a6c62d35df7801957d24e0470238aacecfab2188a3
+          printf '%s\n' "$image" > evidence/image-reference.txt
+          timeout 420s docker pull "$image" > evidence/pull.log 2>&1 || { cat evidence/pull.log; exit 1; }
+          docker image inspect "$image" > evidence/image-inspect.json
+          jq -e --arg d "$image" 'any(.[0].RepoDigests[];.==$d)' evidence/image-inspect.json
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 1g --memory-swap 1g --pids-limit 64 --cpus 1 --tmpfs /tmp:rw,noexec,nosuid,size=64m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/output:/output:rw" "$image" -euc '
+            id
+            grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
+            command -v patchelf
+            patchelf --version
+            sha256sum "$(command -v patchelf)"
+            command -v auditwheel
+            auditwheel --version
+            rpm -qf "$(command -v patchelf)" || true
+            cp /input/publisher.so /output/repaired.so
+            chmod u+w /output/repaired.so
+            patchelf --set-soname libscipy_openblas64_-4b78795a.so /output/repaired.so
+            sha256sum /output/repaired.so
+          ' > evidence/historical-tools.log 2>&1 || { cat evidence/historical-tools.log; exit 1; }
+          cat evidence/historical-tools.log
+          sudo cat output/repaired.so > repaired.so
+          sha256sum publisher.so bundled.so repaired.so > evidence/repair-identities.sha256
+          stat -c '%n %s' publisher.so bundled.so repaired.so > evidence/repair-sizes.txt
+          if cmp -s bundled.so repaired.so; then printf '%s\n' whole-file-identical; else printf '%s\n' whole-file-different; fi | tee evidence/repair-verdict.txt
+          cat evidence/repair-identities.sha256 evidence/repair-sizes.txt
+          readelf -d repaired.so > evidence/repaired.dynamic.txt
+          readelf -d bundled.so > evidence/bundled.dynamic.txt
+          readelf -SW repaired.so > evidence/repaired.sections.txt
+          readelf -SW bundled.so > evidence/bundled.sections.txt
+          for section in .text .rodata .eh_frame .data .dynamic .dynstr .dynsym .gnu.hash; do
+            objcopy --dump-section "$section=bundled$section.bin" bundled.so bundled.copy.so
+            objcopy --dump-section "$section=repaired$section.bin" repaired.so repaired.copy.so
+            if cmp -s "bundled$section.bin" "repaired$section.bin"; then printf '%s\tidentical\n' "$section"; else printf '%s\tdifferent\n' "$section"; fi
+          done | tee evidence/section-comparison.tsv
+          echo 'ad494a874a8241624183202c0313c67605d648c3b3d6807d899bd6b350347472  bundled.so' | sha256sum --strict -c
+          echo '4b78795aad13ea4a4eea31ef69b31e95cc3df69261aa1fd1f6b8c5ac5dd300ef  publisher.so' | sha256sum --strict -c
+          printf '%s\n' 'Exact configured cibuildwheel image digest, not a separately authenticated historical job log. Disposable offline SONAME transformation only; no model, library loading, production admission or complete P13/source build closure.' > evidence/scope.txt
+      - name: Preserve actual evidence including failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-historical-repair/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-openblas-historical-image
+          path: /tmp/r98-historical-repair/evidence
+          if-no-files-found: error
+          retention-days: 30
