@@ -48,11 +48,11 @@ jobs:
             rpm -qa | sort > /work/rpm-inventory.txt
             command -v rpmbuild || { echo "missing rpmbuild"; exit 1; }
             command -v rpmspec || { echo "missing rpmspec"; exit 1; }
-            mkdir -p /work/top/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+            mkdir -p /work/top/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} /work/rpm-tmp
             cp /input/source-originals/* /work/top/SOURCES/
             cp /input/original-gcc.spec /work/top/SPECS/gcc.spec
-            rpmspec --define "_topdir /work/top" --define "rhel 8" -P /work/top/SPECS/gcc.spec > /work/expanded.spec
-            rpmbuild -bp --nodeps --define "_topdir /work/top" --define "rhel 8" /work/top/SPECS/gcc.spec
+            rpmspec --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" -P /work/top/SPECS/gcc.spec > /work/expanded.spec
+            rpmbuild -bp --nodeps --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
             find /work/top/BUILD -name DEV-PHASE -exec cat {} \;
             cd /work/top/BUILD
             find . -type f -print0 | sort -z | xargs -0 sha256sum > /work/prepared-tree.sha256
