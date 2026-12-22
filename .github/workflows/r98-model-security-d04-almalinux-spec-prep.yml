@@ -32,13 +32,13 @@ jobs:
           docker image inspect "$image" > evidence/image.json
           mkdir packages
           docker run --rm --entrypoint /bin/bash -v "$PWD/packages:/packages:rw" "$image" -ec '
-            dnf download --resolve --alldeps --destdir /packages rpm-build-4.14.3-32.el8_10
+            dnf -y --downloadonly --downloaddir=/packages install rpm-build-4.14.3-32.el8_10
           ' > evidence/dependency-download.log 2>&1
           sha256sum packages/*.rpm > evidence/dependency-rpms.sha256
           docker run --rm --network none --entrypoint /bin/bash -v "$PWD/packages:/packages:ro" "$image" -ec '
             rpm -K /packages/*.rpm
           ' > evidence/dependency-signatures.log 2>&1
-          printf 'FROM %s\nCOPY packages /packages\nRUN dnf -y --disablerepo="*" --setopt=localpkg_gpgcheck=1 install /packages/*.rpm && rm -rf /packages\n' "$image" > Dockerfile
+          printf 'FROM %s\nCOPY packages /packages\nRUN dnf -y --disablerepo="*" --setopt=localpkg_gpgcheck=1 install /packages/*.rpm && rpm -q rpm-build && rm -rf /packages\n' "$image" > Dockerfile
           docker build --network none -t r98-spec-prep-local . > evidence/dependency-build.log 2>&1
           image=$(docker image inspect --format '{{.Id}}' r98-spec-prep-local)
           docker image inspect "$image" > evidence/prep-image.json
