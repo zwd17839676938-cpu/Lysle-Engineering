@@ -9,7 +9,7 @@ permissions:
 jobs:
   prep:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 350
     steps:
       - name: Recover exact source payload
         env:
@@ -55,7 +55,9 @@ jobs:
           image=$(docker image inspect --format '{{.Id}}' r98-spec-prep-local)
           docker image inspect "$image" > evidence/prep-image.json
           sudo install -d -m 0700 -o 65534 -g 65534 work
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 4g --memory-swap 4g --pids-limit 128 --cpus 2 --tmpfs /tmp:rw,nosuid,size=512m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/work:/work:rw" "$image" -ec '
+          free -b > evidence/host-memory.txt
+          df -h > evidence/host-disk.txt
+          docker run --name r98-native-build --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 12g --memory-swap 12g --pids-limit 128 --cpus 2 --tmpfs /tmp:rw,nosuid,size=512m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/work:/work:rw" "$image" -ec '
             set -euo pipefail
             rpm -qa | sort > /work/rpm-inventory.txt
             command -v rpmbuild || { echo "missing rpmbuild"; exit 1; }
@@ -68,8 +70,11 @@ jobs:
             find /work/top/BUILD -name DEV-PHASE -exec cat {} \;
             cd /work/top/BUILD
             find . -type f -print0 | sort -z | xargs -0 sha256sum > /work/prepared-tree.sha256
-            rpmbuild -bc --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
-          ' > evidence/prep.log 2>&1
+            rpmbuild -bc --define "_smp_mflags -j1" --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
+          ' > evidence/prep.log 2>&1 || build_status=$?
+          docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-state.json
+          docker rm r98-native-build
+          exit "${build_status:-0}"
       - name: Preserve evidence including failure
         if: always()
         run: |
