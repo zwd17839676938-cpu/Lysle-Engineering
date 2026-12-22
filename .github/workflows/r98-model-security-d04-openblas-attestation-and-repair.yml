@@ -1,0 +1,144 @@
+name: R98 D04 independent OpenBLAS publishing attestation and SONAME repair experiment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-openblas-attestation-and-repair.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable published wheel and retained provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-openblas-verify
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17551508049/zip" > prior.zip
+          echo '6a7d57e0eda74da1e8d3c22486c995c77883b8ceabe2961fea2b0d98e774f35b  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS) > evidence/inherited-check.txt
+          name=scipy_openblas64-0.3.34.237.2-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+          echo "291e1e4f9ce4b60decbd2e29fd6a45d0270d84d936bb3321853e006325f719ff  prior/$name" | sha256sum --strict -c
+          cp prior/pypi-provenance.json evidence/
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17489445475/zip" > numpy.zip
+          echo 'd5969af323704c19cd278668b14140a998bf1dc3653b041f4c4d2e5b6267b622  numpy.zip' | sha256sum --strict -c
+          unzip -q numpy.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/numpy-original-check.txt
+          wheel=$(find original/wheels -maxdepth 1 -name 'numpy-2.5.5-*.whl')
+          echo "704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507  $wheel" | sha256sum --strict -c
+          unzip -p "$wheel" numpy.libs/libscipy_openblas64_-4b78795a.so > bundled.so
+          unzip -p "prior/$name" scipy_openblas64/lib/libscipy_openblas64_.so > publisher.so
+          echo 'ad494a874a8241624183202c0313c67605d648c3b3d6807d899bd6b350347472  bundled.so' | sha256sum --strict -c
+          echo '4b78795aad13ea4a4eea31ef69b31e95cc3df69261aa1fd1f6b8c5ac5dd300ef  publisher.so' | sha256sum --strict -c
+          python3 -m venv --copies venv
+          mkdir evidence/verifier-wheels evidence/verifier-pypi
+          # Tool acquisition is a research-only dependency resolution, not production trust.
+          venv/bin/python -m pip download --only-binary=:all: --dest evidence/verifier-wheels 'pypi-attestations==0.0.32' 'patchelf==0.17.2.4' > evidence/tool-download.log 2>&1 || { cat evidence/tool-download.log; exit 1; }
+          echo 'ec7bc5919783964a2b4605fc10e2167a2031daa1efbc04bfadc4a653cda480e6  evidence/verifier-wheels/pypi_attestations-0.0.32-py3-none-any.whl' | sha256sum --strict -c
+          (cd evidence; sha256sum verifier-wheels/* > verifier-wheels.sha256)
+          while read -r expected relative; do
+            filename=$(basename "$relative")
+            IFS=- read -r project version rest <<< "$filename"
+            curl -fsSL --retry 1 --max-time 40 "https://pypi.org/pypi/$project/$version/json" > "evidence/verifier-pypi/$project-$version.json"
+            jq -e --arg n "$filename" --arg h "$expected" '.urls|map(select(.filename==$n and .digests.sha256==$h and .yanked==false))|length==1' "evidence/verifier-pypi/$project-$version.json" > /dev/null
+            printf '%s\t%s\t%s\n' "$project" "$version" "$expected"
+          done < evidence/verifier-wheels.sha256 > evidence/verifier-publisher-matches.tsv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/fixtures"
+          sudo chown -R 65534:65534 venv
+          sudo chown -R root:root prior original
+          sudo chmod -R a-w,a+rX prior original
+      - name: Cryptographically verify the exact retained local artifact and negative controls
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-openblas-verify
+          cd "$root"
+          name=scipy_openblas64-0.3.34.237.2-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+          # Installation is offline. The separate verifier needs public Sigstore trust-root access.
+          offline() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME="$root/fixtures" PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+              timeout 120s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          verify() {
+            sudo setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME="$root/fixtures" PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+              timeout 120s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          offline "$root/venv/bin/python" -I -m pip install --no-index --no-deps "$root"/evidence/verifier-wheels/*.whl > evidence/tool-install.log 2>&1
+          offline "$root/venv/bin/python" -I -m pip check > evidence/tool-pip-check.txt
+          offline "$root/venv/bin/python" -I -m pip freeze --all > evidence/tool-freeze.txt
+          verify sh -c 'id; grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status' > evidence/verifier-identity.txt
+          verifier="$root/venv/bin/pypi-attestations"
+          verify "$verifier" --version > evidence/verifier-version.txt
+          verify "$verifier" verify pypi --repository https://github.com/MacPython/openblas-libs --provenance-file "$root/prior/pypi-provenance.json" "$root/prior/$name" > evidence/attestation-positive.log 2>&1 || { cat evidence/attestation-positive.log; exit 1; }
+          cat evidence/attestation-positive.log
+          # Tampered wheel uses the same basename as original; original is never changed.
+          sudo -u '#65534' mkdir "$root/fixtures/tampered"
+          sudo -u '#65534' cp "$root/prior/$name" "$root/fixtures/tampered/$name"
+          sudo -u '#65534' chmod u+w "$root/fixtures/tampered/$name"
+          sudo -u '#65534' bash -c 'printf X >> "$1"' _ "$root/fixtures/tampered/$name"
+          tamper_rc=0
+          verify "$verifier" verify pypi --repository https://github.com/MacPython/openblas-libs --provenance-file "$root/prior/pypi-provenance.json" "$root/fixtures/tampered/$name" > evidence/attestation-tampered.log 2>&1 || tamper_rc=$?
+          wrong_rc=0
+          verify "$verifier" verify pypi --repository https://github.com/numpy/numpy --provenance-file "$root/prior/pypi-provenance.json" "$root/prior/$name" > evidence/attestation-wrong-repo.log 2>&1 || wrong_rc=$?
+          printf 'positive\t0\ntampered\t%s\nwrong-repo\t%s\n' "$tamper_rc" "$wrong_rc" > evidence/attestation-exits.tsv
+          cat evidence/attestation-tampered.log evidence/attestation-wrong-repo.log
+          test "$tamper_rc" -ne 0 && test "$tamper_rc" -ne 124
+          test "$wrong_rc" -ne 0 && test "$wrong_rc" -ne 124
+          grep -Ei 'digest|sha256|hash|subject' evidence/attestation-tampered.log
+          grep -Ei 'repository|publisher|identity' evidence/attestation-wrong-repo.log
+      - name: Apply only the measured auditwheel SONAME transformation to a disposable ELF copy
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-openblas-verify
+          cd "$root"
+          # The upstream auditwheel copylib operation derives a name suffix from the
+          # original content hash and invokes patchelf --set-soname. No library is loaded.
+          patchelf="$root/venv/bin/patchelf"
+          sudo -u '#65534' cp publisher.so "$root/fixtures/repaired.so"
+          sudo -u '#65534' chmod u+w "$root/fixtures/repaired.so"
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME="$root/fixtures" PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+              timeout 120s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          bounded "$patchelf" --version > evidence/patchelf-version.txt
+          bounded "$patchelf" --set-soname libscipy_openblas64_-4b78795a.so "$root/fixtures/repaired.so"
+          sudo cat fixtures/repaired.so > repaired.so
+          readelf -d repaired.so > evidence/repaired.dynamic.txt
+          readelf -n repaired.so > evidence/repaired.notes.txt
+          readelf -SW repaired.so > evidence/repaired.sections.txt
+          sha256sum publisher.so bundled.so repaired.so > evidence/repair-identities.sha256
+          stat -c '%n %s' publisher.so bundled.so repaired.so > evidence/repair-sizes.txt
+          if cmp -s bundled.so repaired.so; then printf '%s\n' 'whole-file-identical' > evidence/repair-verdict.txt; else printf '%s\n' 'whole-file-different' > evidence/repair-verdict.txt; fi
+          cat evidence/repair-identities.sha256 evidence/repair-sizes.txt evidence/repair-verdict.txt
+          for section in .text .rodata .eh_frame .data .dynamic .dynstr .dynsym .gnu.hash; do
+            objcopy --dump-section "$section=bundled$section.bin" bundled.so bundled.copy.so
+            objcopy --dump-section "$section=repaired$section.bin" repaired.so repaired.copy.so
+            if cmp -s "bundled$section.bin" "repaired$section.bin"; then printf '%s\tidentical\n' "$section"; else printf '%s\tdifferent\n' "$section"; fi
+          done | tee evidence/repaired-section-comparison.tsv
+          echo 'ad494a874a8241624183202c0313c67605d648c3b3d6807d899bd6b350347472  bundled.so' | sha256sum --strict -c
+          echo '4b78795aad13ea4a4eea31ef69b31e95cc3df69261aa1fd1f6b8c5ac5dd300ef  publisher.so' | sha256sum --strict -c
+          (cd prior; sha256sum --strict -c SHA256SUMS) > evidence/original-postcheck.txt
+          printf '%s\n' 'Independent PEP740/Sigstore verification experiment against exact retained wheel and provenance with tamper/wrong-repository controls. New verifier dependencies are research-only and not accepted for production. SONAME transformation experiment is not an exact historical toolchain claim. No source-to-binary reproducible build or full P13 closure.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-openblas-verify/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-openblas-attestation-and-repair
+          path: /tmp/r98-openblas-verify/evidence
+          if-no-files-found: error
+          retention-days: 30
