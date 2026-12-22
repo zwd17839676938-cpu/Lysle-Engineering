@@ -1,0 +1,110 @@
+name: R98 D03 independently verify retained rank candidate with new seeds and quantization parity
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-gguf-candidate-independent-regression.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable original and candidate binaries without rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-candidate-independent
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original candidate native
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17552302321/zip" > candidate.zip
+          echo 'd4049facd8a4482dfb768c9ebc07a268ed2dd30e3ca40d67d75489d9beaf88d6  candidate.zip' | sha256sum --strict -c
+          unzip -q candidate.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS) > evidence/candidate-original-check.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17490817182/zip" > native.zip
+          echo '6f0457c4bd181f0652f06e38b8f2c44e628653a975b0a4aa0a15484b485b7ff4  native.zip' | sha256sum --strict -c
+          unzip -q native.zip -d native-original
+          (cd native-original; sha256sum --strict -c SHA256SUMS) > evidence/native-original-check.txt
+          tar -xzf native-original/native-bin.tar.gz -C native
+          (cd native; sha256sum --strict -c ../native-original/native-binaries.sha256) > evidence/native-check.txt
+          cp -a native/. candidate/
+          cp prior/candidate-libggml-base.so.1.3.0 candidate/
+          cp prior/test-gguf candidate/
+          chmod 0555 candidate/test-gguf
+          (cd candidate; sha256sum --strict -c ../prior/candidate-binaries.sha256) > evidence/candidate-check.txt
+          echo '3ca65a5d2c49102340f06bc2ed01945a6c37cbd22603096bc5da570f3ca85f22  candidate/test-gguf' | sha256sum --strict -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17489445475/zip" > wheel.zip
+          echo 'd5969af323704c19cd278668b14140a998bf1dc3653b041f4c4d2e5b6267b622  wheel.zip' | sha256sum --strict -c
+          unzip -q wheel.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/wheel-original-check.txt
+          cp original/source/gguf-py/tests/test_quants.py evidence/unchanged-test-quants.py
+          test "$(git hash-object evidence/unchanged-test-quants.py)" = cfbc4ca2256d71ff313b1969634c2f167345e798
+          test "$(git hash-object prior/unchanged-test-gguf.cpp)" = e95c719479f8ee9d7c28960acec3c842ba47328c
+          test "$(git hash-object prior/candidate-gguf.cpp)" = 7580b910e9f4ff33d89558274f0cab580848178b
+          python3 -m venv --copies venv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/fixtures"
+          sudo chown -R 65534:65534 venv
+          sudo chown -R root:root native candidate prior original
+          sudo chmod -R a-w,a+rX native candidate prior original
+      - name: Run new seeds and candidate quantization parity with locked inputs
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-candidate-independent
+          cd "$root"
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME=/tmp PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" OPENBLAS_NUM_THREADS=1 NO_LOCAL_GGUF=1 LD_LIBRARY_PATH="$root/candidate" \
+              timeout 180s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          bounded sh -c 'id; readlink /proc/self/ns/net; grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status' > evidence/test-identity.txt
+          bounded "$root/venv/bin/python" -I -m pip install --no-index --no-deps "$root"/original/wheels/*.whl "$root"/original/gguf-0.19.0-py3-none-any.whl > evidence/install.log 2>&1
+          bounded "$root/venv/bin/python" -I -m pip check > evidence/pip-check.txt
+          bounded env LD_TRACE_LOADED_OBJECTS=1 "$root/candidate/test-gguf" > evidence/loader.txt
+          grep -F "$root/candidate/libggml-base.so" evidence/loader.txt
+          bounded test ! -w "$root/candidate/libggml-base.so.1.3.0"
+          bounded test ! -w "$root/prior/unchanged-test-gguf.cpp"
+          : > evidence/seed-results.tsv
+          for seed in 1 7 123 2026 65535; do
+            rc=0
+            bounded "$root/candidate/test-gguf" "$seed" > "evidence/seed-$seed.log" 2>&1 || rc=$?
+            printf '%s\t%s\t%s\n' "$seed" "$rc" "$(grep -E '[0-9]+/[0-9]+ tests passed' "evidence/seed-$seed.log" | tail -1)" >> evidence/seed-results.tsv
+          done
+          cat evidence/seed-results.tsv
+          parity_rc=0
+          bounded "$root/venv/bin/python" -I "$root/evidence/unchanged-test-quants.py" --libggml "$root/candidate/libggml.so" --ptq1-contract > evidence/ptq1-contract.log 2>&1 || parity_rc=$?
+          cat evidence/ptq1-contract.log
+          printf 'ptq1\t%s\n' "$parity_rc" > evidence/parity-results.tsv
+          for q in Q4_0 F16; do
+            rc=0
+            bounded "$root/venv/bin/python" -I "$root/evidence/unchanged-test-quants.py" --libggml "$root/candidate/libggml.so" --type "$q" > "evidence/parity-$q.log" 2>&1 || rc=$?
+            printf '%s\t%s\n' "$q" "$rc" >> evidence/parity-results.tsv
+            grep -E 'matches exactly|does not match|ERROR' "evidence/parity-$q.log" || true
+          done
+          (cd native; sha256sum --strict -c ../native-original/native-binaries.sha256) > evidence/native-postcheck.txt
+          (cd candidate; sha256sum --strict -c ../prior/candidate-binaries.sha256) > evidence/candidate-postcheck.txt
+          test "$(awk -F '\t' '$2==0 && $3=="108/108 tests passed"{n++} END{print n+0}' evidence/seed-results.tsv)" = 5
+          test "$(awk -F '\t' '$2==0{n++} END{print n+0}' evidence/parity-results.tsv)" = 3
+          grep -F 'PTQ1_0 contract: C/Python/scalar bytes, golden blocks, lossless g128, all-byte decode, TQ1_0 control, invalid widths passed' evidence/ptq1-contract.log
+          for q in Q4_0 F16; do
+            grep -F 'matches exactly' "evidence/parity-$q.log"
+            if grep -E 'ERROR|does not match|Traceback' "evidence/parity-$q.log"; then exit 43; fi
+          done
+          printf '%s\n' 'New deterministic seed coverage, candidate-specific C/Python parity; no repeated seed42 or prior CLI cases, no rebuild. Research candidate remains unapproved; no trained model, full security/ABI or production acceptance.' > evidence/scope.txt
+      - name: Preserve actual evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-candidate-independent/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-gguf-candidate-independent-regression
+          path: /tmp/r98-candidate-independent/evidence
+          if-no-files-found: error
+          retention-days: 30
