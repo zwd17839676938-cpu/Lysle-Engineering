@@ -1,0 +1,154 @@
+name: R98 D03 separate full RELRO candidate from retained upstream source
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d03-gguf-full-relro-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rank-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover immutable native assets and upstream proposal original
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-relro-candidate
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original native
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17490817182/zip" > native.zip
+          echo '6f0457c4bd181f0652f06e38b8f2c44e628653a975b0a4aa0a15484b485b7ff4  native.zip' | sha256sum --strict -c
+          unzip -q native.zip -d native-original
+          (cd native-original; sha256sum --strict -c SHA256SUMS) > evidence/inherited-native-check.txt
+          tar -xzf native-original/native-bin.tar.gz -C native
+          (cd native; sha256sum --strict -c ../native-original/native-binaries.sha256) > evidence/baseline-binary-check.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17489445475/zip" > wheel.zip
+          echo 'd5969af323704c19cd278668b14140a998bf1dc3653b041f4c4d2e5b6267b622  wheel.zip' | sha256sum --strict -c
+          unzip -q wheel.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/inherited-wheel-check.txt
+          git init -q source
+          git -C source -c core.hooksPath=/dev/null fetch --depth 1 https://github.com/ggml-org/llama.cpp.git 3432cc9afa7624e8ce6bf6d6da65f7cf05a40f41 > evidence/fetch.log 2>&1
+          git -C source -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD >> evidence/fetch.log 2>&1
+          test "$(git -C source rev-parse HEAD^{tree})" = 6c38d254be2bb65bedf87bc5e87c122caa074053
+          git -C source fsck --full > evidence/fsck.log 2>&1
+          cp source/ggml/src/gguf.cpp evidence/fixed-gguf.cpp
+          test "$(git hash-object evidence/fixed-gguf.cpp)" = 5fb2d22c86f44ed62509b16d34ec5cdba8b5dad6
+          curl -fsSL --retry 1 --max-time 40 https://raw.githubusercontent.com/ggml-org/llama.cpp/ba2a9a7ffdb1f74e4612cc51308a60c1a867e75f/ggml/src/gguf.cpp > evidence/proposal-gguf.cpp
+          test "$(git hash-object evidence/proposal-gguf.cpp)" = 7580b910e9f4ff33d89558274f0cab580848178b
+          gh api repos/ggml-org/llama.cpp/pulls/31845 > evidence/upstream-pr.json
+          gh api repos/ggml-org/llama.cpp/pulls/31845/comments > evidence/upstream-review.json
+          cp source/LICENSE evidence/LICENSE
+          # Copy only the original upstream proposal's dimension-selection function verbatim.
+          # The merged later test and every other fixed source file remain unchanged.
+          sed -n '/^    void write_tensor_meta(/,/^    }$/p' evidence/fixed-gguf.cpp > evidence/fixed-function.txt
+          sed -n '/^    void write_tensor_meta(/,/^    }$/p' evidence/proposal-gguf.cpp > evidence/proposal-function.txt
+          diff -u evidence/fixed-function.txt evidence/proposal-function.txt > evidence/function.diff || test "$?" = 1
+          cat evidence/function.diff
+          python3 -c 'from pathlib import Path; p=Path("source/ggml/src/gguf.cpp"); b=p.read_bytes(); a=Path("evidence/fixed-function.txt").read_bytes(); c=Path("evidence/proposal-function.txt").read_bytes(); assert b.count(a)==1; p.write_bytes(b.replace(a,c,1))'
+          test "$(git hash-object source/ggml/src/gguf.cpp)" = 7580b910e9f4ff33d89558274f0cab580848178b
+          git -C source diff --binary > evidence/candidate.patch
+          test "$(git -C source diff --name-only)" = ggml/src/gguf.cpp
+          test "$(git hash-object source/tests/test-gguf.cpp)" = e95c719479f8ee9d7c28960acec3c842ba47328c
+          cp source/tests/test-gguf.cpp evidence/unchanged-test-gguf.cpp
+          cmp source/gguf-py/tests/test_gguf_writer.py original/source/gguf-py/tests/test_gguf_writer.py
+          cp original/source/gguf-py/tests/test_gguf_writer.py evidence/unchanged-cli-test.py
+          cp source/ggml/src/gguf.cpp evidence/candidate-gguf.cpp
+          sha256sum evidence/*gguf.cpp evidence/unchanged-cli-test.py > evidence/source-identities.sha256
+          python3 -m venv --copies venv
+          sudo install -d -m 0700 -o 65534 -g 65534 "$root/fixtures"
+          sudo cp original/source/gguf-py/tests/test_gguf_writer.py "$root/fixtures/"
+          sudo chown -R 65534:65534 source venv
+      - name: Build only candidate GGML libraries and unchanged upstream regression executable
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-relro-candidate
+          cd "$root"
+          cmake_bin=$(readlink -f "$(command -v cmake)")
+          ninja_bin=$(readlink -f "$(command -v ninja)")
+          readlink /proc/self/ns/net > evidence/host-netns.txt
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME=/tmp PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" OPENBLAS_NUM_THREADS=1 NO_LOCAL_GGUF=1 \
+              timeout 600s bash -c 'set -e; ulimit -v 5242880; ulimit -n 256; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          bounded sh -c 'id; readlink /proc/self/ns/net; grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status' > evidence/build-identity.txt
+          bounded "$root/venv/bin/python" -I -m pip install --no-index --no-deps "$root"/original/wheels/*.whl "$root"/original/gguf-0.19.0-py3-none-any.whl > evidence/install.log 2>&1
+          bounded "$root/venv/bin/python" -I -m pip check > evidence/pip-check.txt
+          bounded "$cmake_bin" -S "$root/source" -B "$root/fixtures/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja_bin" -DCMAKE_BUILD_TYPE=Release '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,relro,-z,now' '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,relro,-z,now' -DBUILD_SHARED_LIBS=ON -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_CONNECT=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_LLGUIDANCE=OFF -DGGML_NATIVE=OFF -DGGML_CPU=ON -DGGML_OPENMP=OFF -DGGML_CCACHE=OFF -DGGML_BLAS=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF > evidence/configure.log 2>&1 || { cat evidence/configure.log; exit 1; }
+          bounded "$cmake_bin" --build "$root/fixtures/build" --target test-gguf --config Release -j 2 > evidence/build.log 2>&1 || { tail -100 evidence/build.log; exit 1; }
+          tail -30 evidence/build.log
+          sudo cat fixtures/build/CMakeCache.txt > evidence/CMakeCache.txt
+          sudo cat fixtures/build/bin/libggml-base.so.1.3.0 > evidence/candidate-libggml-base.so.1.3.0
+          sudo cat fixtures/build/bin/test-gguf > evidence/test-gguf
+          chmod 0555 evidence/test-gguf
+          for file in evidence/candidate-libggml-base.so.1.3.0 evidence/test-gguf; do
+            readelf -lW "$file" > "$file.program-headers.txt"
+            readelf -dW "$file" > "$file.dynamic.txt"
+            grep -F GNU_RELRO "$file.program-headers.txt"
+            grep -E "BIND_NOW|FLAGS.*NOW" "$file.dynamic.txt"
+            if grep -E "GNU_STACK.*RWE|LOAD.*RWE" "$file.program-headers.txt"; then exit 42; fi
+          done
+          nm -D --defined-only native/libggml-base.so.1.3.0 | awk '{print $2,$3}' | sort > evidence/baseline-exported-symbols.txt
+          nm -D --defined-only evidence/candidate-libggml-base.so.1.3.0 | awk '{print $2,$3}' | sort > evidence/candidate-exported-symbols.txt
+          diff -u evidence/baseline-exported-symbols.txt evidence/candidate-exported-symbols.txt > evidence/abi-symbol.diff
+          mkdir candidate
+          cp -a native/. candidate/
+          cp evidence/candidate-libggml-base.so.1.3.0 candidate/libggml-base.so.1.3.0
+          (cd candidate; sha256sum llama-quantize *.so*) > evidence/candidate-binaries.sha256
+          (cd candidate; grep -v '  libggml-base\.so' ../native-original/native-binaries.sha256 | sha256sum --strict -c) > evidence/unchanged-binaries-check.txt
+          # Use retained quantizer executable and all other original shared libraries.
+          sha256sum evidence/candidate-libggml-base.so.1.3.0 evidence/test-gguf > evidence/new-binary-identities.sha256
+      - name: Run original three CLI assertions and unchanged zero-size regression on candidate only
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-gguf-relro-candidate
+          cd "$root"
+          bounded() {
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i HOME=/tmp PATH="$root/venv/bin:/usr/bin:/bin:/usr/sbin:/sbin" OPENBLAS_NUM_THREADS=1 NO_LOCAL_GGUF=1 \
+              LLAMA_TEST_QUANTIZE_BIN="$root/candidate/llama-quantize" LD_LIBRARY_PATH="$root/candidate" \
+              timeout 180s bash -c 'set -e; ulimit -v 3145728; ulimit -n 128; cd "$1"; shift; exec "$@"' _ "$root/fixtures" "$@"
+          }
+          bounded sh -c 'id; readlink /proc/self/ns/net; grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status' > evidence/test-identity.txt
+          bounded "$root/venv/bin/python" -I -c 'import gguf,importlib.metadata as m; print(gguf.__file__); assert m.version("gguf")=="0.19.0"' > evidence/import-path.txt
+          bounded env LD_TRACE_LOADED_OBJECTS=1 "$root/candidate/llama-quantize" > evidence/cli-loader.txt
+          bounded env LD_TRACE_LOADED_OBJECTS=1 "$root/evidence/test-gguf" > evidence/regression-loader.txt
+          grep -F "$root/candidate/libggml-base.so" evidence/cli-loader.txt
+          grep -F "$root/candidate/libggml-base.so" evidence/regression-loader.txt
+          cli_rc=0
+          bounded "$root/venv/bin/python" -I -m pytest -v -p no:cacheprovider --basetemp="$root/fixtures/pytest-tmp" --junitxml="$root/fixtures/cli-tests.xml" -k test_ptq1_quantize_cli_roundtrip test_gguf_writer.py > evidence/cli-tests.log 2>&1 || cli_rc=$?
+          cat evidence/cli-tests.log
+          if sudo test -f fixtures/cli-tests.xml; then sudo cat fixtures/cli-tests.xml > evidence/cli-tests.xml; fi
+          reg_rc=0
+          bounded "$root/evidence/test-gguf" 2027 > evidence/zero-size-regression.log 2>&1 || reg_rc=$?
+          tail -30 evidence/zero-size-regression.log
+          printf 'cli\t%s\nzero-size-regression\t%s\n' "$cli_rc" "$reg_rc" > evidence/test-exits.tsv
+          if sudo test -d fixtures/pytest-tmp; then
+            sudo tar -C "$root/fixtures" -czf "$root/fixtures/synthetic-test-results.tar.gz" pytest-tmp
+            sudo cat fixtures/synthetic-test-results.tar.gz > evidence/synthetic-test-results.tar.gz
+          fi
+          (cd native; sha256sum --strict -c ../native-original/native-binaries.sha256) > evidence/original-postcheck.txt
+          (cd candidate; sha256sum --strict -c ../evidence/candidate-binaries.sha256) > evidence/candidate-postcheck.txt
+          test "$cli_rc" = 0
+          test "$reg_rc" = 0
+          python3 -c 'import xml.etree.ElementTree as E; s=E.parse("evidence/cli-tests.xml").getroot().find("testsuite"); assert all(s.get(k)==v for k,v in {"tests":"3","failures":"0","errors":"0","skipped":"0"}.items())'
+          grep -E '[0-9]+/[0-9]+ tests passed' evidence/zero-size-regression.log
+          printf '%s\n' 'New separately hardened candidate (not same binary as earlier candidate); original CLI tests are necessary for the new link configuration, not repeat of prior unchanged binary. Full RELRO of candidate library and regression executable only; retained CLI and other libraries not hardened here. Research-only candidate using verbatim function from earlier upstream PR proposal ba2a9a7; maintainer subsequently chose all four dims. Not merged/approved or stable replacement. Unchanged final upstream zero-size tests and three original CLI assertions. No trained weights, inference, production promotion or full P13 closure.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-gguf-relro-candidate/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d03-gguf-full-relro-candidate
+          path: /tmp/r98-gguf-relro-candidate/evidence
+          if-no-files-found: error
+          retention-days: 30
