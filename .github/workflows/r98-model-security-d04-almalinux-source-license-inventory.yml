@@ -1,0 +1,97 @@
+name: R98 D04 retained signed GCC source license and build requirement inventory
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-almalinux-source-license-inventory.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable signed RPM originals and successful rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-retained-fortran
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence input
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17558234674/zip" > rpm.zip
+          echo '4d7a5722a9ad560ea69379103eeed8878a0666374b1d893eaebbe2f88212ae2f  rpm.zip' | sha256sum --strict -c
+          unzip -q rpm.zip -d rpm
+          (cd rpm; sha256sum --strict -c SHA256SUMS) > evidence/rpm-original-check.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17558580131/zip" > rebuild.zip
+          echo '4b13d2ecf83c55b7a8e6099f85c91df36ceb96898470ee8f67a119149de8beb3  rebuild.zip' | sha256sum --strict -c
+          unzip -q rebuild.zip -d rebuild
+          (cd rebuild; sha256sum --strict -c SHA256SUMS) > evidence/rebuild-original-check.txt
+          cp rpm/gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm rpm/gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.x86_64.rpm input/
+          echo '0131355464ff7b4958d0d668b3166e05c95c9d0bc4af243ff580a10b78b123eb  input/gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm' | sha256sum --strict -c
+          echo '72309da01a3f22e82b2158ff2b61018f2708018ca3d5ffbfa2d6da6754b9f863  input/gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.x86_64.rpm' | sha256sum --strict -c
+          cp rpm/verification.log evidence/inherited-signature-verification.log
+          cp rpm/current-key.asc evidence/
+          cp rpm/rpm-sha256.txt evidence/
+          grep -F 'Header V4 RSA/SHA256 Signature, key ID ced7258b: OK' evidence/inherited-signature-verification.log
+          cp rebuild/tool-originals/libgfortran.a rebuild/gfortran_compat/pow_r4_i8.o rebuild/gfortran_compat/pow_r8_i8.o input/
+          echo 'ce6138b085fb5b88a97addd9b0352135c465b77f6feff554d13c7622ed6228ae  input/libgfortran.a' | sha256sum --strict -c
+          chmod -R a+rX,a-w input
+      - name: Convert the already verified RPMs and compare the specific payload members
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-retained-fortran
+          image=quay.io/pypa/manylinux_2_28_x86_64@sha256:d3f051574f040b4c1d23b18fd06741cd7288c6f537faa0a76b1c7edf048bfa62
+          timeout 420s docker pull "$image" > evidence/pull.log 2>&1 || { cat evidence/pull.log; exit 1; }
+          docker image inspect "$image" > evidence/image-inspect.json
+          jq -e --arg d "$image" 'any(.[0].RepoDigests[];.==$d)' evidence/image-inspect.json
+          sudo install -d -m 0700 -o 65534 -g 65534 output
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 2g --memory-swap 2g --pids-limit 96 --cpus 1 --tmpfs /tmp:rw,noexec,nosuid,size=64m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/output:/output:rw" "$image" -ec '
+            id
+            grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
+            rpm2cpio /input/gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.x86_64.rpm > /output/fortran.cpio
+            rpm2cpio /input/gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm > /output/source.cpio
+            sha256sum /output/*.cpio
+          ' > evidence/conversion.log 2>&1
+          # After container exits, use native read-only streaming extraction.
+          # No widening of the container's writable paths or permissions.
+          command -v cpio
+          cpio --version > evidence/cpio-version.txt
+          sudo cat output/fortran.cpio | cpio -it --quiet > evidence/fortran-members.txt
+          sudo cat output/source.cpio | cpio -it --quiet > evidence/source-members.txt
+          member='./opt/rh/gcc-toolset-14/root/usr/lib/gcc/x86_64-redhat-linux/14/libgfortran.a'
+          test "$(grep -Fxc "$member" evidence/fortran-members.txt)" = 1
+          test "$(printf '%s\n' "$member" | wc -l)" = 1
+          sudo cat output/fortran.cpio | cpio -i --to-stdout --quiet "$member" > evidence/rpm-libgfortran.a
+          cmp evidence/rpm-libgfortran.a input/libgfortran.a
+          sha256sum evidence/rpm-libgfortran.a > evidence/rpm-libgfortran.sha256
+          for object in pow_r4_i8.o pow_r8_i8.o; do
+            ar p evidence/rpm-libgfortran.a "$object" > "evidence/rpm-$object"
+            cmp "evidence/rpm-$object" "input/$object"
+          done
+          sha256sum evidence/rpm-*.o > evidence/rpm-object-identities.sha256
+          spec=$(grep -E '(^|/)[^/]+\.spec$' evidence/source-members.txt)
+          test "$(printf '%s\n' "$spec" | wc -l)" = 1
+          sudo cat output/source.cpio | cpio -i --to-stdout --quiet "$spec" > evidence/original-gcc.spec
+          grep -E '^[[:space:]]*(License|Source[0-9]*|Patch[0-9]*|BuildRequires):' evidence/original-gcc.spec > evidence/spec-source-license-buildrequires.txt
+          grep -E '^[[:space:]]*License:' evidence/spec-source-license-buildrequires.txt
+          grep -E '^[[:space:]]*BuildRequires:' evidence/spec-source-license-buildrequires.txt
+          grep -E '^[[:space:]]*(Source|Patch)[0-9]*:' evidence/spec-source-license-buildrequires.txt
+          sha256sum evidence/original-gcc.spec evidence/spec-source-license-buildrequires.txt > evidence/spec-inventory.sha256
+          cat evidence/rpm-libgfortran.sha256 evidence/rpm-object-identities.sha256
+          printf '%s\n' 'Exact previously signed RPM originals, source package member inventory, byte-identical libgfortran.a and both original extracted objects. New spec-declared source, patch, license and build dependency inventory only; conditional requirements not resolved. No package install, no new trust, no GCC compiler rebuild, no full P13 closure.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-retained-fortran/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-almalinux-source-license-inventory
+          path: /tmp/r98-retained-fortran/evidence
+          if-no-files-found: error
+          retention-days: 30
