@@ -39,8 +39,8 @@ jobs:
           test "$(git hash-object evidence/fixed-gguf.cpp)" = 5fb2d22c86f44ed62509b16d34ec5cdba8b5dad6
           curl -fsSL --retry 1 --max-time 40 https://raw.githubusercontent.com/ggml-org/llama.cpp/ba2a9a7ffdb1f74e4612cc51308a60c1a867e75f/ggml/src/gguf.cpp > evidence/proposal-gguf.cpp
           test "$(git hash-object evidence/proposal-gguf.cpp)" = 7580b910e9f4ff33d89558274f0cab580848178b
-          curl -fsSL --retry 1 --max-time 40 https://api.github.com/repos/ggml-org/llama.cpp/pulls/31845 > evidence/upstream-pr.json
-          curl -fsSL --retry 1 --max-time 40 https://api.github.com/repos/ggml-org/llama.cpp/pulls/31845/comments > evidence/upstream-review.json
+          gh api repos/ggml-org/llama.cpp/pulls/31845 > evidence/upstream-pr.json
+          gh api repos/ggml-org/llama.cpp/pulls/31845/comments > evidence/upstream-review.json
           cp source/LICENSE evidence/LICENSE
           # Copy only the original upstream proposal's dimension-selection function verbatim.
           # The merged later test and every other fixed source file remain unchanged.
