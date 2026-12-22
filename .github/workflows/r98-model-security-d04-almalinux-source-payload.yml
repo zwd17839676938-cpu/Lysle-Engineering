@@ -83,36 +83,23 @@ jobs:
           while IFS= read -r member; do
             case "$member" in
               *.tar.xz|*.tar.bz2|*.patch)
-                test "$(basename "$member")" = "$member"
-                sudo cat output/source.cpio | cpio -i --to-stdout --quiet "$member" > "evidence/source-originals/$member"
-                test -s "evidence/source-originals/$member"
+                base=$(basename "$member")
+                test ! -e "evidence/source-originals/$base"
+                sudo cat output/source.cpio | cpio -i --to-stdout --quiet "$member" > "evidence/source-originals/$base"
+                test -s "evidence/source-originals/$base"
                 ;;
             esac
           done < evidence/source-members.txt
-          tar -tJf evidence/source-originals/gcc-14.2.1-20250110.tar.xz > evidence/gcc-tar-members.txt
-          grep -E '/(COPYING[^/]*|LICENSE[^/]*)
-          printf '%s\n' 'Exact previously signed RPM originals, source package member inventory, byte-identical libgfortran.a and both original extracted objects. New original source payload extraction and GCC license texts; conditional requirements not resolved. No package install, no new trust, no GCC compiler rebuild, no full P13 closure.' > evidence/scope.txt
-      - name: Preserve original evidence
-        if: always()
-        run: |
-          set -euo pipefail
-          cd /tmp/r98-retained-fortran/evidence
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          sha256sum --strict -c SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: r98-d04-almalinux-source-payload
-          path: /tmp/r98-retained-fortran/evidence
-          if-no-files-found: error
-          retention-days: 30
- evidence/gcc-tar-members.txt > evidence/gcc-license-members.txt
+          gcc_archive=$(find evidence/source-originals -maxdepth 1 -name 'gcc-14.2.1-*.tar.xz')
+          test -f "$gcc_archive"
+          tar -tJf "$gcc_archive" > evidence/gcc-tar-members.txt
+          grep -E '/(COPYING[^/]*|LICENSE[^/]*)$' evidence/gcc-tar-members.txt > evidence/gcc-license-members.txt
           test -s evidence/gcc-license-members.txt
-          tar -xJOf evidence/source-originals/gcc-14.2.1-20250110.tar.xz -T evidence/gcc-license-members.txt > evidence/gcc-original-license-texts.txt
+          tar -xJOf "$gcc_archive" -T evidence/gcc-license-members.txt > evidence/gcc-original-license-texts.txt
           test -s evidence/gcc-original-license-texts.txt
           sha256sum evidence/source-originals/* > evidence/source-payload.sha256
           cat evidence/rpm-libgfortran.sha256 evidence/rpm-object-identities.sha256
-          printf '%s\n' 'Exact previously signed RPM originals, source package member inventory, byte-identical libgfortran.a and both original extracted objects. New spec-declared source, patch, license and build dependency inventory only; conditional requirements not resolved. No package install, no new trust, no GCC compiler rebuild, no full P13 closure.' > evidence/scope.txt
+          printf '%s\n' 'Exact previously signed RPM originals, source package member inventory, byte-identical libgfortran.a and both original extracted objects. Original source payload and license extraction; conditional requirements not resolved. No package install, no new trust, no GCC compiler rebuild, no full P13 closure.' > evidence/scope.txt
       - name: Preserve original evidence
         if: always()
         run: |
