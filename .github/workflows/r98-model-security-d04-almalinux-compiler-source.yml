@@ -43,11 +43,11 @@ jobs:
           srpm=gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm
           bin=gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.x86_64.rpm
           : > evidence/acquisition.tsv
-          for pair in "$srpm:source/tree/Packages" "$bin:x86_64/os/Packages"; do
+          for pair in "$srpm:Source/Packages" "$bin:x86_64/os/Packages"; do
             name=$(cut -d: -f1 <<< "$pair")
             folder=$(cut -d: -f2 <<< "$pair")
             found=0
-            for base in https://repo.almalinux.org/almalinux/8.10/AppStream https://vault.almalinux.org/8.10/AppStream; do
+            for base in https://repo.almalinux.org/almalinux/8.10/AppStream https://repo.almalinux.org/vault/8.10/AppStream https://vault.almalinux.org/8.10/AppStream; do
               url="$base/$folder/$name"
               code=$(curl -L -sS --retry 1 --max-time 180 --max-filesize 300000000 -w "%{http_code}" "$url" -o "input/$name.part" 2>> evidence/acquisition.stderr) || code=error
               printf '%s\t%s\n' "$url" "$code" >> evidence/acquisition.tsv
@@ -58,9 +58,10 @@ jobs:
               fi
               rm -f "input/$name.part"
             done
+            cat evidence/acquisition.tsv
             test "$found" = 1
           done
-          curl -fsSL --retry 1 --max-time 40 https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8 > input/official-key.asc
+          curl -fsSL --retry 1 --max-time 40 https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux > input/official-key.asc
           gpg --batch --show-keys --with-colons input/official-key.asc > evidence/key-fingerprint.txt
           grep -F BC5EDDCADF502C077F1582882AE81E8ACED7258B evidence/key-fingerprint.txt
           # Isolate the current publisher-authorized key from any historical keys in the bundle.
@@ -90,7 +91,8 @@ jobs:
             rpm --dbpath /output/rpmdb --initdb
             rpm --dbpath /output/rpmdb --import /input/current-key.asc
             for p in /input/*.rpm; do
-              rpm --dbpath /output/rpmdb -Kv "$p"
+              rpm --dbpath /output/rpmdb -Kv "$p" | tee "/output/$(basename "$p").signature.txt"
+              grep -Ei "signature.*key ID ced7258b: OK" "/output/$(basename "$p").signature.txt"
               rpm -qp --qf "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\t%{VENDOR}\n" "$p"
               rpm -qpl "$p" > "/output/$(basename "$p").members.txt"
             done
@@ -110,7 +112,7 @@ jobs:
           ' > evidence/verification.log 2>&1 || { cat evidence/verification.log; exit 1; }
           cat evidence/verification.log
           grep -Ei 'signature.*OK' evidence/verification.log
-          sudo cp output/*.members.txt output/*.o evidence/
+          sudo cp output/*.members.txt output/*.signature.txt output/*.o evidence/
           sudo chown -R "$(id -u):$(id -g)" evidence
           cp input/*.rpm evidence/
           printf '%s\n' 'Exact signed source and binary RPM acquisition plus isolated RPM verification and exact binary archive/member comparison. No RPM installation, no global key import, no compiler source-to-binary rebuild or full P13 closure.' > evidence/scope.txt
