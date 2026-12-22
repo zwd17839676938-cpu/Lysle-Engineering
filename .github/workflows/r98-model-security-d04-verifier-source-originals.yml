@@ -1,0 +1,73 @@
+name: R98 D04 exact verifier dependency source originals and license inventory
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-verifier-source-originals.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Recover immutable verifier dependency originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-verifier-sources
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/sdists evidence/notices
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17553231636/zip" > prior.zip
+          echo '2eb0549a7dc327879297b8aeaa5e7c7b5c9a06739a422e4156b81509d977355f  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS; sha256sum --strict -c verifier-wheels.sha256) > evidence/inherited-check.txt
+          cp prior/verifier-publisher-matches.tsv evidence/
+          cp -a prior/verifier-pypi evidence/
+          test "$(wc -l < evidence/verifier-publisher-matches.tsv)" = 30
+      - name: Acquire exact version-specific publisher source distributions
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-verifier-sources
+          : > evidence/source-status.tsv
+          while IFS=$'\t' read -r project version wheelhash; do
+            metadata="evidence/verifier-pypi/$project-$version.json"
+            count=$(jq '[.urls[]|select(.packagetype=="sdist" and .yanked==false)]|length' "$metadata")
+            if test "$count" != 1; then
+              printf '%s\t%s\tunavailable-or-ambiguous\t%s\n' "$project" "$version" "$count" >> evidence/source-status.tsv
+              continue
+            fi
+            IFS=$'\t' read -r name size expected url < <(jq -r '.urls[]|select(.packagetype=="sdist" and .yanked==false)|[.filename,.size,.digests.sha256,.url]|@tsv' "$metadata")
+            test "$name" = "$(basename "$name")"
+            case "$url" in https://files.pythonhosted.org/*) ;; *) exit 40;; esac
+            test "$size" -gt 0 && test "$size" -le 100000000
+            curl -fsS --retry 1 --max-time 120 --max-filesize 100000000 "$url" > "evidence/sdists/$name"
+            test "$(stat -c %s "evidence/sdists/$name")" = "$size"
+            echo "$expected  evidence/sdists/$name" | sha256sum --strict -c
+            case "$name" in
+              *.tar.gz) gzip -t "evidence/sdists/$name"; tar -tzf "evidence/sdists/$name" > "evidence/notices/$name.members.txt";;
+              *.zip) unzip -t "evidence/sdists/$name" > "evidence/notices/$name.crc.txt"; unzip -Z1 "evidence/sdists/$name" > "evidence/notices/$name.members.txt";;
+              *) exit 41;;
+            esac
+            grep -Ei '(^|/)(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE|AUTHORS)([._/-]|$)' "evidence/notices/$name.members.txt" > "evidence/notices/$name.notice-paths.txt" || true
+            printf '%s\t%s\tverified\t%s\t%s\t%s\n' "$project" "$version" "$name" "$size" "$expected" >> evidence/source-status.tsv
+          done < evidence/verifier-publisher-matches.tsv
+          test "$(wc -l < evidence/source-status.tsv)" = 30
+          cat evidence/source-status.tsv
+          printf '%s\n' 'Exact publisher sdist acquisition and archive/notice inventory only; unavailable sources remain unresolved. No source extraction/execution, source-to-wheel equivalence, legal clearance, transitive compiled dependency or production trust.' > evidence/scope.txt
+      - name: Retain all original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-verifier-sources/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-verifier-source-originals
+          path: /tmp/r98-verifier-sources/evidence
+          if-no-files-found: error
+          retention-days: 30
