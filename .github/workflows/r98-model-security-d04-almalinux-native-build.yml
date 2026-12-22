@@ -30,27 +30,27 @@ jobs:
           image=quay.io/pypa/manylinux_2_28_x86_64@sha256:d3f051574f040b4c1d23b18fd06741cd7288c6f537faa0a76b1c7edf048bfa62
           docker pull "$image"
           docker image inspect "$image" > evidence/image.json
-          mkdir packages
-          docker run --rm --entrypoint /bin/bash -v "$PWD/packages:/packages:rw" "$image" -ec '
+          mkdir packages bootstrap
+          docker run --rm --entrypoint /bin/bash -v "$PWD/bootstrap:/packages:rw" "$image" -ec '
             dnf -y --setopt=gpgcheck=1 --downloadonly --downloaddir=/packages install rpm-build-4.14.3-32.el8_10 dnf-plugins-core
           ' > evidence/dependency-download.log 2>&1
-          docker run --rm --entrypoint /bin/bash -v "$PWD/packages:/packages:rw" -v "$PWD/input:/input:ro" "$image" -ec '
-            dnf -y --setopt=gpgcheck=1 --setopt=localpkg_gpgcheck=1 install /packages/*.rpm
+          docker run --rm --entrypoint /bin/bash -v "$PWD/bootstrap:/bootstrap:ro" -v "$PWD/packages:/packages:rw" -v "$PWD/input:/input:ro" "$image" -ec '
+            dnf -y --setopt=gpgcheck=1 --setopt=localpkg_gpgcheck=1 install /bootstrap/*.rpm
             dnf repolist -v
             rpmspec --define "rhel 8" -q --buildrequires /input/original-gcc.spec
             dnf -y --setopt=gpgcheck=1 --downloadonly --downloaddir=/packages builddep --define "rhel 8" /input/original-gcc.spec
           ' > evidence/spec-dependency-resolution.log 2>&1
-          sha256sum packages/*.rpm > evidence/dependency-rpms.sha256
-          docker run --rm --network none --entrypoint /bin/bash -v "$PWD/packages:/packages:ro" "$image" -ec '
+          sha256sum bootstrap/*.rpm packages/*.rpm > evidence/dependency-rpms.sha256
+          docker run --rm --network none --entrypoint /bin/bash -v "$PWD/bootstrap:/bootstrap:ro" -v "$PWD/packages:/packages:ro" "$image" -ec '
             set -euo pipefail
-            for package in /packages/*.rpm; do
+            for package in /bootstrap/*.rpm /packages/*.rpm; do
               rpm -K "$package"
               arch=$(rpm -qp --qf "%{ARCH}" "$package")
               case "$arch" in x86_64|i686|noarch) ;; *) exit 1 ;; esac
               rpm -qp --qf "%{NAME} %{EPOCH} %{VERSION} %{RELEASE} %{ARCH} %{VENDOR}\\n" "$package"
             done
           ' > evidence/dependency-signatures.log 2>&1
-          printf 'FROM %s\nCOPY packages /packages\nRUN dnf -y --disablerepo="*" --setopt=localpkg_gpgcheck=1 install /packages/*.rpm && rpm -q rpm-build && rm -rf /packages\n' "$image" > Dockerfile
+          printf 'FROM %s\nCOPY bootstrap /bootstrap\nRUN dnf -y --disablerepo="*" --setopt=localpkg_gpgcheck=1 install /bootstrap/*.rpm && rm -rf /bootstrap\nCOPY packages /packages\nRUN dnf -y --disablerepo="*" --setopt=localpkg_gpgcheck=1 install /packages/*.rpm && rpm -q rpm-build && rm -rf /packages\n' "$image" > Dockerfile
           docker build --network none -t r98-spec-prep-local . > evidence/dependency-build.log 2>&1
           image=$(docker image inspect --format '{{.Id}}' r98-spec-prep-local)
           docker image inspect "$image" > evidence/prep-image.json
