@@ -146,8 +146,11 @@ jobs:
             jq -e --argjson id "$issuer" ".creator.id==\$id" "$out/independent-failure-status.json"
             curl -fsS -H "Authorization: token $r" "$repo/commits/$commit/status" > "$out/combined-status.json"
             jq -e --arg h "$commit" --argjson id "$issuer" ".sha==\$h and .state==\"failure\" and any(.statuses[];.context==\"lysle/independent-admission\" and .creator.id==\$id and .status==\"failure\")" "$out/combined-status.json"
-            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg h "$commit" "{event:\"APPROVED\",body:\"Synthetic document review only; dedicated admission identity recorded failure\",commit_id:\$h}")" "$prurl/reviews" > "$out/review-approved.json"
-            jq -e ".state==\"APPROVED\"" "$out/review-approved.json"
+            "${g[@]}" admin user create --username reviewer --email reviewer@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false >/dev/null
+            curl -fsS -X PUT -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"permission\":\"write\"}" "$repo/collaborators/reviewer" >/dev/null
+            review=$("${g[@]}" admin user generate-access-token --username reviewer --token-name independent-document-review --scopes write:repository,write:issue --raw)
+            curl -fsS -H "Authorization: token $review" -H "Content-Type: application/json" -d "$(jq -nc --arg h "$commit" "{event:\"APPROVED\",body:\"Synthetic document review only; dedicated admission identity recorded failure\",commit_id:\$h}")" "$prurl/reviews" > "$out/review-approved.json"
+            jq -e ".state==\"APPROVED\" and .user.login==\"reviewer\"" "$out/review-approved.json"
             code=$(curl -sS -o "$out/failed-independent-merge-denial.json" -w "%{http_code}" -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"Do\":\"merge\"}" "$prurl/merge")
             case "$code" in 403|405|409|422) ;; *) echo "Unexpected merge status $code"; exit 44;; esac
             printf "%s\n" "$code" > "$out/failed-independent-merge-denial.http"
