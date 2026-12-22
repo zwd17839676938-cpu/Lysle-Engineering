@@ -1,0 +1,108 @@
+name: R98 D04 exact OpenBLAS publisher wheel and fixed source origins
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-openblas-publisher-source.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover immutable NumPy bundled binary and publisher wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-openblas-origins
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17489445475/zip" > prior.zip
+          echo 'd5969af323704c19cd278668b14140a998bf1dc3653b041f4c4d2e5b6267b622  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/inherited-check.txt
+          wheel=$(find original/wheels -maxdepth 1 -name 'numpy-2.5.5-*.whl')
+          echo "704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507  $wheel" | sha256sum --strict -c
+          unzip -p "$wheel" numpy.libs/libscipy_openblas64_-4b78795a.so > bundled.so
+          echo 'ad494a874a8241624183202c0313c67605d648c3b3d6807d899bd6b350347472  bundled.so' | sha256sum --strict -c
+          unzip -p "$wheel" 'numpy-*.dist-info/licenses/LICENSE.txt' > evidence/numpy-binary-LICENSE.txt
+          name=scipy_openblas64-0.3.34.237.2-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+          expected=291e1e4f9ce4b60decbd2e29fd6a45d0270d84d936bb3321853e006325f719ff
+          curl -fsSL --retry 1 --max-time 40 https://pypi.org/pypi/scipy-openblas64/0.3.34.237.2/json > evidence/pypi-release.json
+          url=$(jq -er --arg n "$name" --arg h "$expected" '.urls[]|select(.filename==$n and .digests.sha256==$h and .yanked==false)|.url' evidence/pypi-release.json)
+          case "$url" in https://files.pythonhosted.org/*) ;; *) exit 40;; esac
+          curl -fsS --retry 1 --max-time 100 --max-filesize 30000000 "$url" > "evidence/$name"
+          echo "$expected  evidence/$name" | sha256sum --strict -c
+          unzip -t "evidence/$name" > evidence/publisher-wheel-crc.txt
+          unzip -Z1 "evidence/$name" > evidence/publisher-wheel-members.txt
+          member=$(grep -E '/libscipy_openblas64_?\.so$' evidence/publisher-wheel-members.txt)
+          test "$(printf '%s\n' "$member" | wc -l)" = 1
+          unzip -p "evidence/$name" "$member" > publisher.so
+          sha256sum bundled.so publisher.so > evidence/binary-identities.sha256
+          curl -fsSL --retry 1 --max-time 40 "https://pypi.org/integrity/scipy-openblas64/0.3.34.237.2/$name/provenance" > evidence/pypi-provenance.json
+      - name: Recover fixed publisher Git tree and exact OpenBLAS submodule source
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-openblas-origins
+          git init -q publisher
+          git -C publisher -c core.hooksPath=/dev/null fetch --depth 1 https://github.com/MacPython/openblas-libs.git 596ed7c42625e6a85b03cd1112b019d2e4c4b350 > evidence/publisher-fetch.log 2>&1
+          git -C publisher -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD >> evidence/publisher-fetch.log 2>&1
+          test "$(git -C publisher rev-parse HEAD)" = 596ed7c42625e6a85b03cd1112b019d2e4c4b350
+          test "$(git -C publisher rev-parse HEAD^{tree})" = c2ef989a093a65b0d1907486348299487cbf139f
+          git -C publisher fsck --full > evidence/publisher-fsck.log 2>&1
+          git -C publisher ls-tree -r HEAD > evidence/publisher-tree.txt
+          test "$(grep -c ' blob ' evidence/publisher-tree.txt)" = 49
+          grep -F '160000 commit 1ad90fb122f1e5d06646c40d807c7d48f38f7d9b' evidence/publisher-tree.txt
+          git -C publisher archive --format=tar.gz HEAD > evidence/publisher-source.tar.gz
+          git init -q openblas
+          git -C openblas -c core.hooksPath=/dev/null fetch --depth 1 https://github.com/OpenMathLib/OpenBLAS.git 1ad90fb122f1e5d06646c40d807c7d48f38f7d9b > evidence/openblas-fetch.log 2>&1
+          git -C openblas -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD >> evidence/openblas-fetch.log 2>&1
+          test "$(git -C openblas rev-parse HEAD)" = 1ad90fb122f1e5d06646c40d807c7d48f38f7d9b
+          test "$(git -C openblas rev-parse HEAD^{tree})" = e7f527d234c6d020962007ecf039ea72203a569f
+          git -C openblas fsck --full > evidence/openblas-fsck.log 2>&1
+          git -C openblas ls-tree -r HEAD > evidence/openblas-tree.txt
+          test "$(grep -c ' blob ' evidence/openblas-tree.txt)" = 12622
+          git -C openblas archive --format=tar.gz HEAD > evidence/openblas-source.tar.gz
+          cp publisher/LICENSE.txt evidence/publisher-LICENSE.txt
+          cp openblas/LICENSE evidence/openblas-LICENSE
+          test "$(git hash-object evidence/publisher-LICENSE.txt)" = b1dbb57acb876439b5b34e0a748403d57d6ef123
+          test "$(git hash-object evidence/openblas-LICENSE)" = 22745000fc9132da66655b83e0a1659155db4f51
+          sha256sum evidence/*source.tar.gz > evidence/source-archives.sha256
+      - name: Compare original ELF identities and allocated code sections without loading libraries
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-openblas-origins
+          for n in bundled publisher; do
+            readelf -h "$n.so" > "evidence/$n.header.txt"
+            readelf -d "$n.so" > "evidence/$n.dynamic.txt"
+            readelf -n "$n.so" > "evidence/$n.notes.txt" 2> "evidence/$n.notes.stderr"
+            readelf -SW "$n.so" > "evidence/$n.sections.txt"
+            readelf -Ws "$n.so" > "evidence/$n.symbols.txt"
+            strings "$n.so" | grep -F 'OpenBLAS 0.3.34.237.2' > "evidence/$n.version.txt"
+            grep -F 'Build ID:' "evidence/$n.notes.txt" > "evidence/$n.build-id.txt" || true
+            for section in .text .rodata .eh_frame .data .dynamic .dynstr .dynsym; do
+              objcopy --dump-section "$section=$n$section.bin" "$n.so" "/tmp/r98-openblas-origins/$n.copy.so"
+            done
+          done
+          for section in .text .rodata .eh_frame .data .dynamic .dynstr .dynsym; do
+            sha256sum "bundled$section.bin" "publisher$section.bin"
+            if cmp -s "bundled$section.bin" "publisher$section.bin"; then printf '%s\tidentical\n' "$section"; else printf '%s\tdifferent\n' "$section"; fi
+          done | tee evidence/section-comparison.txt
+          printf '%s\n' 'Exact publisher wheel and fixed source trees recovered; static ELF section comparison only. No library loading, compilation, cryptographic attestation verification, source-to-binary reproducibility or production trust promotion. Whole ELF differences are retained, not treated as equivalent solely by version.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-openblas-origins/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-openblas-publisher-source
+          path: /tmp/r98-openblas-origins/evidence
+          if-no-files-found: error
+          retention-days: 30
