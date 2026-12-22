@@ -1,0 +1,124 @@
+name: R98 D04 signed AlmaLinux compiler source and exact Fortran object origins
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-almalinux-compiler-source.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover immutable successful rebuild and exact compiler archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-compiler-origin
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original input
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17558580131/zip" > prior.zip
+          echo '4b13d2ecf83c55b7a8e6099f85c91df36ceb96898470ee8f67a119149de8beb3  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/inherited-check.txt
+          echo 'ce6138b085fb5b88a97addd9b0352135c465b77f6feff554d13c7622ed6228ae  original/tool-originals/libgfortran.a' | sha256sum --strict -c
+          cp original/tool-originals/libgfortran.a input/
+          cp original/gfortran_compat/pow_r4_i8.o original/gfortran_compat/pow_r8_i8.o input/
+          cp original/tool-originals/rpm-inventory.tsv evidence/
+          cp original/compiler-identities.log evidence/
+          for object in pow_r4_i8.o pow_r8_i8.o; do
+            ar p input/libgfortran.a "$object" > "evidence/$object"
+            cmp "evidence/$object" "input/$object"
+            sha256sum "evidence/$object"
+          done > evidence/object-comparison.txt
+          cat evidence/object-comparison.txt
+          grep -F 'gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm' evidence/rpm-inventory.tsv
+      - name: Recover source RPM from official AlmaLinux repositories
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-compiler-origin
+          srpm=gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm
+          bin=gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.x86_64.rpm
+          : > evidence/acquisition.tsv
+          for pair in "$srpm:source/tree/Packages" "$bin:x86_64/os/Packages"; do
+            name=$(cut -d: -f1 <<< "$pair")
+            folder=$(cut -d: -f2 <<< "$pair")
+            found=0
+            for base in https://repo.almalinux.org/almalinux/8.10/AppStream https://vault.almalinux.org/8.10/AppStream; do
+              url="$base/$folder/$name"
+              code=$(curl -L -sS --retry 1 --max-time 180 --max-filesize 300000000 -w "%{http_code}" "$url" -o "input/$name.part" 2>> evidence/acquisition.stderr) || code=error
+              printf '%s\t%s\n' "$url" "$code" >> evidence/acquisition.tsv
+              if test "$code" = 200; then
+                mv "input/$name.part" "input/$name"
+                found=1
+                break
+              fi
+              rm -f "input/$name.part"
+            done
+            test "$found" = 1
+          done
+          curl -fsSL --retry 1 --max-time 40 https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8 > input/official-key.asc
+          gpg --batch --show-keys --with-colons input/official-key.asc > evidence/key-fingerprint.txt
+          grep -F E53CF5EF91CEB0AD1812ECB851D6647EC21AD6EA evidence/key-fingerprint.txt
+          cp input/official-key.asc evidence/
+          sha256sum input/*.rpm > evidence/rpm-sha256.txt
+          cat evidence/acquisition.tsv evidence/rpm-sha256.txt
+      - name: Verify native RPM signatures with isolated official key and compare original object archive
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-compiler-origin
+          image=quay.io/pypa/manylinux_2_28_x86_64@sha256:d3f051574f040b4c1d23b18fd06741cd7288c6f537faa0a76b1c7edf048bfa62
+          timeout 420s docker pull "$image" > evidence/pull.log 2>&1 || { cat evidence/pull.log; exit 1; }
+          docker image inspect "$image" > evidence/image-inspect.json
+          jq -e --arg d "$image" 'any(.[0].RepoDigests[];.==$d)' evidence/image-inspect.json
+          sudo install -d -m 0700 -o 65534 -g 65534 output
+          chmod -R a+rX,a-w input
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 2g --memory-swap 2g --pids-limit 96 --cpus 1 --tmpfs /tmp:rw,noexec,nosuid,size=64m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/output:/output:rw" "$image" -ec '
+            set -eo pipefail
+            id
+            grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
+            mkdir /output/rpmdb
+            rpm --dbpath /output/rpmdb --initdb
+            rpm --dbpath /output/rpmdb --import /input/official-key.asc
+            for p in /input/*.rpm; do
+              rpm --dbpath /output/rpmdb -Kv "$p"
+              rpm -qp --qf "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\t%{VENDOR}\n" "$p"
+              rpm -qpl "$p" > "/output/$(basename "$p").members.txt"
+            done
+            cd /output
+            mkdir extracted
+            cd extracted
+            rpm2cpio /input/gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.x86_64.rpm | cpio -id --no-absolute-filenames --quiet
+            a=$(find . -type f -name libgfortran.a)
+            test -f "$a"
+            cmp "$a" /input/libgfortran.a
+            sha256sum "$a"
+            for object in pow_r4_i8.o pow_r8_i8.o; do
+              ar p "$a" "$object" > "/output/$object"
+              cmp "/output/$object" "/input/$object"
+              sha256sum "/output/$object"
+            done
+          ' > evidence/verification.log 2>&1 || { cat evidence/verification.log; exit 1; }
+          cat evidence/verification.log
+          grep -Ei 'signature.*OK' evidence/verification.log
+          sudo cp output/*.members.txt output/*.o evidence/
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          cp input/*.rpm evidence/
+          printf '%s\n' 'Exact signed source and binary RPM acquisition plus isolated RPM verification and exact binary archive/member comparison. No RPM installation, no global key import, no compiler source-to-binary rebuild or full P13 closure.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-compiler-origin/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-almalinux-compiler-source
+          path: /tmp/r98-compiler-origin/evidence
+          if-no-files-found: error
+          retention-days: 30
