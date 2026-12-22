@@ -1,0 +1,134 @@
+name: R98 D04 exact OpenBLAS publisher source rebuild in historical image
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-openblas-source-rebuild.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Recover immutable source originals and publisher binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-openblas-source-build
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir evidence original project
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17551508049/zip" > prior.zip
+          echo '6a7d57e0eda74da1e8d3c22486c995c77883b8ceabe2961fea2b0d98e774f35b  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS) > evidence/inherited-check.txt
+          echo '770db99ab8453d99ac1c4f22a3656bce86628f7867ac9a1a8a80ee2089a3d4bd  original/publisher-source.tar.gz' | sha256sum --strict -c
+          echo '6c77b4248caa244c2bda1ea73dfd08cf92e2090042b5e32f5670b34d0a7b3289  original/openblas-source.tar.gz' | sha256sum --strict -c
+          tar --no-same-owner --no-same-permissions -xzf original/publisher-source.tar.gz -C project
+          mkdir -p project/OpenBLAS
+          tar --no-same-owner --no-same-permissions -xzf original/openblas-source.tar.gz -C project/OpenBLAS
+          unzip -p original/scipy_openblas64-0.3.34.237.2-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl scipy_openblas64/lib/libscipy_openblas64_.so > publisher.so
+          echo '4b78795aad13ea4a4eea31ef69b31e95cc3df69261aa1fd1f6b8c5ac5dd300ef  publisher.so' | sha256sum --strict -c
+          cp original/pypi-provenance.json evidence/
+          cp project/.github/workflows/posix.yml evidence/publisher-posix.yml
+          cp project/tools/build_steps.sh evidence/
+          cp project/tools/gfortran_compat.sh evidence/
+          cp project/tools/gfortran_compat.c evidence/
+          cp project/patches/0001-allow-building-without-libgfortran.patch evidence/
+          cp project/LICENSE.txt evidence/publisher-LICENSE.txt
+          cp project/tools/LICENSE_posix.txt evidence/
+          cp project/OpenBLAS/LICENSE evidence/openblas-LICENSE
+          printf '%s\n' 'https://github.com/MacPython/openblas-libs/actions/runs/39048610721/attempts/1' 'https://github.com/MacPython/openblas-libs/actions/runs/39048610721/job/117442315051' '2026.06.04-1' 'Digest: sha256:d3f051574f040b4c1d23b18fd06741cd7288c6f537faa0a76b1c7edf048bfa62' > evidence/publisher-log-locator.txt
+          # Original publisher job log was independently read; archive raw log if still accessible.
+          if gh api repos/MacPython/openblas-libs/actions/jobs/117442315051/logs > evidence/publisher-job.log 2> evidence/publisher-job.stderr; then
+            grep -F 'Digest: sha256:d3f051574f040b4c1d23b18fd06741cd7288c6f537faa0a76b1c7edf048bfa62' evidence/publisher-job.log
+          fi
+          sudo chown -R 65534:65534 project
+      - name: Recover exact historical build image and retain compiler and runtime identities
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-openblas-source-build
+          image=quay.io/pypa/manylinux_2_28_x86_64@sha256:d3f051574f040b4c1d23b18fd06741cd7288c6f537faa0a76b1c7edf048bfa62
+          printf '%s\n' "$image" > evidence/image-reference.txt
+          timeout 420s docker pull "$image" > evidence/pull.log 2>&1 || { cat evidence/pull.log; exit 1; }
+          docker image inspect "$image" > evidence/image-inspect.json
+          jq -e --arg d "$image" 'any(.[0].RepoDigests[];.==$d)' evidence/image-inspect.json
+          sudo install -d -m 0700 -o 65534 -g 65534 project/home project/install project/tool-originals
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 1g --memory-swap 1g --pids-limit 64 --cpus 1 --tmpfs /tmp:rw,noexec,nosuid,size=64m --entrypoint /bin/bash -v "$PWD/project:/project:rw" -w /project -e HOME=/project/home "$image" -euc '
+            id
+            grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
+            for tool in gcc g++ gfortran ld ar make patchelf auditwheel; do
+              command -v "$tool"
+              "$tool" --version | head -3
+              sha256sum "$(readlink -f "$(command -v "$tool")")"
+              rpm -qf "$(readlink -f "$(command -v "$tool")")" || true
+            done
+            a=$(gfortran -print-file-name=libgfortran.a)
+            test -f "$a"
+            rpm -qf "$a"
+            rpm -q --qf "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SOURCERPM}\n" "$(rpm -qf --qf "%{NAME}\n" "$a")"
+            sha256sum "$a"
+            cp "$a" /project/tool-originals/
+            ar t "$a" > /project/tool-originals/libgfortran-members.txt
+            rpm -qa --qf "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SOURCERPM}\t%{LICENSE}\n" | sort > /project/tool-originals/rpm-inventory.tsv
+          ' > evidence/compiler-identities.log 2>&1 || { cat evidence/compiler-identities.log; exit 1; }
+          cat evidence/compiler-identities.log
+          sudo cp -a project/tool-originals evidence/
+          sudo chown -R "$(id -u):$(id -g)" evidence/tool-originals
+      - name: Build from retained source using original publisher implementation offline
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-openblas-source-build
+          image=$(cat evidence/image-reference.txt)
+          # The verified source archive replaces online clean_code checkout. Use the
+          # unchanged publisher build_lib and original version substitution, not a new implementation.
+          rc=0
+          timeout 1500s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 5g --memory-swap 5g --pids-limit 512 --cpus 2 --tmpfs /tmp:rw,nosuid,size=256m --entrypoint /bin/bash -v "$PWD/project:/project:rw" -w /project -e HOME=/project/home -e BUILD_PREFIX=/project/install -e PLAT=x86_64 -e INTERFACE64=1 -e MB_ML_LIBC=manylinux -e MB_ML_VER=_2_28 -e OPENBLAS_VERSION=0.3.34.237.2 -e MAKEFLAGS=-j2 "$image" -euc '
+            set -eo pipefail
+            id
+            grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
+            source tools/build_steps.sh
+            test -f "$(find_libgfortran_a)"
+            sed -e "s/^VERSION = .*/VERSION = $OPENBLAS_VERSION/" -i.bak OpenBLAS/Makefile.rule
+            build_lib "$PLAT" "$INTERFACE64"
+          ' > evidence/build.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/build-exit.txt
+          tail -80 evidence/build.log
+          if sudo test -d project/build/gfortran_compat; then
+            sudo cp -a project/build/gfortran_compat evidence/
+            sudo chown -R "$(id -u):$(id -g)" evidence/gfortran_compat
+          fi
+          test "$rc" = 0
+          sudo cat project/install/lib/libscipy_openblas64_.so > evidence/rebuilt-openblas.so
+          sha256sum publisher.so evidence/rebuilt-openblas.so > evidence/binary-identities.sha256
+          stat -c '%n %s' publisher.so evidence/rebuilt-openblas.so > evidence/binary-sizes.txt
+          if cmp -s publisher.so evidence/rebuilt-openblas.so; then printf '%s\n' whole-file-identical; else printf '%s\n' whole-file-different; fi | tee evidence/rebuild-verdict.txt
+          for n in publisher evidence/rebuilt-openblas; do
+            readelf -d "$n.so" > "evidence/$(basename "$n").dynamic.txt"
+            readelf -n "$n.so" > "evidence/$(basename "$n").notes.txt"
+            readelf -SW "$n.so" > "evidence/$(basename "$n").sections.txt"
+            nm -D --defined-only "$n.so" | awk '{print $2,$3}' | sort > "evidence/$(basename "$n").symbols.txt"
+          done
+          for section in .text .rodata .eh_frame .data .dynamic .dynstr .dynsym .gnu.hash; do
+            objcopy --dump-section "$section=publisher$section.bin" publisher.so publisher.copy.so
+            objcopy --dump-section "$section=rebuilt$section.bin" evidence/rebuilt-openblas.so rebuilt.copy.so
+            if cmp -s "publisher$section.bin" "rebuilt$section.bin"; then printf '%s\tidentical\n' "$section"; else printf '%s\tdifferent\n' "$section"; fi
+          done | tee evidence/section-comparison.tsv
+          echo '4b78795aad13ea4a4eea31ef69b31e95cc3df69261aa1fd1f6b8c5ac5dd300ef  publisher.so' | sha256sum --strict -c
+          printf '%s\n' 'Original publisher image digest from attested release job, original source tar and publisher build_lib. Bounded separate build with offline acquisition substitute, disposable prefix and worker limit, no actual historical job equivalence assumed. No production trust or model execution.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-openblas-source-build/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-openblas-source-rebuild
+          path: /tmp/r98-openblas-source-build/evidence
+          if-no-files-found: error
+          retention-days: 30
