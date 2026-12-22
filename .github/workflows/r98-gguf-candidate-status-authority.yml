@@ -1,0 +1,177 @@
+name: R98 actual GGUF candidate status issuer isolation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-gguf-candidate-status-authority.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  project-version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - name: Recover immutable native Gitea and exact GGUF candidate evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence repaired/gitea
+          test "$(git -C engineering hash-object integrations/project/r13-test/app.ini)" = c84cc0cd139aadc341d5d5e3ab70bda2dedd1817
+          test "$(git -C engineering hash-object .github/workflows/r98-retained-project-lifecycle.yml)" = 4502e4d0f995affd69147f653eeb484ef3bb3d9e
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474359402/zip" > "$RUNNER_TEMP/gitea.zip"
+          echo "fd5d212793851aa9209c0f0d0bf7e49ab2a9922a62e19730dbbb4204da14e496  $RUNNER_TEMP/gitea.zip" | sha256sum --strict -c -
+          unzip -t "$RUNNER_TEMP/gitea.zip"
+          unzip -q "$RUNNER_TEMP/gitea.zip" -d repaired/gitea
+          (cd repaired/gitea; sha256sum --strict -c SHA256SUMS)
+          echo "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba  repaired/gitea/gitea" | sha256sum --strict -c -
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' repaired/gitea/rescan-summary.json
+          cp repaired/gitea/actual-go-build-info.txt evidence/
+          cp repaired/gitea/net-LICENSE evidence/
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17552302321/zip" > evidence/gguf-candidate-original.zip
+          echo "d4049facd8a4482dfb768c9ebc07a268ed2dd30e3ca40d67d75489d9beaf88d6  evidence/gguf-candidate-original.zip" | sha256sum --strict -c -
+          unzip -t evidence/gguf-candidate-original.zip
+          mkdir candidate-original
+          unzip -q evidence/gguf-candidate-original.zip -d candidate-original
+          (cd candidate-original; sha256sum --strict -c SHA256SUMS)
+          echo '932f04557ff8f92004bd792eb338a4ffb747c8eb54d7fd9db3264ddd4c8d0454  candidate-original/candidate-libggml-base.so.1.3.0' | sha256sum --strict -c
+          printf '%s\n' 'Reuse original protected-review workflow blob2c68dee62d4b8c3409a43d8e78922fb5fc64f550, substitute actual GGUF candidate artifact identity only; synthetic review, independent required status absent, no production approval.' > evidence/reuse-scope.txt
+          mkdir -p evidence/upstream
+          while read -r file blob; do
+            p="evidence/upstream/$file"
+            mkdir -p "$(dirname "$p")"
+            curl -fsSL --max-time 40 "https://raw.githubusercontent.com/go-gitea/gitea/2e315998d3ea05cdb674568ec7eb96871a1c709e/$file" -o "$p"
+            test "$(git hash-object "$p")" = "$blob"
+          done <<'SOURCES'
+          LICENSE a8d4b49dd073a4a38a7e58385eeff7cc52568697
+          modules/structs/repo_branch.go 6e7f877b480093b9bb0ab6db163648279d4a2de7
+          modules/structs/pull.go 8c6a1eecb11219e5bb1f2b7a57b0f0cc07d7d2fd
+          modules/structs/pull_review.go 6d3db22984dc6b8c4d4c8f553cd0519a0145abb9
+          routers/api/v1/repo/branch.go 8439355cfd002b7a1680e9ec57719be845a5a8d3
+          routers/api/v1/repo/status.go 00875e09b4f8841c79968f85229f1ee61017f2a0
+          modules/structs/status.go cb4e47f41056138cce1cfbe4eaf9359870ebca43
+          routers/api/v1/api.go de92d505e323841fe5597c5bd978d6f64fede24b
+          routers/api/v1/repo/pull.go 457014eaa81827b0ada518c510f202119832a8df
+          routers/api/v1/repo/pull_review.go 4df2377d25d20f38409fda2ed3c0ae16accd3eb6
+          routers/api/v1/repo/collaborators.go 0e7f2ef26324da0beb7169a29391d4f11a0af7bb
+          tests/integration/api_branch_test.go f3603cc6fe1e5f2bf46a8161d95ba4397781a87d
+          tests/integration/api_pull_test.go 7b3be5ac5018d79ed858e311b3eb01ec117ab867
+          tests/integration/api_pull_review_test.go 51c8379d1e6157b8eb49218cece761a27a942c06
+          SOURCES
+      - name: Test native commit status authority and restricted candidate refusal
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98tasks
+          dst="$(sudo mktemp -d /srv/lysle-r98-tasks.XXXXXXXX)"
+          trap 'sudo rm -rf -- "$dst"' EXIT
+          sudo chmod 0755 "$dst"
+          sudo install -m 0555 repaired/gitea/gitea "$dst/gitea"
+          sudo mkdir "$dst/state"
+          sudo chown lysler98tasks:lysler98tasks "$dst/state"
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            test "$(ip -json link show | jq length)" = 1
+            d="$1"; out="$2"; src="$3"
+            cd "$d/state"
+            sed -e "s/^RUN_USER = runner$/RUN_USER = lysler98tasks/" -e "s|^APP_DATA_PATH = data$|APP_DATA_PATH = $d/state/data|" -e "s|^PATH = data/gitea.db$|PATH = $d/state/data/gitea.db|" "$src" > app.ini
+            printf "\n[repository]\nROOT = %s/state/data/gitea-repositories\n[log]\nROOT_PATH = %s/state/log\n" "$d" "$d" >> app.ini
+            chown lysler98tasks:lysler98tasks app.ini
+            chmod 0700 "$d/state"
+            g=(setpriv --reuid "$(id -u lysler98tasks)" --regid "$(id -g lysler98tasks)" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$d/state" "$d/gitea" --work-path "$d/state" --custom-path "$d/state/custom" --config "$d/state/app.ini")
+            "${g[@]}" web > "$d/private.log" 2>&1 & pid=$!
+            trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
+            base=http://127.0.0.1:3002/api/v1
+            curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:3002/api/healthz | jq -e ".status==\"pass\""
+            echo "Native health passed"
+            "${g[@]}" admin user create --username fixture --email fixture@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false >/dev/null
+            echo "Native fixture user created"
+            w=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-write --scopes write:repository,write:issue,write:user --raw)
+            r=$("${g[@]}" admin user generate-access-token --username fixture --token-name task-read --scopes read:repository,read:issue,read:user --raw)
+            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"name\":\"tasks\",\"private\":true,\"auto_init\":true}" "$base/user/repos" | jq -e ".private==true" >/dev/null
+            echo "Private repository created"
+            repo="$base/repos/fixture/tasks"
+            project=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"title\":\"R98 project\",\"template_type\":\"basic_kanban\",\"card_type\":\"images_and_text\"}" "$repo/projects" | jq -er .id)
+            issue=$(curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --argjson p "$project" "{title:\"R98 task\",projects:[\$p]}")" "$repo/issues" | jq -er .number)
+            echo "Native project and issue created"
+            "${g[@]}" admin user create --username candidate --email candidate@example.invalid --password "$(openssl rand -hex 24)" --must-change-password=false >/dev/null
+            c=$("${g[@]}" admin user generate-access-token --username candidate --token-name candidate-write --scopes write:repository,write:issue --raw)
+            curl -fsS -X PUT -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"permission\":\"write\"}" "$repo/collaborators/candidate" >/dev/null
+            b=$(curl -fsS -H "Authorization: token $r" "$repo" | jq -er .default_branch)
+            curl -fsS -H "Authorization: token $r" "$repo/branches/$b" > "$out/stable-before.json"
+            stable=$(jq -er .commit.id "$out/stable-before.json")
+            digest=$(sha256sum "$out/gguf-candidate-original.zip" | cut -d" " -f1)
+            test "$digest" = d4049facd8a4482dfb768c9ebc07a268ed2dd30e3ca40d67d75489d9beaf88d6
+            jq -nc --arg b "$b" "{rule_name:\$b,enable_push:false,enable_force_push:false,enable_deletion:false,required_approvals:1,block_on_rejected_reviews:true,dismiss_stale_approvals:true,block_admin_merge_override:true,enable_status_check:true,status_check_contexts:[\"lysle/independent-admission\"]}" > "$out/protection-request.json"
+            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" --data-binary @"$out/protection-request.json" "$repo/branch_protections" > "$out/protection.json"
+            jq -e ".required_approvals==1 and .block_admin_merge_override and .enable_status_check and (.enable_push|not)" "$out/protection.json"
+            code=$(curl -sS -o "$out/candidate-policy-denial.json" -w "%{http_code}" -X PATCH -H "Authorization: token $c" -H "Content-Type: application/json" -d "{\"required_approvals\":0}" "$repo/branch_protections/$b")
+            test "$code" = 403
+            printf "%s\n" "$code" > "$out/candidate-policy-denial.http"
+            curl -fsS -H "Authorization: token $c" -H "Content-Type: application/json" -d "$(jq -nc --arg b "$b" "{new_branch_name:\"candidate-r98\",old_ref_name:\$b}")" "$repo/branches" | jq -e ".name==\"candidate-r98\"" >/dev/null
+            jq -nc --arg d "$digest" --argjson issue "$issue" --argjson project "$project" "{source_artifact:17552302321,source_sha256:\$d,issue:\$issue,project:\$project,scope:\"review-only\",approved:false,production:false}" > "$out/candidate-record.json"
+            payload=$(base64 -w0 "$out/candidate-record.json")
+            curl -fsS -H "Authorization: token $c" -H "Content-Type: application/json" -d "$(jq -nc --arg p "$payload" "{branch:\"candidate-r98\",content:\$p,message:\"Register candidate review evidence\"}")" "$repo/contents/candidate.json" > "$out/candidate-commit.json"
+            commit=$(jq -er .commit.sha "$out/candidate-commit.json")
+            # The exact candidate record is already committed by the disposable candidate.
+            # Investigate a new boundary: status context names versus status issuer.
+            curl -fsS -H "Authorization: token $c" -H "Content-Type: application/json" -d "$(jq -nc --arg b "$b" "{base:\$b,head:\"candidate-r98\",title:\"Candidate status authority fixture\",body:\"Review only, no deployment authority\"}")" "$repo/pulls" > "$out/pr-created.json"
+            pr=$(jq -er .number "$out/pr-created.json")
+            prurl="$repo/pulls/$pr"
+            jq -e --arg h "$commit" ".head.sha==\$h and .merged==false" "$out/pr-created.json"
+            cs=$("${g[@]}" admin user generate-access-token --username candidate --token-name candidate-status --scopes write:commitstatus --raw)
+            ws=$("${g[@]}" admin user generate-access-token --username fixture --token-name independent-status-fixture --scopes write:commitstatus --raw)
+            code=$(curl -sS -o "$out/broad-candidate-status.json" -w "%{http_code}" -X POST -H "Authorization: token $cs" -H "Content-Type: application/json" -d "{\"state\":\"success\",\"context\":\"lysle/independent-admission\",\"description\":\"Synthetic negative authority test only\"}" "$repo/statuses/$commit")
+            printf "%s\n" "$code" > "$out/broad-candidate-status.http"
+            if test "$code" = 201; then
+              jq -e ".status==\"success\" and .context==\"lysle/independent-admission\" and .creator.login==\"candidate\"" "$out/broad-candidate-status.json"
+              printf "%s\n" "broad code-write role can set required context; not independent issuer binding" > "$out/authority-gap.txt"
+            else
+              case "$code" in 403|404) ;; *) exit 41;; esac
+              printf "%s\n" "broad candidate status refused" > "$out/authority-gap.txt"
+            fi
+            # Contain the candidate in a read-only review repository. No status
+            # publication privilege on the repository even with a status-scoped token.
+            curl -fsS -X PUT -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"permission\":\"read\"}" "$repo/collaborators/candidate" >/dev/null
+            code=$(curl -sS -o "$out/restricted-candidate-status.json" -w "%{http_code}" -X POST -H "Authorization: token $cs" -H "Content-Type: application/json" -d "{\"state\":\"success\",\"context\":\"lysle/independent-admission\",\"description\":\"Synthetic restricted negative control\"}" "$repo/statuses/$commit")
+            case "$code" in 403|404) ;; *) echo "Unexpected restricted status $code"; exit 42;; esac
+            printf "%s\n" "$code" > "$out/restricted-candidate-status.http"
+            code=$(curl -sS -o "$out/restricted-candidate-write.json" -w "%{http_code}" -H "Authorization: token $c" -H "Content-Type: application/json" -d "{\"branch\":\"candidate-r98\",\"content\":\"eA==\",\"message\":\"Forbidden protected review edit\"}" "$repo/contents/forbidden.txt")
+            case "$code" in 403|404|405|409|422) ;; *) exit 43;; esac
+            printf "%s\n" "$code" > "$out/restricted-candidate-write.http"
+            curl -fsS -H "Authorization: token $ws" -H "Content-Type: application/json" -d "{\"state\":\"failure\",\"context\":\"lysle/independent-admission\",\"description\":\"Independent admission intentionally unavailable; fixture only\"}" "$repo/statuses/$commit" > "$out/independent-failure-status.json"
+            jq -e ".status==\"failure\" and .creator.login==\"fixture\" and .context==\"lysle/independent-admission\"" "$out/independent-failure-status.json"
+            curl -fsS -H "Authorization: token $w" -H "Content-Type: application/json" -d "$(jq -nc --arg h "$commit" "{event:\"APPROVED\",body:\"Synthetic document review only; independent admission intentionally failed\",commit_id:\$h}")" "$prurl/reviews" > "$out/review-approved.json"
+            jq -e ".state==\"APPROVED\"" "$out/review-approved.json"
+            code=$(curl -sS -o "$out/failed-independent-merge-denial.json" -w "%{http_code}" -H "Authorization: token $w" -H "Content-Type: application/json" -d "{\"Do\":\"merge\"}" "$prurl/merge")
+            case "$code" in 403|405|409|422) ;; *) echo "Unexpected merge status $code"; exit 44;; esac
+            printf "%s\n" "$code" > "$out/failed-independent-merge-denial.http"
+            curl -fsS -H "Authorization: token $r" "$repo/branches/$b" > "$out/stable-after.json"
+            jq -e --arg h "$stable" ".commit.id==\$h and .protected and .required_approvals==1" "$out/stable-after.json"
+            curl -fsS -H "Authorization: token $r" "$prurl" > "$out/pr-final.json"
+            jq -e --arg h "$commit" ".head.sha==\$h and .merged==false" "$out/pr-final.json"
+            jq -n --arg h "$stable" --arg c "$commit" "{stable_commit:\$h,candidate_commit:\$c,stable_unchanged:true,restricted_candidate_status_denied:true,restricted_candidate_write_denied:true,failed_independent_status_merge_denied:true,actual_owner:false,production:false,e6_approved:false}" > "$out/summary.json"
+            kill -TERM "$pid"; wait "$pid" || true
+            python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute(\"PRAGMA integrity_check\").fetchone()[0]==\"ok\"; assert not c.execute(\"PRAGMA foreign_key_check\").fetchall(); print(\"ok\")" "$d/state/data/gitea.db" > "$out/sqlite-integrity.txt"
+          ' bash "$dst" "$PWD/evidence" "$PWD/engineering/integrations/project/r13-test/app.ini"
+          sudo chown -R "$(id -u):$(id -g)" evidence
+      - name: Restore evidence ownership even on failed fixture
+        if: always()
+        run: |
+          if test -d evidence; then sudo chown -R "$(id -u):$(id -g)" evidence; fi
+      - name: Preserve limited nonsecret evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-gguf-candidate-status-authority
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
