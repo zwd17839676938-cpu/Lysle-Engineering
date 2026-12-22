@@ -1,0 +1,3 @@
+# R98 D03 separate regression evidence
+
+Commit ea59724b880355a6820e9b2b235bf8c7104ba01a; run 51132203100, job 157905607875 completed success 7/7. Push run 51132196278 success. Actual job logs show GNU_RELRO and BIND_NOW for two ELF outputs, CLI 3 passed/4 deselected, seed 2028 upstream regression 108/108. Artifact 17578548794, 522948 bytes, SHA256 99d89ec8f7c346aa6c1334f6009140bf6368d85330bed9571b8b3b98e51cae6f independently computed from downloaded ZIP; CRC 50/50, manifest 49/49. Original stable workflow unchanged. No production rollback executed, no formal gate closure, no compiler rebuild, no production admission, no R99. Independent seed coverage is not independent production approval. Original artifact remains in Actions; no private archive readback claimed.
