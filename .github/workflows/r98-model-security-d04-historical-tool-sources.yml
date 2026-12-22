@@ -1,0 +1,118 @@
+name: R98 D04 historical image tools and exact locked package source originals
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-historical-tool-sources.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover fixed upstream tool release trees and dated manylinux configuration
+        run: |
+          set -euo pipefail
+          root=/tmp/r98-historical-tool-source
+          mkdir -m 755 "$root"
+          cd "$root"
+          mkdir -p evidence/source evidence/locks evidence/pypi evidence/distributions
+          for record in 'NixOS/patchelf 7688b17c18d16f67fa8d5a82a2404c2e3a18648d 3baf519e126fe704446c9b13b50384a2957c4e1e patchelf' 'pypa/auditwheel 26d25b5fa7fff2fe976a7c7c00423dcdc1334349 eff969f3da75da324d0885a6498c30143f1f23eb auditwheel'; do
+            read -r repo ref tree name <<< "$record"
+            git init -q "$name"
+            git -C "$name" -c core.hooksPath=/dev/null fetch --depth 1 "https://github.com/$repo.git" "$ref" > "evidence/source/$name.fetch.log" 2>&1
+            git -C "$name" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD >> "evidence/source/$name.fetch.log" 2>&1
+            test "$(git -C "$name" rev-parse HEAD)" = "$ref"
+            test "$(git -C "$name" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$name" fsck --full > "evidence/source/$name.fsck.log" 2>&1
+            git -C "$name" ls-tree -r HEAD > "evidence/source/$name.tree.txt"
+            git -C "$name" archive --format=tar.gz HEAD > "evidence/source/$name.source.tar.gz"
+          done
+          ref=fa6ae05620caa40c225179c6e2b443492f64fd0f
+          printf '%s\n' "$ref" > evidence/locks/manylinux-dated-commit.txt
+          for record in 'docker/build_scripts/requirements/tools/patchelf 4023d6948a208fb561077028a803bbc8901e05f9 patchelf.lock' 'docker/build_scripts/requirements/tools/auditwheel 9c11ff078bdeff18d0f2d4ceddf85e612d8c8dd1 auditwheel.lock' 'docker/build_scripts/install-runtime-packages.sh 0c7ea2b62e052dcfd053ac9503ac4d81a75fc235 install-runtime-packages.sh' 'docker/build_scripts/install-build-packages.sh 5f21013bed1a718dce3a82c8cc2eb77f1cc751f7 install-build-packages.sh'; do
+            read -r path blob name <<< "$record"
+            curl -fsSL --retry 1 --max-time 40 "https://raw.githubusercontent.com/pypa/manylinux/$ref/$path" > "evidence/locks/$name"
+            test "$(git hash-object "evidence/locks/$name")" = "$blob"
+          done
+      - name: Recover source and wheel originals matching dated upstream lock digests
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-historical-tool-source
+          : > evidence/distributions.tsv
+          for record in 'patchelf 0.19.1.0 patchelf.lock' 'auditwheel 6.8.2 auditwheel.lock' 'packaging 26.3 auditwheel.lock' 'pyelftools 0.33 auditwheel.lock'; do
+            read -r project version lock <<< "$record"
+            curl -fsSL --retry 1 --max-time 40 "https://pypi.org/pypi/$project/$version/json" > "evidence/pypi/$project.json"
+            jq -r '.urls[]|select(.yanked==false)|select(.packagetype=="sdist" or (.filename|test("none-any.whl$|manylinux.*x86_64.*whl$")))|[.filename,.size,.digests.sha256,.url]|@tsv' "evidence/pypi/$project.json" > "evidence/pypi/$project-files.tsv"
+            while IFS=$'\t' read -r name size expected url; do
+              grep -F -- "sha256:$expected" "evidence/locks/$lock" || continue
+              test "$name" = "$(basename "$name")"
+              case "$url" in https://files.pythonhosted.org/*) ;; *) exit 40;; esac
+              curl -fsS --retry 1 --max-time 100 --max-filesize 30000000 "$url" > "evidence/distributions/$name"
+              test "$(stat -c %s "evidence/distributions/$name")" = "$size"
+              echo "$expected  evidence/distributions/$name" | sha256sum --strict -c
+              printf '%s\t%s\t%s\t%s\t%s\n' "$project" "$version" "$name" "$size" "$expected" >> evidence/distributions.tsv
+            done < "evidence/pypi/$project-files.tsv"
+          done
+          cat evidence/distributions.tsv
+          test "$(grep -c '\.tar\.gz' evidence/distributions.tsv)" = 4
+      - name: Independently extract actual tools from the previously measured immutable image
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-historical-tool-source
+          image=quay.io/pypa/manylinux_2_28_x86_64@sha256:e0adf18521ad35192df733a6c62d35df7801957d24e0470238aacecfab2188a3
+          timeout 420s docker pull "$image" > evidence/pull.log 2>&1 || { cat evidence/pull.log; exit 1; }
+          docker image inspect "$image" > evidence/image-inspect.json
+          jq -e --arg d "$image" 'any(.[0].RepoDigests[];.==$d)' evidence/image-inspect.json
+          sudo install -d -m 0700 -o 65534 -g 65534 output
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 1g --memory-swap 1g --pids-limit 64 --cpus 1 --tmpfs /tmp:rw,noexec,nosuid,size=64m --entrypoint /bin/bash -v "$PWD/output:/output:rw" "$image" -euc '
+            id
+            grep -E "^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs):" /proc/self/status
+            cp "$(command -v patchelf)" /output/patchelf
+            sha256sum /output/patchelf
+            patchelf --version
+            auditwheel --version
+            root=/opt/_internal/pipx/venvs/auditwheel/lib/python3.14/site-packages
+            for package in auditwheel packaging elftools; do
+              test -d "$root/$package"
+              (cd "$root"; find "$package" -type f ! -name "*.pyc" -print0 | sort -z | xargs -0 sha256sum) > "/output/$package.installed.sha256"
+            done
+            for path in "$root"/auditwheel-*.dist-info "$root"/packaging-*.dist-info "$root"/pyelftools-*.dist-info; do
+              cp -a "$path" /output/
+            done
+          ' > evidence/identity.log 2>&1
+          sudo cp -a output/. evidence/
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          echo '7fdf9652d68729dc0ae202e30c2df71b957e89c19d0ab044d2a6f5441f767679  evidence/patchelf' | sha256sum --strict -c
+          : > evidence/patchelf-wheel-comparison.tsv
+          for wheel in evidence/distributions/patchelf-*.whl; do
+            member=$(unzip -Z1 "$wheel" | grep -E '(^|/)patchelf$' | head -1)
+            test -n "$member"
+            unzip -p "$wheel" "$member" > wheel-patchelf
+            if cmp -s wheel-patchelf evidence/patchelf; then verdict=identical; else verdict=different; fi
+            printf '%s\t%s\t%s\n' "$(basename "$wheel")" "$(sha256sum wheel-patchelf | cut -d' ' -f1)" "$verdict" >> evidence/patchelf-wheel-comparison.tsv
+          done
+          cat evidence/patchelf-wheel-comparison.tsv
+          for record in 'auditwheel auditwheel' 'packaging packaging' 'pyelftools elftools'; do
+            read -r name package <<< "$record"
+            wheel=$(find evidence/distributions -name "$name-*-none-any.whl")
+            mkdir -p "wheel-$name"
+            unzip -q "$wheel" -d "wheel-$name"
+            (cd "wheel-$name"; sha256sum --strict -c "../evidence/$package.installed.sha256") > "evidence/$package.wheel-comparison.txt"
+          done
+          printf '%s\n' 'Dated manylinux source locks corroborated with actual fixed image payloads. Version-specific upstream source trees and publisher distribution bytes retained. Dated config is not authenticated image build commit, no source-to-binary compilation proof, no production trust or full P13 closure. No OpenBLAS re-encapsulation repeated.' > evidence/scope.txt
+      - name: Preserve original evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-historical-tool-source/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-historical-tool-sources
+          path: /tmp/r98-historical-tool-source/evidence
+          if-no-files-found: error
+          retention-days: 30
