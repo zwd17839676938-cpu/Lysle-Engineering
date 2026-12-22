@@ -1,0 +1,65 @@
+name: R98 D04 original GCC SPEC prep in pinned offline environment
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-almalinux-spec-prep.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Recover exact source payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/r98-prep/{input,evidence}
+          cd /tmp/r98-prep
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17590586773/zip" > source.zip
+          echo '1f66d7d942bda14efe16808a3e80a68cbf57c119c15f08db0973890f0bcd2cd7  source.zip' | sha256sum --strict -c
+          unzip -q source.zip -d input
+          (cd input; sha256sum --strict -c SHA256SUMS) > evidence/input-check.txt
+          chmod -R a+rX,a-w input
+      - name: Run original distribution prep and record fixed environment
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-prep
+          image=quay.io/pypa/manylinux_2_28_x86_64@sha256:d3f051574f040b4c1d23b18fd06741cd7288c6f537faa0a76b1c7edf048bfa62
+          docker pull "$image"
+          docker image inspect "$image" > evidence/image.json
+          sudo install -d -m 0700 -o 65534 -g 65534 work
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 4g --memory-swap 4g --pids-limit 128 --cpus 2 --tmpfs /tmp:rw,nosuid,size=512m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/work:/work:rw" "$image" -ec '
+            set -euo pipefail
+            rpm -qa | sort > /work/rpm-inventory.txt
+            command -v rpmbuild
+            command -v rpmspec
+            mkdir -p /work/top/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+            cp /input/source-originals/* /work/top/SOURCES/
+            cp /input/original-gcc.spec /work/top/SPECS/gcc.spec
+            rpmspec --define "_topdir /work/top" --define "rhel 8" -P /work/top/SPECS/gcc.spec > /work/expanded.spec
+            rpmbuild -bp --nodeps --define "_topdir /work/top" --define "rhel 8" /work/top/SPECS/gcc.spec
+            find /work/top/BUILD -name DEV-PHASE -exec cat {} \;
+            cd /work/top/BUILD
+            find . -type f -print0 | sort -z | xargs -0 sha256sum > /work/prepared-tree.sha256
+          ' > evidence/prep.log 2>&1
+      - name: Preserve evidence including failure
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-prep
+          for f in rpm-inventory.txt expanded.spec prepared-tree.sha256; do
+            if sudo test -f "work/$f"; then sudo cat "work/$f" > "evidence/$f"; fi
+          done
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-d04-almalinux-spec-prep
+          path: /tmp/r98-prep/evidence
+          retention-days: 30
+          if-no-files-found: error
