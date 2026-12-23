@@ -57,7 +57,7 @@ jobs:
           sudo install -d -m 0700 -o 65534 -g 65534 work
           free -b > evidence/host-memory.txt
           df -h > evidence/host-disk.txt
-          docker run --name r98-native-build --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 12g --memory-swap 12g --pids-limit 128 --cpus 2 --tmpfs /tmp:rw,nosuid,size=512m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/work:/work:rw" "$image" -ec '
+          docker run --name r98-native-build --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 12g --memory-swap 12g --pids-limit 128 --cpus 4 --tmpfs /tmp:rw,nosuid,size=512m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/work:/work:rw" "$image" -ec '
             set -euo pipefail
             rpm -qa | sort > /work/rpm-inventory.txt
             command -v rpmbuild || { echo "missing rpmbuild"; exit 1; }
@@ -70,7 +70,7 @@ jobs:
             find /work/top/BUILD -name DEV-PHASE -exec cat {} \;
             cd /work/top/BUILD
             find . -type f -print0 | sort -z | xargs -0 sha256sum > /work/prepared-tree.sha256
-            rpmbuild -bc --define "_smp_mflags -j1" --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
+            rpmbuild -bc --define "_smp_mflags -j3" --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
           ' > evidence/prep.log 2>&1 || build_status=$?
           docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-state.json
           docker rm r98-native-build
@@ -80,6 +80,10 @@ jobs:
         run: |
           set -euo pipefail
           cd /tmp/r98-prep
+          if docker inspect r98-native-build >/dev/null 2>&1; then
+            docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-state.json
+            docker stats --no-stream r98-native-build > evidence/build-container-resources.txt || true
+          fi
           for f in rpm-inventory.txt expanded.spec prepared-tree.sha256; do
             if sudo test -f "work/$f"; then sudo cat "work/$f" > "evidence/$f"; fi
           done
