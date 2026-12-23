@@ -70,7 +70,10 @@ jobs:
             find /work/top/BUILD -name DEV-PHASE -exec cat {} \;
             cd /work/top/BUILD
             find . -type f -print0 | sort -z | xargs -0 sha256sum > /work/prepared-tree.sha256
-            rpmbuild -bc --define "_smp_mflags -j3" --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
+            rpmbuild -ba --define "_smp_mflags -j3" --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
+            find /work/top/RPMS /work/top/SRPMS -type f -name "*.rpm" -print0 | sort -z | xargs -0 -r sha256sum > /work/rebuilt-rpms.sha256
+            test -s /work/rebuilt-rpms.sha256
+            find /work/top/RPMS -type f -name "*.rpm" -exec rpm -qp --qf "%{NAME} %{VERSION} %{RELEASE} %{ARCH}\\n" {} \;
           ' > evidence/prep.log 2>&1 || build_status=$?
           docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-state.json
           docker rm r98-native-build
@@ -84,7 +87,7 @@ jobs:
             docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-state.json
             docker stats --no-stream r98-native-build > evidence/build-container-resources.txt || true
           fi
-          for f in rpm-inventory.txt expanded.spec prepared-tree.sha256; do
+          for f in rpm-inventory.txt expanded.spec prepared-tree.sha256 rebuilt-rpms.sha256; do
             if sudo test -f "work/$f"; then sudo cat "work/$f" > "evidence/$f"; fi
           done
           cd evidence
