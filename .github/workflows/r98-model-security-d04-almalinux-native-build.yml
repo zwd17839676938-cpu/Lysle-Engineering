@@ -44,11 +44,29 @@ jobs:
           path: ${{ runner.temp }}/d04-verification
           retention-days: 30
           if-no-files-found: error
+  private-build-admission:
+    needs: checkpoint
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Refuse full build until private checkpoint transport is provisioned
+        run: |
+          echo 'Private build checkpoint transport is not provisioned; full build refused.' >&2
+          exit 1
+  full-build:
+    needs: private-build-admission
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Fail closed until verified private build environment is available
+        run: exit 1
   prep:
     needs: checkpoint
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.full_build
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.full_build && 350 || 60 }}
+    timeout-minutes: 60
     steps:
       - name: Recover exact source payload
         env:
