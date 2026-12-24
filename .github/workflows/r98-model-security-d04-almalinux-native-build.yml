@@ -1,8 +1,5 @@
 name: R98 D04 GCC native build dependency and original SPEC build trial
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/r98-model-security-d04-almalinux-native-build.yml']
   workflow_dispatch:
     inputs:
       full_build:
@@ -64,7 +61,7 @@ jobs:
           docker image inspect "$image" > evidence/prep-image.json
           printf '%s\n' "$image" > evidence/prep-image-id.txt
       - name: Run original SPEC preparation and optional full build
-        timeout-minutes: ${{ inputs.full_build && 310 || 20 }}
+        timeout-minutes: ${{ inputs.full_build && 350 || 20 }}
         env:
           FULL_BUILD: ${{ inputs.full_build && 'true' || 'false' }}
         run: |
