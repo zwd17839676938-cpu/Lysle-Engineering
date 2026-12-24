@@ -45,6 +45,7 @@ def verify(snapshot, roots, excluded):
     header = False
     for line in snapshot:
         row = json.loads(line)
+        require(isinstance(row, dict), 'invalid snapshot record')
         if row.get('struct_type') == 'snapshot':
             require(not header and not seen, 'invalid snapshot header order')
             paths = [canonical(p) for p in row['paths']]
@@ -64,6 +65,6 @@ if __name__ == '__main__':
         source, excluded, *roots = sys.argv[1:]
         with open(source, encoding='utf-8') as f:
             print(json.dumps(verify(f, roots, excluded)))
-    except (ValueError, KeyError, TypeError, OSError):
+    except (ValueError, KeyError, TypeError, OSError, AttributeError):
         print('Snapshot scope verification rejected; no private paths exported', file=sys.stderr)
         sys.exit(1)
