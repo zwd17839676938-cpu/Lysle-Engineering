@@ -1,5 +1,8 @@
 name: R98 D04 GCC native build dependency and original SPEC build trial
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-almalinux-native-build.yml']
   workflow_dispatch:
     inputs:
       full_build:
@@ -11,7 +14,29 @@ permissions:
   contents: read
   actions: read
 jobs:
+  checkpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify retained preparation evidence without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/d04-checkpoint"
+          cd "$RUNNER_TEMP/d04-checkpoint"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17782406009/zip" > checkpoint.zip
+          echo 'cb3bf3b63b8030e282cc5ad6286846d873208bd5c982282079754fcba6c34033  checkpoint.zip' | sha256sum --strict -c
+          unzip -q checkpoint.zip -d evidence
+          cd evidence
+          sha256sum --strict -c SHA256SUMS
+          test -s prepared-tree.sha256
+          test -s dependency-rpms.sha256
+          test -s prep-image-id.txt
+          jq -e '.ExitCode == 0 and (.OOMKilled | not)' build-container-state.json
   prep:
+    needs: checkpoint
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.full_build && 350 || 60 }}
     steps:
