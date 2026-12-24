@@ -86,6 +86,8 @@ jobs:
           if docker inspect r98-native-build >/dev/null 2>&1; then
             docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-state.json
             docker stats --no-stream r98-native-build > evidence/build-container-resources.txt || true
+            docker stop --time 10 r98-native-build >/dev/null
+            docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-final-state.json
           fi
           for f in rpm-inventory.txt expanded.spec prepared-tree.sha256 rebuilt-rpms.sha256; do
             if sudo test -f "work/$f"; then sudo cat "work/$f" > "evidence/$f"; fi
