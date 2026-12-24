@@ -34,6 +34,16 @@ jobs:
           test -s dependency-rpms.sha256
           test -s prep-image-id.txt
           jq -e '.ExitCode == 0 and (.OOMKilled | not)' build-container-state.json
+          mkdir -p "$RUNNER_TEMP/d04-verification"
+          printf '%s\n' 'source_artifact=17782406009' 'archive_sha256=cb3bf3b63b8030e282cc5ad6286846d873208bd5c982282079754fcba6c34033' 'scope=evidence-only' 'compile_resume=false' > "$RUNNER_TEMP/d04-verification/result.txt"
+          cp SHA256SUMS "$RUNNER_TEMP/d04-verification/verified-source-SHA256SUMS"
+          (cd "$RUNNER_TEMP/d04-verification"; sha256sum result.txt verified-source-SHA256SUMS > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-d04-checkpoint-verification
+          path: ${{ runner.temp }}/d04-verification
+          retention-days: 30
+          if-no-files-found: error
   prep:
     needs: checkpoint
     if: github.event_name == 'workflow_dispatch'
