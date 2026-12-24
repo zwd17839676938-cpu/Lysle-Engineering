@@ -1,5 +1,8 @@
 name: R98 D04 GCC native build dependency and original SPEC build trial
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-model-security-d04-almalinux-native-build.yml']
   workflow_dispatch:
     inputs:
       full_build:
@@ -13,7 +16,7 @@ permissions:
 jobs:
   prep:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: ${{ inputs.full_build && 350 || 60 }}
     steps:
       - name: Recover exact source payload
         env:
@@ -27,9 +30,8 @@ jobs:
           unzip -q source.zip -d input
           (cd input; sha256sum --strict -c SHA256SUMS) > evidence/input-check.txt
           chmod -R a+rX,a-w input
-      - name: Run original distribution prep and record fixed environment
-        env:
-          FULL_BUILD: ${{ inputs.full_build }}
+      - name: Resolve and verify signed dependencies
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           cd /tmp/r98-prep
@@ -60,6 +62,18 @@ jobs:
           docker build --network none -t r98-spec-prep-local . > evidence/dependency-build.log 2>&1
           image=$(docker image inspect --format '{{.Id}}' r98-spec-prep-local)
           docker image inspect "$image" > evidence/prep-image.json
+          printf '%s\n' "$image" > evidence/prep-image-id.txt
+      - name: Run original SPEC preparation and optional full build
+        timeout-minutes: ${{ inputs.full_build && 310 || 20 }}
+        env:
+          FULL_BUILD: ${{ inputs.full_build && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          cd /tmp/r98-prep
+          image=$(cat evidence/prep-image-id.txt)
+          test "$image" = "$(docker image inspect --format '{{.Id}}' r98-spec-prep-local)"
+          sha256sum --strict -c evidence/dependency-rpms.sha256
+          (cd input; sha256sum --strict -c SHA256SUMS)
           sudo install -d -m 0700 -o 65534 -g 65534 work
           free -b > evidence/host-memory.txt
           df -h > evidence/host-disk.txt
@@ -89,6 +103,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          mkdir -p /tmp/r98-prep/evidence
           cd /tmp/r98-prep
           if docker inspect r98-native-build >/dev/null 2>&1; then
             docker inspect --format '{{json .State}}' r98-native-build > evidence/build-container-state.json
