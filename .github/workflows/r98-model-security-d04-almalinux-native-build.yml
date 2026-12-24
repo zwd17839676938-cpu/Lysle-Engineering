@@ -1,8 +1,12 @@
 name: R98 D04 GCC native build dependency and original SPEC build trial
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/r98-model-security-d04-almalinux-native-build.yml']
+  workflow_dispatch:
+    inputs:
+      full_build:
+        description: 'Explicitly authorize full original SPEC build after preparation'
+        type: boolean
+        default: false
+        required: true
 permissions:
   contents: read
   actions: read
@@ -24,6 +28,8 @@ jobs:
           (cd input; sha256sum --strict -c SHA256SUMS) > evidence/input-check.txt
           chmod -R a+rX,a-w input
       - name: Run original distribution prep and record fixed environment
+        env:
+          FULL_BUILD: ${{ inputs.full_build }}
         run: |
           set -euo pipefail
           cd /tmp/r98-prep
@@ -57,7 +63,7 @@ jobs:
           sudo install -d -m 0700 -o 65534 -g 65534 work
           free -b > evidence/host-memory.txt
           df -h > evidence/host-disk.txt
-          docker run --name r98-native-build --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 12g --memory-swap 12g --pids-limit 128 --cpus 4 --tmpfs /tmp:rw,nosuid,size=512m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/work:/work:rw" "$image" -ec '
+          docker run --name r98-native-build --env FULL_BUILD --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 12g --memory-swap 12g --pids-limit 128 --cpus 4 --tmpfs /tmp:rw,nosuid,size=512m --entrypoint /bin/bash -v "$PWD/input:/input:ro" -v "$PWD/work:/work:rw" "$image" -ec '
             set -euo pipefail
             rpm -qa | sort > /work/rpm-inventory.txt
             command -v rpmbuild || { echo "missing rpmbuild"; exit 1; }
@@ -70,6 +76,7 @@ jobs:
             find /work/top/BUILD -name DEV-PHASE -exec cat {} \;
             cd /work/top/BUILD
             find . -type f -print0 | sort -z | xargs -0 sha256sum > /work/prepared-tree.sha256
+            if [ "$FULL_BUILD" != true ]; then exit 0; fi
             rpmbuild -ba --define "_smp_mflags -j3" --define "_topdir /work/top" --define "_tmppath /work/rpm-tmp" --define "rhel 8" /work/top/SPECS/gcc.spec
             find /work/top/RPMS /work/top/SRPMS -type f -name "*.rpm" -print0 | sort -z | xargs -0 -r sha256sum > /work/rebuilt-rpms.sha256
             test -s /work/rebuilt-rpms.sha256
@@ -98,7 +105,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: r98-d04-almalinux-native-build
+          name: r98-d04-almalinux-${{ inputs.full_build && 'full-build' || 'prep-only' }}
           path: /tmp/r98-prep/evidence
           retention-days: 30
           if-no-files-found: error
