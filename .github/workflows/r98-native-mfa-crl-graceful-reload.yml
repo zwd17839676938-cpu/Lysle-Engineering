@@ -1,0 +1,203 @@
+name: R98 native MFA signed CRL graceful gateway reload
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-mfa-crl-graceful-reload.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-restic-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/restic
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-authelia-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/authelia
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-gitea-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/gitea
+      # Acquisition only: reuse the public publisher digest pulls from R41
+      # (82c47c847d8746ddcc6ecebb314dad0f6cc06e81) and the original R98 fixture.
+      # Do not publish, request or substitute private archives.
+      - name: Recover historical security component identities from public origins
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -m 0700 security
+          mkdir -p evidence
+          docker pull envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          docker tag envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0 lysle-r41/envoy:offline
+          docker tag openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc lysle-r41/opa:offline
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > security/image-identities.txt
+          echo '8287334d258390a0347bad91f8b4f11c9b156cffe372798ebec84fb6c2c4e722  security/image-identities.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 image identity hash verified" > evidence/security-origin-progress.txt
+          if test -x /usr/sbin/nginx && echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  /usr/sbin/nginx' | sha256sum --strict -c; then
+            install -m 0555 /usr/sbin/nginx security/nginx
+          else
+            mkdir -m 0700 "$RUNNER_TEMP/r98-nginx-deb"
+            cd "$RUNNER_TEMP/r98-nginx-deb"
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false update
+            apt-get -o APT::Get::AllowUnauthenticated=false download nginx=1.24.0-2ubuntu7.21
+            test "$(find . -maxdepth 1 -name '*.deb' | wc -l)" = 1
+            deb=$(find . -maxdepth 1 -name '*.deb')
+            test "$(dpkg-deb -f "$deb" Package)" = nginx
+            test "$(dpkg-deb -f "$deb" Version)" = 1.24.0-2ubuntu7.21
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            dpkg-deb -x "$deb" unpacked
+            install -m 0555 unpacked/usr/sbin/nginx "$GITHUB_WORKSPACE/security/nginx"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  security/nginx' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx binary hash verified" >> evidence/security-origin-progress.txt
+          ldd security/nginx > "$RUNNER_TEMP/r98-nginx-ldd"
+          ! grep -F 'not found' "$RUNNER_TEMP/r98-nginx-ldd"
+          security/nginx -V > security/nginx-build-version.txt 2>&1
+          echo '9fc5468d8ba6432c54d16f3a43b2c4f4b0c32f9a0c06b258639a0e32724c38b5  security/nginx-build-version.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx build version hash verified" >> evidence/security-origin-progress.txt
+          printf '%s\n' 'historical R41 image IDs and nginx binary/build-version hashes match' 'public publisher acquisition only; original ZIP not reconstructed; no promotion' > "$RUNNER_TEMP/r98-security-origin-result.txt"
+      - name: Verify accepted repaired binary bytes and assemble temporary portable payload
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/r95-payload" "$RUNNER_TEMP/r95-installed"
+          cp "$RUNNER_TEMP/r98-security-origin-result.txt" evidence/security-origin-result.txt
+          p="$RUNNER_TEMP/r95-payload"
+          mkdir "$p/bin" "$p/notices"
+          for name in restic gitea authelia; do
+            (cd "repaired/$name"; sha256sum --strict --check SHA256SUMS)
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "repaired/$name/rescan-summary.json"
+            test "$(cat "repaired/$name/osv-exit.txt")" = 0
+            grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0.64.0[[:space:]]' "repaired/$name/actual-go-build-info.txt"
+            test -s "repaired/$name/net-LICENSE"
+            install -m 0555 "repaired/$name/$name" "$p/bin/$name"
+            cmp "repaired/$name/$name" "$p/bin/$name"
+            install -m 0444 "repaired/$name/net-LICENSE" "$p/notices/$name-net-LICENSE"
+          done
+          install -m 0555 security/nginx "$p/bin/nginx"
+          cmp security/nginx "$p/bin/nginx"
+          (cd "$p"; find bin notices -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cp "$p/SHA256SUMS" evidence/payload-SHA256SUMS
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$p" -cf - . | gzip -n > "$RUNNER_TEMP/r95-native.tar.gz"
+          sha256sum "$RUNNER_TEMP/r95-native.tar.gz" | cut -d' ' -f1 > evidence/archive-sha256.txt
+          stat -c '%s' "$RUNNER_TEMP/r95-native.tar.gz" > evidence/archive-bytes.txt
+          gzip -t "$RUNNER_TEMP/r95-native.tar.gz"
+          rm -rf "$p"
+      - name: Verify native signed CRL update and idle TLS termination with real MFA
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,subprocess
+          root=pathlib.Path("engineering/scripts")
+          chain=root/"r98-live-device-chain-functions.sh"
+          service=root/"r98-exact-backup-scope-recovery-test.sh"
+          def check(p,sha):
+              assert subprocess.check_output(["git","hash-object",str(p)],text=True).strip()==sha
+          check(chain,"0f16bb0c0789065f0e500882b6641cb8e27c3c00")
+          check(service,"748ef5c51746888bdbee087a3d7f3487ac16f3c9")
+          s=chain.read_text()
+          old="    stop_gateway\n    touch \"$probe_dir/proceed\"\n    wait \"$probe_pid\" || { cat \"$probe_dir/probe.private\" >&2; return 1; }\n    jq -e '.two_authenticated_reads_same_tls_socket and .original_tls_socket_closed_after_gateway_stop and .new_connection_not_attempted_by_probe' \"$probe_dir/result.json\" >/dev/null\n    cp \"$probe_dir/result.json\" \"$out/live-connection.json\"\n    echo \"Established authenticated TLS socket terminated by controlled gateway stop\"\n    openssl ca -config \"$chain/ca/openssl.cnf\" -revoke \"$chain/clients/a.crt\" >/dev/null 2>&1\n    openssl ca -gencrl -config \"$chain/ca/openssl.cnf\" -out \"$chain/gateway/device.crl\" >/dev/null 2>&1\n    chown \"$runner_uid:$runner_gid\" \"$chain/gateway/device.crl\"\n    start_gateway\n"
+          new="    # Native NGINX configuration reload: https://nginx.org/en/docs/control.html\n    # Native ssl_crl: https://nginx.org/en/docs/http/ngx_http_ssl_module.html\n    # Disposable fixture CA; no production credentials.\n    master_before=\"$(cat \"$chain/gateway/nginx.pid\")\"\n    test \"$master_before\" = \"$ngp\"\n    old_worker=\"$(pgrep -P \"$master_before\" -x nginx)\"\n    test -n \"$old_worker\"\n    test \"$(printf '%s\\n' \"$old_worker\" | wc -l)\" = 1\n    openssl ca -config \"$chain/ca/openssl.cnf\" -revoke \"$chain/clients/a.crt\" >/dev/null 2>&1\n    openssl ca -gencrl -config \"$chain/ca/openssl.cnf\" -out \"$chain/gateway/device.crl.next\" >/dev/null 2>&1\n    openssl crl -in \"$chain/gateway/device.crl.next\" -noout -verify -CAfile \"$chain/gateway/device-ca.crt\" >/dev/null\n    if openssl verify -crl_check -CAfile \"$chain/gateway/device-ca.crt\" -CRLfile \"$chain/gateway/device.crl.next\" \"$chain/clients/a.crt\" > \"$dst/reload-revoked.private\" 2>&1; then return 1; fi\n    grep -F 'certificate revoked' \"$dst/reload-revoked.private\" >/dev/null\n    openssl verify -crl_check -CAfile \"$chain/gateway/device-ca.crt\" -CRLfile \"$chain/gateway/device.crl.next\" \"$chain/clients/b.crt\" >/dev/null\n    chown \"$runner_uid:$runner_gid\" \"$chain/gateway/device.crl.next\"\n    chmod 0600 \"$chain/gateway/device.crl.next\"\n    mv -T \"$chain/gateway/device.crl.next\" \"$chain/gateway/device.crl\"\n    \"${gateway_exec[@]}\" \"$dst/bin/nginx\" -t -p \"$chain/gateway/\" -c \"$chain/gateway/nginx.conf\"\n    \"${gateway_exec[@]}\" \"$dst/bin/nginx\" -p \"$chain/gateway/\" -c \"$chain/gateway/nginx.conf\" -s reload\n    for attempt in $(seq 1 100); do\n      kill -0 \"$master_before\"\n      if ! kill -0 \"$old_worker\" 2>/dev/null; then break; fi\n      sleep 0.1\n    done\n    if kill -0 \"$old_worker\" 2>/dev/null; then return 1; fi\n    test \"$master_before\" = \"$(cat \"$chain/gateway/nginx.pid\")\"\n    new_worker=\"$(pgrep -P \"$master_before\" -x nginx)\"\n    test -n \"$new_worker\"; test \"$new_worker\" != \"$old_worker\"\n    touch \"$probe_dir/proceed\"\n    wait \"$probe_pid\" || { cat \"$probe_dir/probe.private\" >&2; return 1; }\n    jq -e '.two_authenticated_reads_same_tls_socket and .original_tls_socket_closed_after_gateway_stop and .new_connection_not_attempted_by_probe' \"$probe_dir/result.json\" >/dev/null\n    jq '{two_authenticated_reads_same_tls_socket,original_tls_socket_closed_after_crl_reload:.original_tls_socket_closed_after_gateway_stop,new_connection_not_attempted_by_probe}' \"$probe_dir/result.json\" > \"$out/live-connection.json\"\n    jq -n '{signed_crl_verified:true,revoked_certificate_verified_by_openssl:true,unrevoked_certificate_verified_by_openssl:true,native_nginx_reload:true,master_unchanged:true,old_worker_retired:true,new_worker_started:true}' > \"$out/crl-reload.json\"\n    echo \"Signed CRL applied by native reload; old authenticated idle TLS socket terminated, master retained\"\n"
+          assert s.count(old)==1
+          chain.write_text(s.replace(old,new))
+          s=service.read_text()
+          anchor='\nverify_project\nstart_chain\nlogin owner\nlogin probe\nverify_isolation\nverify_device_trust_files\n'
+          assert s.count(anchor)==1
+          service.write_text(s[:s.index(anchor)]+"""
+          verify_project
+          start_chain
+          login owner
+          login probe
+          verify_isolation
+          verify_device_trust_files
+          jq -e '.original_tls_socket_closed_after_crl_reload and .two_authenticated_reads_same_tls_socket and .new_connection_not_attempted_by_probe' "$out/live-connection.json"
+          jq '. + {real_authelia_totp_and_gitea:true,revoked_new_connection_denied:true,unrevoked_new_connection_allowed:true,real_nonowner_mfa_denied:true,logout_stale_session_denied:true,isolated_synthetic_identity:true,selective_connection_termination_verified:false,active_request_cancellation_verified:false,no_interruption_of_all_connections_verified:false,production_clearance:false,formal_owner:false,p13_full_closure:false}' "$out/crl-reload.json" > "$out/crl-result.json"
+          rm "$out/crl-reload.json"
+          stop_gateway
+          stop
+          cleanup_chain
+          """)
+          PY
+          cp engineering/scripts/r98-exact-backup-scope-recovery-test.sh evidence/service-test.sh
+          cp engineering/scripts/r98-live-device-chain-functions.sh evidence/chain-functions.sh
+          cp engineering/scripts/r98-live-device-connection-probe.py evidence/connection-probe.py
+          python3 -m py_compile evidence/connection-probe.py
+          rm -rf evidence/__pycache__
+          bash -n evidence/chain-functions.sh
+          bash -n evidence/service-test.sh
+          echo "External native fixture script syntax verified"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for name in lysler97project lysler97identity; do
+            sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$name"
+          done
+          dst="$(sudo mktemp -d /srv/lysle-r97.XXXXXXXX)"
+          policy="$(mktemp -d)"
+          chmod 0700 "$policy"
+          cat > "$policy/opa.yaml" <<'OPA'
+          plugins:
+            envoy_ext_authz_grpc:
+              addr: 127.0.0.1:19191
+              path: envoy/authz/allow
+          OPA
+          cat > "$policy/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["remote-user"] == "owner"
+          }
+          REGO
+          cleanup(){ docker unpause r98-joint-opa >/dev/null 2>&1 || true; docker rm -f r98-joint-envoy r98-joint-opa >/dev/null 2>&1 || true; sudo rm -rf -- "$dst" "$policy"; }
+          trap cleanup EXIT
+          docker run --pull=never -d --name r98-joint-opa --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$policy,target=/chain,readonly" lysle-r41/opa:offline run --server --addr=127.0.0.1:18181 --config-file=/chain/opa.yaml /chain/policy.rego
+          pid="$(docker inspect --format '{{.State.Pid}}' r98-joint-opa)"
+          test "$pid" -gt 0
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' r98-joint-opa)" = none
+          for i in $(seq 1 30); do
+            if sudo nsenter --target "$pid" --net ss -ltn | grep -q '127.0.0.1:19191'; then break; fi
+            sleep 1
+          done
+          sudo nsenter --target "$pid" --net ss -ltn | grep -F '127.0.0.1:19191'
+          sudo nsenter --target "$pid" --net env -i PATH=/usr/bin:/bin HOME=/root bash "$PWD/evidence/service-test.sh" "$RUNNER_TEMP/r95-native.tar.gz" "$dst" "$PWD/evidence" "$PWD/engineering" "$(id -u)" "$(id -g)"
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.two_authenticated_reads_same_tls_socket and .original_tls_socket_closed_after_crl_reload and .new_connection_not_attempted_by_probe' evidence/live-connection.json
+          jq -e '.signed_crl_verified and .revoked_certificate_verified_by_openssl and .unrevoked_certificate_verified_by_openssl and .native_nginx_reload and .master_unchanged and .old_worker_retired and .new_worker_started and .real_authelia_totp_and_gitea and .revoked_new_connection_denied and .unrevoked_new_connection_allowed and .real_nonowner_mfa_denied and .logout_stale_session_denied and (.production_clearance|not) and (.formal_owner|not)' evidence/crl-result.json
+          cat evidence/crl-result.json
+          rm -rf "$RUNNER_TEMP/r95-installed" "$RUNNER_TEMP/r95-native.tar.gz"
+      - name: Restore evidence ownership even on failed fixture
+        if: always()
+        run: |
+          if test -d evidence; then sudo chown -R "$(id -u):$(id -g)" evidence; fi
+      - name: Preserve limited nonsecret evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-mfa-crl-graceful-reload
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
