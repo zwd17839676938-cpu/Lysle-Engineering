@@ -1,0 +1,221 @@
+name: R98 historical Git tag ancestry and build path reproduction
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-opa-historical-build-path-reproduction.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Recover exact public source archives and native Git commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-opa-rebuild"
+          mkdir -m 0700 "$work" "$work/src" "$work/proxy" "$work/modcache" "$work/gocache" "$work/tmp" "$work/toolcache" "$work/archives"
+          out="$PWD/evidence"
+          # Public acquisition assets only; no private Library data.
+          # Reuse exact public source verification, native Go file proxy
+          # recovery and upstream offline test workflow.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17933262294/zip" > "$work/source.zip"
+          echo '13dfdf5d44f4ed06e2ed0efa6a40c29d60d80da221a5145e4df99c216dd48124  '"$work/source.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/archives/plugin"
+          (cd "$work/archives/plugin"; sha256sum --strict -c SHA256SUMS)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17926282654/zip" > "$work/build.zip"
+          echo 'e8c3c44b1a552ac5a5c114d09390d7e0f09fdcf93b363628d599edece099f561  '"$work/build.zip" | sha256sum --strict -c
+          unzip -p "$work/build.zip" embedded-build-info.txt > "$out/original-build-info.txt"
+          unzip -p "$work/build.zip" executable-sha256.txt > "$out/original-executable-sha256.txt"
+          tar -xzf "$work/archives/plugin/plugin-exact-tree.tar.gz" -C "$work/src"
+          cd "$work/src"
+          git init -q
+          git config core.autocrlf false
+          git config core.filemode true
+          git add -f -A
+          test "$(git write-tree)" = 029216f34ef185c4d906970f8f7cd81ffaabc458
+          commit="$(git hash-object -t commit -w "$work/archives/plugin/plugin-commit.txt")"
+          test "$commit" = 8bda54761dbbdca06488ebefc49be98f95e5e4e7
+          printf '%s\n' "$commit" > .git/shallow
+          git update-ref HEAD "$commit"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          # Restore only the actual directly preceding public tag/parent, not
+          # a synthetic ref. Current release tag was created after the observed
+          # build and must not be used to replace the preceding tag.
+          parent=4e72c6299078846fc7f22516e73530d202d4b4ed
+          git cat-file -p HEAD | grep -Fx "parent $parent"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/open-policy-agent/opa-envoy-plugin.git refs/tags/v1.23.0-envoy:refs/tags/v1.23.0-envoy
+          test "$(git rev-parse refs/tags/v1.23.0-envoy^{commit})" = "$parent"
+          test "$(git cat-file -t "$parent")" = commit
+          printf '%s\n' "$parent" > .git/shallow
+          test "$(git rev-parse HEAD^)" = "$parent"
+          test "$(git describe --tags --abbrev=0 HEAD)" = v1.23.0-envoy
+          test "$(git rev-list --count HEAD)" = 2
+          git rev-parse HEAD > "$out/recovered-commit.txt"
+          git show-ref --tags > "$out/historical-tag.txt"
+          git rev-list --parents -n 1 HEAD > "$out/historical-parent.txt"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          sha256sum go.mod go.sum Makefile > "$work/source.sha256"
+          # Native Go proxy path escaping, module paths from the verified indexes.
+          # Use Go's documented !lowercase encoding for uppercase letters.
+          mkdir -p "$work/proxy/github.com/open-policy-agent/opa/@v"
+          for ext in zip mod info; do cp "$work/archives/plugin/opa-v1.23.0.$ext" "$work/proxy/github.com/open-policy-agent/opa/@v/v1.23.0.$ext"; done
+          cat > "$work/shards.tsv" <<'SHARDS'
+          17939802732 c719dad44597ad64ef312e57dc81cec5ae3ff76e893727f9346ef72a6721fe76
+          17939751204 231d6af683eacd53cfa81dcf7c8eea0de6a5f6d10116a0a8e132323eab0e890e
+          17938994448 3a92e6875656cb7884cce33264c33dbe6d73f62df740abd921542744f5c6426a
+          17939411938 cf3212aa0f11bc749053d0d7469a13ed693e0cfd64dcb941321d55409a635153
+          17939616431 d8335ba104f605de2a0f94ca6cf0ff37b22ddbc913d4caa390d73b7a9382c9ea
+          17940320209 01e4251d4f070bca5c5bf46193b50c7266419e13ee4a067e7602546b2ce2cfbd
+          SHARDS
+          : > "$out/recovered-modules.tsv"
+          while read -r id hash; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$id.zip"
+            printf '%s  %s\n' "$hash" "$work/$id.zip" | sha256sum --strict -c
+            dest="$work/archives/$id"
+            unzip -q "$work/$id.zip" -d "$dest"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            while IFS=$'\t' read -r n module version sum modsum; do
+              grep -Fx "$module $version $sum" go.sum >/dev/null
+              grep -Fx "$module $version/go.mod $modsum" go.sum >/dev/null
+              escaped="$(printf '%s' "$module" | sed -E 's/([A-Z])/!\L\1/g')"
+              ev="$(printf '%s' "$version" | sed -E 's/([A-Z])/!\L\1/g')"
+              loc="$work/proxy/$escaped/@v"
+              mkdir -p "$loc"
+              for ext in zip mod info; do cp "$dest/modules/$n/source.$ext" "$loc/$ev.$ext"; done
+              printf '%s\t%s\t%s\t%s\n' "$module" "$version" "$sum" "$modsum" >> "$out/recovered-modules.tsv"
+            done < "$dest/module-review.tsv"
+          done < "$work/shards.tsv"
+          test "$(wc -l < "$out/recovered-modules.tsv")" = 90
+          test "$(cut -f1 "$out/recovered-modules.tsv" | sort -u | wc -l)" = 90
+          test "$(find "$work/proxy" -name '*.zip' | wc -l)" = 91
+          # Reuse the previously retained additional build graph objects.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17939898726/zip" > "$work/previous.zip"
+          echo '223b6ac3fb63d4afc8217d84ac6003b8b67129713288bbff3320ce13d6c1b83b  '"$work/previous.zip" | sha256sum --strict -c
+          unzip -q "$work/previous.zip" -d "$work/archives/previous"
+          (cd "$work/archives/previous"; sha256sum --strict -c SHA256SUMS)
+          cp -a "$work/archives/previous/supplemental-proxy/." "$work/proxy/"
+      - name: Acquire exact declared Go version and resolve any additional public build graph requirements
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-opa-rebuild"
+          out="$PWD/evidence"
+          cd "$work"
+          # Go toolchain auto-download uses the native public checksum database.
+          # https://go.dev/doc/toolchain
+          export GOENV=off GOTOOLCHAIN=go1.27.4 GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOMODCACHE="$work/toolcache" GOPRIVATE='' GONOSUMDB='' GONOPROXY=''
+          go version | tee "$out/toolchain-version.txt"
+          grep -Fx 'go version go1.27.4 linux/amd64' "$out/toolchain-version.txt"
+          goroot="$(go env GOROOT)"
+          test -x "$goroot/bin/go"
+          printf '%s\n' "$goroot" > "$work/goroot"
+          sha256sum "$goroot/bin/go" | awk '{print $1"  go"}' > "$out/toolchain-go-sha256.txt"
+          cmp "$out/toolchain-go-sha256.txt" "$work/archives/previous/toolchain-go-sha256.txt"
+          test -s "$goroot/LICENSE"
+          cp "$goroot/LICENSE" "$out/go-toolchain-LICENSE"
+          export PATH="$goroot/bin:$PATH" GOTOOLCHAIN=local GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" GOTMPDIR="$work/tmp" GOPROXY="file://$work/proxy,https://proxy.golang.org"
+          cd "$work/src"
+          # Native Go resolves only missing graph dependencies. Previously
+          # retained 91 module files are served from local file proxy.
+          CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go list -mod=readonly -deps ./cmd/opa-envoy-plugin/... > "$out/build-package-list.txt"
+          go mod verify > "$out/module-verification.txt"
+          sha256sum --strict -c "$work/source.sha256"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          # Retain exact extra publicly acquired proxy objects, if any.
+          mkdir -p "$out/supplemental-proxy"
+          : > "$out/supplemental-paths.txt"
+          while IFS= read -r -d '' p; do
+            rel="${p#"$work/modcache/cache/download/"}"
+            case "$rel" in */@v/*.zip|*/@v/*.mod|*/@v/*.info) ;; *) continue;; esac
+            if test -f "$work/proxy/$rel"; then cmp "$p" "$work/proxy/$rel"; continue; fi
+            install -D -m 0644 "$p" "$out/supplemental-proxy/$rel"
+            printf '%s\n' "$rel" >> "$out/supplemental-paths.txt"
+          done < <(find "$work/modcache/cache/download" -type f -print0)
+          chmod -R a-w "$work/src"
+      - name: Rebuild with observed historical source module and Go paths without repeating upstream tests
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-opa-rebuild"
+          out="$PWD/evidence"
+          goroot="$(cat "$work/goroot")"
+          # Native Makefile command and paths observed in the independently
+          # verified fixed executable: /src, /go/pkg/mod, /usr/local/go.
+          # The mount namespace is private, not a production host change.
+          # Exact original bytes are never executed or uploaded.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" "$goroot" "$PATH" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4";goroot="$5";p="$6"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          mkdir -p /src /go/pkg/mod /usr/local/go
+          mount --bind "$work/src" /src
+          mount -o remount,bind,ro /src
+          mount --bind "$work/modcache" /go/pkg/mod
+          mount --bind "$goroot" /usr/local/go
+          mount -o remount,bind,ro /usr/local/go
+          findmnt -n -o OPTIONS /src | grep -E '(^|,)ro(,|$)'
+          findmnt -n -o OPTIONS /usr/local/go | grep -E '(^|,)ro(,|$)'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="/usr/local/go/bin:$p" HOME="$work" GOENV=off GOROOT=/usr/local/go GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOMODCACHE=/go/pkg/mod GOCACHE="$work/gocache" GOTMPDIR="$work/tmp" GOMAXPROCS=2 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 GO111MODULE=on GIT_OPTIONAL_LOCKS=0 /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd /src
+          test "$(go env GOROOT)" = /usr/local/go
+          test "$(go env GOMODCACHE)" = /go/pkg/mod
+          test "$(pwd -P)" = /src
+          test "$(git describe --tags --abbrev=0 HEAD)" = v1.23.0-envoy
+          test -z "$(git status --porcelain --untracked-files=all)"
+          ldflags='-X github.com/open-policy-agent/opa/version.Version=1.23.0-envoy-1 -X github.com/open-policy-agent/opa/version.Vcs=8bda5476 -X github.com/open-policy-agent/opa/version.Timestamp=2026-12-02T12:35:34Z -X github.com/open-policy-agent/opa/version.Hostname=9d30aa0f04d2'
+          go build -mod=readonly -o "$work/opa-candidate" -ldflags "$ldflags" ./cmd/opa-envoy-plugin/...
+          test -s "$work/opa-candidate"
+          sha256sum "$work/opa-candidate" | awk '{print $1"  opa"}' > "$out/candidate-executable-sha256.txt"
+          go version -m "$work/opa-candidate" | sed "1s|$work/opa-candidate|opa|" > "$out/candidate-build-info.txt"
+          go tool buildid "$work/opa-candidate" > "$out/candidate-build-id.txt"
+          grep -Fx "$(printf '\tbuild\tvcs.revision=8bda54761dbbdca06488ebefc49be98f95e5e4e7')" "$out/candidate-build-info.txt"
+          grep -Fx "$(printf '\tbuild\tvcs.modified=false')" "$out/candidate-build-info.txt"
+          awk -F '\t' '$2=="dep"{print $3"\t"$4"\t"$5}' "$out/original-build-info.txt" | sort > "$work/original-deps.tsv"
+          awk -F '\t' '$2=="dep"{print $3"\t"$4"\t"$5}' "$out/candidate-build-info.txt" | sort > "$work/candidate-deps.tsv"
+          diff -u "$work/original-deps.tsv" "$work/candidate-deps.tsv" > "$out/dependency-difference.txt" || test "$?" = 1
+          cp "$work/candidate-deps.tsv" "$out/candidate-linked-deps.tsv"
+          diff -u "$out/original-build-info.txt" "$out/candidate-build-info.txt" > "$out/build-metadata-difference.txt" || test "$?" = 1
+          TEST
+          BASH
+          cd "$work/src"
+          sha256sum --strict -c "$work/source.sha256"
+          GIT_OPTIONAL_LOCKS=0 git status --porcelain --untracked-files=all > "$out/source-status.txt"
+          test ! -s "$out/source-status.txt"
+          candidate="$(cut -d' ' -f1 "$out/candidate-executable-sha256.txt")"
+          original="$(cut -d' ' -f1 "$out/original-executable-sha256.txt")"
+          test "$original" = 436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495
+          equal=false; if test "$candidate" = "$original"; then equal=true; fi
+          deps=false; if test ! -s "$out/dependency-difference.txt"; then deps=true; fi
+          metadata=false; if test ! -s "$out/build-metadata-difference.txt"; then metadata=true; fi
+          jq -n --arg candidate "$candidate" --arg original "$original" --argjson equal "$equal" --argjson deps "$deps" --argjson metadata "$metadata" '{actual_preceding_tag_and_parent_recovered:true,observed_historical_paths_used:true,declared_go_version_and_prior_toolchain_hash_matched:true,offline_candidate_build_succeeded:true,linked_module_list_matches:$deps,embedded_build_metadata_matches:$metadata,candidate_sha256:$candidate,original_sha256:$original,byte_reproduction_verified:$equal,toolchain_binary_origin_equivalence_verified:false,full_license_obligations_closed:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Preserve limited public evidence and disposable build cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-opa-rebuild"
+          if test -d "$work"; then
+            GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache" go clean -modcache
+            GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/toolcache" go clean -modcache
+            if test -d "$work/src"; then chmod -R u+w "$work/src"; fi
+            rm -rf "$work"
+          fi
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-opa-historical-build-path-reproduction
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
