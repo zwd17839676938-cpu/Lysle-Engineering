@@ -1,0 +1,191 @@
+name: R98 online paired SQLite backup consistency fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-online-consistency.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Exercise coordinated native online backup and independent recovery while live writer remains open
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-online-consistency-evidence"
+          mkdir -m 0755 "$out"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
+          import contextlib, fcntl, hashlib, json, os, pathlib, queue, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading
+          from pathlib import Path
+          source,out,restic=map(Path,sys.argv[1:])
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          links=json.loads(subprocess.check_output(['ip','-json','link','show']))
+          assert len(links)==1 and links[0]['ifname']=='lo'
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          schemas=source/'integrations/memory'
+          names=('operational.sqlite','governance.sqlite')
+          def connect(p,mode='rw'):
+              return contextlib.closing(sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True,timeout=10))
+          def pair(op,gov):
+              a=op.execute("SELECT version,body FROM memory_current WHERE record_id='online'").fetchall()
+              b=gov.execute("SELECT version,body FROM governance_current WHERE record_id='online'").fetchall()
+              if len(a)!=1 or a!=b: raise ValueError('inconsistent paired generation')
+              version,token=a[0]
+              if token!='generation'+str(version): raise ValueError('invalid generation token')
+              if op.execute("SELECT m.version FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?",(token,)).fetchall()!=[(version,)]: raise ValueError('active FTS mismatch')
+              return version
+          def verify(root):
+              with connect(root/names[0],'ro') as op,connect(root/names[1],'ro') as gov:
+                  for c in (op,gov):
+                      if c.execute('PRAGMA integrity_check').fetchone()!=('ok',): raise ValueError('integrity failure')
+                  return pair(op,gov)
+          def write_op(c,n):
+              c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES(?,?,?,?,?,?,?,?,?)",('online',n,'M3','project','internal_execution','synthetic','verified_source','active','generation'+str(n)))
+              c.commit()
+          def write_gov(c,n):
+              c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES(?,?,?,?,?,?,?)",('online',n,'project','fixture-approval','synthetic','active','generation'+str(n)))
+              c.commit()
+          with tempfile.TemporaryDirectory(prefix='r98-online-pair-') as name:
+              base=Path(name);base.chmod(0o700)
+              live=base/'live';live.mkdir(mode=0o700)
+              lock=base/'pair.lock';lock.touch(mode=0o600)
+              @contextlib.contextmanager
+              def guard(nonblocking=False):
+                  with lock.open('rb') as fd:
+                      fcntl.flock(fd,fcntl.LOCK_EX|(fcntl.LOCK_NB if nonblocking else 0))
+                      try: yield
+                      finally: fcntl.flock(fd,fcntl.LOCK_UN)
+              for n,s in zip(names,('r98-operational-memory.sql','r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(live/n)) as c:
+                      c.executescript((schemas/s).read_text())
+                      assert c.execute('PRAGMA journal_mode=WAL').fetchone()==('wal',)
+                  (live/n).chmod(0o600)
+              with connect(live/names[0]) as op,connect(live/names[1]) as gov:
+                  write_op(op,1);write_gov(gov,1)
+              assert verify(live)==1
+              halfway=threading.Event();finish_pair=threading.Event();pair_done=threading.Event();advance=threading.Event();advanced=threading.Event();finish=threading.Event();errors=queue.Queue()
+              def wait(e):
+                  if not e.wait(15): raise TimeoutError('fixture synchronization')
+              def writer():
+                  try:
+                      with connect(live/names[0]) as op,connect(live/names[1]) as gov:
+                          for c in (op,gov): c.execute('PRAGMA wal_autocheckpoint=0')
+                          with guard():
+                              write_op(op,2);halfway.set();wait(finish_pair);write_gov(gov,2)
+                          pair_done.set()
+                          wait(advance)
+                          with guard():
+                              write_op(op,3);write_gov(gov,3)
+                          advanced.set();wait(finish)
+                  except BaseException as e:
+                      errors.put(type(e).__name__)
+              worker=threading.Thread(target=writer,daemon=True);worker.start()
+              try:
+                  wait(halfway)
+                  # Observe the real half-committed pair without the coordinator; it must not be accepted.
+                  try: verify(live)
+                  except ValueError: pass
+                  else: raise AssertionError('uncoordinated half pair accepted')
+                  try:
+                      with guard(nonblocking=True): raise AssertionError('snapshot acquired while writer held pair lock')
+                  except BlockingIOError: pass
+                  finish_pair.set();wait(pair_done)
+                  frozen=base/'frozen';frozen.mkdir(mode=0o700)
+                  with guard():
+                      with connect(live/names[0],'ro') as op,connect(live/names[1],'ro') as gov:
+                          assert pair(op,gov)==2 and worker.is_alive()
+                          assert all((live/(n+'-wal')).stat().st_size>0 for n in names)
+                          for c,n in ((op,names[0]),(gov,names[1])):
+                              with contextlib.closing(sqlite3.connect(frozen/n)) as target:
+                                  c.backup(target)
+                                  assert target.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+                              (frozen/n).chmod(0o600)
+                          assert verify(frozen)==2
+                  frozen_hash={n:digest(frozen/n) for n in names}
+                  # Keep both writer connections open; let live state advance independently of the frozen backup.
+                  advance.set();wait(advanced)
+                  with guard(): assert verify(live)==3 and worker.is_alive()
+                  vault=base/'vault';vault.mkdir(mode=0o700)
+                  password=vault/'password';password.write_text(secrets.token_hex(32)+'\n');password.chmod(0o600)
+                  repo=vault/'repo'
+                  def rc(*args):
+                      return subprocess.run([str(restic),'--no-cache','--repo',str(repo),'--password-file',str(password),*args],check=True,timeout=120,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+                  rc('init');rc('backup',str(frozen));rc('check','--read-data')
+                  snaps=json.loads(rc('snapshots','--json').stdout)
+                  assert len(snaps)==1 and snaps[0]['paths']==[str(frozen)]
+                  sid=snaps[0]['id'];assert len(sid)==64
+                  raw=vault/'snapshot.jsonl';raw.write_text(rc('ls','--json',sid).stdout)
+                  scope=subprocess.run(['/usr/bin/python3','-B',str(source/'scripts/r98-restic-scope-verify.py'),str(raw),str(vault),str(frozen)],check=True,timeout=30,capture_output=True,text=True)
+                  scope_result=json.loads(scope.stdout)
+                  assert scope_result['exact_snapshot_members'] and scope_result['files']==2
+                  restored=base/'restored';restored.mkdir(mode=0o700)
+                  rc('restore',sid,'--target',str(restored),'--verify')
+                  recovered=restored/frozen.relative_to('/')
+                  assert set(p.name for p in recovered.iterdir())==set(names)
+                  assert all(digest(recovered/n)==frozen_hash[n] and (recovered/n).stat().st_mode&0o777==0o600 for n in names)
+                  assert verify(recovered)==2 and worker.is_alive()
+                  with guard(): assert verify(live)==3
+                  # Construct only a disposable mixed pair from consistent SQLite backups, not a live-file copy.
+                  mixed=base/'mixed';shutil.copytree(recovered,mixed)
+                  with guard(),connect(live/names[1],'ro') as gov,contextlib.closing(sqlite3.connect(mixed/names[1])) as target:
+                      gov.backup(target)
+                  try: verify(mixed)
+                  except ValueError: pass
+                  else: raise AssertionError('mixed recovery accepted')
+                  assert verify(recovered)==2
+                  assert {n:digest(frozen/n) for n in names}==frozen_hash
+                  with guard(): assert verify(live)==3
+                  assert worker.is_alive()
+              finally:
+                  finish_pair.set();advance.set();finish.set();worker.join(20)
+              assert not worker.is_alive() and errors.empty()
+              assert verify(live)==3
+              result=dict(native_sqlite_backup=True,native_restic=True,open_writer_connections_during_capture=True,wal_present_during_capture=True,uncoordinated_half_pair_rejected=True,nonblocking_lock_refused_during_partial_write=True,captured_generation=2,live_generation_after_capture=3,live_writer_alive_during_archive_and_restore=True,restored_generation=2,restored_bytes_equal=True,mixed_recovery_rejected=True,live_state_not_replaced=True,exact_snapshot_scope=scope_result,sqlite_version=sqlite3.sqlite_version,network_isolated=True,synthetic_cooperating_writer_only=True,online_production_atomic_activation_verified=False,crash_recovery_of_partial_dual_commit_verified=False,formal_owner=False,production_clearance=False,p13_full_closure=False,full_five_layer_memory_acceptance=False)
+              (out/'online-consistency.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_sqlite_backup and .native_restic and .open_writer_connections_during_capture and .wal_present_during_capture and .uncoordinated_half_pair_rejected and .nonblocking_lock_refused_during_partial_write and .captured_generation==2 and .live_generation_after_capture==3 and .restored_generation==2 and .restored_bytes_equal and .mixed_recovery_rejected and .live_state_not_replaced and .live_writer_alive_during_archive_and_restore and .exact_snapshot_scope.exact_snapshot_members and .network_isolated and (.production_clearance|not)' "$out/online-consistency.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-restic-scope-verify.py > "$out/source-sha256.txt"
+          (cd "$out"; sha256sum online-consistency.json source-sha256.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-online-consistency
+          path: ${{ runner.temp }}/r98-online-consistency-evidence
+          if-no-files-found: warn
+          retention-days: 30
