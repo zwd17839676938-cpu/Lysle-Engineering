@@ -51,6 +51,7 @@ jobs:
           done
           out="$RUNNER_TEMP/r98-account-retirement-evidence"
           mkdir -m 0755 "$out"
+          printf "%s\n" "isolated retirement fixture started; no success until all gates pass" > "$out/stage.txt"
           sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
           # Test-only adaptation of the existing R98 account-isolation and partial-commit
           # fixtures, using Linux setpriv, signal and native SQLite transaction semantics.
@@ -186,26 +187,35 @@ jobs:
               assert versions(active)==(2,1) and versions(live)==(1,1)
               assert digest(active/names[1])==original[names[1]][0]
               assert inventory(frozen)==original
-              # Controlled rollback with no live writer: retire candidate account path,
-              # then permit the new account on the original operational store only.
+              # Do not re-grant the crash-site directory: a journal or other
+              # retired-account sidecar may remain even after a valid SQLite read.
+              # Keep the original root-only and create a clean, independently verified
+              # rollback working copy from the untouched Restic restore.
               retire_operational(active)
               deny(new,active/names[0],active/names[1])
-              assign_operational(live,new)
-              deny(old,live/names[0],live/names[1],active/names[0],active/names[1])
-              deny(new,live/names[1],active/names[0],active/names[1])
-              write_active(live)
-              assert versions(live)==(2,1) and versions(active)==(2,1)
-              assert digest(live/names[1])==digest(active/names[1])==original[names[1]][0]
+              rollback=base/'rollback-live';shutil.copytree(frozen,rollback)
+              rollback.chmod(0o711)
+              assert versions(rollback)==(1,1)
+              rb_inventory=inventory(rollback)
+              assert all(rb_inventory[n][0]==original[n][0] and rb_inventory[n][3]==original[n][3] for n in names)
+              assign_operational(rollback,new)
+              deny(old,live/names[0],live/names[1],active/names[0],active/names[1],rollback/names[0],rollback/names[1])
+              deny(new,live/names[0],live/names[1],rollback/names[1],active/names[0],active/names[1])
+              write_active(rollback)
+              assert versions(live)==(1,1) and versions(rollback)==(2,1) and versions(active)==(2,1)
+              assert all(digest(r/names[1])==original[names[1]][0] for r in (live,active,rollback))
+              assert digest(live/names[0])==original[names[0]][0]
               assert inventory(frozen)==original and versions(frozen)==(1,1)
               rc('check','--read-data')
-              result=dict(native_sqlite=True,native_restic=True,distinct_nologin_accounts=True,actual_old_writer_transaction_open=True,permission_change_alone_does_not_close_descriptor=True,old_account_reopen_denied=True,actual_sigkill_old_writer=True,uncommitted_write_recovered_by_sqlite=True,restic_restored_bytes_metadata_verified=True,old_account_new_generation_open_denied=True,new_account_actual_operational_write=True,m5_actual_open_denial=True,m5_bytes_unchanged=True,controlled_rollback_old_account_still_denied=True,retired_candidate_open_denied=True,restored_original_unchanged=True,network_isolated=True,synthetic_single_writer_process_only=True,arbitrary_descendant_retirement_verified=False,online_production_atomic_activation_verified=False,power_loss_durability_verified=False,formal_owner=False,production_clearance=False,p13_full_closure=False,full_five_layer_memory_acceptance=False)
+              result=dict(native_sqlite=True,native_restic=True,distinct_nologin_accounts=True,actual_old_writer_transaction_open=True,permission_change_alone_does_not_close_descriptor=True,old_account_reopen_denied=True,actual_sigkill_old_writer=True,uncommitted_write_recovered_by_sqlite=True,restic_restored_bytes_metadata_verified=True,old_account_new_generation_open_denied=True,new_account_actual_operational_write=True,m5_actual_open_denial=True,m5_bytes_unchanged=True,controlled_rollback_old_account_still_denied=True,crash_site_never_regranted=True,clean_verified_rollback_copy=True,retired_candidate_open_denied=True,restored_original_unchanged=True,network_isolated=True,synthetic_single_writer_process_only=True,arbitrary_descendant_retirement_verified=False,online_production_atomic_activation_verified=False,power_loss_durability_verified=False,formal_owner=False,production_clearance=False,p13_full_closure=False,full_five_layer_memory_acceptance=False)
               (out/'account-retirement.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
           PY
           sudo chown -R "$(id -u):$(id -g)" "$out"
-          jq -e '.native_sqlite and .native_restic and .distinct_nologin_accounts and .actual_old_writer_transaction_open and .permission_change_alone_does_not_close_descriptor and .old_account_reopen_denied and .actual_sigkill_old_writer and .uncommitted_write_recovered_by_sqlite and .restic_restored_bytes_metadata_verified and .old_account_new_generation_open_denied and .new_account_actual_operational_write and .m5_actual_open_denial and .m5_bytes_unchanged and .controlled_rollback_old_account_still_denied and .retired_candidate_open_denied and .restored_original_unchanged and .network_isolated and (.production_clearance|not)' "$out/account-retirement.json"
+          jq -e '.native_sqlite and .native_restic and .distinct_nologin_accounts and .actual_old_writer_transaction_open and .permission_change_alone_does_not_close_descriptor and .old_account_reopen_denied and .actual_sigkill_old_writer and .uncommitted_write_recovered_by_sqlite and .restic_restored_bytes_metadata_verified and .old_account_new_generation_open_denied and .new_account_actual_operational_write and .m5_actual_open_denial and .m5_bytes_unchanged and .controlled_rollback_old_account_still_denied and .crash_site_never_regranted and .clean_verified_rollback_copy and .retired_candidate_open_denied and .restored_original_unchanged and .network_isolated and (.production_clearance|not)' "$out/account-retirement.json"
           cat "$out/account-retirement.json"
+          printf "%s\n" "all isolated fixture gates passed" > "$out/stage.txt"
           sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-exact-backup-scope-recovery-test.sh > "$out/source-sha256.txt"
-          (cd "$out"; sha256sum account-retirement.json source-sha256.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+          (cd "$out"; sha256sum account-retirement.json source-sha256.txt stage.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
