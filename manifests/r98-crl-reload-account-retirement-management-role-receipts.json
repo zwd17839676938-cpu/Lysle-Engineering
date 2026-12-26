@@ -1,0 +1,129 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "scope": "Nonsecret evidence receipts; isolated synthetic fixtures using existing runtime components and documented native controls; no production clearance or P13 closure",
+  "prior_receipts": "af429bd4aa90a1fa3f82eb1ebf9f9d5e4e76e09f",
+  "records": [
+    {
+      "commit": "c0d4fbda2970246a1a6e5f7212415c55bdee1deb",
+      "run": 51974421115,
+      "job": 160696421843,
+      "successful_steps": 13,
+      "artifact": 17921933048,
+      "bytes": 14562,
+      "sha256": "03f7a8457b6657911b030fb19c478cb630724ee7eac853e6952b7f7950100ff2",
+      "zip_members": 13,
+      "internal_checksums": 12,
+      "private_original_independently_read_back_byte_equal": true,
+      "reused_source_blobs": {
+        "native_joint_workflow": "7b1263268348ab35d1e626156f014e7c6c2aa40a",
+        "native_joint_fixture": "748ef5c51746888bdbee087a3d7f3487ac16f3c9",
+        "chain_functions": "0f16bb0c0789065f0e500882b6641cb8e27c3c00",
+        "connection_probe": "14403632c57b98b4624a782f2f80c77f3de4924e"
+      },
+      "documented_native_controls": [
+        "https://nginx.org/en/docs/control.html",
+        "https://nginx.org/en/docs/http/ngx_http_ssl_module.html"
+      ],
+      "scope": "Signed fixture CRL verified; native nginx reload retains master, retires old worker and starts new worker; original idle authenticated TLS socket closed without probe reconnect; revoked new connection denied and unrevoked new connection allowed; real TOTP/Gitea with synthetic identity. No claim of selective socket closure, uninterrupted all-device traffic or active request cancellation.",
+      "selective_connection_termination_verified": false,
+      "active_request_cancellation_verified": false,
+      "no_interruption_of_all_connections_verified": false,
+      "terminal": "success"
+    },
+    {
+      "commit": "98b0af76c5fbca89a7682d92b5d9012000cb0aac",
+      "run": 51974701957,
+      "job": 160697299458,
+      "terminal": "failure",
+      "failed_step": 4,
+      "error": "sqlite3.OperationalError: unable to open database file during rollback write on original-live/op/operational.sqlite",
+      "artifact": null,
+      "raw_job_log_read": true,
+      "full_raw_log_privately_archived": false,
+      "root_cause_confirmed": false,
+      "repair_commit": "7f417a33d2207846a65d1d7252bb626daf793bc0",
+      "scope": "First new fixture failed; no artifact uploaded. Keep failed run and raw log reference, no invented evidence."
+    },
+    {
+      "commit": "7f417a33d2207846a65d1d7252bb626daf793bc0",
+      "run": 51974901589,
+      "job": 160697930599,
+      "successful_steps": 7,
+      "artifact": 17922725797,
+      "bytes": 1369,
+      "sha256": "e6f9dd37e6c324a14573653f0f66fa21822895ffbca2b8ee01f1ace320cfd9fe",
+      "zip_members": 4,
+      "internal_checksums": 3,
+      "private_original_independently_read_back_byte_equal": true,
+      "reused_source_blobs": {
+        "writer_fence_workflow": "1c8f2ba4e14a364a5f2aff3b2d8beef461cfd83a",
+        "operational_schema": "d49764bf744144856c175bd0c2ae76246ee76f39",
+        "governance_schema": "98337bdbd631aa9d38e2870b151194850d662e86",
+        "native_joint_fixture": "748ef5c51746888bdbee087a3d7f3487ac16f3c9"
+      },
+      "scope": "Separate nonlogin OS accounts, isolated single old writer with actual uncommitted transaction and open descriptor; chmod/chown alone does not close descriptor; actual SIGKILL and native SQLite recovery; actual retired-account open denial; new operational account write allowed, M5 access denied; Restic restore bytes and metadata checked; clean rollback working copy selected under controlled operator, crash site never regranted; original restored copy and M5 unchanged.",
+      "arbitrary_descendant_retirement_verified": false,
+      "online_production_atomic_activation_verified": false,
+      "power_loss_durability_verified": false,
+      "terminal": "success"
+    },
+    {
+      "commit": "a2e86675bfa92ebdbc701c57001d7eb69566782a",
+      "run": 51975435033,
+      "job": 160699627012,
+      "successful_steps": 6,
+      "artifact": 17922448842,
+      "bytes": 1268,
+      "sha256": "0d1355c9fec5c6f3856792de07fc7926d291cdee4ae538d501ecf4c502602095",
+      "zip_members": 4,
+      "internal_checksums": 3,
+      "private_original_independently_read_back_byte_equal": true,
+      "reused_source_blobs": {
+        "per_request_workflow": "8b4fde1bf6100fe21419326a9eb559de5cbf7980"
+      },
+      "documented_native_controls": [
+        "https://www.openpolicyagent.org/docs/security"
+      ],
+      "opa": {
+        "version": "1.23.0",
+        "build_commit": "8bda54761dbbdca06488ebefc49be98f95e5e4e7",
+        "publisher_manifest_digest": "sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc",
+        "image_id": "sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb"
+      },
+      "scope": "Native OPA HTTPS mTLS authentication and basic authorization, documented system.authz example adapted to fixture certificates; independent admin read/write admission path, evaluator only decision; anonymous/spoofed/admin-API access refused; business-account actual admin key open denial; authorized update changes decision without process restart; no real MFA chain or real Owner authorization in this standalone fixture.",
+      "actual_mfa_chain_verified": false,
+      "management_audit_persistence_verified": false,
+      "real_owner_authorization_verified": false,
+      "terminal": "success"
+    }
+  ],
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_source_payloads_privately_retained": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "workflow_blob": "88a0be14846dc448c376a021d88cc39b329cfb4c",
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "p13_blocker": "Re-read both retained historical signed source identity/stanza artifacts, seven fixed file identities. Local DNS lookup returned no addresses; direct exact historical sqlite3 and python3.12 dsc URLs were not accessible via web/download channel. No complete source payload newly acquired or republished. Test/config adaptations not claimed as complete P13 provenance."
+}
