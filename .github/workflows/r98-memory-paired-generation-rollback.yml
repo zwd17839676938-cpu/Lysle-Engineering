@@ -1,0 +1,170 @@
+name: R98 isolated paired memory generation rollback fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-paired-generation-rollback.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Exercise candidate rejection and rollback to a verified paired generation
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-paired-rollback-evidence"
+          mkdir -m 0755 "$out"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
+          import contextlib, hashlib, json, os, pathlib, secrets, shutil, sqlite3, stat, subprocess, sys, tempfile
+          from pathlib import Path
+          source, out, restic = map(Path, sys.argv[1:])
+          def digest(p):
+              with p.open('rb') as f:
+                  return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          links=json.loads(subprocess.check_output(['ip','-json','link','show']))
+          assert len(links)==1 and links[0]['ifname']=='lo'
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          schemas=source/'integrations/memory'
+          names=('operational.sqlite','governance.sqlite')
+          def db(p,mode='rw'):
+              return contextlib.closing(sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True))
+          def inventory(root):
+              result={}
+              assert set(p.name for p in root.iterdir())==set(names)
+              for n in names:
+                  p=root/n;s=p.lstat()
+                  assert stat.S_ISREG(s.st_mode) and not p.is_symlink()
+                  result[n]=[digest(p),s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode)]
+              return result
+          def insert(root,generation):
+              with db(root/names[0]) as c:
+                  c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES(?,?,?,?,?,?,?,?,?)",('paired',generation,'M3','project','internal_execution','synthetic','verified_source','active','generation'+str(generation)))
+                  c.commit()
+              with db(root/names[1]) as c:
+                  c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES(?,?,?,?,?,?,?)",('paired',generation,'project','fixture-approval','synthetic','active','generation'+str(generation)))
+                  c.commit()
+          def verify(root,generation,expected):
+              if inventory(root)!=expected:
+                  raise ValueError('paired digest or metadata mismatch')
+              token='generation'+str(generation)
+              with db(root/names[0],'ro') as c:
+                  if c.execute('PRAGMA integrity_check').fetchone()!=('ok',): raise ValueError('operational integrity')
+                  if c.execute("SELECT version,body FROM memory_current WHERE record_id='paired'").fetchall()!=[(generation,token)]: raise ValueError('operational generation')
+                  if c.execute("SELECT m.version FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?",(token,)).fetchall()!=[(generation,)]: raise ValueError('active FTS generation')
+              with db(root/names[1],'ro') as c:
+                  if c.execute('PRAGMA integrity_check').fetchone()!=('ok',): raise ValueError('governance integrity')
+                  if c.execute("SELECT version,body FROM governance_current WHERE record_id='paired'").fetchall()!=[(generation,token)]: raise ValueError('governance generation')
+          with tempfile.TemporaryDirectory(prefix='r98-generation-rollback-') as name:
+              base=Path(name); base.chmod(0o700)
+              vault=base/'vault'; vault.mkdir(mode=0o700)
+              password=vault/'password'; password.write_text(secrets.token_hex(32)+'\n'); password.chmod(0o600)
+              repo=vault/'repo'
+              def rc(*args):
+                  return subprocess.run([str(restic),'--no-cache','--repo',str(repo),'--password-file',str(password),*args],check=True,timeout=120,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              def snapshot(root):
+                  rc('backup',str(root))
+                  matches=[x['id'] for x in json.loads(rc('snapshots','--json').stdout) if x['paths']==[str(root)]]
+                  assert len(matches)==1 and len(matches[0])==64
+                  return matches[0]
+              def restore(sid,original,target):
+                  target.mkdir(mode=0o700)
+                  rc('restore',sid,'--target',str(target),'--verify')
+                  return target/original.relative_to('/')
+              g1=base/'generation1';g1.mkdir(mode=0o700)
+              for n,s in zip(names,('r98-operational-memory.sql','r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(g1/n)) as c: c.executescript((schemas/s).read_text())
+                  (g1/n).chmod(0o600)
+              insert(g1,1); expected1=inventory(g1);verify(g1,1,expected1)
+              rc('init');sid1=snapshot(g1)
+              g2=base/'generation2';shutil.copytree(g1,g2)
+              insert(g2,2);expected2=inventory(g2);verify(g2,2,expected2)
+              sid2=snapshot(g2);assert sid1!=sid2
+              rc('check','--read-data')
+              candidate=restore(sid2,g2,base/'candidate')
+              rollback=restore(sid1,g1,base/'rollback')
+              verify(candidate,2,expected2);verify(rollback,1,expected1)
+              active=base/'active'
+              active.symlink_to(g1,target_is_directory=True)
+              def activate(root,generation,expected):
+                  verify(root,generation,expected)
+                  pending=base/'pending'
+                  assert not pending.exists() and not pending.is_symlink()
+                  pending.symlink_to(root,target_is_directory=True)
+                  os.replace(pending,active)
+                  fd=os.open(base,os.O_RDONLY|os.O_DIRECTORY)
+                  try: os.fsync(fd)
+                  finally: os.close(fd)
+                  assert active.resolve()==root
+                  verify(active.resolve(),generation,expected)
+              mixed=base/'mixed';shutil.copytree(candidate,mixed)
+              shutil.copy2(rollback/names[1],mixed/names[1])
+              before=active.resolve()
+              try: activate(mixed,2,expected2)
+              except ValueError: pass
+              else: raise AssertionError('mixed candidate accepted')
+              assert active.resolve()==before;verify(active.resolve(),1,expected1)
+              # A hash-valid but mismatched generation pair also cannot pass semantic validation.
+              try: activate(mixed,2,inventory(mixed))
+              except ValueError: pass
+              else: raise AssertionError('mixed semantic generation accepted')
+              assert active.resolve()==before;verify(active.resolve(),1,expected1)
+              activate(candidate,2,expected2)
+              assert active.resolve()==candidate
+              damaged=base/'damaged';shutil.copytree(rollback,damaged)
+              with (damaged/names[0]).open('r+b') as f:
+                  b=f.read(1); f.seek(0); f.write(bytes([b[0]^1]))
+              try: activate(damaged,1,expected1)
+              except ValueError: pass
+              else: raise AssertionError('damaged rollback accepted')
+              assert active.resolve()==candidate;verify(active.resolve(),2,expected2)
+              activate(rollback,1,expected1)
+              verify(g1,1,expected1);verify(g2,2,expected2);verify(candidate,2,expected2)
+              rc('check','--read-data')
+              result={'native_restic':True,'distinct_snapshots':True,'mixed_digest_rejected':True,'mixed_semantic_generation_rejected':True,'candidate_selected':True,'corrupt_rollback_rejected':True,'verified_rollback_selected':True,'both_originals_unchanged':True,'candidate_retained':True,'fts_generation_verified':True,'governance_generation_verified':True,'network_isolated':True,'synthetic_stopped_fixture_only':True,'live_atomic_cross_store_restore_verified':False,'production_clearance':False,'formal_owner':False,'full_five_layer_memory_acceptance':False}
+              (out/'rollback.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.mixed_digest_rejected and .mixed_semantic_generation_rejected and .candidate_selected and .corrupt_rollback_rejected and .verified_rollback_selected and .both_originals_unchanged and .candidate_retained and .fts_generation_verified and .governance_generation_verified and .network_isolated and (.production_clearance|not)' "$out/rollback.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$out/source-sha256.txt"
+          (cd "$out"; sha256sum rollback.json source-sha256.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-paired-generation-rollback
+          path: ${{ runner.temp }}/r98-paired-rollback-evidence
+          if-no-files-found: warn
+          retention-days: 30
