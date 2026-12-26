@@ -1,0 +1,185 @@
+name: R98 exact public upstream source acquisition for private retention
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-public-origin-exact-source-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plugin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Acquire exact public plugin tree and verify every tracked blob using native Git
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          # Original public upstream content only. No project checkout, credentials,
+          # private archive, keys or project-specific files enter this artifact.
+          # Native git-fetch, git-ls-tree, git-archive and git-hash-object.
+          commit=8bda54761dbbdca06488ebefc49be98f95e5e4e7
+          tree=029216f34ef185c4d906970f8f7cd81ffaabc458
+          git init -q "$work/repo"
+          git -C "$work/repo" -c credential.helper= fetch --no-tags --depth=1 https://github.com/open-policy-agent/opa-envoy-plugin.git "$commit"
+          test "$(git -C "$work/repo" rev-parse FETCH_HEAD)" = "$commit"
+          test "$(git -C "$work/repo" rev-parse "$commit^{tree}")" = "$tree"
+          git -C "$work/repo" cat-file commit "$commit" > "$out/plugin-commit.txt"
+          git -C "$work/repo" ls-tree -r --full-tree "$tree" > "$out/plugin-tree.tsv"
+          test "$(wc -l < "$out/plugin-tree.tsv")" = 93
+          test "$(grep -cE '^100(644|755) blob [0-9a-f]{40}[[:space:]]' "$out/plugin-tree.tsv")" = 93
+          git -C "$work/repo" archive --format=tar "$tree" | gzip -n > "$out/plugin-exact-tree.tar.gz"
+          mkdir "$work/unpacked"
+          tar -xzf "$out/plugin-exact-tree.tar.gz" -C "$work/unpacked"
+          test "$(find "$work/unpacked" -type f | wc -l)" = 93
+          test -z "$(find "$work/unpacked" -type l -print -quit)"
+          : > "$out/plugin-blob-verification.tsv"
+          while IFS=$'\t' read -r metadata name; do
+            read -r mode type expected <<< "$metadata"
+            test "$type" = blob
+            case "$name" in /*|../*|*/../*|*/..) exit 1;; esac
+            test -f "$work/unpacked/$name"
+            test "$(git hash-object --no-filters "$work/unpacked/$name")" = "$expected"
+            case "$mode" in
+              100644) test ! -x "$work/unpacked/$name";;
+              100755) test -x "$work/unpacked/$name";;
+              *) exit 1;;
+            esac
+            printf '%s\t%s\t%s\n' "$mode" "$expected" "$name" >> "$out/plugin-blob-verification.tsv"
+          done < "$out/plugin-tree.tsv"
+          test "$(wc -l < "$out/plugin-blob-verification.tsv")" = 93
+          for p in LICENSE go.mod go.sum Dockerfile; do cp "$work/unpacked/$p" "$out/plugin-$p"; done
+          test "$(git hash-object "$out/plugin-LICENSE")" = 8f71f43fee3f78649d238238cbde51e6d7055c82
+          test "$(git hash-object "$out/plugin-go.sum")" = 4370d381e4fd66b5354d2ebbe0cca74702fea77b
+          grep -Fx 'github.com/open-policy-agent/opa v1.23.0 h1:tLgjdI44+3PXRBSIuEv7ZUDuOp91tfC0jhvAbAvj0b8=' "$out/plugin-go.sum"
+          grep -Fx 'github.com/open-policy-agent/opa v1.23.0/go.mod h1:rW/8rICONu/Pwr5OK44PVpRvnOoU4majpfSFYB0v1wA=' "$out/plugin-go.sum"
+          printf '%s\n' 'Exact public Git tree acquired, 93 native Git blob checks. Tree archive generated from Git, not claimed to be publisher codeload ZIP.' > "$out/plugin-scope.txt"
+      - name: Acquire public OPA dependency module with native Go checksum verification
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          # Native Go module download, no build, no source execution.
+          # https://go.dev/ref/mod#go-mod-download
+          export GOENV=off GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE='' GONOSUMDB='' GONOPROXY='' GOMODCACHE="$work/modcache"
+          go version > "$out/go-version.txt"
+          go mod download -json github.com/open-policy-agent/opa@v1.23.0 > "$work/download.json"
+          jq -e '(.Error|not) and .Path=="github.com/open-policy-agent/opa" and .Version=="v1.23.0" and .Sum=="h1:tLgjdI44+3PXRBSIuEv7ZUDuOp91tfC0jhvAbAvj0b8=" and .GoModSum=="h1:rW/8rICONu/Pwr5OK44PVpRvnOoU4majpfSFYB0v1wA="' "$work/download.json"
+          cp "$(jq -er .Zip "$work/download.json")" "$out/opa-v1.23.0.zip"
+          cp "$(jq -er .GoMod "$work/download.json")" "$out/opa-v1.23.0.mod"
+          cp "$(jq -er .Info "$work/download.json")" "$out/opa-v1.23.0.info"
+          jq '{Path,Version,Sum,GoModSum,Origin}' "$work/download.json" > "$out/opa-module-identity.json"
+          unzip -tq "$out/opa-v1.23.0.zip"
+          unzip -p "$out/opa-v1.23.0.zip" 'github.com/open-policy-agent/opa@v1.23.0/LICENSE' > "$out/opa-LICENSE"
+          test -s "$out/opa-LICENSE"
+          test "$(git hash-object "$out/opa-LICENSE")" = 8f71f43fee3f78649d238238cbde51e6d7055c82
+          jq -n '{plugin_exact_tree_verified:true,plugin_tracked_blobs:93,opa_dependency_module_zip_verified:true,opa_go_mod_checksum_verified:true,plugin_and_opa_license_originals_retained:true,all_transitive_dependency_licenses_closed:false,source_to_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+      - name: Seal only public upstream acquisition results
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-public-origin-plugin-opa-source
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: sqlite3
+            artifact: 17914779810
+            sha256: bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0
+            version: 3.45.1-1ubuntu2.11
+            directory: pool/main/s/sqlite3
+            count: 4
+          - package: python3.12
+            artifact: 17915480998
+            sha256: 43245a8a509f5a477c0bf5b62fc7c570cc5fe957448c9d273980f036ce7ae474
+            version: 3.12.3-1ubuntu0.17
+            directory: pool/main/p/python3.12
+            count: 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Recover only public historical signed source identities and retrieve exact publisher payloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG: ${{ matrix.package }}
+          ARTIFACT: ${{ matrix.artifact }}
+          EXPECTED: ${{ matrix.sha256 }}
+          VERSION: ${{ matrix.version }}
+          DIRECTORY: ${{ matrix.directory }}
+          COUNT: ${{ matrix.count }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/source-originals
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          # Reuse signed index verification and exact publisher-file identity
+          # checks from r98-memory-native-runtime-historical-source.yml,
+          # blob a25e86898b6f6abbb525e5d0ef3d957c7d36a301.
+          # The prior Actions archives contain public signed Ubuntu metadata.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$work/prior.zip"
+          printf '%s  %s\n' "$EXPECTED" "$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          cd "$work/prior"
+          test "$(cat snapshot-id.txt)" = 20261129T120000Z
+          cmp signed-index/ubuntu-archive-keyring.gpg /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          for release in signed-index/*_InRelease; do
+            gpgv --status-fd 1 --keyring "$PWD/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$work/gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$work/gpgv.log"
+            sources="${release%_InRelease}_Sources"
+            hash="$(awk '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3=="main/source/Sources"{print $1}' "$release")"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$hash" "$sources" | sha256sum --strict -c
+          done
+          awk -v p="$PKG" -v v="$VERSION" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' signed-index/*_Sources > "$work/stanza.txt"
+          cmp "$work/stanza.txt" "metadata/$PKG-signed-stanza.txt"
+          test "$(sed -n 's/^Directory: //p' "$work/stanza.txt")" = "$DIRECTORY"
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$work/stanza.txt" > "$work/expected.tsv"
+          cmp "$work/expected.tsv" "metadata/$PKG-expected.tsv"
+          test "$(wc -l < "$work/expected.tsv")" = "$COUNT"
+          cp "$work/stanza.txt" "$out/signed-stanza.txt"
+          cp "$work/expected.tsv" "$out/expected.tsv"
+          cp "notices/$PKG-source-copyright" "$out/source-copyright"
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$ ]]
+            url="https://snapshot.ubuntu.com/ubuntu/20261129T120000Z/$DIRECTORY/$name"
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 150 --proto '=https' --proto-redir '=https' --output "$work/$name" "$url"
+            test "$(stat -c %s "$work/$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$work/$name" | sha256sum --strict -c
+            cp "$work/$name" "$out/source-originals/$name"
+          done < "$work/expected.tsv"
+          test "$(find "$out/source-originals" -maxdepth 1 -type f | wc -l)" = "$COUNT"
+          jq -n --arg package "$PKG" --arg version "$VERSION" --argjson count "$COUNT" '{package:$package,version:$version,signed_source_identity_verified:true,exact_publisher_payloads_verified:$count,source_execution:false,source_to_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+      - name: Seal only public upstream publisher originals and source identities
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-public-origin-${{ matrix.package }}-source
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
