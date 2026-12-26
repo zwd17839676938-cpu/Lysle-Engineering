@@ -1,0 +1,232 @@
+name: R98 cooperative writer fence and activation process-crash fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-writer-fence-activation-crash.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Exercise cooperative writer fencing and process-crash recovery around atomic activation
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-writer-fence-evidence"
+          mkdir -m 0755 "$out"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
+          import contextlib,fcntl,hashlib,json,multiprocessing,os,secrets,shutil,signal,sqlite3,stat,subprocess,sys,tempfile
+          from pathlib import Path
+          source,out,restic=map(Path,sys.argv[1:])
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          schemas=source/'integrations/memory'
+          names=('operational.sqlite','governance.sqlite')
+          def db(p,mode='ro'):
+              return contextlib.closing(sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True,timeout=5))
+          def pair(a,b):
+              x=a.execute("SELECT version,body FROM memory_current WHERE record_id='fence'").fetchall()
+              y=b.execute("SELECT version,body FROM governance_current WHERE record_id='fence'").fetchall()
+              if len(x)!=1 or x!=y: raise ValueError('inconsistent pair')
+              n,t=x[0]
+              if t!='generation'+str(n): raise ValueError('invalid token')
+              if a.execute("SELECT m.version FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?",(t,)).fetchall()!=[(n,)]: raise ValueError('FTS mismatch')
+              return n
+          def write(a,b,n):
+              a.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES(?,?,?,?,?,?,?,?,?)",('fence',n,'M3','project','internal_execution','synthetic','verified_source','active','generation'+str(n)))
+              a.commit()
+              b.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES(?,?,?,?,?,?,?)",('fence',n,'project','fixture-approval','synthetic','active','generation'+str(n)))
+              b.commit()
+          def verify(root,n):
+              with db(root/names[0]) as a,db(root/names[1]) as b:
+                  if any(c.execute('PRAGMA integrity_check').fetchone()!=('ok',) for c in (a,b)): raise ValueError('integrity')
+                  if pair(a,b)!=n: raise ValueError('wrong generation')
+          def inventory(root):
+              assert set(p.name for p in root.iterdir())==set(names)
+              result={}
+              for n in names:
+                  p=root/n;s=p.lstat()
+                  assert stat.S_ISREG(s.st_mode) and not p.is_symlink()
+                  result[n]=[digest(p),s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode)]
+              return result
+          ctx=multiprocessing.get_context('fork')
+          with tempfile.TemporaryDirectory(prefix='r98-writer-fence-') as name:
+              base=Path(name);base.chmod(0o700)
+              g1=base/'generation1';g1.mkdir(mode=0o700)
+              for n,s in zip(names,('r98-operational-memory.sql','r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(g1/n)) as c: c.executescript((schemas/s).read_text())
+                  (g1/n).chmod(0o600)
+              with db(g1/names[0],'rw') as a,db(g1/names[1],'rw') as b: write(a,b,1)
+              verify(g1,1);original=inventory(g1)
+              g2=base/'generation2';shutil.copytree(g1,g2)
+              with db(g2/names[0],'rw') as a,db(g2/names[1],'rw') as b: write(a,b,2)
+              verify(g2,2)
+              vault=base/'vault';vault.mkdir(mode=0o700)
+              password=vault/'password';password.write_text(secrets.token_hex(32)+'\n');password.chmod(0o600)
+              repo=vault/'repo'
+              def rc(*args):
+                  return subprocess.run([str(restic),'--no-cache','--repo',str(repo),'--password-file',str(password),*args],check=True,timeout=90,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              rc('init');rc('backup',str(g1));rc('check','--read-data')
+              snaps=json.loads(rc('snapshots','--json').stdout)
+              assert len(snaps)==1 and snaps[0]['paths']==[str(g1)]
+              restored=base/'restored';restored.mkdir(mode=0o700)
+              rc('restore',snaps[0]['id'],'--target',str(restored),'--verify')
+              frozen=restored/g1.relative_to('/')
+              verify(frozen,1);assert inventory(frozen)==original
+              candidate=base/'candidate';shutil.copytree(frozen,candidate)
+              lock=base/'generation.lock';lock.touch(mode=0o600)
+              pointer=base/'active.json';pending=base/'pending.json'
+              dirs={'original-live':g2,'restored-live':candidate}
+              @contextlib.contextmanager
+              def guard(nonblocking=False):
+                  with lock.open('rb') as fd:
+                      fcntl.flock(fd,fcntl.LOCK_EX|(fcntl.LOCK_NB if nonblocking else 0))
+                      try: yield
+                      finally: fcntl.flock(fd,fcntl.LOCK_UN)
+              def fsync_dir():
+                  fd=os.open(base,os.O_RDONLY|os.O_DIRECTORY)
+                  try: os.fsync(fd)
+                  finally: os.close(fd)
+              def read_pointer():
+                  d=json.loads(pointer.read_text())
+                  if set(d)!= {'epoch','generation'} or type(d['epoch']) is not int or d['epoch']<1 or d['generation'] not in dirs: raise ValueError('invalid pointer')
+                  return d
+              def make_pending(value):
+                  with pending.open('x') as f:
+                      f.write(json.dumps(value,sort_keys=True)+'\n');f.flush();os.fsync(f.fileno())
+                  fsync_dir()
+              def commit_pointer():
+                  os.replace(pending,pointer);fsync_dir()
+              with guard(): make_pending({'epoch':1,'generation':'original-live'});commit_pointer()
+              def receive(pipe,expected):
+                  assert pipe.poll(20),'process synchronization timeout'
+                  assert pipe.recv()==expected
+              def writer(pipe):
+                  # The old writable handles deliberately survive activation.
+                  token={'epoch':1,'generation':'original-live'}
+                  with db(g2/names[0],'rw') as a,db(g2/names[1],'rw') as b:
+                      with guard():
+                          assert read_pointer()==token and pair(a,b)==2
+                          pipe.send('holding-lock')
+                          assert pipe.recv()=='commit'
+                          write(a,b,3);assert pair(a,b)==3
+                      pipe.send('committed')
+                      for command in ('after-switch','after-rollback'):
+                          assert pipe.recv()==command
+                          with guard():
+                              if read_pointer()==token: raise AssertionError('stale writer unexpectedly admitted')
+                              assert pair(a,b)==3
+                          pipe.send('stale-refused')
+                  pipe.close()
+              p,c=ctx.Pipe();w=ctx.Process(target=writer,args=(c,));w.start();c.close()
+              try:
+                  receive(p,'holding-lock')
+                  try:
+                      with guard(nonblocking=True): raise AssertionError('activation lock acquired during write')
+                  except BlockingIOError: pass
+                  p.send('commit');receive(p,'committed')
+                  verify(g2,3);live_before=inventory(g2)
+                  def crash_activation(pipe,phase):
+                      with guard():
+                          assert read_pointer()=={'epoch':1,'generation':'original-live'}
+                          verify(candidate,1);assert inventory(candidate)==original
+                          make_pending({'epoch':2,'generation':'restored-live'})
+                          if phase=='after-fsync': commit_pointer()
+                          pipe.send(phase)
+                          pipe.recv()
+                  def kill_at(phase):
+                      parent,child=ctx.Pipe();proc=ctx.Process(target=crash_activation,args=(child,phase));proc.start();child.close()
+                      try:
+                          receive(parent,phase)
+                          os.kill(proc.pid,signal.SIGKILL);proc.join(10)
+                          assert proc.exitcode==-signal.SIGKILL
+                      finally:
+                          if proc.is_alive(): proc.kill();proc.join(10)
+                          parent.close()
+                  kill_at('before-rename')
+                  with guard(nonblocking=True):
+                      assert read_pointer()=={'epoch':1,'generation':'original-live'}
+                      assert json.loads(pending.read_text())=={'epoch':2,'generation':'restored-live'}
+                      verify(g2,3);assert inventory(g2)==live_before
+                      # Reject an uncommitted pending pointer; never auto-promote it.
+                      pending.unlink();fsync_dir()
+                  kill_at('after-fsync')
+                  with guard(nonblocking=True):
+                      assert not pending.exists()
+                      assert read_pointer()=={'epoch':2,'generation':'restored-live'}
+                      verify(candidate,1);assert inventory(candidate)==original
+                  p.send('after-switch');receive(p,'stale-refused')
+                  assert inventory(g2)==live_before
+                  # A new cooperating writer holding epoch 2 can write the active pair.
+                  with guard():
+                      assert read_pointer()=={'epoch':2,'generation':'restored-live'}
+                      with db(candidate/names[0],'rw') as a,db(candidate/names[1],'rw') as b:
+                          assert pair(a,b)==1;write(a,b,2);assert pair(a,b)==2
+                      verify(candidate,2)
+                  candidate_after=inventory(candidate)
+                  # Rollback increments the epoch even when the path returns to the original.
+                  with guard():
+                      assert read_pointer()=={'epoch':2,'generation':'restored-live'}
+                      verify(g2,3);assert inventory(g2)==live_before
+                      make_pending({'epoch':3,'generation':'original-live'});commit_pointer()
+                      assert read_pointer()=={'epoch':3,'generation':'original-live'}
+                  p.send('after-rollback');receive(p,'stale-refused')
+                  w.join(10);assert w.exitcode==0
+                  verify(g2,3);verify(candidate,2);verify(frozen,1)
+                  assert inventory(g2)==live_before and inventory(candidate)==candidate_after
+                  assert inventory(g1)==inventory(frozen)==original
+                  rc('check','--read-data')
+              finally:
+                  if w.is_alive(): w.kill();w.join(10)
+                  p.close()
+              result=dict(native_sqlite=True,native_restic=True,actual_separate_writer_process=True,open_old_writable_handles=True,activation_lock_refused_during_write=True,actual_sigkill_before_rename=True,uncommitted_pointer_rejected=True,actual_sigkill_after_directory_fsync=True,committed_pointer_reopened=True,stale_writer_refused_after_activation=True,stale_writer_refused_after_rollback_aba=True,new_epoch_writer_committed=True,rollback_epoch_monotonic=True,original_backup_and_restored_copy_unchanged=True,network_isolated=True,cooperative_synthetic_fixture_only=True,uncooperative_writer_fencing_verified=False,power_loss_durability_verified=False,online_production_atomic_activation_verified=False,production_clearance=False,formal_owner=False,p13_full_closure=False,full_five_layer_memory_acceptance=False)
+              (out/'writer-fence.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_sqlite and .native_restic and .actual_separate_writer_process and .open_old_writable_handles and .activation_lock_refused_during_write and .actual_sigkill_before_rename and .uncommitted_pointer_rejected and .actual_sigkill_after_directory_fsync and .committed_pointer_reopened and .stale_writer_refused_after_activation and .stale_writer_refused_after_rollback_aba and .new_epoch_writer_committed and .rollback_epoch_monotonic and .original_backup_and_restored_copy_unchanged and .network_isolated and (.production_clearance|not)' "$out/writer-fence.json"
+          cat "$out/writer-fence.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$out/source-sha256.txt"
+          (cd "$out"; sha256sum writer-fence.json source-sha256.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-writer-fence-activation-crash
+          path: ${{ runner.temp }}/r98-writer-fence-evidence
+          if-no-files-found: warn
+          retention-days: 30
