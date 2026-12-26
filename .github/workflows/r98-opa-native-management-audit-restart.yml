@@ -145,10 +145,16 @@ jobs:
           mkdir -m 0700 "$root/audit"
           docker logs r98-native-opa-admin > "$root/audit/before.jsonl" 2>&1
           test -s "$root/audit/before.jsonl"
+          # Keep the original mixed stream byte-for-byte; parse only valid JSON objects.
+          jq -Rsc 'split("\n") | map(select(length>0) | fromjson? | select(type=="object"))' "$root/audit/before.jsonl" > "$root/audit/before-objects.json"
+          jq -Rsc 'split("\n") | map(select(length>0) | . as $line | (try fromjson catch null) | select(type!="object") | $line)' "$root/audit/before.jsonl" > "$root/audit/before-nonobjects.json"
+          cp "$root/audit/before.jsonl" "$out/opa-native-before.jsonl"
+          cp "$root/audit/before-nonobjects.json" "$out/opa-native-before-nonobjects.json"
+          printf "%s\n" "native mixed stream retained; correlation not yet accepted" > "$out/stage.txt"
           # Correlate actual native request and response entries, not client-written receipts.
-          jq -se '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==204)] | length==1' "$root/audit/before.jsonl"
-          jq -se '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==403)] | length>=3' "$root/audit/before.jsonl"
-          jq -se '([.[]|select(.msg=="Received request." and .req_method=="PUT" and .req_path=="/v1/data/device_admission")|.req_id] | unique) as $ids | all(.[]|select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission"); .req_id as $id | $ids | index($id)!=null)' "$root/audit/before.jsonl"
+          jq -e '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==204)] | length==1' "$root/audit/before-objects.json"
+          jq -e '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==403)] | length>=3' "$root/audit/before-objects.json"
+          jq -e '([.[]|select(.msg=="Received request." and .req_method=="PUT" and .req_path=="/v1/data/device_admission")|.req_id] | unique) as $ids | all(.[]|select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission"); .req_id as $id | $ids | index($id)!=null)' "$root/audit/before-objects.json"
           # Preserve the log in an independent root-owned fixture directory.
           chmod 0600 "$root/audit/before.jsonl"
           setpriv --reuid "$eval_uid" --regid "$eval_gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp sh -c 'test ! -r "$1" && test ! -w "$1"' sh "$root/audit/before.jsonl"
@@ -173,20 +179,24 @@ jobs:
           decision fixture-a false
           decision fixture-b true
           docker logs r98-native-opa-admin > "$root/audit/after.jsonl" 2>&1
+          jq -Rsc 'split("\n") | map(select(length>0) | fromjson? | select(type=="object"))' "$root/audit/after.jsonl" > "$root/audit/after-objects.json"
+          jq -Rsc 'split("\n") | map(select(length>0) | . as $line | (try fromjson catch null) | select(type!="object") | $line)' "$root/audit/after.jsonl" > "$root/audit/after-nonobjects.json"
+          cp "$root/audit/after.jsonl" "$out/opa-native-after.jsonl"
+          cp "$root/audit/after-nonobjects.json" "$out/opa-native-after-nonobjects.json"
           sha256sum --strict -c "$root/audit/before.sha256"
           test "$(stat -c %s "$root/audit/after.jsonl")" -gt "$(stat -c %s "$root/audit/before.jsonl")"
           cmp -n "$(stat -c %s "$root/audit/before.jsonl")" "$root/audit/before.jsonl" "$root/audit/after.jsonl"
-          jq -se '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==204)] | length==2' "$root/audit/after.jsonl"
+          jq -e '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==204)] | length==2' "$root/audit/after-objects.json"
           # Only nonsecret, synthetic info-level native request logs are retained.
           # No private credentials or production data are used by this fixture.
           cp "$root/audit/before.jsonl" "$out/opa-native-before.jsonl"
           cp "$root/audit/after.jsonl" "$out/opa-native-after.jsonl"
-          jq -n '{native_info_request_response_audit:true,successful_and_denied_management_requests_correlated:true,same_container_restart_log_prefix_byte_equal:true,evaluator_log_path_read_write_denied:true,native_log_retention_verified:true,revocation_state_reset_on_restart_observed:true,revocation_state_restored_by_explicit_authorized_update:true,automatic_revocation_persistence_verified:false,management_identity_per_event_verified:false,independent_trust_anchor_verified:false,crash_power_loss_log_durability_verified:false,production_clearance:false,formal_owner:false,p13_full_closure:false}' > "$out/management-audit-restart.json"
+          jq -n '{native_info_request_response_audit:true,successful_and_denied_management_requests_correlated:true,same_container_restart_log_prefix_byte_equal:true,evaluator_log_path_read_write_denied:true,native_log_retention_verified:true,original_mixed_stream_retained:true,non_json_lines_separately_retained:true,revocation_state_reset_on_restart_observed:true,revocation_state_restored_by_explicit_authorized_update:true,automatic_revocation_persistence_verified:false,management_identity_per_event_verified:false,independent_trust_anchor_verified:false,crash_power_loss_log_durability_verified:false,production_clearance:false,formal_owner:false,p13_full_closure:false}' > "$out/management-audit-restart.json"
 
           printf '%s\n' 'native audit restart fixture gates passed; automatic admission persistence remains unverified' > "$out/stage.txt"
           BASH
           sudo chown -R "$(id -u):$(id -g)" evidence
-          jq -e '.native_info_request_response_audit and .successful_and_denied_management_requests_correlated and .same_container_restart_log_prefix_byte_equal and .evaluator_log_path_read_write_denied and .native_log_retention_verified and .revocation_state_reset_on_restart_observed and .revocation_state_restored_by_explicit_authorized_update and (.automatic_revocation_persistence_verified|not) and (.production_clearance|not)' evidence/management-audit-restart.json
+          jq -e '.native_info_request_response_audit and .successful_and_denied_management_requests_correlated and .same_container_restart_log_prefix_byte_equal and .evaluator_log_path_read_write_denied and .native_log_retention_verified and .original_mixed_stream_retained and .non_json_lines_separately_retained and .revocation_state_reset_on_restart_observed and .revocation_state_restored_by_explicit_authorized_update and (.automatic_revocation_persistence_verified|not) and (.production_clearance|not)' evidence/management-audit-restart.json
           cat evidence/management-audit-restart.json
       - name: Preserve limited nonsecret evidence
         if: always()
