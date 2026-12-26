@@ -1,0 +1,215 @@
+name: R98 isolated native account writer retirement and restore
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-native-account-writer-retirement.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Retire an isolated writer process before account-isolated recovery
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for account in lysler98retired lysler98active; do
+            sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$account"
+          done
+          out="$RUNNER_TEMP/r98-account-retirement-evidence"
+          mkdir -m 0755 "$out"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
+          # Test-only adaptation of the existing R98 account-isolation and partial-commit
+          # fixtures, using Linux setpriv, signal and native SQLite transaction semantics.
+          # No application security mechanism or production recovery service is introduced.
+          import contextlib,errno,hashlib,json,os,pwd,secrets,select,shutil,signal,sqlite3,stat,subprocess,sys,tempfile
+          from pathlib import Path
+          source,out,restic=map(Path,sys.argv[1:])
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          old,new=map(pwd.getpwnam,('lysler98retired','lysler98active'))
+          assert old.pw_uid!=new.pw_uid and old.pw_gid!=new.pw_gid
+          assert all(x.pw_uid!=0 and x.pw_shell=='/usr/sbin/nologin' for x in (old,new))
+          schemas=source/'integrations/memory'
+          names=('op/operational.sqlite','gov/governance.sqlite')
+          def db(p,mode='ro'):
+              return contextlib.closing(sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True,timeout=5))
+          def versions(root):
+              with db(root/names[0]) as a,db(root/names[1]) as b:
+                  assert all(c.execute('PRAGMA integrity_check').fetchone()==('ok',) for c in (a,b))
+                  x=a.execute("SELECT version,body FROM memory_current WHERE record_id='retirement'").fetchall()
+                  y=b.execute("SELECT version,body FROM governance_current WHERE record_id='retirement'").fetchall()
+                  assert len(x)==len(y)==1
+                  assert x[0][1]=='generation'+str(x[0][0]) and y[0][1]=='generation'+str(y[0][0])
+                  assert a.execute("SELECT m.version FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?",(x[0][1],)).fetchall()==[(x[0][0],)]
+                  return x[0][0],y[0][0]
+          def inventory(root):
+              result={}
+              assert set(str(p.relative_to(root)) for p in root.rglob('*'))=={'op','gov',*names}
+              for n in names:
+                  p=root/n;s=p.lstat()
+                  assert stat.S_ISREG(s.st_mode) and not p.is_symlink()
+                  result[n]=[digest(p),s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode)]
+              return result
+          def as_user(account,*args):
+              return ['setpriv','--reuid',str(account.pw_uid),'--regid',str(account.pw_gid),'--clear-groups','--no-new-privs','--bounding-set=-all','env','-i','PATH=/usr/bin:/bin','HOME=/tmp',*args]
+          def assign_operational(root,account):
+              for p in (root/'op',root/names[0]):
+                  os.chown(p,account.pw_uid,account.pw_gid)
+              (root/'op').chmod(0o700);(root/names[0]).chmod(0o600)
+          def retire_operational(root):
+              for p in (root/'op',root/names[0]): os.chown(p,0,0)
+              (root/'op').chmod(0o700);(root/names[0]).chmod(0o600)
+          # Reuse actual open(2) denial pattern from
+          # scripts/r98-exact-backup-scope-recovery-test.sh, not chmod predicates.
+          denial="""import errno,os,sys
+          for path in sys.argv[1:]:
+              for flag in (os.O_RDONLY,os.O_WRONLY):
+                  try: fd=os.open(path,flag|os.O_NOFOLLOW)
+                  except OSError as e:
+                      assert e.errno in (errno.EACCES,errno.EPERM)
+                  else:
+                      os.close(fd);raise AssertionError('unexpected protected open')
+          """
+          def deny(account,*paths):
+              subprocess.run(as_user(account,'python3','-B','-c',denial,*map(str,paths)),check=True,timeout=10)
+          with tempfile.TemporaryDirectory(prefix='r98-account-retirement-') as name:
+              base=Path(name);base.chmod(0o711)
+              live=base/'original-live';live.mkdir(mode=0o711)
+              (live/'op').mkdir(mode=0o700);(live/'gov').mkdir(mode=0o700)
+              for n,s in zip(names,('r98-operational-memory.sql','r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(live/n)) as c: c.executescript((schemas/s).read_text())
+                  (live/n).chmod(0o600)
+              with db(live/names[0],'rw') as c:
+                  c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('retirement',1,'M3','project','internal_execution','synthetic','verified_source','active','generation1')");c.commit()
+              with db(live/names[1],'rw') as c:
+                  c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('retirement',1,'project','fixture-approval','synthetic','active','generation1')");c.commit()
+              assert versions(live)==(1,1)
+              assign_operational(live,old);original=inventory(live)
+              deny(old,live/names[1]);deny(new,live/names[0],live/names[1])
+              vault=base/'vault';vault.mkdir(mode=0o700)
+              password=vault/'password';password.write_text(secrets.token_hex(32)+'\n');password.chmod(0o600)
+              repo=vault/'repo'
+              def rc(*args):
+                  return subprocess.run([str(restic),'--no-cache','--repo',str(repo),'--password-file',str(password),*args],check=True,timeout=90,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              rc('init');rc('backup',str(live));rc('check','--read-data')
+              snaps=json.loads(rc('snapshots','--json').stdout)
+              assert len(snaps)==1 and snaps[0]['paths']==[str(live)]
+              # Reuse native transaction and SIGKILL patterns from the historical
+              # partial-commit fixture; keep one open descriptor to show that
+              # chmod/chown alone does not revoke already-open handles.
+              child_code="""import os,sqlite3,sys
+          p=sys.argv[1]
+          fd=os.open(p,os.O_RDWR|os.O_NOFOLLOW)
+          c=sqlite3.connect(p)
+          c.execute('BEGIN IMMEDIATE')
+          c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('retirement',2,'M3','project','internal_execution','synthetic','verified_source','active','generation2')")
+          print('transaction-open',flush=True)
+          assert sys.stdin.readline().strip()=='check-open'
+          assert len(os.pread(fd,16,0))==16
+          print('old-descriptor-readable',flush=True)
+          sys.stdin.readline()
+          """
+              child=subprocess.Popen(as_user(old,'python3','-B','-c',child_code,str(live/names[0])),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              def expect(value):
+                  assert select.select([child.stdout],[],[],10)[0]
+                  assert child.stdout.readline().strip()==value
+              try:
+                  expect('transaction-open')
+                  assert child.poll() is None
+                  status=Path('/proc')/str(child.pid)/'status'
+                  values={x.split(':',1)[0]:x.split(':',1)[1].strip() for x in status.read_text().splitlines() if ':' in x}
+                  assert values['Uid'].split()==[str(old.pw_uid)]*4 and values['Gid'].split()==[str(old.pw_gid)]*4
+                  assert values['NoNewPrivs']=='1' and int(values['CapEff'],16)==0
+                  retire_operational(live)
+                  deny(old,live/names[0],live/names[1])
+                  child.stdin.write('check-open\n');child.stdin.flush();expect('old-descriptor-readable')
+                  os.kill(child.pid,signal.SIGKILL);assert child.wait(10)==-signal.SIGKILL
+                  assert not (Path('/proc')/str(child.pid)).exists()
+              finally:
+                  if child.poll() is None: child.kill();child.wait(10)
+                  child.stdin.close();child.stdout.close();child.stderr.close()
+              # Let native SQLite recover the disposable hot journal before verification.
+              with db(live/names[0],'rw') as c: assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              assert versions(live)==(1,1)
+              assert digest(live/names[1])==original[names[1]][0]
+              assert digest(live/names[0])==original[names[0]][0]
+              deny(old,live/names[0],live/names[1])
+              restore=base/'restore';restore.mkdir(mode=0o700)
+              rc('restore',snaps[0]['id'],'--target',str(restore),'--verify')
+              frozen=restore/live.relative_to('/')
+              assert inventory(frozen)==original and versions(frozen)==(1,1)
+              active=base/'new-live';shutil.copytree(frozen,active)
+              active.chmod(0o711)
+              assign_operational(active,new)
+              deny(old,active/names[0],active/names[1])
+              deny(new,live/names[0],live/names[1],active/names[1])
+              def write_active(root):
+                  subprocess.run(as_user(new,'python3','-B','-c',"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('retirement',2,'M3','project','internal_execution','synthetic','verified_source','active','generation2')\"); c.commit(); c.close()",str(root/names[0])),check=True,timeout=10)
+              write_active(active)
+              assert versions(active)==(2,1) and versions(live)==(1,1)
+              assert digest(active/names[1])==original[names[1]][0]
+              assert inventory(frozen)==original
+              # Controlled rollback with no live writer: retire candidate account path,
+              # then permit the new account on the original operational store only.
+              retire_operational(active)
+              deny(new,active/names[0],active/names[1])
+              assign_operational(live,new)
+              deny(old,live/names[0],live/names[1],active/names[0],active/names[1])
+              deny(new,live/names[1],active/names[0],active/names[1])
+              write_active(live)
+              assert versions(live)==(2,1) and versions(active)==(2,1)
+              assert digest(live/names[1])==digest(active/names[1])==original[names[1]][0]
+              assert inventory(frozen)==original and versions(frozen)==(1,1)
+              rc('check','--read-data')
+              result=dict(native_sqlite=True,native_restic=True,distinct_nologin_accounts=True,actual_old_writer_transaction_open=True,permission_change_alone_does_not_close_descriptor=True,old_account_reopen_denied=True,actual_sigkill_old_writer=True,uncommitted_write_recovered_by_sqlite=True,restic_restored_bytes_metadata_verified=True,old_account_new_generation_open_denied=True,new_account_actual_operational_write=True,m5_actual_open_denial=True,m5_bytes_unchanged=True,controlled_rollback_old_account_still_denied=True,retired_candidate_open_denied=True,restored_original_unchanged=True,network_isolated=True,synthetic_single_writer_process_only=True,arbitrary_descendant_retirement_verified=False,online_production_atomic_activation_verified=False,power_loss_durability_verified=False,formal_owner=False,production_clearance=False,p13_full_closure=False,full_five_layer_memory_acceptance=False)
+              (out/'account-retirement.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_sqlite and .native_restic and .distinct_nologin_accounts and .actual_old_writer_transaction_open and .permission_change_alone_does_not_close_descriptor and .old_account_reopen_denied and .actual_sigkill_old_writer and .uncommitted_write_recovered_by_sqlite and .restic_restored_bytes_metadata_verified and .old_account_new_generation_open_denied and .new_account_actual_operational_write and .m5_actual_open_denial and .m5_bytes_unchanged and .controlled_rollback_old_account_still_denied and .retired_candidate_open_denied and .restored_original_unchanged and .network_isolated and (.production_clearance|not)' "$out/account-retirement.json"
+          cat "$out/account-retirement.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-exact-backup-scope-recovery-test.sh > "$out/source-sha256.txt"
+          (cd "$out"; sha256sum account-retirement.json source-sha256.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-native-account-writer-retirement
+          path: ${{ runner.temp }}/r98-account-retirement-evidence
+          if-no-files-found: warn
+          retention-days: 30
