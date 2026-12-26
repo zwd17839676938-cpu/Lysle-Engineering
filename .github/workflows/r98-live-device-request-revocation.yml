@@ -1,0 +1,315 @@
+name: R98 isolated native device per-request revocation on established TLS sockets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-live-device-request-revocation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover historical security component identities from public origins
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -m 0700 security
+          mkdir -p evidence
+          docker pull envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          docker tag envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0 lysle-r41/envoy:offline
+          docker tag openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc lysle-r41/opa:offline
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > security/image-identities.txt
+          echo '8287334d258390a0347bad91f8b4f11c9b156cffe372798ebec84fb6c2c4e722  security/image-identities.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 image identity hash verified" > evidence/security-origin-progress.txt
+          if test -x /usr/sbin/nginx && echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  /usr/sbin/nginx' | sha256sum --strict -c; then
+            install -m 0555 /usr/sbin/nginx security/nginx
+          else
+            mkdir -m 0700 "$RUNNER_TEMP/r98-nginx-deb"
+            cd "$RUNNER_TEMP/r98-nginx-deb"
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false update
+            apt-get -o APT::Get::AllowUnauthenticated=false download nginx=1.24.0-2ubuntu7.21
+            test "$(find . -maxdepth 1 -name '*.deb' | wc -l)" = 1
+            deb=$(find . -maxdepth 1 -name '*.deb')
+            test "$(dpkg-deb -f "$deb" Package)" = nginx
+            test "$(dpkg-deb -f "$deb" Version)" = 1.24.0-2ubuntu7.21
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            dpkg-deb -x "$deb" unpacked
+            install -m 0555 unpacked/usr/sbin/nginx "$GITHUB_WORKSPACE/security/nginx"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  security/nginx' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx binary hash verified" >> evidence/security-origin-progress.txt
+          ldd security/nginx > "$RUNNER_TEMP/r98-nginx-ldd"
+          ! grep -F 'not found' "$RUNNER_TEMP/r98-nginx-ldd"
+          security/nginx -V > security/nginx-build-version.txt 2>&1
+          echo '9fc5468d8ba6432c54d16f3a43b2c4f4b0c32f9a0c06b258639a0e32724c38b5  security/nginx-build-version.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx build version hash verified" >> evidence/security-origin-progress.txt
+          printf '%s\n' 'historical R41 image IDs and nginx binary/build-version hashes match' 'public publisher acquisition only; original ZIP not reconstructed; no promotion' > "$RUNNER_TEMP/r98-security-origin-result.txt"
+      - name: Verify native per-request device rejection without restarting established gateway sockets
+        run: |
+          set -euo pipefail
+          sudo python3 -B - "$PWD/security/nginx" "$PWD/evidence" "$(id -u)" "$(id -g)" <<'PY'
+          import contextlib, http.client, json, os, pathlib, shutil, socket, ssl, subprocess, sys, tempfile, time, urllib.request
+          from pathlib import Path
+          nginx,out=map(Path,sys.argv[1:3])
+          uid,gid=map(int,sys.argv[3:5])
+          def run(*a,**kw):
+              return subprocess.run(a,check=True,timeout=60,**kw)
+          def quiet(*a):
+              return run(*a,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+          def output(*a):
+              return subprocess.check_output(a,text=True,timeout=15).strip()
+          def openssl(*a): quiet('openssl',*map(str,a))
+          with tempfile.TemporaryDirectory(prefix='r98-request-revocation-') as name:
+              root=Path(name);root.chmod(0o711)
+              ca=root/'ca';ca.mkdir(mode=0o700)
+              gw=root/'gateway';gw.mkdir(mode=0o700)
+              envoy=root/'envoy';envoy.mkdir(mode=0o700)
+              policy=root/'policy';policy.mkdir(mode=0o755)
+              client=root/'clients';client.mkdir(mode=0o700)
+              openssl('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=R98-fixture-device-CA','-keyout',ca/'device.key','-out',ca/'device.crt')
+              openssl('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=R98-fixture-internal-CA','-keyout',ca/'internal.key','-out',ca/'internal.crt')
+              def cert(folder,label,issuer,serial,ext):
+                  key=folder/(label+'.key');crt=folder/(label+'.crt')
+                  csr=ca/(label+'.csr');cfg=ca/(label+'.ext')
+                  cfg.write_text(ext+'\n')
+                  openssl('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN='+label,'-keyout',key,'-out',csr)
+                  openssl('x509','-req','-in',csr,'-CA',ca/(issuer+'.crt'),'-CAkey',ca/(issuer+'.key'),'-set_serial',str(serial),'-days','1','-extfile',cfg,'-out',crt)
+              cert(client,'a','device',4097,'extendedKeyUsage=clientAuth')
+              cert(client,'b','device',4098,'extendedKeyUsage=clientAuth')
+              cert(gw,'server','device',4099,'subjectAltName=DNS:admin.example.com\nextendedKeyUsage=serverAuth')
+              cert(gw,'upstream','internal',4100,'extendedKeyUsage=clientAuth')
+              cert(envoy,'server','internal',4101,'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth')
+              shutil.copyfile(ca/'device.crt',gw/'device.crt')
+              for folder in (gw,envoy): shutil.copyfile(ca/'internal.crt',folder/'internal.crt')
+              serials={x:output('openssl','x509','-in',str(client/(x+'.crt')),'-noout','-serial').split('=',1)[1] for x in ('a','b')}
+              assert serials['a']!=serials['b']
+              (policy/'opa.yaml').write_text('plugins:\n  envoy_ext_authz_grpc:\n    addr: 127.0.0.1:19191\n    path: envoy/authz/allow\n')
+              (policy/'policy.rego').write_text('''package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+              http_request.method == "GET"
+              http_request.path == "/projects"
+              http_request.headers["x-lysle-tls-verified"] == "SUCCESS"
+              data.device_admission[http_request.headers["x-lysle-device-serial"]] == true
+          }
+          ''')
+              (envoy/'envoy.yaml').write_text('''static_resources:
+            listeners:
+            - address:
+                socket_address: { address: 127.0.0.1, port_value: 18000 }
+              filter_chains:
+              - transport_socket:
+                  name: envoy.transport_sockets.tls
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+                    require_client_certificate: true
+                    common_tls_context:
+                      tls_certificates:
+                      - certificate_chain: { filename: /chain/server.crt }
+                        private_key: { filename: /chain/server.key }
+                      validation_context:
+                        trusted_ca: { filename: /chain/internal.crt }
+                filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: revocation
+                    route_config:
+                      name: fixture
+                      virtual_hosts:
+                      - name: fixture
+                        domains: ["*"]
+                        routes:
+                        - match: { path: "/projects" }
+                          route: { cluster: backend }
+                    http_filters:
+                    - name: envoy.filters.http.ext_authz
+                      typed_config:
+                        "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+                        transport_api_version: V3
+                        failure_mode_allow: false
+                        grpc_service:
+                          envoy_grpc: { cluster_name: opa }
+                          timeout: 1s
+                    - name: envoy.filters.http.router
+                      typed_config:
+                        "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+            clusters:
+            - name: backend
+              connect_timeout: 1s
+              type: STATIC
+              load_assignment:
+                cluster_name: backend
+                endpoints:
+                - lb_endpoints:
+                  - endpoint:
+                      address:
+                        socket_address: { address: 127.0.0.1, port_value: 3002 }
+            - name: opa
+              connect_timeout: 1s
+              type: STATIC
+              http2_protocol_options: {}
+              load_assignment:
+                cluster_name: opa
+                endpoints:
+                - lb_endpoints:
+                  - endpoint:
+                      address:
+                        socket_address: { address: 127.0.0.1, port_value: 19191 }
+          ''')
+              for d in ('client','proxy','fastcgi','uwsgi','scgi'): (gw/d).mkdir()
+              (gw/'nginx.conf').write_text('''worker_processes 1;
+          pid %(g)s/nginx.pid;
+          error_log %(g)s/error.log warn;
+          events { worker_connections 64; }
+          http {
+            access_log off;
+            client_body_temp_path %(g)s/client;
+            proxy_temp_path %(g)s/proxy;
+            fastcgi_temp_path %(g)s/fastcgi;
+            uwsgi_temp_path %(g)s/uwsgi;
+            scgi_temp_path %(g)s/scgi;
+            server {
+              listen 127.0.0.1:9443 ssl;
+              server_name admin.example.com;
+              ssl_certificate %(g)s/server.crt;
+              ssl_certificate_key %(g)s/server.key;
+              ssl_client_certificate %(g)s/device.crt;
+              ssl_verify_client on;
+              ssl_session_cache off;
+              ssl_session_tickets off;
+              keepalive_timeout 60s;
+              location = /projects {
+                proxy_set_header X-Lysle-Device-Serial $ssl_client_serial;
+                proxy_set_header X-Lysle-TLS-Verified $ssl_client_verify;
+                proxy_set_header Authorization "";
+                proxy_set_header Cookie "";
+                proxy_ssl_certificate %(g)s/upstream.crt;
+                proxy_ssl_certificate_key %(g)s/upstream.key;
+                proxy_ssl_trusted_certificate %(g)s/internal.crt;
+                proxy_ssl_verify on;
+                proxy_ssl_name localhost;
+                proxy_ssl_server_name on;
+                proxy_http_version 1.1;
+                proxy_set_header Connection "";
+                proxy_pass https://127.0.0.1:18000/projects;
+                add_header Cache-Control no-store always;
+              }
+              location / { return 404; }
+            }
+          }
+          '''%{'g':gw})
+              for folder in (gw,envoy):
+                  for p in (folder,*folder.rglob('*')): os.chown(p,uid,gid)
+              for p in policy.iterdir(): p.chmod(0o444)
+              backend_code='''from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+          class Handler(BaseHTTPRequestHandler):
+              protocol_version="HTTP/1.1"
+              def do_GET(self):
+                  body=b"synthetic project only" if self.path=="/projects" else b"not found"
+                  self.send_response(200 if self.path=="/projects" else 404)
+                  self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+              def log_message(self,*args): pass
+          ThreadingHTTPServer(("127.0.0.1",3002),Handler).serve_forever()
+          '''
+              probe_code='''import contextlib,http.client,json,pathlib,socket,ssl,sys,time,urllib.request,subprocess
+          from pathlib import Path
+          root=Path(sys.argv[1]);out=Path(sys.argv[2]);serials=json.loads(sys.argv[3])
+          assert [x["ifname"] for x in json.loads(subprocess.check_output(["ip","-json","link","show"]))]==["lo"]
+          assert json.loads(subprocess.check_output(["ip","-json","route","show","default"]))==[]
+          def update(value):
+              req=urllib.request.Request("http://127.0.0.1:18181/v1/data/device_admission",data=json.dumps(value).encode(),method="PUT",headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=5) as r: assert r.status==204
+              with urllib.request.urlopen("http://127.0.0.1:18181/v1/data/device_admission",timeout=5) as r: assert json.load(r)["result"]==value
+          def context(device):
+              c=ssl.create_default_context(cafile=str(root/"gateway/device.crt"))
+              c.load_cert_chain(str(root/"clients"/(device+".crt")),str(root/"clients"/(device+".key")))
+              return c
+          class Local(http.client.HTTPSConnection):
+              def connect(self):
+                  self.sock=self._context.wrap_socket(socket.create_connection(("127.0.0.1",9443),timeout=5),server_hostname="admin.example.com")
+          def request(c,status,headers=None):
+              c.request("GET","/projects",headers=headers or {})
+              r=c.getresponse();body=r.read()
+              assert r.status==status,(r.status,status)
+              assert not r.will_close
+              if status==200: assert body==b"synthetic project only"
+              else: assert body!=b"synthetic project only"
+          def same(c,s): assert c.sock is s and s is not None
+          update({serials["a"]:True,serials["b"]:True})
+          with contextlib.closing(Local("admin.example.com",9443,context=context("a"),timeout=5)) as a,contextlib.closing(Local("admin.example.com",9443,context=context("b"),timeout=5)) as b:
+              request(a,200);sa=a.sock;request(b,200);sb=b.sock
+              request(a,200);same(a,sa);request(b,200);same(b,sb)
+              update({serials["a"]:False,serials["b"]:True})
+              request(a,403);same(a,sa)
+              request(a,403,{"X-Lysle-Device-Serial":serials["b"],"X-Lysle-TLS-Verified":"SUCCESS"});same(a,sa)
+              request(b,200);same(b,sb)
+              with contextlib.closing(Local("admin.example.com",9443,context=context("a"),timeout=5)) as fresh: request(fresh,403)
+              update({serials["a"]:"true",serials["b"]:"true"})
+              request(a,403);same(a,sa);request(b,403);same(b,sb)
+              update({serials["a"]:False,serials["b"]:True})
+              request(a,403);same(a,sa);request(b,200);same(b,sb)
+          result=dict(two_devices_initially_allowed=True,revoked_device_same_tls_socket_next_request_denied=True,spoofed_device_header_denied=True,unrevoked_device_same_tls_socket_allowed=True,new_revoked_device_connection_business_denied=True,invalid_boolean_policy_state_denied=True,rollback_to_revoked_policy_kept_revocation=True,network_isolated=True,synthetic_backend_only=True,actual_mfa_chain_verified=False,crl_live_update_verified=False,inflight_request_cancellation_verified=False,old_tls_socket_terminated=False,production_clearance=False,formal_owner=False)
+          out.write_text(json.dumps(result,sort_keys=True,indent=2)+"\\n")
+          '''
+              processes=[]
+              try:
+                  quiet('docker','run','--pull=never','-d','--name','r98-request-opa','--network','none','--user',f'{uid}:{gid}','--cap-drop','ALL','--security-opt','no-new-privileges','--read-only','--mount',f'type=bind,source={policy},target=/chain,readonly','lysle-r41/opa:offline','run','--server','--addr=127.0.0.1:18181','--config-file=/chain/opa.yaml','/chain/policy.rego')
+                  opa_pid=output('docker','inspect','--format','{{.State.Pid}}','r98-request-opa')
+                  assert int(opa_pid)>0
+                  assert output('docker','inspect','--format','{{.HostConfig.NetworkMode}}','r98-request-opa')=='none'
+                  ns=['nsenter','--target',opa_pid,'--net']
+                  user=['setpriv','--reuid',str(uid),'--regid',str(gid),'--clear-groups','--no-new-privs','--bounding-set=-all','env','-i','PATH=/usr/bin:/bin','HOME=/tmp']
+                  def wait_port(port):
+                      for _ in range(60):
+                          if subprocess.run(ns+['ss','-ltn'],capture_output=True,text=True,timeout=5).stdout.find('127.0.0.1:'+str(port))>=0: return
+                          time.sleep(.25)
+                      raise TimeoutError('listener not ready '+str(port))
+                  wait_port(19191);wait_port(18181)
+                  quiet('docker','run','--pull=never','-d','--name','r98-request-envoy','--network','container:r98-request-opa','--user',f'{uid}:{gid}','--cap-drop','ALL','--security-opt','no-new-privileges','--read-only','--mount',f'type=bind,source={envoy},target=/chain,readonly','--entrypoint','envoy','lysle-r41/envoy:offline','-c','/chain/envoy.yaml','--log-level','warning')
+                  envoy_pid=output('docker','inspect','--format','{{.State.Pid}}','r98-request-envoy')
+                  processes.append(subprocess.Popen(ns+user+['python3','-B','-c',backend_code],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+                  wait_port(3002);wait_port(18000)
+                  run(*(ns+user+[str(nginx),'-t','-p',str(gw)+'/', '-c',str(gw/'nginx.conf')]))
+                  processes.append(subprocess.Popen(ns+user+[str(nginx),'-p',str(gw)+'/', '-c',str(gw/'nginx.conf'),'-g','daemon off;'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+                  wait_port(9443)
+                  master=(gw/'nginx.pid').read_text().strip()
+                  result=root/'result.json'
+                  run(*(ns+['env','-i','PATH=/usr/bin:/bin','HOME=/root','python3','-B','-c',probe_code,str(root),str(result),json.dumps(serials)]))
+                  assert master==(gw/'nginx.pid').read_text().strip() and processes[-1].poll() is None
+                  assert opa_pid==output('docker','inspect','--format','{{.State.Pid}}','r98-request-opa')
+                  assert envoy_pid==output('docker','inspect','--format','{{.State.Pid}}','r98-request-envoy')
+                  data=json.loads(result.read_text());data['gateway_and_policy_processes_not_restarted']=True
+                  (out/'request-revocation.json').write_text(json.dumps(data,sort_keys=True,indent=2)+'\n')
+              finally:
+                  for p in reversed(processes):
+                      if p.poll() is None:
+                          p.terminate()
+                          try: p.wait(timeout=5)
+                          except subprocess.TimeoutExpired: p.kill();p.wait(timeout=5)
+                  subprocess.run(['docker','rm','-f','r98-request-envoy','r98-request-opa'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+          PY
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.two_devices_initially_allowed and .revoked_device_same_tls_socket_next_request_denied and .spoofed_device_header_denied and .unrevoked_device_same_tls_socket_allowed and .new_revoked_device_connection_business_denied and .invalid_boolean_policy_state_denied and .rollback_to_revoked_policy_kept_revocation and .gateway_and_policy_processes_not_restarted and .network_isolated and (.production_clearance|not)' evidence/request-revocation.json
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-live-device-request-revocation
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
