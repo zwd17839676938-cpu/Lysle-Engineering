@@ -1,0 +1,152 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "scope": "Nonsecret isolated fixture receipts. Actual runtime/configuration tests, not production clearance or complete P13 provenance.",
+  "prior_receipts": "f482207fd97c1db0bcd777f2b729c938f03c4ab9",
+  "records": [
+    {
+      "commit": "197081108178bf8a0f3b476b48630c7c018eed46",
+      "run": 51976899637,
+      "job": 160704228683,
+      "terminal": "failure",
+      "failed_step": 3,
+      "error": "jq parse error invalid numeric literal; native mixed JSON/non-JSON stream",
+      "artifact": 17923615510,
+      "bytes": 724,
+      "sha256": "0d87159dadcf505ba0b125996edd52d519ddcf14cf4f34cf0664de0990580726",
+      "zip_members": 3,
+      "internal_checksums": 2,
+      "scope": "Version and stage only; no successful audit proof.",
+      "repair_commit": "966882814595dfbfe04340850e2417c667d6889a",
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "966882814595dfbfe04340850e2417c667d6889a",
+      "run": 51977013426,
+      "job": 160704586972,
+      "terminal": "failure",
+      "failed_step": 3,
+      "error": "exact 403-only denial count failed; retained native log shows three 401 PUT denials and one 204 PUT success",
+      "artifact": 17923725172,
+      "bytes": 2079,
+      "sha256": "138a90aa066e22a7de42f77e6dae9d9e70f72ca955c5eca278ebbdb1f36e5533",
+      "zip_members": 5,
+      "internal_checksums": 4,
+      "scope": "Mixed native before stream retained, correlation not yet accepted. Existing authorization gate accepts 401 or 403.",
+      "repair_commit": "815a0e9e6c292a9d8cc9654221aa716ba7115cfa",
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "815a0e9e6c292a9d8cc9654221aa716ba7115cfa",
+      "run": 51977141285,
+      "job": 160704998908,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17923655512,
+      "bytes": 4091,
+      "sha256": "a26acb7b96c89c93a7b2b135c2fdcc04fdd781588f187b2a84f3ccfa88a6f7cb",
+      "zip_members": 8,
+      "internal_checksums": 7,
+      "reused_source_blobs": {
+        "role_separation_workflow": "7910b206ae86855499e59345c08db761c4e2d073"
+      },
+      "documented_native_controls": [
+        "https://www.openpolicyagent.org/docs/deploy/docker",
+        "https://docs.docker.com/engine/logging/drivers/json-file/"
+      ],
+      "scope": "Native info-level request/response logs, original mixed stream and non-JSON lines retained. Local independent read verified before prefix 7923 bytes, after 10276 bytes; before 39 JSON objects and one non-JSON line; after 52 JSON objects and one non-JSON line; before PUT 401 x3 and 204 x1, after PUT 401 x3 and 204 x2. Controlled same-container restart retains original log bytes. Real negative: in-memory admission resets to original allowlist; explicit admin update restores revoked state. Not automatic durable revocation, per-event verified identity, independent trusted audit anchor or power-loss durability.",
+      "revocation_state_reset_on_restart_observed": true,
+      "automatic_revocation_persistence_verified": false,
+      "management_identity_per_event_verified": false,
+      "independent_trust_anchor_verified": false,
+      "crash_power_loss_log_durability_verified": false,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "128856f0aed2feb5a54c9817a6af98aff5b30536",
+      "run": 51977426000,
+      "job": 160705895572,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17922574101,
+      "bytes": 1238,
+      "sha256": "3e7b6636b81e0dc27391db515202cf173159967d9bc23632743fe4f5cf3ed209",
+      "zip_members": 4,
+      "internal_checksums": 3,
+      "reused_source_blobs": {
+        "role_separation_workflow": "7910b206ae86855499e59345c08db761c4e2d073"
+      },
+      "scope": "Separate candidate with immutable deny-all initial data; cold start and controlled restart deny both synthetic devices, evaluator cannot reauthorize, explicit admin restores unrevoked device only. Existing native mTLS and default-deny policies reused. No claim of automatic revocation persistence, availability or real MFA/Owner production chain.",
+      "automatic_revocation_persistence_verified": false,
+      "continuous_availability_verified": false,
+      "real_owner_authorization_verified": false,
+      "actual_mfa_chain_verified": false,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "40b585ad6a023285001d8db6b099f64f5b103c34",
+      "run": 51977823152,
+      "job": 160707143678,
+      "terminal": "success",
+      "successful_steps": 7,
+      "artifact": 17924185159,
+      "bytes": 1402,
+      "sha256": "748411f19d3c1978196133c7062b9bc6846a9c0b81651d41983737412f9718bb",
+      "zip_members": 4,
+      "internal_checksums": 3,
+      "reused_source_blobs": {
+        "account_retirement_workflow": "9d7e76d38cdc9e10cd77018f28274298072d4752",
+        "operational_schema": "d49764bf744144856c175bd0c2ae76246ee76f39",
+        "governance_schema": "98337bdbd631aa9d38e2870b151194850d662e86"
+      },
+      "documented_native_controls": [
+        "https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html",
+        "https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html"
+      ],
+      "scope": "Isolated transient systemd service, KillMode=control-group, configured SIGKILL, two actual processes including separate-session descendant, native control group stop, both retired, uncommitted SQLite transaction recovered, original crash site sealed, verified Restic rollback copy, old account refused and M5 unchanged. Does not verify arbitrary descendants outside controlled group, production atomic activation or power loss.",
+      "arbitrary_descendant_retirement_verified": false,
+      "online_production_atomic_activation_verified": false,
+      "power_loss_durability_verified": false,
+      "private_original_independently_read_back_byte_equal": true
+    }
+  ],
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_source_payloads_privately_retained": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "workflow_blob": "88a0be14846dc448c376a021d88cc39b329cfb4c",
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "p13_blocker": "Re-read retained SQLite and Python signed source stanzas (seven identities). Local DNS returned no addresses for snapshot.ubuntu.com, archive.ubuntu.com, launchpad.net. Exact OPA reported build commit 8bda54761dbbdca06488ebefc49be98f95e5e4e7 returned 404 when fetching upstream documentation and LICENSE through GitHub connector. No complete source payload newly acquired, no substitute accepted. Documented native controls and historical test/config adaptations not claimed as complete P13 provenance.",
+  "remaining": [
+    "real MFA + independent management + in-flight cancellation joint runtime",
+    "atomic revocation/commit race across separate systems",
+    "selective TLS termination",
+    "authoritative durable admission and fail-closed production startup sequencing",
+    "independently anchored identity-specific audit and power loss",
+    "arbitrary process isolation and production atomic recovery",
+    "full source and license closure",
+    "D04 private phased build",
+    "all remaining core/center/memory/system formal acceptance"
+  ]
+}
