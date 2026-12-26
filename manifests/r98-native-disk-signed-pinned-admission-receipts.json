@@ -1,0 +1,143 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "scope": "Nonsecret isolated fixture receipts. Native configuration and test adaptations; not authoritative security state, production clearance or complete P13 provenance.",
+  "prior_receipts": "660157d842189aa8426235f7e15bffad8aea936d",
+  "records": [
+    {
+      "commit": "d9d0e3121e7aa624418536dae151f2bbfe00f4d7",
+      "workflow_blob": "b906701e8951057ab0ee3c694a31bc5941070ecc",
+      "run": 51979136857,
+      "job": 160711335820,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17924261297,
+      "bytes": 1250,
+      "sha256": "7c0054ff5dcd93d8c216ccb3a5143cadb3999f95767f0164295ab0bbc46989f5",
+      "zip_members": 4,
+      "internal_checksums": 3,
+      "reused_source_blobs": {
+        "fail_closed_restart_workflow": "a8ea3b8063fcbf0745d80d2226925a8416907e41"
+      },
+      "documented_native_controls": [
+        "https://www.openpolicyagent.org/docs/storage",
+        "https://www.openpolicyagent.org/docs/configuration#disk-storage"
+      ],
+      "scope": "Native OPA disk store enabled, no bootstrap admission data file. Cold empty store denies; separate management admits and revokes; after controlled restart the revoked device remains denied and the unrevoked device remains allowed before any management write. Evaluator cannot access disk directory or reauthorize. Publisher explicitly says disk store is not primary source of truth.",
+      "authoritative_revocation_store_verified": false,
+      "crash_power_loss_durability_verified": false,
+      "production_startup_sequence_verified": false,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "759391f26297c920af5e9e33a309ac16dcd00799",
+      "workflow_blob": "29da69e12478104f91a071d5a9c01b2448aa33c8",
+      "run": 51979543879,
+      "job": 160712575401,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17924675175,
+      "bytes": 2516,
+      "sha256": "1e789afa4fe5fa2fd162ba3cdb27ffb3f5c402af0e30a2a13afefab7eaabc924",
+      "zip_members": 8,
+      "internal_checksums": 7,
+      "reused_source_blobs": {
+        "role_separation_workflow": "7910b206ae86855499e59345c08db761c4e2d073"
+      },
+      "documented_native_controls": [
+        "https://www.openpolicyagent.org/docs/management-bundles#signing",
+        "https://www.openpolicyagent.org/docs/cli"
+      ],
+      "scope": "Native build and serving verification of disposable RS256 signed bundle, correct current bundle decisions, unsigned and wrong key refused, repacked altered bundle refused (original log first identifies ./policy.rego not included in signature; NOT exact payload hash proof). Authentic older signed bundle accepted and can re-admit fixture A: negative freshness finding. Current signed bundle restored. No signing key mounted in serving container.",
+      "older_authentic_bundle_replay_accepted_observed": true,
+      "monotonic_bundle_revision_enforced": false,
+      "authoritative_revocation_store_verified": false,
+      "production_startup_sequence_verified": false,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "481a506279c59ba500e96adcbfed73363b999119",
+      "workflow_blob": "5dca9b420035644de46f0e67b19cdf1b1844d65b",
+      "run": 51979812580,
+      "job": 160713436058,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17924283184,
+      "bytes": 2541,
+      "sha256": "bd8c961a0290ea5f53dd8aaf21260997356ad156388b28ec30cc8877f3452a45",
+      "zip_members": 8,
+      "internal_checksums": 7,
+      "reused_source_blobs": {
+        "signed_bundle_workflow": "29da69e12478104f91a071d5a9c01b2448aa33c8"
+      },
+      "documented_native_controls": [
+        "https://docs.python.org/3/library/tarfile.html#tarfile.TarFile.addfile",
+        "https://www.openpolicyagent.org/docs/management-bundles#signing"
+      ],
+      "scope": "Same archive member names; only data.json changed; original native runtime error confirms data.json digest mismatch. In disposable root-controlled fixture, missing bundle and valid old signed bundle fail pinned sha256sum before serving process creation. Correct pinned bundle and native signature verification allow B and deny A. Evaluator cannot read/write pinned digest path; source bundles unchanged. Manual controlled digest pin is NOT real Owner, automatic monotonic authority, or atomic check/use closure.",
+      "exact_payload_hash_refusal_verified": true,
+      "automatic_monotonic_revision_verified": false,
+      "atomic_check_use_race_closed": false,
+      "real_owner_authorization_verified": false,
+      "authoritative_revocation_store_verified": false,
+      "production_startup_sequence_verified": false,
+      "private_original_independently_read_back_byte_equal": true
+    }
+  ],
+  "source_identity_review": {
+    "opa_runtime_reported_version": "1.23.0",
+    "opa_runtime_reported_build_commit": "8bda54761dbbdca06488ebefc49be98f95e5e4e7",
+    "reported_commit_license_fetch": "404",
+    "publisher_tag": "v1.23.0",
+    "publisher_tag_commit": "7c0ba9de299900febb624e46c8255fdf97847b12",
+    "publisher_tag_license_blob": "8f71f43fee3f78649d238238cbde51e6d7055c82",
+    "publisher_tag_license": "Apache-2.0 text retrieved from tag",
+    "tag_matches_runtime_reported_commit": false,
+    "exact_runtime_source_provenance_closed": false,
+    "sqlite_python_source_identity_rows_reopened": 7,
+    "local_dns_no_addresses": [
+      "snapshot.ubuntu.com",
+      "archive.ubuntu.com",
+      "launchpad.net"
+    ],
+    "complete_source_payloads_newly_acquired": false
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_source_payloads_privately_retained": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "workflow_blob": "88a0be14846dc448c376a021d88cc39b329cfb4c",
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "authoritative durable admission plus automatic monotonic state and production default-deny startup",
+    "real MFA + independent management + in-flight cancellation joint runtime",
+    "atomic revocation/commit race across separate systems",
+    "selective TLS termination",
+    "independently anchored identity-specific audit and power loss",
+    "arbitrary process isolation and production atomic recovery",
+    "full source and license closure including OPA build identity mismatch",
+    "D04 private phased build",
+    "all remaining core/center/memory/system formal acceptance"
+  ]
+}
