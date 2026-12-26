@@ -1,0 +1,98 @@
+name: R98 exact upstream OPA signed bundle persistence and fallback tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-opa-upstream-signed-bundle-persistence-tests.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover immutable source module and prepare only native upstream test dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-opa-bundle-persistence-tests"
+          mkdir -m 0700 "$work" "$work/modcache" "$work/gocache" "$work/tmp"
+          # Reuse source recovery workflow blob 2852568926ff05cfb964f4e5299b1a866f86d69d.
+          # Exact module acquired in prior public-origin source asset; no source
+          # modifications or original test implementations, no Owner data.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17933262294/zip" > "$work/source.zip"
+          echo '13dfdf5d44f4ed06e2ed0efa6a40c29d60d80da221a5145e4df99c216dd48124  '"$work/source.zip" | sha256sum --strict -c
+          unzip -p "$work/source.zip" opa-v1.23.0.zip > "$work/opa.zip"
+          echo '6d6b03cb9e62a660d727aef3c0971054d122dcfb5d547100ea0e1d9324d57485  '"$work/opa.zip" | sha256sum --strict -c
+          unzip -q "$work/opa.zip" -d "$work/source"
+          src="$work/source/github.com/open-policy-agent/opa@v1.23.0"
+          cd "$src"
+          cat > "$work/tests.sha256" <<'SUMS'
+          65de7f98df9f88706cfeadc290e6af2fddce2d107799d86875dcd68389511d7f  v1/plugins/bundle/plugin_test.go
+          SUMS
+          sha256sum --strict -c "$work/tests.sha256"
+          cp "$work/tests.sha256" "$GITHUB_WORKSPACE/evidence/upstream-tests.sha256"
+          export GOENV=off GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE='' GONOSUMDB='' GONOPROXY='' GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" GOTMPDIR="$work/tmp"
+          go version > "$GITHUB_WORKSPACE/evidence/go-toolchain.txt"
+          sha256sum go.mod go.sum > "$work/module.sha256"
+          go list -mod=readonly -deps -test ./v1/plugins/bundle > "$GITHUB_WORKSPACE/evidence/test-package-dependencies.txt"
+          go mod verify > "$GITHUB_WORKSPACE/evidence/dependency-verification.txt"
+          sha256sum --strict -c "$work/module.sha256"
+          # Only the recovered upstream source is made read-only; Go cache and
+          # test temporary directory are separately writable.
+          chmod -R a-w "$work/source"
+      - name: Run exact upstream signed bundle persistence and fallback tests offline
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-opa-bundle-persistence-tests"
+          out="$PWD/evidence"
+          # Upstream test names from exact module files listed in the prior step.
+          # Native go test (https://go.dev/cmd/go/#hdr-Test_packages), no authored
+          # test case or security decision implementation. Test toolchain is
+          # recorded separately and not claimed to reproduce historical binary.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" "$PATH" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4";p="$5"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$p" HOME="$work" GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" GOTMPDIR="$work/tmp" GOMAXPROCS=2 /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work/source/github.com/open-policy-agent/opa@v1.23.0"
+          go test -mod=readonly -json -count=1 -p=2 -timeout=120s -run '^(TestPluginOneShotBundlePersistence|TestPluginOneShotBundlePersistenceV1Compatible|TestPluginOneShotBundlePersistenceWithBundleRegoVersion|TestPluginOneShotSignedBundlePersistence|TestSaveBundleToDiskNewConfiguredPersistDir|TestLoadSignedBundleFromDisk)$' ./v1/plugins/bundle > "$out/upstream-test.jsonl"
+          TEST
+          BASH
+          cd "$work/source/github.com/open-policy-agent/opa@v1.23.0"
+          sha256sum --strict -c "$work/tests.sha256"
+          sha256sum --strict -c "$work/module.sha256"
+          jq -se '[.[]|select(.Action=="pass" and .Test!=null and (.Test|contains("/")|not))|.Test]|sort==(["TestPluginOneShotBundlePersistence","TestPluginOneShotBundlePersistenceV1Compatible","TestPluginOneShotBundlePersistenceWithBundleRegoVersion","TestPluginOneShotSignedBundlePersistence","TestSaveBundleToDiskNewConfiguredPersistDir","TestLoadSignedBundleFromDisk"]|sort)' "$out/upstream-test.jsonl"
+          jq -se '[.[]|select(.Action=="pass" and .Test==null)|.Package]|length==1' "$out/upstream-test.jsonl"
+          jq -se '[.[]|select(.Action=="fail")]|length==0' "$out/upstream-test.jsonl"
+          jq -n '{exact_upstream_tests_reused:true,upstream_top_level_tests_passed:6,upstream_packages_passed:1,signed_bundle_persistence_fallback_test_scope:true,automatic_monotonic_revision_verified:false,isolated_network:true,original_test_and_module_bytes_unchanged:true,real_mfa_joint_runtime_verified:false,authoritative_revocation_store_verified:false,atomic_cross_system_revocation_commit_verified:false,source_to_fixed_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Preserve limited public upstream test evidence and clean disposable cache
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-opa-bundle-persistence-tests"
+          if test -d "$work"; then
+            GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache" go clean -modcache
+            if test -d "$work/source"; then chmod -R u+w "$work/source"; fi
+            rm -rf "$work"
+            test ! -e "$work"
+          fi
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-opa-upstream-signed-bundle-persistence-tests
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
