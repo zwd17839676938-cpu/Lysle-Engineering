@@ -1,0 +1,268 @@
+name: R98 native systemd control-group descendant writer retirement
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-native-cgroup-writer-retirement.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Force retire a transient native writer control group before account-isolated recovery
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for account in lysler98retired lysler98active; do
+            sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$account"
+          done
+          out="$RUNNER_TEMP/r98-cgroup-retirement-evidence"
+          mkdir -m 0755 "$out"
+          printf "%s\n" "isolated retirement fixture started; no success until all gates pass" > "$out/stage.txt"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
+          # Test-only adaptation of the existing R98 account-isolation and partial-commit
+          # fixtures, using Linux setpriv, signal and native SQLite transaction semantics.
+          # No application security mechanism or production recovery service is introduced.
+          import contextlib,errno,hashlib,json,os,pwd,secrets,select,shutil,signal,sqlite3,stat,subprocess,sys,tempfile,time
+          from pathlib import Path
+          source,out,restic=map(Path,sys.argv[1:])
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          old,new=map(pwd.getpwnam,('lysler98retired','lysler98active'))
+          assert old.pw_uid!=new.pw_uid and old.pw_gid!=new.pw_gid
+          assert all(x.pw_uid!=0 and x.pw_shell=='/usr/sbin/nologin' for x in (old,new))
+          schemas=source/'integrations/memory'
+          names=('op/operational.sqlite','gov/governance.sqlite')
+          def db(p,mode='ro'):
+              return contextlib.closing(sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True,timeout=5))
+          def versions(root):
+              with db(root/names[0]) as a,db(root/names[1]) as b:
+                  assert all(c.execute('PRAGMA integrity_check').fetchone()==('ok',) for c in (a,b))
+                  x=a.execute("SELECT version,body FROM memory_current WHERE record_id='retirement'").fetchall()
+                  y=b.execute("SELECT version,body FROM governance_current WHERE record_id='retirement'").fetchall()
+                  assert len(x)==len(y)==1
+                  assert x[0][1]=='generation'+str(x[0][0]) and y[0][1]=='generation'+str(y[0][0])
+                  assert a.execute("SELECT m.version FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?",(x[0][1],)).fetchall()==[(x[0][0],)]
+                  return x[0][0],y[0][0]
+          def inventory(root):
+              result={}
+              assert set(str(p.relative_to(root)) for p in root.rglob('*'))=={'op','gov',*names}
+              for n in names:
+                  p=root/n;s=p.lstat()
+                  assert stat.S_ISREG(s.st_mode) and not p.is_symlink()
+                  result[n]=[digest(p),s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode)]
+              return result
+          def as_user(account,*args):
+              return ['setpriv','--reuid',str(account.pw_uid),'--regid',str(account.pw_gid),'--clear-groups','--no-new-privs','--bounding-set=-all','env','-i','PATH=/usr/bin:/bin','HOME=/tmp',*args]
+          def assign_operational(root,account):
+              for p in (root/'op',root/names[0]):
+                  os.chown(p,account.pw_uid,account.pw_gid)
+              (root/'op').chmod(0o700);(root/names[0]).chmod(0o600)
+          def retire_operational(root):
+              for p in (root/'op',root/names[0]): os.chown(p,0,0)
+              (root/'op').chmod(0o700);(root/names[0]).chmod(0o600)
+          # Reuse actual open(2) denial pattern from
+          # scripts/r98-exact-backup-scope-recovery-test.sh, not chmod predicates.
+          denial="""import errno,os,sys
+          for path in sys.argv[1:]:
+              for flag in (os.O_RDONLY,os.O_WRONLY):
+                  try: fd=os.open(path,flag|os.O_NOFOLLOW)
+                  except OSError as e:
+                      assert e.errno in (errno.EACCES,errno.EPERM)
+                  else:
+                      os.close(fd);raise AssertionError('unexpected protected open')
+          """
+          def deny(account,*paths):
+              subprocess.run(as_user(account,'python3','-B','-c',denial,*map(str,paths)),check=True,timeout=10)
+          with tempfile.TemporaryDirectory(prefix='r98-account-retirement-') as name:
+              base=Path(name);base.chmod(0o711)
+              live=base/'original-live';live.mkdir(mode=0o711)
+              (live/'op').mkdir(mode=0o700);(live/'gov').mkdir(mode=0o700)
+              for n,s in zip(names,('r98-operational-memory.sql','r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(live/n)) as c: c.executescript((schemas/s).read_text())
+                  (live/n).chmod(0o600)
+              with db(live/names[0],'rw') as c:
+                  c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('retirement',1,'M3','project','internal_execution','synthetic','verified_source','active','generation1')");c.commit()
+              with db(live/names[1],'rw') as c:
+                  c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES('retirement',1,'project','fixture-approval','synthetic','active','generation1')");c.commit()
+              assert versions(live)==(1,1)
+              assign_operational(live,old);original=inventory(live)
+              deny(old,live/names[1]);deny(new,live/names[0],live/names[1])
+              vault=base/'vault';vault.mkdir(mode=0o700)
+              password=vault/'password';password.write_text(secrets.token_hex(32)+'\n');password.chmod(0o600)
+              repo=vault/'repo'
+              def rc(*args):
+                  return subprocess.run([str(restic),'--no-cache','--repo',str(repo),'--password-file',str(password),*args],check=True,timeout=90,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              rc('init');rc('backup',str(live));rc('check','--read-data')
+              snaps=json.loads(rc('snapshots','--json').stdout)
+              assert len(snaps)==1 and snaps[0]['paths']==[str(live)]
+              # Reuse native transaction and SIGKILL patterns from the historical
+              # partial-commit fixture; keep one open descriptor to show that
+              # chmod/chown alone does not revoke already-open handles.
+              # Adapt the existing isolated single-writer fixture to the documented
+              # systemd transient service and KillMode=control-group mechanism:
+              # https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html
+              # https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html
+              # Only disposable test processes and data are involved.
+              markers=base/'markers';markers.mkdir(mode=0o700)
+              os.chown(markers,old.pw_uid,old.pw_gid)
+              child_code="""import os,pathlib,sqlite3,sys,time
+          p=sys.argv[1];m=pathlib.Path(sys.argv[2])
+          if os.fork()==0:
+              os.setsid()
+              fd=os.open(p,os.O_RDWR|os.O_NOFOLLOW)
+              (m/'descendant.ready').write_text(str(os.getpid()))
+              while not (m/'check-open').exists(): time.sleep(.02)
+              assert len(os.pread(fd,16,0))==16
+              (m/'descendant.checked').touch()
+              while True: time.sleep(1)
+          fd=os.open(p,os.O_RDWR|os.O_NOFOLLOW)
+          c=sqlite3.connect(p)
+          c.execute('BEGIN IMMEDIATE')
+          c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('retirement',2,'M3','project','internal_execution','synthetic','verified_source','active','generation2')")
+          (m/'writer.ready').write_text(str(os.getpid()))
+          while not (m/'check-open').exists(): time.sleep(.02)
+          assert len(os.pread(fd,16,0))==16
+          (m/'writer.checked').touch()
+          while True: time.sleep(1)
+          """
+              assert Path('/sys/fs/cgroup/cgroup.controllers').is_file()
+              unit='r98-writer-'+base.name+'.service'
+              def syscmd(*args):
+                  return subprocess.check_output(args,text=True,timeout=30).strip()
+              def waitfiles(*files):
+                  deadline=time.monotonic()+15
+                  while not all((markers/f).is_file() and (markers/f).stat().st_size>0 for f in files):
+                      if time.monotonic()>=deadline: raise TimeoutError('writer readiness')
+                      time.sleep(.05)
+              try:
+                  subprocess.run(['systemd-run','--unit='+unit,'--service-type=exec','--property=User='+old.pw_name,'--property=Group='+str(old.pw_gid),'--property=NoNewPrivileges=yes','--property=CapabilityBoundingSet=','--property=PrivateNetwork=yes','--property=ProtectControlGroups=yes','--property=KillMode=control-group','--property=KillSignal=SIGKILL','--property=SendSIGKILL=yes','--property=TimeoutStopSec=5s','--property=RuntimeMaxSec=60s','/usr/bin/python3','-B','-c',child_code,str(live/names[0]),str(markers)],check=True,timeout=30)
+                  waitfiles('writer.ready','descendant.ready')
+                  writer=int((markers/'writer.ready').read_text())
+                  descendant=int((markers/'descendant.ready').read_text())
+                  assert writer!=descendant and writer>1 and descendant>1
+                  assert int(syscmd('systemctl','show','--property=MainPID','--value',unit))==writer
+                  assert syscmd('systemctl','show','--property=KillMode','--value',unit)=='control-group'
+                  assert syscmd('systemctl','show','--property=KillSignal','--value',unit) in ('9','SIGKILL')
+                  cg=syscmd('systemctl','show','--property=ControlGroup','--value',unit)
+                  assert cg.startswith('/system.slice/') and cg.endswith('/'+unit)
+                  group=Path('/sys/fs/cgroup')/cg.lstrip('/')
+                  assert {int(x) for x in (group/'cgroup.procs').read_text().split()}=={writer,descendant}
+                  assert os.getsid(descendant)==descendant and os.getsid(writer)!=descendant
+                  for pid in (writer,descendant):
+                      values={x.split(':',1)[0]:x.split(':',1)[1].strip() for x in (Path('/proc')/str(pid)/'status').read_text().splitlines() if ':' in x}
+                      assert values['Uid'].split()==[str(old.pw_uid)]*4 and values['Gid'].split()==[str(old.pw_gid)]*4
+                      assert values['NoNewPrivs']=='1' and int(values['CapEff'],16)==0
+                      assert [x['ifname'] for x in json.loads(syscmd('nsenter','--target',str(pid),'--net','ip','-json','link','show'))]==['lo']
+                      assert json.loads(syscmd('nsenter','--target',str(pid),'--net','ip','-json','route','show','default'))==[]
+                  retire_operational(live)
+                  deny(old,live/names[0],live/names[1])
+                  (markers/'check-open').touch()
+                  deadline=time.monotonic()+10
+                  while not all((markers/f).exists() for f in ('writer.checked','descendant.checked')):
+                      if time.monotonic()>=deadline: raise TimeoutError('old descriptor verification')
+                      time.sleep(.05)
+                  subprocess.run(['systemctl','stop',unit],check=True,timeout=20)
+                  deadline=time.monotonic()+10
+                  while any((Path('/proc')/str(p)).exists() for p in (writer,descendant)):
+                      if time.monotonic()>=deadline: raise TimeoutError('control group not fully retired')
+                      time.sleep(.05)
+                  if group.exists():
+                      assert not (group/'cgroup.procs').read_text().strip()
+                      assert 'populated 0' in (group/'cgroup.events').read_text()
+              finally:
+                  subprocess.run(['systemctl','stop',unit],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20)
+                  subprocess.run(['systemctl','reset-failed',unit],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+              # Let native SQLite recover the disposable hot journal before verification.
+              with db(live/names[0],'rw') as c: assert c.execute('PRAGMA integrity_check').fetchone()==('ok',)
+              assert versions(live)==(1,1)
+              assert digest(live/names[1])==original[names[1]][0]
+              assert digest(live/names[0])==original[names[0]][0]
+              deny(old,live/names[0],live/names[1])
+              restore=base/'restore';restore.mkdir(mode=0o700)
+              rc('restore',snaps[0]['id'],'--target',str(restore),'--verify')
+              frozen=restore/live.relative_to('/')
+              assert inventory(frozen)==original and versions(frozen)==(1,1)
+              active=base/'new-live';shutil.copytree(frozen,active)
+              active.chmod(0o711)
+              assign_operational(active,new)
+              deny(old,active/names[0],active/names[1])
+              deny(new,live/names[0],live/names[1],active/names[1])
+              def write_active(root):
+                  subprocess.run(as_user(new,'python3','-B','-c',"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('retirement',2,'M3','project','internal_execution','synthetic','verified_source','active','generation2')\"); c.commit(); c.close()",str(root/names[0])),check=True,timeout=10)
+              write_active(active)
+              assert versions(active)==(2,1) and versions(live)==(1,1)
+              assert digest(active/names[1])==original[names[1]][0]
+              assert inventory(frozen)==original
+              # Do not re-grant the crash-site directory: a journal or other
+              # retired-account sidecar may remain even after a valid SQLite read.
+              # Keep the original root-only and create a clean, independently verified
+              # rollback working copy from the untouched Restic restore.
+              retire_operational(active)
+              deny(new,active/names[0],active/names[1])
+              rollback=base/'rollback-live';shutil.copytree(frozen,rollback)
+              rollback.chmod(0o711)
+              assert versions(rollback)==(1,1)
+              rb_inventory=inventory(rollback)
+              assert all(rb_inventory[n][0]==original[n][0] and rb_inventory[n][3]==original[n][3] for n in names)
+              assign_operational(rollback,new)
+              deny(old,live/names[0],live/names[1],active/names[0],active/names[1],rollback/names[0],rollback/names[1])
+              deny(new,live/names[0],live/names[1],rollback/names[1],active/names[0],active/names[1])
+              write_active(rollback)
+              assert versions(live)==(1,1) and versions(rollback)==(2,1) and versions(active)==(2,1)
+              assert all(digest(r/names[1])==original[names[1]][0] for r in (live,active,rollback))
+              assert digest(live/names[0])==original[names[0]][0]
+              assert inventory(frozen)==original and versions(frozen)==(1,1)
+              rc('check','--read-data')
+              result=dict(native_sqlite=True,native_restic=True,distinct_nologin_accounts=True,actual_old_writer_transaction_open=True,permission_change_alone_does_not_close_descriptor=True,old_account_reopen_denied=True,actual_sigkill_old_writer=True,native_control_group_stop=True,separate_session_descendant_retired=True,all_two_fixture_processes_retired=True,uncommitted_write_recovered_by_sqlite=True,restic_restored_bytes_metadata_verified=True,old_account_new_generation_open_denied=True,new_account_actual_operational_write=True,m5_actual_open_denial=True,m5_bytes_unchanged=True,controlled_rollback_old_account_still_denied=True,crash_site_never_regranted=True,clean_verified_rollback_copy=True,retired_candidate_open_denied=True,restored_original_unchanged=True,network_isolated=True,synthetic_two_process_control_group_only=True,arbitrary_descendant_retirement_verified=False,online_production_atomic_activation_verified=False,power_loss_durability_verified=False,formal_owner=False,production_clearance=False,p13_full_closure=False,full_five_layer_memory_acceptance=False)
+              (out/'cgroup-retirement.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_sqlite and .native_restic and .distinct_nologin_accounts and .actual_old_writer_transaction_open and .permission_change_alone_does_not_close_descriptor and .old_account_reopen_denied and .actual_sigkill_old_writer and .native_control_group_stop and .separate_session_descendant_retired and .all_two_fixture_processes_retired and .uncommitted_write_recovered_by_sqlite and .restic_restored_bytes_metadata_verified and .old_account_new_generation_open_denied and .new_account_actual_operational_write and .m5_actual_open_denial and .m5_bytes_unchanged and .controlled_rollback_old_account_still_denied and .crash_site_never_regranted and .clean_verified_rollback_copy and .retired_candidate_open_denied and .restored_original_unchanged and .network_isolated and (.production_clearance|not)' "$out/cgroup-retirement.json"
+          cat "$out/cgroup-retirement.json"
+          printf "%s\n" "all isolated fixture gates passed" > "$out/stage.txt"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql scripts/r98-exact-backup-scope-recovery-test.sh > "$out/source-sha256.txt"
+          (cd "$out"; sha256sum cgroup-retirement.json source-sha256.txt stage.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-native-cgroup-writer-retirement
+          path: ${{ runner.temp }}/r98-cgroup-retirement-evidence
+          if-no-files-found: warn
+          retention-days: 30
