@@ -153,7 +153,7 @@ jobs:
           printf "%s\n" "native mixed stream retained; correlation not yet accepted" > "$out/stage.txt"
           # Correlate actual native request and response entries, not client-written receipts.
           jq -e '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==204)] | length==1' "$root/audit/before-objects.json"
-          jq -e '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and .resp_status==403)] | length>=3' "$root/audit/before-objects.json"
+          jq -e '[.[] | select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission" and (.resp_status==401 or .resp_status==403))] | length==3' "$root/audit/before-objects.json"
           jq -e '([.[]|select(.msg=="Received request." and .req_method=="PUT" and .req_path=="/v1/data/device_admission")|.req_id] | unique) as $ids | all(.[]|select(.msg=="Sent response." and .req_method=="PUT" and .req_path=="/v1/data/device_admission"); .req_id as $id | $ids | index($id)!=null)' "$root/audit/before-objects.json"
           # Preserve the log in an independent root-owned fixture directory.
           chmod 0600 "$root/audit/before.jsonl"
