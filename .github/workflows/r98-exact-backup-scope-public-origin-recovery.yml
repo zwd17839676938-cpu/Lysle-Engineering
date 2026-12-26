@@ -42,6 +42,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           mkdir -m 0700 security
+          mkdir -p evidence
           docker pull envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
           docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
           docker tag envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0 lysle-r41/envoy:offline
@@ -50,6 +51,7 @@ jobs:
             docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
           done > security/image-identities.txt
           echo '8287334d258390a0347bad91f8b4f11c9b156cffe372798ebec84fb6c2c4e722  security/image-identities.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 image identity hash verified" > evidence/security-origin-progress.txt
           if test -x /usr/sbin/nginx && echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  /usr/sbin/nginx' | sha256sum --strict -c; then
             install -m 0555 /usr/sbin/nginx security/nginx
           else
@@ -67,15 +69,17 @@ jobs:
             cd "$GITHUB_WORKSPACE"
           fi
           echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  security/nginx' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx binary hash verified" >> evidence/security-origin-progress.txt
           ldd security/nginx > "$RUNNER_TEMP/r98-nginx-ldd"
           ! grep -F 'not found' "$RUNNER_TEMP/r98-nginx-ldd"
           security/nginx -V > security/nginx-build-version.txt 2>&1
-          echo '9fc5468d8ba6432c54d16f3a43b2c4f4b0c32f9a0e32724c38b5  security/nginx-build-version.txt' | sha256sum --strict -c
+          echo '9fc5468d8ba6432c54d16f3a43b2c4f4b0c32f9a0c06b258639a0e32724c38b5  security/nginx-build-version.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx build version hash verified" >> evidence/security-origin-progress.txt
           printf '%s\n' 'historical R41 image IDs and nginx binary/build-version hashes match' 'public publisher acquisition only; original ZIP not reconstructed; no promotion' > "$RUNNER_TEMP/r98-security-origin-result.txt"
       - name: Verify accepted repaired binary bytes and assemble temporary portable payload
         run: |
           set -euo pipefail
-          mkdir evidence "$RUNNER_TEMP/r95-payload" "$RUNNER_TEMP/r95-installed"
+          mkdir -p evidence "$RUNNER_TEMP/r95-payload" "$RUNNER_TEMP/r95-installed"
           cp "$RUNNER_TEMP/r98-security-origin-result.txt" evidence/security-origin-result.txt
           p="$RUNNER_TEMP/r95-payload"
           mkdir "$p/bin" "$p/notices"
