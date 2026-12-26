@@ -1,0 +1,201 @@
+name: R98 native protected bundle handoff and source replacement boundary
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-opa-native-protected-bundle-handoff.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Acquire only fixed historical OPA publisher image
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          docker tag openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc lysle-r41/opa:offline
+          test "$(docker image inspect lysle-r41/opa:offline --format '{{.Id}} {{.Os}}/{{.Architecture}}')" = 'sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb linux/amd64'
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges lysle-r41/opa:offline version > evidence/opa-version.txt
+          printf '%s\n' 'publisher digest and R41 image ID verified; no new runtime selection' > evidence/stage.txt
+      - name: Verify root-protected approved bytes across source replacement and runtime startup
+        run: |
+          set -euo pipefail
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98eval
+          sudo env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" "$(id -u)" "$(id -g)" <<'BASH'
+          set -euo pipefail
+          umask 077
+          out="$1"; runner_uid="$2"; runner_gid="$3"
+          eval_uid="$(id -u lysler98eval)"; eval_gid="$(id -g lysler98eval)"
+          test "$eval_uid" != "$runner_uid"
+          test "$eval_uid" != 0
+          root="$(mktemp -d)"
+          cleanup(){ docker rm -f r98-native-opa-admin >/dev/null 2>&1 || true; rm -rf -- "$root"; }
+          trap cleanup EXIT
+          chmod 0711 "$root"
+          mkdir -m 0700 "$root/ca" "$root/server" "$root/admin" "$root/evaluator"
+          # Adapt the publisher's documented TLS-authentication + basic authorization
+          # example, not custom authentication or a production authority.
+          # https://www.openpolicyagent.org/docs/security
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=R98-fixture-management-CA -keyout "$root/ca/ca.key" -out "$root/ca/ca.crt" >/dev/null 2>&1
+          for role in server admin evaluator; do
+            openssl req -new -newkey rsa:2048 -nodes -subj "/CN=R98-fixture-$role" -keyout "$root/$role/tls.key" -out "$root/ca/$role.csr" >/dev/null 2>&1
+            if test "$role" = server; then
+              printf '%s\n' 'subjectAltName=IP:127.0.0.1' 'extendedKeyUsage=serverAuth' > "$root/ca/$role.ext"
+            else
+              printf '%s\n' 'extendedKeyUsage=clientAuth' > "$root/ca/$role.ext"
+            fi
+            openssl x509 -req -in "$root/ca/$role.csr" -CA "$root/ca/ca.crt" -CAkey "$root/ca/ca.key" -CAcreateserial -days 1 -extfile "$root/ca/$role.ext" -out "$root/$role/tls.crt" >/dev/null 2>&1
+            cp "$root/ca/ca.crt" "$root/$role/ca.crt"
+          done
+          cat > "$root/server/system-authz.rego" <<'REGO'
+          package system.authz
+          default allow := false
+          allow if {
+            input.identity == "CN=R98-fixture-admin"
+            input.method in {"GET", "PUT"}
+            input.path == ["v1", "data", "device_admission"]
+          }
+          allow if {
+            input.identity == "CN=R98-fixture-evaluator"
+            input.method == "POST"
+            input.path == ["v1", "data", "envoy", "authz", "allow"]
+          }
+          REGO
+          # Reuse R98's existing isolated per-request decision shape
+          # (.github/workflows/r98-live-device-request-revocation.yml,
+          # blob 8b4fde1bf6100fe21419326a9eb559de5cbf7980).
+          cat > "$root/server/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["x-lysle-tls-verified"] == "SUCCESS"
+            data.device_admission[http_request.headers["x-lysle-device-serial"]] == true
+          }
+          REGO
+          # Publisher-native bundle signing and runtime verification, not new crypto:
+          # https://www.openpolicyagent.org/docs/management-bundles#signing
+          # https://www.openpolicyagent.org/docs/cli
+          # Exact existing fixture policies are copied to the bundle input.
+          # The signing key is disposable and never mounted in a serving container.
+          mkdir -m 0700 "$root/signing" "$root/build" "$root/build/older" "$root/build/current" "$root/build/output"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$root/signing/key.pem" >/dev/null 2>&1
+          openssl pkey -in "$root/signing/key.pem" -pubout -out "$root/server/bundle-public.pem"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$root/signing/wrong.pem" >/dev/null 2>&1
+          openssl pkey -in "$root/signing/wrong.pem" -pubout -out "$root/server/wrong-public.pem"
+          for variant in older current; do
+            cp "$root/server/"*.rego "$root/build/$variant/"
+          done
+          printf '%s\n' '{"device_admission":{"fixture-a":true,"fixture-b":true}}' > "$root/build/older/data.json"
+          printf '%s\n' '{"device_admission":{"fixture-a":false,"fixture-b":true}}' > "$root/build/current/data.json"
+          chown -R "$runner_uid:$runner_gid" "$root/server" "$root/build" "$root/signing"
+          chown -R "$eval_uid:$eval_gid" "$root/evaluator"
+          for variant in older current; do
+            docker run --rm --pull=never --network none --user "$runner_uid:$runner_gid" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$root/build/$variant,target=/input,readonly" --mount "type=bind,source=$root/signing,target=/signing,readonly" --mount "type=bind,source=$root/build/output,target=/output" lysle-r41/opa:offline build --bundle /input --signing-key /signing/key.pem --signing-alg RS256 --output "/output/$variant.tar.gz"
+          done
+          docker run --rm --pull=never --network none --user "$runner_uid:$runner_gid" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$root/build/current,target=/input,readonly" --mount "type=bind,source=$root/build/output,target=/output" lysle-r41/opa:offline build --bundle /input --output /output/unsigned.tar.gz
+          for variant in older current; do
+            tar -tzf "$root/build/output/$variant.tar.gz" | grep -E '(^|/)\.signatures\.json$'
+          done
+          # Configuration/command adaptation of the preceding pinned startup
+          # workflow. Native install, sha256sum, POSIX ownership and Docker
+          # read-only bind mounts; no new application security code.
+          # https://docs.docker.com/engine/storage/bind-mounts/
+          # Only synthetic fixture files; no Owner or production credentials.
+          chmod 0444 "$root/build/output/"*.tar.gz
+          (cd "$root/build/output"; sha256sum older.tar.gz current.tar.gz unsigned.tar.gz) > "$out/source-sha256.txt"
+          install -d -o root -g root -m 0755 "$root/release"
+          install -d -o root -g root -m 0700 "$root/approved"
+          install -o root -g root -m 0444 "$root/build/output/current.tar.gz" "$root/release/approved.tar.gz"
+          (cd "$root/release"; sha256sum approved.tar.gz) > "$root/approved/SHA256SUMS"
+          chmod 0400 "$root/approved/SHA256SUMS"
+          # The service account needs read access to TLS material, not ownership
+          # or directory write access. Protect the verification key as well.
+          chown -R root:"$runner_gid" "$root/server"
+          chmod 0750 "$root/server"
+          chmod 0440 "$root/server/"*
+          test "$(stat -c '%u:%g:%a' "$root/release")" = 0:0:755
+          test "$(stat -c '%u:%g:%a' "$root/release/approved.tar.gz")" = 0:0:444
+          verify_release(){ (cd "$root/release"; sha256sum --strict -c "$root/approved/SHA256SUMS"); }
+          verify_release
+          # The unprivileged builder replaces a separate, deliberately mutable
+          # selection after the approved copy has been checked. The serving
+          # container must never mount this untrusted source directory.
+          install -d -o "$runner_uid" -g "$runner_gid" -m 0700 "$root/selection"
+          install -o "$runner_uid" -g "$runner_gid" -m 0600 "$root/build/output/current.tar.gz" "$root/selection/active.tar.gz"
+          setpriv --reuid "$runner_uid" --regid "$runner_gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp install -m 0600 "$root/build/output/older.tar.gz" "$root/selection/active.tar.gz"
+          cmp "$root/build/output/older.tar.gz" "$root/selection/active.tar.gz"
+          if cmp -s "$root/selection/active.tar.gz" "$root/release/approved.tar.gz"; then exit 1; fi
+          # Actual write and rename denials, not permission-bit predictions.
+          for identity in "$runner_uid:$runner_gid" "$eval_uid:$eval_gid"; do
+            uid="$(cut -d: -f1 <<< "$identity")"; gid="$(cut -d: -f2 <<< "$identity")"
+            if setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp sh -c 'printf x >> "$1"' sh "$root/release/approved.tar.gz" > /dev/null 2>&1; then exit 1; fi
+            if setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp mv "$root/release/approved.tar.gz" "$root/release/replaced.tar.gz" > /dev/null 2>&1; then exit 1; fi
+            if setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp sh -c 'printf x >> "$1"' sh "$root/server/bundle-public.pem" > /dev/null 2>&1; then exit 1; fi
+          done
+          test ! -e "$root/release/replaced.tar.gz"
+          verify_release
+          start(){
+            docker run --pull=never -d --name r98-native-opa-admin --network none --user "$runner_uid:$runner_gid" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$root/server,target=/chain,readonly" --mount "type=bind,source=$root/release,target=/bundles,readonly" lysle-r41/opa:offline run --server --addr=https://127.0.0.1:18181 --authentication=tls --authorization=basic --tls-cert-file=/chain/tls.crt --tls-private-key-file=/chain/tls.key --tls-ca-cert-file=/chain/ca.crt --verification-key=/chain/bundle-public.pem --signing-alg=RS256 --bundle /bundles/approved.tar.gz >/dev/null
+          }
+          wait_ready(){
+            pid="$(docker inspect --format '{{.State.Pid}}' r98-native-opa-admin)"
+            test "$pid" -gt 0
+            test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' r98-native-opa-admin)" = none
+            for i in $(seq 1 50); do
+              kill -0 "$pid"
+              if nsenter --target "$pid" --net ss -ltn | grep -q '127.0.0.1:18181'; then break; fi
+              sleep 0.2
+            done
+            nsenter --target "$pid" --net ss -ltn | grep -F '127.0.0.1:18181'
+          }
+          url=https://127.0.0.1:18181
+          evaluator(){ nsenter --target "$pid" --net setpriv --reuid "$eval_uid" --regid "$eval_gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME=/tmp curl -sS --noproxy '*' --max-time 5 --cacert "$root/evaluator/ca.crt" --cert "$root/evaluator/tls.crt" --key "$root/evaluator/tls.key" "$@"; }
+          decision(){
+            local device="$1" expected="$2"
+            evaluator -f -H 'Content-Type: application/json' --data "$(jq -nc --arg d "$device" '{input:{attributes:{request:{http:{method:"GET",path:"/projects",headers:{"x-lysle-tls-verified":"SUCCESS","x-lysle-device-serial":$d}}}}}}')" "$url/v1/data/envoy/authz/allow" | jq -e --argjson expected "$expected" '.result==$expected' >/dev/null
+          }
+          start
+          wait_ready
+          docker inspect r98-native-opa-admin | jq -e '.[0].Mounts | length==2 and all(.[]; .RW==false) and any(.[]; .Destination=="/bundles") and any(.[]; .Destination=="/chain")'
+          expected="$(cut -d' ' -f1 "$root/approved/SHA256SUMS")"
+          printf '%s  %s\n' "$expected" "/proc/$pid/root/bundles/approved.tar.gz" | sha256sum --strict -c
+          decision fixture-a false
+          decision fixture-b true
+          verify_release
+          docker rm -f r98-native-opa-admin >/dev/null
+          # Fresh runtime creation still selects the protected bytes, despite
+          # the obsolete source selection remaining in place.
+          start
+          wait_ready
+          printf '%s  %s\n' "$expected" "/proc/$pid/root/bundles/approved.tar.gz" | sha256sum --strict -c
+          decision fixture-a false
+          decision fixture-b true
+          cmp "$root/build/output/older.tar.gz" "$root/selection/active.tar.gz"
+          verify_release
+          (cd "$root/build/output"; sha256sum --strict -c "$out/source-sha256.txt")
+          jq -n '{native_root_owned_release_verified:true,unprivileged_source_replacement_observed:true,unprivileged_release_append_and_rename_denied:true,unprivileged_verification_key_write_denied:true,read_only_runtime_mounts_verified:true,actual_runtime_mounted_bytes_match_pin:true,fresh_runtime_recreation_retains_approved_decisions:true,revoked_device_remains_denied:true,unrevoked_device_remains_allowed:true,source_bundle_originals_unchanged:true,network_isolated:true,synthetic_roles_only:true,root_or_docker_admin_adversary_excluded:true,arbitrary_check_use_race_closed:false,automatic_monotonic_revision_verified:false,authoritative_revocation_store_verified:false,production_startup_sequence_verified:false,actual_mfa_chain_verified:false,production_clearance:false,formal_owner:false,p13_full_closure:false}' > "$out/protected-handoff.json"
+          printf '%s\n' 'protected handoff fixture passed; no privileged adversary or production race clearance' > "$out/stage.txt"
+          BASH
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.native_root_owned_release_verified and .unprivileged_source_replacement_observed and .unprivileged_release_append_and_rename_denied and .unprivileged_verification_key_write_denied and .read_only_runtime_mounts_verified and .actual_runtime_mounted_bytes_match_pin and .fresh_runtime_recreation_retains_approved_decisions and .revoked_device_remains_denied and .unrevoked_device_remains_allowed and .source_bundle_originals_unchanged and .network_isolated and (.arbitrary_check_use_race_closed|not) and (.production_clearance|not)' evidence/protected-handoff.json
+          cat evidence/protected-handoff.json
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-opa-native-protected-bundle-handoff
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
