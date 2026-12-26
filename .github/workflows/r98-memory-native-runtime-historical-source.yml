@@ -1,0 +1,161 @@
+name: R98 exact historical memory runtime source recovery from signed Ubuntu snapshot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-native-runtime-historical-source.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [python3.12, sqlite3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover immutable recorded runtime identities, not new runner versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          root=/opt/r98-memory-historical-source
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$root"
+          cd "$root"
+          mkdir -p original evidence/signed-index evidence/source-originals evidence/metadata evidence/notices
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17915495854/zip" > prior.zip
+          echo '1460919460679468343dbf789534388720d32805b2c0eececd6ed692dcc67d6b  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d original
+          (cd original; sha256sum --strict -c SHA256SUMS)
+          cp original/runtime* evidence/
+          cp original/notices/* evidence/notices/
+          awk -F '\t' -v p="$PKG" '$1==p' original/source-identities.tsv > evidence/source-identities.tsv
+          test "$(wc -l < evidence/source-identities.tsv)" = 1
+          if test "$PKG" = python3.12; then
+            grep -Fx "$(printf 'python3.12\t3.12.3-1ubuntu0.17')" evidence/source-identities.tsv
+          else
+            grep -Fx "$(printf 'sqlite3\t3.45.1-1ubuntu2.11')" evidence/source-identities.tsv
+          fi
+          cmp original/signed-index/ubuntu-archive-keyring.gpg /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cp original/signed-index/ubuntu-archive-keyring.gpg evidence/signed-index/
+          # Candidate timestamp from the actual runner image version 20261129.29.1.
+          # Availability is not presumed: exact target identities and signed index hashes are mandatory.
+          snapshot=20261129T120000Z
+          printf '%s\n' "$snapshot" > evidence/snapshot-id.txt
+          cat > source-only.sources <<EOF
+          Types: deb-src
+          URIs: https://snapshot.ubuntu.com/ubuntu/$snapshot/
+          Suites: noble noble-updates noble-security
+          Components: main
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          Snapshot: no
+          EOF
+          cp source-only.sources evidence/
+          sudo install -d -m 0755 lists download
+          sudo install -d -m 0700 -o _apt -g root lists/partial
+          sudo -u _apt test -w "$PWD/lists/partial"
+          sudo -u _apt test -r "$PWD/source-only.sources"
+          id _apt > evidence/apt-identity.txt
+          dpkg-query -W apt ubuntu-keyring gpgv dpkg-dev > evidence/tool-packages.txt
+      - name: Verify native signed source archive indexes and retain current exact signed originals
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-memory-historical-source
+          opts=(-o "Dir::Etc::sourcelist=$PWD/source-only.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > evidence/apt-update.log 2>&1 || { cat evidence/apt-update.log; exit 1; }
+          cat evidence/apt-update.log
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|Sandbox user.*does not exist' evidence/apt-update.log; then exit 31; fi
+          find lists -maxdepth 1 -type f -name '*InRelease' -print0 | sort -z | xargs -0 -r -I '{}' cp '{}' evidence/signed-index/
+          test "$(find evidence/signed-index -name '*InRelease' -type f | wc -l)" = 3
+          while IFS= read -r -d '' p; do
+            name="$(basename "$p")"
+            gpgv --status-fd 1 --keyring "$PWD/evidence/signed-index/ubuntu-archive-keyring.gpg" "$p" > "evidence/metadata/$name-gpgv.txt" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "evidence/metadata/$name-gpgv.txt"
+            printf '%s\t%s\n' "$name" "$(sha256sum "$p" | cut -d' ' -f1)"
+          done < <(find evidence/signed-index -name '*InRelease' -type f -print0 | sort -z) > evidence/inrelease-comparison.tsv
+          while IFS= read -r -d '' p; do
+            name="$(basename "$p")"
+            prefix="${name%_main_source_Sources*}"
+            test "$prefix" != "$name"
+            release="evidence/signed-index/${prefix}_InRelease"
+            /usr/lib/apt/apt-helper cat-file "$p" > "evidence/signed-index/${prefix}_Sources"
+            expected="$(awk '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3=="main/source/Sources"{print $1}' "$release")"
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            echo "$expected  evidence/signed-index/${prefix}_Sources" | sha256sum --strict -c
+          done < <(find lists -maxdepth 1 -type f -name '*_main_source_Sources*' -print0 | sort -z)
+          test "$(find evidence/signed-index -name '*_Sources' -type f | wc -l)" = 3
+      - name: Recover exact installed runtime source package publisher files using _apt without executing source
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          cd /opt/r98-memory-historical-source
+          opts=(-o "Dir::Etc::sourcelist=$PWD/source-only.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          : > evidence/source-file-identities.tsv
+          while IFS=$'\t' read -r pkg version; do
+            apt-cache "${opts[@]}" showsrc "$pkg" > "evidence/metadata/$pkg-showsrc.txt"
+            # Exact source stanzas from raw signed indexes; choose one and require native strong checksums.
+            awk -v p="$pkg" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' evidence/signed-index/*_Sources > "evidence/metadata/$pkg-signed-stanza.txt"
+            test -s "evidence/metadata/$pkg-signed-stanza.txt"
+            awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "evidence/metadata/$pkg-signed-stanza.txt" > "evidence/metadata/$pkg-expected.tsv"
+            test "$(wc -l < "evidence/metadata/$pkg-expected.tsv")" -ge 2
+            awk -F '\t' 'NF!=3 || $2<=0 || $3~/\// || $3!~/^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$/ {exit 1} {sum+=$2} END{if(sum>220000000)exit 1}' "evidence/metadata/$pkg-expected.tsv"
+            sudo install -d -m 0755 -o _apt -g root "download/$pkg"
+            (cd "download/$pkg"; sudo -u _apt env -i HOME=/tmp PATH=/usr/bin:/bin LC_ALL=C /bin/bash -c 'id; exec apt-get "$@"' _ "${opts[@]}" source --download-only --only-source "$pkg=$version") > "evidence/metadata/$pkg-download.txt" 2>&1
+            cat "evidence/metadata/$pkg-download.txt"
+            grep -F '(_apt)' "evidence/metadata/$pkg-download.txt"
+            if grep -Ei 'unsandboxed|couldn.t be accessed by user' "evidence/metadata/$pkg-download.txt"; then exit 32; fi
+            mkdir -p "evidence/source-originals/$pkg"
+            while IFS=$'\t' read -r hash size name; do
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              test "$(stat -c %s "download/$pkg/$name")" = "$size"
+              echo "$hash  download/$pkg/$name" | sha256sum --strict -c
+              cp "download/$pkg/$name" "evidence/source-originals/$pkg/$name"
+              printf '%s\t%s\t%s\t%s\t%s\n' "$pkg" "$version" "$name" "$size" "$hash" >> evidence/source-file-identities.tsv
+            done < "evidence/metadata/$pkg-expected.tsv"
+            test "$(find "download/$pkg" -maxdepth 1 -type f | wc -l)" = "$(wc -l < "evidence/metadata/$pkg-expected.tsv")"
+            test "$(find "evidence/source-originals/$pkg" -maxdepth 1 -name '*.dsc' -type f | wc -l)" = 1
+          done < evidence/source-identities.tsv
+          cat evidence/source-file-identities.tsv
+          printf '%s\n' 'Exact Ubuntu source package publisher files authenticated by signed archive Sources metadata. Source files retained, no build, no extraction or source execution, no maintainer-key signature claim for dsc, no source-to-binary equivalence or complete license acceptance. No R30 admission.' > evidence/scope.txt
+      - name: Inspect source package license records without building or running source
+        env:
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          cd /opt/r98-memory-historical-source
+          mkdir unpacked
+          while IFS=$'\t' read -r pkg version; do
+            dsc=$(find "evidence/source-originals/$pkg" -maxdepth 1 -name '*.dsc' -type f)
+            test -n "$dsc"
+            dpkg-source -x "$dsc" "unpacked/$pkg" > "evidence/metadata/$pkg-extract.log" 2>&1
+            test -s "unpacked/$pkg/debian/copyright"
+            cp "unpacked/$pkg/debian/copyright" "evidence/notices/$pkg-source-copyright"
+            test -s "evidence/notices/$pkg-source-copyright"
+            sha256sum "evidence/notices/$pkg-source-copyright"
+          done < evidence/source-identities.tsv
+          if test "$PKG" = sqlite3; then
+            cmp evidence/notices/sqlite3-source-copyright evidence/notices/libsqlite3-0-copyright
+          else
+            cmp evidence/notices/python3.12-source-copyright evidence/notices/libpython3.12-stdlib-copyright
+          fi
+          printf '%s\n' 'Exact signed Ubuntu source-index and source-package identities, installed copyright records matched against source Debian copyright; source extraction only, no source execution or binary rebuild. Current hosted runner scoped to the SQLite version used by prior online consistency fixture; no full P13 closure or proof of prior runner byte identity.' > evidence/notice-scope.txt
+      - name: Preserve source identity and limited notices only
+        if: always()
+        run: |
+          set -euo pipefail
+          cd /opt/r98-memory-historical-source/evidence
+          rm -rf source-originals
+          # Retain exact signed source indexes for independent stanza verification.
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-historical-source-${{ matrix.package }}
+          path: /opt/r98-memory-historical-source/evidence
+          if-no-files-found: error
+          retention-days: 30
