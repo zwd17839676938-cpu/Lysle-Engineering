@@ -1,0 +1,70 @@
+name: R98 fixed OPA image embedded build identity audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-opa-fixed-image-build-identity-audit.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Acquire only fixed historical OPA publisher image
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          docker tag openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc lysle-r41/opa:offline
+          test "$(docker image inspect lysle-r41/opa:offline --format '{{.Id}} {{.Os}}/{{.Architecture}}')" = 'sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb linux/amd64'
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges lysle-r41/opa:offline version > evidence/opa-version.txt
+          printf '%s\n' 'publisher digest and R41 image ID verified; no new runtime selection' > evidence/stage.txt
+      - name: Inspect fixed image OCI labels and native Go build information without running the binary
+        run: |
+          set -euo pipefail
+          umask 077
+          # Reuse the fixed publisher-image acquisition and digest gate above.
+          # Native metadata inspection: https://docs.docker.com/reference/cli/docker/image/inspect/
+          # https://docs.docker.com/reference/cli/docker/container/cp/
+          # https://go.dev/cmd/go/#hdr-Print_Go_version
+          # No private sources, credentials, binaries or filesystem payload uploaded.
+          tmp="$(mktemp -d)"
+          cleanup(){ docker rm -f r98-opa-identity-audit >/dev/null 2>&1 || true; rm -rf "$tmp"; }
+          trap cleanup EXIT
+          docker image inspect lysle-r41/opa:offline | jq '.[0] | {Id,RepoDigests,Architecture,Os,Entrypoint:.Config.Entrypoint,Labels:((.Config.Labels // {}) | with_entries(select(.key|startswith("org.opencontainers.image."))))}' > evidence/image-identity.json
+          jq -e '.Id=="sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb" and .Architecture=="amd64" and .Os=="linux"' evidence/image-identity.json
+          entrypoint="$(jq -er '.Entrypoint[0]' evidence/image-identity.json)"
+          case "$entrypoint" in /opa|/usr/local/bin/opa|/usr/bin/opa) ;; *) echo "Unexpected entrypoint; no binary extracted" >&2; exit 1;; esac
+          docker create --name r98-opa-identity-audit --network none --read-only --cap-drop ALL --security-opt no-new-privileges lysle-r41/opa:offline version >/dev/null
+          test "$(docker inspect --format '{{.State.Status}}' r98-opa-identity-audit)" = created
+          docker cp "r98-opa-identity-audit:$entrypoint" "$tmp/opa"
+          test -f "$tmp/opa" && test -s "$tmp/opa"
+          printf '%s  opa\n' "$(sha256sum "$tmp/opa" | cut -d' ' -f1)" > evidence/executable-sha256.txt
+          GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go version > evidence/inspection-toolchain.txt
+          GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go version -m "$tmp/opa" | sed "1s|$tmp/opa|opa|" > evidence/embedded-build-info.txt
+          test -s evidence/embedded-build-info.txt
+          grep -E '^opa: go[0-9]' evidence/embedded-build-info.txt
+          runtime="$(sed -n 's/^Build Commit: //p' evidence/opa-version.txt)"
+          test "$runtime" = 8bda54761dbbdca06488ebefc49be98f95e5e4e7
+          tag=7c0ba9de299900febb624e46c8255fdf97847b12
+          vcs="$(awk -F '\t' '$2=="build" && $3~/^vcs.revision=/{sub(/^vcs.revision=/,"",$3);print $3}' evidence/embedded-build-info.txt)"
+          oci="$(jq -r '.Labels["org.opencontainers.image.revision"] // ""' evidence/image-identity.json)"
+          jq -n --arg runtime "$runtime" --arg tag "$tag" --arg vcs "$vcs" --arg oci "$oci" '{fixed_image_and_executable_observed:true,runtime_reported_commit:$runtime,upstream_tag_commit:$tag,embedded_vcs_revision:(if $vcs=="" then null else $vcs end),oci_revision:(if $oci=="" then null else $oci end),runtime_matches_tag:($runtime==$tag),embedded_revision_matches_runtime:(if $vcs=="" then null else $vcs==$runtime end),embedded_revision_matches_tag:(if $vcs=="" then null else $vcs==$tag end),oci_revision_matches_runtime:(if $oci=="" then null else $oci==$runtime end),exact_source_identity_closed:false,p13_full_closure:false,production_clearance:false}' > evidence/build-identity-review.json
+          jq -e '.fixed_image_and_executable_observed and (.runtime_matches_tag|not) and (.exact_source_identity_closed|not) and (.p13_full_closure|not)' evidence/build-identity-review.json
+          cat evidence/build-identity-review.json
+          printf '%s\n' 'fixed image metadata inspected; exact source and license acceptance remains open' > evidence/stage.txt
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-opa-fixed-image-build-identity-audit
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
