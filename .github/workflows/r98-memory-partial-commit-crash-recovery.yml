@@ -1,0 +1,184 @@
+name: R98 native memory partial-commit crash recovery fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-partial-commit-crash-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Kill an isolated partial-commit writer and recover the last verified pair
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-crash-recovery-evidence"
+          mkdir -m 0755 "$out"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
+          import contextlib, fcntl, hashlib, json, os, secrets, select, shutil, signal, sqlite3, stat, subprocess, sys, tempfile
+          from pathlib import Path
+          source,out,restic=map(Path,sys.argv[1:])
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          schemas=source/'integrations/memory'
+          names=('operational.sqlite','governance.sqlite')
+          def conn(p,mode='rw'):
+              return contextlib.closing(sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True,timeout=5))
+          def write(c,kind,n):
+              if kind=='operational':
+                  c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES(?,?,?,?,?,?,?,?,?)",('crash',n,'M3','project','internal_execution','synthetic','verified_source','active','generation'+str(n)))
+              else:
+                  c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES(?,?,?,?,?,?,?)",('crash',n,'project','fixture-approval','synthetic','active','generation'+str(n)))
+              c.commit()
+          def versions(root):
+              with conn(root/names[0],'ro') as a,conn(root/names[1],'ro') as b:
+                  assert all(c.execute('PRAGMA integrity_check').fetchone()==('ok',) for c in (a,b))
+                  x=a.execute("SELECT version,body FROM memory_current WHERE record_id='crash'").fetchall()
+                  y=b.execute("SELECT version,body FROM governance_current WHERE record_id='crash'").fetchall()
+                  assert len(x)==len(y)==1
+                  for v,t in (x[0],y[0]): assert t=='generation'+str(v)
+                  assert a.execute("SELECT m.version FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?",(x[0][1],)).fetchall()==[(x[0][0],)]
+                  return x[0][0],y[0][0]
+          def verify(root,g):
+              if versions(root)!=(g,g): raise ValueError('inconsistent paired generation')
+          def file_inventory(root):
+              return {p.name:(digest(p),stat.S_IMODE(p.stat().st_mode),p.stat().st_uid,p.stat().st_gid) for p in sorted(root.iterdir()) if p.is_file()}
+          with tempfile.TemporaryDirectory(prefix='r98-partial-commit-') as tmp:
+              base=Path(tmp);base.chmod(0o700)
+              live=base/'live';live.mkdir(mode=0o700)
+              lock=base/'pair.lock';lock.touch(mode=0o600)
+              for n,s in zip(names,('r98-operational-memory.sql','r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(live/n)) as c:
+                      c.executescript((schemas/s).read_text())
+                      assert c.execute('PRAGMA journal_mode=WAL').fetchone()==('wal',)
+                  (live/n).chmod(0o600)
+              with conn(live/names[0]) as a,conn(live/names[1]) as b:
+                  write(a,'operational',1);write(b,'governance',1)
+              verify(live,1)
+              frozen=base/'frozen';frozen.mkdir(mode=0o700)
+              for n in names:
+                  with conn(live/n,'ro') as a,contextlib.closing(sqlite3.connect(frozen/n)) as b:
+                      a.backup(b)
+                      assert b.execute('PRAGMA journal_mode=DELETE').fetchone()==('delete',)
+                  (frozen/n).chmod(0o600)
+              verify(frozen,1);expected=file_inventory(frozen)
+              assert set(expected)==set(names)
+              vault=base/'vault';vault.mkdir(mode=0o700)
+              password=vault/'password';password.write_text(secrets.token_hex(32)+'\n');password.chmod(0o600)
+              repo=vault/'repo'
+              def rc(*args):
+                  return subprocess.run([str(restic),'--no-cache','--repo',str(repo),'--password-file',str(password),*args],check=True,timeout=90,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              rc('init');rc('backup',str(frozen));rc('check','--read-data')
+              snaps=json.loads(rc('snapshots','--json').stdout)
+              assert len(snaps)==1 and snaps[0]['paths']==[str(frozen)]
+              sid=snaps[0]['id'];assert len(sid)==64
+              # A subprocess commits only M1-M4, keeps the actual WAL and coordinator lock
+              # open, and is killed before any M5 write. Only synthetic data is involved.
+              child_code="""import fcntl,sqlite3,sys,time
+          from pathlib import Path
+          root,lock=map(Path,sys.argv[1:])
+          with lock.open('rb') as fd:
+              fcntl.flock(fd,fcntl.LOCK_EX)
+              a=sqlite3.connect(root/'operational.sqlite')
+              b=sqlite3.connect(root/'governance.sqlite')
+              a.execute('PRAGMA wal_autocheckpoint=0')
+              a.execute('PRAGMA synchronous=FULL')
+              a.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES('crash',2,'M3','project','internal_execution','synthetic','verified_source','active','generation2')")
+              a.commit()
+              print('half-committed',flush=True)
+              time.sleep(60)
+          """
+              child=subprocess.Popen([sys.executable,'-B','-c',child_code,str(live),str(lock)],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
+              try:
+                  assert select.select([child.stdout],[],[],15)[0]
+                  assert child.stdout.readline().strip()=='half-committed'
+                  assert child.poll() is None
+                  assert (live/(names[0]+'-wal')).stat().st_size>0
+                  with lock.open('rb') as fd:
+                      try: fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                      except BlockingIOError: pass
+                      else: raise AssertionError('lock unexpectedly available')
+                  os.kill(child.pid,signal.SIGKILL)
+                  assert child.wait(10)==-signal.SIGKILL
+              finally:
+                  if child.poll() is None: child.kill();child.wait(10)
+                  child.stdout.close()
+              with lock.open('rb') as fd:
+                  fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                  assert versions(live)==(2,1)
+                  try: verify(live,2)
+                  except ValueError: pass
+                  else: raise AssertionError('crashed pair accepted')
+                  fcntl.flock(fd,fcntl.LOCK_UN)
+              # Preserve the failed pair; never fabricate a governance commit to repair it.
+              failed_before=file_inventory(live)
+              restored=base/'restored';restored.mkdir(mode=0o700)
+              rc('restore',sid,'--target',str(restored),'--verify')
+              recovered=restored/frozen.relative_to('/')
+              assert file_inventory(recovered)==expected
+              verify(recovered,1)
+              assert file_inventory(frozen)==expected
+              assert file_inventory(live)==failed_before
+              # Candidate selection only in this isolated fixture, with no running readers.
+              active=base/'active';active.symlink_to(live,target_is_directory=True)
+              candidate=base/'candidate';candidate.symlink_to(recovered,target_is_directory=True)
+              verify(candidate.resolve(),1)
+              os.replace(candidate,active)
+              fd=os.open(base,os.O_RDONLY|os.O_DIRECTORY)
+              try: os.fsync(fd)
+              finally: os.close(fd)
+              assert active.resolve()==recovered
+              verify(active.resolve(),1)
+              assert file_inventory(live)==failed_before
+              assert file_inventory(frozen)==expected
+              rc('check','--read-data')
+              result=dict(actual_sigkill=True,wal_present_before_crash=True,coordinator_lock_held_before_crash=True,coordinator_lock_released_after_crash=True,partial_dual_commit_detected=True,partial_pair_rejected=True,last_verified_restic_pair_recovered=True,restored_hash_and_metadata_equal=True,failed_pair_retained=True,frozen_pair_unchanged=True,fixture_generation_pointer_switched=True,governance_commit_not_fabricated=True,network_isolated=True,sqlite_version=sqlite3.sqlite_version,synthetic_fixture_only=True,automatic_production_recovery_verified=False,online_production_atomic_activation_verified=False,formal_owner=False,production_clearance=False,full_five_layer_memory_acceptance=False,p13_full_closure=False)
+              (out/'crash-recovery.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.actual_sigkill and .wal_present_before_crash and .coordinator_lock_held_before_crash and .coordinator_lock_released_after_crash and .partial_dual_commit_detected and .partial_pair_rejected and .last_verified_restic_pair_recovered and .restored_hash_and_metadata_equal and .failed_pair_retained and .frozen_pair_unchanged and .fixture_generation_pointer_switched and .governance_commit_not_fabricated and .network_isolated and (.production_clearance|not)' "$out/crash-recovery.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$out/source-sha256.txt"
+          (cd "$out"; sha256sum crash-recovery.json source-sha256.txt > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-partial-commit-crash-recovery
+          path: ${{ runner.temp }}/r98-crash-recovery-evidence
+          if-no-files-found: warn
+          retention-days: 30
