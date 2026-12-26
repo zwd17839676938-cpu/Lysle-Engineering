@@ -1,0 +1,111 @@
+name: R98 retain exact Go 1.27.4 public publisher toolchain originals
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-go-fixed-toolchain-public-originals.yml']
+permissions:
+  contents: read
+jobs:
+  publisher:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [source, binary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Acquire exact Go publisher archive using publisher release inventory and digest
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p evidence
+          # Original public upstream release inventory. Native curl and sha256sum,
+          # reuse existing exact public source acquisition verification pattern.
+          # https://go.dev/dl/ and https://go.dev/doc/install
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' 'https://go.dev/dl/?mode=json&include=all' > evidence/publisher-release-index.json
+          case "$KIND" in source) name=go1.27.4.src.tar.gz;; binary) name=go1.27.4.linux-amd64.tar.gz;; *) exit 1;; esac
+          jq -e --arg name "$name" '[.[]|select(.version=="go1.27.4")|.files[]|select(.filename==$name)]|if length==1 then .[0] else error("missing or duplicate release") end' evidence/publisher-release-index.json > evidence/publisher-file.json
+          hash="$(jq -er .sha256 evidence/publisher-file.json)"
+          size="$(jq -er .size evidence/publisher-file.json)"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' --output "evidence/$name" "https://go.dev/dl/$name"
+          test "$(stat -c %s "evidence/$name")" = "$size"
+          printf '%s  %s\n' "$hash" "evidence/$name" | sha256sum --strict -c
+          tar -tzf "evidence/$name" > evidence/archive-members.txt
+          tar -xOzf "evidence/$name" go/LICENSE > evidence/LICENSE
+          test -s evidence/LICENSE
+          if test "$KIND" = binary; then
+            tar -xOzf "evidence/$name" go/bin/go | sha256sum | awk '{print $1"  go"}' > evidence/go-executable.sha256
+            expected=de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050
+            actual="$(cut -d' ' -f1 evidence/go-executable.sha256)"
+            match=false; if test "$actual" = "$expected"; then match=true; fi
+            jq -n --arg actual "$actual" --arg expected "$expected" --argjson match "$match" '{publisher_archive_verified:true,go_executable_sha256:$actual,previous_reproduction_tool_sha256:$expected,executable_matches_previous_reproduction:$match,entire_historical_toolchain_equivalence_verified:false,p13_full_closure:false}' > evidence/result.json
+          else
+            jq -n '{publisher_source_archive_verified:true,source_execution:false,toolchain_source_to_binary_reproduction_verified:false,p13_full_closure:false}' > evidence/result.json
+          fi
+          cat evidence/result.json
+      - name: Seal original public release material
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-go1274-publisher-${{ matrix.kind }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
+  toolchain-module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Retain native Go checksum database verified toolchain distribution
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          export GOENV=off GOTOOLCHAIN=go1.27.4 GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOMODCACHE="$work/modcache" GOPRIVATE='' GONOSUMDB='' GONOPROXY=''
+          cleanup(){ GOTOOLCHAIN=local go clean -modcache; rm -rf "$work"; }
+          trap cleanup EXIT
+          cd "$work"
+          # Exact native acquisition settings from historical reproduction
+          # workflow blob 1cda3254cb6df9f8a49a016f368d424beeedef1e.
+          go version | tee "$out/toolchain-version.txt"
+          grep -Fx 'go version go1.27.4 linux/amd64' "$out/toolchain-version.txt"
+          goroot="$(go env GOROOT)"
+          printf '%s  go\n' "$(sha256sum "$goroot/bin/go" | cut -d' ' -f1)" > "$out/go-executable.sha256"
+          grep -Fx 'de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050  go' "$out/go-executable.sha256"
+          loc="$GOMODCACHE/cache/download/golang.org/toolchain/@v"
+          ver=v0.0.1-go1.27.4.linux-amd64
+          for ext in zip mod info ziphash; do cp "$loc/$ver.$ext" "$out/toolchain.$ext"; done
+          unzip -tq "$out/toolchain.zip"
+          cp "$goroot/LICENSE" "$out/LICENSE"
+          # Native checksum database lookup record retained where available.
+          lookup="$GOMODCACHE/cache/download/sumdb/sum.golang.org/lookup/golang.org/toolchain@$ver"
+          test -s "$lookup"
+          cp "$lookup" "$out/sumdb-lookup.txt"
+          grep -F "golang.org/toolchain $ver $(cat "$out/toolchain.ziphash")" "$out/sumdb-lookup.txt"
+          jq -n '{native_go_toolchain_module_acquired:true,native_checksum_database_record_retained:true,previous_reproduction_go_executable_sha256_matches:true,toolchain_module_originals_retained:true,entire_historical_toolchain_equivalence_verified:false,p13_full_closure:false}' > "$out/result.json"
+          cat "$out/result.json"
+          GOTOOLCHAIN=local go clean -modcache
+          test ! -e "$GOMODCACHE"
+          trap - EXIT
+          rm -rf "$work"
+      - name: Seal public toolchain module originals
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-go1274-native-toolchain-module
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
