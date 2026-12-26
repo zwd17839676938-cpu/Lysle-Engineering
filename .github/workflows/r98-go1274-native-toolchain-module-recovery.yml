@@ -1,0 +1,81 @@
+name: R98 recover retained Go toolchain ZIP and verify native checksum database acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-go1274-native-toolchain-module-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover already acquired public module and verify with native Go auto-download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          export GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache"
+          cleanup(){ GOTOOLCHAIN=local go clean -modcache; rm -rf "$work"; }
+          trap cleanup EXIT
+          # Original public failure asset retained. No private Library bytes,
+          # no repeated download of toolchain ZIP from public Go proxy.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17940138141/zip" > "$work/original.zip"
+          echo 'aedcf33affb558feeafede6e70fb057f5ff72adc1df0b12ad19feafa564a3011  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          ver=v0.0.1-go1.27.4.linux-amd64
+          loc="$work/proxy/golang.org/toolchain/@v"
+          mkdir -p "$loc"
+          cp "$work/original/toolchain.zip" "$loc/$ver.zip"
+          echo '7ecd542f86ccbbb5017de33ac529872bc48c71f4edb658d63a18d2206f482b9b  '"$loc/$ver.zip" | sha256sum --strict -c
+          # The native auto-download mechanism needs ZIP, not the ordinary
+          # module .mod/.info files incorrectly required by the first job.
+          # Only file proxy for payload; native sum.golang.org remains enabled.
+          # Reuse prior native Go toolchain acquisition and local proxy recovery.
+          cd "$work"
+          export GOTOOLCHAIN=go1.27.4 GOPROXY="file://$work/proxy" GOSUMDB=sum.golang.org GOPRIVATE='' GONOSUMDB='' GONOPROXY=''
+          go version | tee "$out/toolchain-version.txt"
+          grep -Fx 'go version go1.27.4 linux/amd64' "$out/toolchain-version.txt"
+          goroot="$(go env GOROOT)"
+          cache="$GOMODCACHE/cache/download/golang.org/toolchain/@v"
+          cmp "$cache/$ver.zip" "$loc/$ver.zip"
+          grep -Fx 'h1:8Tl0rBb7KdISSdPkZBjlpZxsUBb+004GI/SM2XbmSqI=' "$cache/$ver.ziphash"
+          cp "$cache/$ver.ziphash" "$out/toolchain.ziphash"
+          find "$cache" -maxdepth 1 -type f -printf '%f\n' | sort > "$out/native-cache-file-list.txt"
+          printf '%s  go\n' "$(sha256sum "$goroot/bin/go" | cut -d' ' -f1)" > "$out/go-executable.sha256"
+          grep -Fx 'de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050  go' "$out/go-executable.sha256"
+          cp "$goroot/LICENSE" "$out/LICENSE"
+          lookup="$GOMODCACHE/cache/download/sumdb/sum.golang.org/lookup/golang.org/toolchain@$ver"
+          test -s "$lookup"
+          cp "$lookup" "$out/sumdb-lookup.txt"
+          grep -F "golang.org/toolchain $ver $(cat "$out/toolchain.ziphash")" "$out/sumdb-lookup.txt"
+          # Original ZIP remains unchanged. The result records actual native
+          # cache layout without pretending .mod/.info must exist.
+          mod=false; if test -f "$cache/$ver.mod"; then mod=true; fi
+          info=false; if test -f "$cache/$ver.info"; then info=true; fi
+          GOTOOLCHAIN=local go clean -modcache
+          test ! -e "$GOMODCACHE"
+          cmp "$loc/$ver.zip" "$work/original/toolchain.zip"
+          jq -n --argjson mod "$mod" --argjson info "$info" '{native_local_proxy_toolchain_recovery:true,native_checksum_database_record_retained:true,prior_go_executable_sha256_matches:true,toolchain_zip_original_unchanged:true,mod_file_present:$mod,info_file_present:$info,native_cache_cleanup_passed:true,entire_historical_toolchain_equivalence_verified:false,p13_full_closure:false}' > "$out/result.json"
+          cat "$out/result.json"
+          trap - EXIT
+          rm -rf "$work"
+      - name: Preserve limited public recovery evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-go1274-native-toolchain-module-recovery
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
