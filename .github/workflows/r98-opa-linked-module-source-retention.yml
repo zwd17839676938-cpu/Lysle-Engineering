@@ -1,0 +1,94 @@
+name: R98 retain exact linked public module source archives
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-opa-linked-module-source-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  dependency-sources:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Acquire missing public linked-module originals by shard and native Go verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/modules
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          export GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache"
+          cleanup(){ go clean -modcache; rm -rf "$work"; }
+          trap cleanup EXIT
+          # Only already-public source and binary metadata archives acquired by
+          # the earlier public origin workflows. No private Library bytes.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17933262294/zip" > "$work/source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17926282654/zip" > "$work/build.zip"
+          echo '13dfdf5d44f4ed06e2ed0efa6a40c29d60d80da221a5145e4df99c216dd48124  '"$work/source.zip" | sha256sum --strict -c
+          echo 'e8c3c44b1a552ac5a5c114d09390d7e0f09fdcf93b363628d599edece099f561  '"$work/build.zip" | sha256sum --strict -c
+          unzip -p "$work/source.zip" plugin-go.sum > "$work/go.sum"
+          unzip -p "$work/build.zip" embedded-build-info.txt > "$work/build-info.txt"
+          awk -F '\t' '$2=="dep"{print $3"\t"$4"\t"$5}' "$work/build-info.txt" > "$out/linked-dependencies.tsv"
+          test "$(wc -l < "$out/linked-dependencies.tsv")" = 91
+          test "$(cut -f1 "$out/linked-dependencies.tsv" | sort -u | wc -l)" = 91
+          ! grep -Eq '^[[:space:]]*=>' "$work/build-info.txt"
+          while IFS=$'\t' read -r module version sum; do
+            grep -Fx "$module $version $sum" "$work/go.sum" >/dev/null
+          done < "$out/linked-dependencies.tsv"
+          # Original public Go module download workflow, same h1 and go.mod
+          # gates. The already privately retained OPA module is excluded.
+          # All payloads here are public publisher proxy originals, never
+          # private project data. No source execution or build in this job.
+          export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE='' GONOSUMDB='' GONOPROXY=''
+          awk -F '\t' '$1!="github.com/open-policy-agent/opa"' "$out/linked-dependencies.tsv" > "$work/remaining.tsv"
+          test "$(wc -l < "$work/remaining.tsv")" = 90
+          awk -v n="$SHARD" '(NR-1)%6==n' "$work/remaining.tsv" > "$out/shard.tsv"
+          test "$(wc -l < "$out/shard.tsv")" = 15
+          cd "$work"
+          : > "$out/module-review.tsv"
+          count=0
+          while IFS=$'\t' read -r module version sum; do
+            count=$((count+1))
+            go mod download -json "$module@$version" > "$work/download.json"
+            jq -e --arg p "$module" --arg v "$version" --arg s "$sum" '(.Error|not) and .Path==$p and .Version==$v and .Sum==$s' "$work/download.json" >/dev/null
+            modsum="$(jq -er .GoModSum "$work/download.json")"
+            grep -Fx "$module $version/go.mod $modsum" "$work/go.sum" >/dev/null
+            dest="$out/modules/$count"
+            mkdir -p "$dest"
+            cp "$(jq -er .Zip "$work/download.json")" "$dest/source.zip"
+            cp "$(jq -er .GoMod "$work/download.json")" "$dest/source.mod"
+            cp "$(jq -er .Info "$work/download.json")" "$dest/source.info"
+            jq '{Path,Version,Sum,GoModSum,Origin}' "$work/download.json" > "$dest/identity.json"
+            unzip -tq "$dest/source.zip"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$count" "$module" "$version" "$sum" "$modsum" >> "$out/module-review.tsv"
+          done < "$out/shard.tsv"
+          test "$count" = 15
+          jq -n --argjson shard "$SHARD" '{shard:$shard,exact_public_module_archives:15,source_mod_info_and_zip_retained:true,module_and_mod_h1_verified:true,source_execution:false,all_license_obligations_closed:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+          go clean -modcache
+          test ! -e "$GOMODCACHE"
+          trap - EXIT
+          rm -rf "$work"
+          test ! -e "$work"
+      - name: Preserve only public source originals and nonsecret verification evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-opa-linked-module-sources-${{ matrix.shard }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
