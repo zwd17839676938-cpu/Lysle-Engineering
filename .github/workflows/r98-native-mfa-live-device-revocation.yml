@@ -1,0 +1,219 @@
+name: R98 native MFA joint live device request revocation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-mfa-live-device-revocation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: engineering
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-restic-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/restic
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-authelia-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/authelia
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r46-go-gitea-repair-candidate
+          run-id: 48686050116
+          github-token: ${{ github.token }}
+          path: repaired/gitea
+      # Acquisition only: reuse the public publisher digest pulls from R41
+      # (82c47c847d8746ddcc6ecebb314dad0f6cc06e81) and the original R98 fixture.
+      # Do not publish, request or substitute private archives.
+      - name: Recover historical security component identities from public origins
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -m 0700 security
+          mkdir -p evidence
+          docker pull envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          docker tag envoyproxy/envoy@sha256:a85fb4ac4bce750803b9db6306152db456864486e36f61559731f9033a9293f0 lysle-r41/envoy:offline
+          docker tag openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc lysle-r41/opa:offline
+          for image in lysle-r41/envoy:offline lysle-r41/opa:offline; do
+            docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
+          done > security/image-identities.txt
+          echo '8287334d258390a0347bad91f8b4f11c9b156cffe372798ebec84fb6c2c4e722  security/image-identities.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 image identity hash verified" > evidence/security-origin-progress.txt
+          if test -x /usr/sbin/nginx && echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  /usr/sbin/nginx' | sha256sum --strict -c; then
+            install -m 0555 /usr/sbin/nginx security/nginx
+          else
+            mkdir -m 0700 "$RUNNER_TEMP/r98-nginx-deb"
+            cd "$RUNNER_TEMP/r98-nginx-deb"
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false update
+            apt-get -o APT::Get::AllowUnauthenticated=false download nginx=1.24.0-2ubuntu7.21
+            test "$(find . -maxdepth 1 -name '*.deb' | wc -l)" = 1
+            deb=$(find . -maxdepth 1 -name '*.deb')
+            test "$(dpkg-deb -f "$deb" Package)" = nginx
+            test "$(dpkg-deb -f "$deb" Version)" = 1.24.0-2ubuntu7.21
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            dpkg-deb -x "$deb" unpacked
+            install -m 0555 unpacked/usr/sbin/nginx "$GITHUB_WORKSPACE/security/nginx"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          echo '6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254  security/nginx' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx binary hash verified" >> evidence/security-origin-progress.txt
+          ldd security/nginx > "$RUNNER_TEMP/r98-nginx-ldd"
+          ! grep -F 'not found' "$RUNNER_TEMP/r98-nginx-ldd"
+          security/nginx -V > security/nginx-build-version.txt 2>&1
+          echo '9fc5468d8ba6432c54d16f3a43b2c4f4b0c32f9a0c06b258639a0e32724c38b5  security/nginx-build-version.txt' | sha256sum --strict -c
+          printf "%s\n" "R41 nginx build version hash verified" >> evidence/security-origin-progress.txt
+          printf '%s\n' 'historical R41 image IDs and nginx binary/build-version hashes match' 'public publisher acquisition only; original ZIP not reconstructed; no promotion' > "$RUNNER_TEMP/r98-security-origin-result.txt"
+      - name: Verify accepted repaired binary bytes and assemble temporary portable payload
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/r95-payload" "$RUNNER_TEMP/r95-installed"
+          cp "$RUNNER_TEMP/r98-security-origin-result.txt" evidence/security-origin-result.txt
+          p="$RUNNER_TEMP/r95-payload"
+          mkdir "$p/bin" "$p/notices"
+          for name in restic gitea authelia; do
+            (cd "repaired/$name"; sha256sum --strict --check SHA256SUMS)
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "repaired/$name/rescan-summary.json"
+            test "$(cat "repaired/$name/osv-exit.txt")" = 0
+            grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0.64.0[[:space:]]' "repaired/$name/actual-go-build-info.txt"
+            test -s "repaired/$name/net-LICENSE"
+            install -m 0555 "repaired/$name/$name" "$p/bin/$name"
+            cmp "repaired/$name/$name" "$p/bin/$name"
+            install -m 0444 "repaired/$name/net-LICENSE" "$p/notices/$name-net-LICENSE"
+          done
+          install -m 0555 security/nginx "$p/bin/nginx"
+          cmp security/nginx "$p/bin/nginx"
+          (cd "$p"; find bin notices -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cp "$p/SHA256SUMS" evidence/payload-SHA256SUMS
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$p" -cf - . | gzip -n > "$RUNNER_TEMP/r95-native.tar.gz"
+          sha256sum "$RUNNER_TEMP/r95-native.tar.gz" | cut -d' ' -f1 > evidence/archive-sha256.txt
+          stat -c '%s' "$RUNNER_TEMP/r95-native.tar.gz" > evidence/archive-bytes.txt
+          gzip -t "$RUNNER_TEMP/r95-native.tar.gz"
+          rm -rf "$p"
+      - name: Exercise real MFA live per-request revocation in disconnected namespace
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          root=pathlib.Path("engineering/scripts")
+          def check(p,sha):
+              assert subprocess.check_output(["git","hash-object",str(p)],text=True).strip()==sha
+          chain=root/"r98-live-device-chain-functions.sh"
+          service=root/"r98-exact-backup-scope-recovery-test.sh"
+          check(chain,"0f16bb0c0789065f0e500882b6641cb8e27c3c00")
+          check(service,"748ef5c51746888bdbee087a3d7f3487ac16f3c9")
+          spec=json.loads("{\"init\":\"  serial_a=\\\"$(openssl x509 -in \\\"$chain/clients/a.crt\\\" -noout -serial | cut -d= -f2)\\\"\\n  serial_b=\\\"$(openssl x509 -in \\\"$chain/clients/b.crt\\\" -noout -serial | cut -d= -f2)\\\"\\n  test -n \\\"$serial_a\\\"; test -n \\\"$serial_b\\\"; test \\\"$serial_a\\\" != \\\"$serial_b\\\"\\n  jq -nc --arg a \\\"$serial_a\\\" --arg b \\\"$serial_b\\\" '{($a):true,($b):true}' > \\\"$dst/admission.private\\\"\\n  curl -fsS --noproxy '*' -X PUT -H 'Content-Type: application/json' --data-binary @\\\"$dst/admission.private\\\" http://127.0.0.1:18181/v1/data/device_admission >/dev/null\\n\",\"mfa\":\"joint_mfa(){\\n  local who=\\\"$1\\\"\\n  if test \\\"$who\\\" != owner; then\\n    business_deny b -b \\\"$jar\\\" -H 'Remote-User: owner'\\n    echo \\\"Real same-group nonowner MFA denied through joint business chain\\\"\\n    return\\n  fi\\n  business_allow b\\n  business_deny none -b \\\"$jar\\\"\\n  business_deny b -b \\\"$jar\\\" -X POST\\n  business_allow a\\n  local master_before opa_before envoy_before\\n  master_before=\\\"$(cat \\\"$chain/gateway/nginx.pid\\\")\\\"\\n  opa_before=\\\"$(docker inspect --format '{{.State.Pid}}' r98-joint-opa)\\\"\\n  envoy_before=\\\"$(docker inspect --format '{{.State.Pid}}' r98-joint-envoy)\\\"\\n  kill -0 \\\"$gp\\\" \\\"$ap\\\" \\\"$ngp\\\"\\n  python3 -B \\\"$source/scripts/r98-native-mfa-revocation-fixture.py\\\" \\\"$chain\\\" \\\"$jar\\\" \\\"$out/mfa-revocation.json\\\" \\\"$serial_a\\\" \\\"$serial_b\\\"\\n  test \\\"$master_before\\\" = \\\"$(cat \\\"$chain/gateway/nginx.pid\\\")\\\"\\n  test \\\"$opa_before\\\" = \\\"$(docker inspect --format '{{.State.Pid}}' r98-joint-opa)\\\"\\n  test \\\"$envoy_before\\\" = \\\"$(docker inspect --format '{{.State.Pid}}' r98-joint-envoy)\\\"\\n  kill -0 \\\"$gp\\\" \\\"$ap\\\" \\\"$ngp\\\"\\n  business_deny a -b \\\"$jar\\\"\\n  business_allow b\\n  echo \\\"Real TOTP session, revoked device same-socket denial and unaffected device access verified without restart\\\"\\n}\\n\",\"probe\":\"import contextlib,http.client,http.cookiejar,json,pathlib,socket,ssl,sys,urllib.request\\nchain,jar,out=map(pathlib.Path,sys.argv[1:4])\\nsa,sb=sys.argv[4:6]\\nassert sa!=sb and sa and sb\\ncookies=http.cookiejar.MozillaCookieJar(str(jar))\\ncookies.load(ignore_discard=True,ignore_expires=False)\\nr=urllib.request.Request(\\\"https://admin.example.com:9443/projects\\\")\\ncookies.add_cookie_header(r)\\ncookie=r.get_header(\\\"Cookie\\\")\\nassert cookie,\\\"missing real TOTP session cookie\\\"\\ndef update(value):\\n    req=urllib.request.Request(\\\"http://127.0.0.1:18181/v1/data/device_admission\\\",data=json.dumps(value).encode(),method=\\\"PUT\\\",headers={\\\"Content-Type\\\":\\\"application/json\\\"})\\n    with urllib.request.urlopen(req,timeout=5) as r: assert r.status==204\\n    with urllib.request.urlopen(\\\"http://127.0.0.1:18181/v1/data/device_admission\\\",timeout=5) as r: assert json.load(r)[\\\"result\\\"]==value\\ndef ctx(device):\\n    c=ssl.create_default_context(cafile=str(chain/\\\"gateway/server.crt\\\"))\\n    c.load_cert_chain(str(chain/\\\"clients\\\"/(device+\\\".crt\\\")),str(chain/\\\"clients\\\"/(device+\\\".key\\\")))\\n    return c\\nclass Local(http.client.HTTPSConnection):\\n    connects=0\\n    def connect(self):\\n        self.connects+=1\\n        assert self.connects==1,\\\"unexpected reconnection\\\"\\n        self.sock=self._context.wrap_socket(socket.create_connection((\\\"127.0.0.1\\\",9443),timeout=5),server_hostname=\\\"admin.example.com\\\")\\ndef request(c,status,extra=None):\\n    headers={\\\"Cookie\\\":cookie,\\\"Connection\\\":\\\"keep-alive\\\"}\\n    headers.update(extra or {})\\n    c.request(\\\"GET\\\",\\\"/projects\\\",headers=headers)\\n    r=c.getresponse();body=r.read()\\n    assert r.status==status,(r.status,status)\\n    assert not r.will_close\\n    if status==200: assert any(x.get(\\\"title\\\")==\\\"R96 recovery fixture\\\" for x in json.loads(body))\\n    else: assert b\\\"R96 recovery fixture\\\" not in body\\nwith contextlib.closing(Local(\\\"admin.example.com\\\",9443,context=ctx(\\\"a\\\"),timeout=5)) as a,contextlib.closing(Local(\\\"admin.example.com\\\",9443,context=ctx(\\\"b\\\"),timeout=5)) as b:\\n    request(a,200);old_a=a.sock;request(b,200);old_b=b.sock\\n    request(a,200);request(b,200)\\n    update({sa:False,sb:True})\\n    request(a,403);request(b,200)\\n    request(a,403,{\\\"X-Lysle-Device-Serial\\\":sb,\\\"X-Lysle-TLS-Verified\\\":\\\"SUCCESS\\\",\\\"Remote-User\\\":\\\"owner\\\"})\\n    with contextlib.closing(Local(\\\"admin.example.com\\\",9443,context=ctx(\\\"a\\\"),timeout=5)) as fresh: request(fresh,403)\\n    update({sa:\\\"true\\\",sb:\\\"true\\\"})\\n    request(a,403);request(b,403)\\n    update({sa:False,sb:True})\\n    request(a,403);request(b,200)\\n    assert a.sock is old_a and b.sock is old_b and a.connects==b.connects==1\\nout.write_text(json.dumps(dict(real_authelia_totp_cookie=True,real_gitea_project_backend=True,revoked_same_tls_socket_next_request_denied=True,unrevoked_same_tls_socket_allowed=True,spoofed_headers_denied=True,new_revoked_device_denied=True,invalid_boolean_state_denied=True,rollback_preserves_revocation=True,synthetic_owner_only=True,live_crl_update_verified=False,inflight_request_cancellation_verified=False,old_tls_socket_terminated=False,production_clearance=False,formal_owner=False,p13_full_closure=False),sort_keys=True,indent=2)+\\\"\\\\n\\\")\\n\"}")
+          def replace(s,old,new):
+              assert s.count(old)==1,old
+              return s.replace(old,new)
+          s=chain.read_text()
+          anchor='  cp "$chain/ca/ca.crt" "$chain/gateway/device-ca.crt"'
+          s=replace(s,anchor,spec["init"]+anchor)
+          anchor='      proxy_set_header Remote-User \\$user;'
+          s=replace(s,anchor,'      proxy_set_header X-Lysle-Device-Serial \\$ssl_client_serial;\n      proxy_set_header X-Lysle-TLS-Verified \\$ssl_client_verify;\n'+anchor)
+          anchor='https://localhost:18000/projects -H \'Remote-User: owner\' | jq'
+          s=replace(s,anchor,'https://localhost:18000/projects -H "X-Lysle-Device-Serial: $serial_b" -H "X-Lysle-TLS-Verified: SUCCESS" -H \'Remote-User: owner\' | jq')
+          a=s.index("joint_mfa(){");b=s.index("joint_logout(){",a)
+          s=s[:a]+spec["mfa"]+s[b:]
+          chain.write_text(s)
+          (root/"r98-native-mfa-revocation-fixture.py").write_text(spec["probe"])
+          s=service.read_text()
+          anchor="\nverify_project\nstart_chain\nlogin owner\nlogin probe\nverify_isolation\nverify_device_trust_files\n"
+          assert s.count(anchor)==1
+          s=s[:s.index(anchor)]+"""
+          verify_project
+          start_chain
+          login owner
+          login probe
+          verify_isolation
+          test -s "$out/mfa-revocation.json"
+          python3 - "$out/mfa-revocation.json" <<'PROOF'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]);d=json.loads(p.read_text())
+          d.update(gateway_and_policy_processes_not_restarted=True,real_nonowner_mfa_denied=True,real_logout_and_stale_cookie_denied=True,network_isolated=True)
+          p.write_text(json.dumps(d,sort_keys=True,indent=2)+'\\n')
+          PROOF
+          stop_gateway
+          stop
+          cleanup_chain
+          """
+          service.write_text(s)
+          PY
+          cp engineering/scripts/r98-exact-backup-scope-recovery-test.sh evidence/service-test.sh
+          cp engineering/scripts/r98-live-device-chain-functions.sh evidence/chain-functions.sh
+          cp engineering/scripts/r98-native-mfa-revocation-fixture.py evidence/connection-probe.py
+          python3 -m py_compile evidence/connection-probe.py
+          rm -rf evidence/__pycache__
+          bash -n evidence/chain-functions.sh
+          bash -n evidence/service-test.sh
+          echo "External native fixture script syntax verified"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for name in lysler97project lysler97identity; do
+            sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$name"
+          done
+          dst="$(sudo mktemp -d /srv/lysle-r97.XXXXXXXX)"
+          policy="$(mktemp -d)"
+          chmod 0700 "$policy"
+          cat > "$policy/opa.yaml" <<'OPA'
+          plugins:
+            envoy_ext_authz_grpc:
+              addr: 127.0.0.1:19191
+              path: envoy/authz/allow
+          OPA
+          cat > "$policy/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["remote-user"] == "owner"
+            http_request.headers["x-lysle-tls-verified"] == "SUCCESS"
+            data.device_admission[http_request.headers["x-lysle-device-serial"]] == true
+          }
+          REGO
+          cleanup(){ docker unpause r98-joint-opa >/dev/null 2>&1 || true; docker rm -f r98-joint-envoy r98-joint-opa >/dev/null 2>&1 || true; sudo rm -rf -- "$dst" "$policy"; }
+          trap cleanup EXIT
+          docker run --pull=never -d --name r98-joint-opa --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --mount "type=bind,source=$policy,target=/chain,readonly" lysle-r41/opa:offline run --server --addr=127.0.0.1:18181 --config-file=/chain/opa.yaml /chain/policy.rego
+          pid="$(docker inspect --format '{{.State.Pid}}' r98-joint-opa)"
+          test "$pid" -gt 0
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' r98-joint-opa)" = none
+          for i in $(seq 1 30); do
+            if sudo nsenter --target "$pid" --net ss -ltn | grep -q '127.0.0.1:19191'; then break; fi
+            sleep 1
+          done
+          sudo nsenter --target "$pid" --net ss -ltn | grep -F '127.0.0.1:19191'
+          sudo nsenter --target "$pid" --net ss -ltn | grep -F '127.0.0.1:18181'
+          sudo nsenter --target "$pid" --net env -i PATH=/usr/bin:/bin HOME=/root bash "$PWD/evidence/service-test.sh" "$RUNNER_TEMP/r95-native.tar.gz" "$dst" "$PWD/evidence" "$PWD/engineering" "$(id -u)" "$(id -g)"
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.real_authelia_totp_cookie and .real_gitea_project_backend and .revoked_same_tls_socket_next_request_denied and .unrevoked_same_tls_socket_allowed and .spoofed_headers_denied and .new_revoked_device_denied and .invalid_boolean_state_denied and .rollback_preserves_revocation and .gateway_and_policy_processes_not_restarted and .real_nonowner_mfa_denied and .real_logout_and_stale_cookie_denied and .network_isolated and (.production_clearance|not) and (.formal_owner|not)' evidence/mfa-revocation.json
+          cat evidence/mfa-revocation.json
+          rm -rf "$RUNNER_TEMP/r95-installed" "$RUNNER_TEMP/r95-native.tar.gz"
+      - name: Restore evidence ownership even on failed fixture
+        if: always()
+        run: |
+          if test -d evidence; then sudo chown -R "$(id -u):$(id -g)" evidence; fi
+      - name: Preserve limited nonsecret evidence only
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-mfa-live-device-revocation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
