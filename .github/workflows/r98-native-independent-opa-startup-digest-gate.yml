@@ -131,6 +131,7 @@ jobs:
           Description=R98 isolated synthetic digest startup gate $name
           [Service]
           Type=oneshot
+          RemainAfterExit=yes
           User=r98gateeval
           Group=r98gateeval
           NoNewPrivileges=yes
@@ -145,7 +146,7 @@ jobs:
           TasksMax=64
           CPUQuota=50%
           TimeoutStartSec=45
-          ExecCondition=/usr/bin/cmp -s $base/gate/expected $base/gate/$receipt
+          ExecCondition=/usr/bin/cmp $base/gate/expected $base/gate/$receipt
           ExecStart=$base/release/opa eval --format raw --data $base/release/policy.rego --data $base/release/approved.json --input $base/release/$device.json data.envoy.authz.allow
           EOF
             sudo install -m 0644 "evidence/$name.service" "/run/systemd/system/r98-digest-$name.service"
@@ -191,19 +192,27 @@ jobs:
             esac
             rc=0
             sudo systemctl start "$unit" || rc=$?
-            sudo systemctl show "$unit" -p Result -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p NoNewPrivileges -p PrivateNetwork -p ProtectSystem > "evidence/$name-state.txt"
+            sudo systemctl show "$unit" -p Result -p ActiveState -p SubState -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p NoNewPrivileges -p PrivateNetwork -p ProtectSystem > "evidence/$name-state.txt"
             sudo journalctl -u "$unit" --no-pager -o cat > "evidence/$name-journal.txt"
             sudo journalctl -u "$unit" --no-pager -o short-precise > "evidence/$name-journal-precise.txt"
+            sudo journalctl -u "$unit" --no-pager -o json > "evidence/$name-journal.jsonl"
             case "$name" in
               current-a|current-b|restored-b)
                 test "$rc" = 0
+                grep -Fx 'ActiveState=active' "evidence/$name-state.txt"
+                grep -Fx 'SubState=exited' "evidence/$name-state.txt"
                 grep -E '^ExecMainStartTimestampMonotonic=[1-9][0-9]*$' "evidence/$name-state.txt"
                 expected=true; if test "$name" = current-a; then expected=false; fi
                 grep -Fx "$expected" "evidence/$name-journal.txt"
+                jq -se --arg v "$expected" 'map(select((._COMM=="opa" or .SYSLOG_IDENTIFIER=="opa") and .MESSAGE==$v))|length==1' "evidence/$name-journal.jsonl"
                 printf '%s\tactual-executed\t%s\n' "$name" "$expected" >> evidence/execution-verdict.tsv ;;
               *)
                 grep -Fx 'ExecMainStartTimestampMonotonic=0' "evidence/$name-state.txt"
-                grep -E '^ExecCondition=.*code=exited.*status=[1-9][0-9]*' "evidence/$name-state.txt"
+                # Retain native cmp diagnostics and systemd skipped condition,
+                # rather than treating an unloaded unit's zero timestamp alone as proof.
+                grep -Ei 'skip.*(exec-condition|condition)|(exec-condition|condition).*skip' "evidence/$name-journal.txt"
+                if test "$name" = missing; then grep -F 'No such file or directory' "evidence/$name-journal.txt"; else grep -F 'differ: byte' "evidence/$name-journal.txt"; fi
+                jq -se 'map(select(._COMM=="opa" or .SYSLOG_IDENTIFIER=="opa"))|length==0' "evidence/$name-journal.jsonl"
                 printf '%s\tactual-not-executed\n' "$name" >> evidence/execution-verdict.tsv ;;
             esac
           done
