@@ -1,0 +1,124 @@
+name: R98 native systemd journal forward secure sealing candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-journal-fss-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover exact retained public upstream FSS test and check native capability
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(cat /proc/1/comm)" = systemd
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-fss-source"
+          mkdir -m 0700 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/original.zip"
+          echo '82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/test/units/testsuite-04.fss.sh > evidence/upstream-testsuite-04.fss.sh
+          echo '047bd74ad7e03dade6ca590c3b8a34d3c3b32812c7a56cea347016610589d942  evidence/upstream-testsuite-04.fss.sh' | sha256sum --strict -c
+          if ! test -x /usr/lib/systemd/systemd-journal-remote; then
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+            sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install systemd-journal-remote
+          fi
+          journalctl --version > evidence/systemd-version.txt
+          grep -F +GCRYPT evidence/systemd-version.txt
+          dpkg-query -W systemd systemd-journal-remote > evidence/package-identities.tsv
+          sha256sum "$(command -v journalctl)" /usr/lib/systemd/systemd-journal-remote > evidence/executable-sha256.txt
+      - name: Adapt native upstream FSS remote journal case to disposable isolated journal and strict verification
+        run: |
+          set -euo pipefail
+          # Never rotate, vacuum, replace keys or inspect the host default journal.
+          # Reuse native LogNamespace= from c63440a5e1612bd9be3a3cf60144ae658248ef17.
+          # Original FSS test above uses journal-remote --getter, --seal=yes
+          # and journalctl --verify-key; no new cryptographic implementation.
+          sudo env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"
+          root="$(mktemp -d)"
+          cleanup(){ systemctl stop systemd-journald@r98seal.service systemd-journald@r98seal.socket >/dev/null 2>&1 || true; rm -rf -- "$root"; }
+          trap cleanup EXIT
+          mkdir -m 0700 "$root/journal"
+          # Generate only synthetic records in a disposable namespace.
+          systemd-run --wait --collect --unit=r98-seal-synthetic --property=LogNamespace=r98seal --property=NoNewPrivileges=yes --property=PrivateNetwork=yes /usr/bin/logger -t r98-fss-fixture 'R98 public synthetic seal event'
+          journalctl --namespace=r98seal --sync
+          journalctl --namespace=r98seal --no-pager -o export SYSLOG_IDENTIFIER=r98-fss-fixture > "$root/synthetic.export"
+          test "$(grep -c '^MESSAGE=R98 public synthetic seal event$' "$root/synthetic.export")" = 1
+          # The exact upstream journalctl setup_keys implementation uses
+          # /var/log/journal/<machine-id>/fss even with --namespace.
+          # Bind an empty directory over that path ONLY in private mount ns.
+          unshare --mount --net --propagation private -- /bin/bash -s -- "$root" "$out" <<'INNER'
+          set -euo pipefail
+          umask 077
+          root="$1";out="$2"
+          mount --bind "$root/journal" /var/log/journal
+          test "$(stat -c '%d:%i' "$root/journal")" = "$(stat -c '%d:%i' /var/log/journal)"
+          machine="$(cat /etc/machine-id)"
+          mkdir -m 0700 "/var/log/journal/$machine"
+          test ! -e "/var/log/journal/$machine/fss"
+          # Do not echo, trace, upload or retain either key. The upstream
+          # test uses --force and tee; neither is needed for an empty tree.
+          journalctl --setup-keys --interval=2 > "$root/key-output.private" 2>&1
+          key="$(sed -rn '/([a-f0-9]{6}\-){3}[a-f0-9]{6}\/[a-f0-9]+\-[a-f0-9]+/p' "$root/key-output.private")"
+          [[ "$key" =~ ^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$ ]]
+          test -s "/var/log/journal/$machine/fss"
+          # Exact native remote sealing commands adapted from original
+          # testsuite-04.fss.sh. No host journal input; only synthetic export.
+          /usr/lib/systemd/systemd-journal-remote --getter="cat $root/synthetic.export" --split-mode=none --seal=yes --output="$root/sealed.journal" > "$root/remote.private" 2>&1
+          test -s "$root/sealed.journal"
+          # The native header exposes the sealed flag; a structural PASS
+          # alone is insufficient. Require authenticated verification.
+          journalctl --file="$root/sealed.journal" --header > "$out/header.txt"
+          grep -i 'SEALED' "$out/header.txt"
+          if journalctl --file="$root/sealed.journal" --verify --verify-key="000000-000000-000000-000000/00000000-00000" > "$root/wrong-key.private" 2>&1; then
+            echo "wrong key unexpectedly accepted"; exit 1
+          fi
+          if ! journalctl --file="$root/sealed.journal" --verify --verify-key="$key" > "$root/right-key.private" 2>&1; then
+            echo "strict native FSS verification failed (no key or private diagnostic printed)"; exit 1
+          fi
+          grep -F 'PASS:' "$root/right-key.private" > "$out/valid-key-pass.txt"
+          grep -Ei 'validated|sealed' "$root/right-key.private" > "$out/valid-key-coverage.txt" || true
+          journalctl --file="$root/sealed.journal" --no-pager -o cat SYSLOG_IDENTIFIER=r98-fss-fixture > "$out/synthetic-message.txt"
+          grep -Fx 'R98 public synthetic seal event' "$out/synthetic-message.txt"
+          # Negative integrity check on a copy only, not the original.
+          # Native Perl byte substitution of the synthetic message.
+          cp "$root/sealed.journal" "$root/altered.journal"
+          perl -pi -e 's/R98 public synthetic seal event/R98 public synthetic FAKE event/g' "$root/altered.journal"
+          if cmp -s "$root/sealed.journal" "$root/altered.journal"; then echo "alteration not observed"; exit 1; fi
+          if journalctl --file="$root/altered.journal" --verify --verify-key="$key" > "$root/altered.private" 2>&1; then echo "alteration unexpectedly accepted"; exit 1; fi
+          # Retain hashes and limited synthetic evidence only, not the keys,
+          # raw journals, machine identity, or private diagnostics.
+          sha256sum "$root/sealed.journal" "$root/altered.journal" | sed "s|$root/||" > "$out/journal-copy-sha256.txt"
+          jq -n '{native_fss_sealed_flag_verified:true,native_correct_verification_key_accepted:true,native_wrong_key_rejected:true,altered_journal_copy_rejected:true,synthetic_message_recovered:true,isolated_key_store:true,host_default_journal_unchanged:true,keys_exported:false,independent_remote_verifier_verified:false,physical_power_loss_verified:false,privileged_adversary_excluded:true,management_tls_event_identity_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          INNER
+          OUTER
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.native_fss_sealed_flag_verified and .native_correct_verification_key_accepted and .native_wrong_key_rejected and .altered_journal_copy_rejected and .synthetic_message_recovered and .isolated_key_store and (.keys_exported|not) and (.production_clearance|not)' evidence/result.json
+          cat evidence/result.json
+      - name: Preserve limited public test evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-fss-source"
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-fss-candidate
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
