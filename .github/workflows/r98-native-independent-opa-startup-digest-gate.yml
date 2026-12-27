@@ -101,13 +101,13 @@ jobs:
             sudo rm -rf "$base"
           }
           trap cleanup EXIT
-          sudo sha256sum "$base/release/"* "$base/gate/expected" "$base/gate/current" "$base/gate/old" > evidence/protected-before.sha256
+          sudo sha256sum "$base/release/opa" "$base/release/approved.json" "$base/release/policy.rego" "$base/release/fixture-a.json" "$base/release/fixture-b.json" "$base/gate/expected" "$base/gate/current" "$base/gate/old" > evidence/protected-before.sha256
           # Adapt prior native D06 service configuration (70d5ed8192b5ebb5bc85f7d799b3c1c88646f20d).
           # Native cmp condition evaluates only stored receipt equality.
           for name in current-a current-b missing old restored-b; do
             receipt=current
             device=fixture-b
-            case "$name" in current-a) device=fixture-a;; missing) receipt=missing;; old) receipt=old;; esac
+            case "$name" in current-a) device=fixture-a;; esac
             cat > "evidence/$name.service" <<EOF
           [Unit]
           Description=R98 isolated synthetic digest startup gate $name
@@ -151,10 +151,14 @@ jobs:
           : > evidence/execution-verdict.tsv
           for name in current-a current-b missing old restored-b; do
             unit="r98-digest-$name.service"
-            # Native protected receipt reinstall from retained actual receipt.
-            if test "$name" = restored-b; then
-              sudo install -o root -g "$eval_gid" -m 0440 "$base/authority/prior-native-receipt" "$base/gate/current"
-            fi
+            # Exercise the same protected receipt path for missing, old and
+            # restored cases using native rm/install as in the retained
+            # protected-release handoff. Root is the trusted fixture operator.
+            case "$name" in
+              missing) sudo rm "$base/gate/current"; sudo test ! -e "$base/gate/current" ;;
+              old) sudo install -o root -g "$eval_gid" -m 0440 "$base/gate/old" "$base/gate/current"; sudo cmp "$base/gate/old" "$base/gate/current" ;;
+              restored-b) sudo install -o root -g "$eval_gid" -m 0440 "$base/authority/prior-native-receipt" "$base/gate/current"; sudo cmp "$base/gate/expected" "$base/gate/current" ;;
+            esac
             rc=0
             sudo systemctl start "$unit" || rc=$?
             sudo systemctl show "$unit" -p Result -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p NoNewPrivileges -p PrivateNetwork -p ProtectSystem > "evidence/$name-state.txt"
