@@ -1,0 +1,184 @@
+name: R98 C bootstrap exact binutils source and GCC backend publisher origin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-c-bootstrap-binutils-gcc-backend-origin.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover retained public signed historical Ubuntu archive indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/signed-index evidence/source-originals
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-c-bootstrap-binutils-backend"
+          mkdir -m 0700 "$work"
+          # Reuse signed public source metadata 17914779810 and binary
+          # indexes 17976452834. Native verification from ecfc75c3a1d6ae93ef3b78c1bb559f771942ce4a.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17914779810/zip" > "$work/source.zip"
+          echo 'bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0  '"$work/source.zip" | sha256sum --strict -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976452834/zip" > "$work/binary.zip"
+          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f6f2a9f0a2baf0cd4518a4c27b  '"$work/binary.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/source"
+          unzip -q "$work/binary.zip" -d "$work/binary-index"
+          (cd "$work/source"; sha256sum --strict -c SHA256SUMS)
+          (cd "$work/binary-index"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/source/snapshot-id.txt" "$out/"
+          test "$(cat "$out/snapshot-id.txt")" = 20261129T120000Z
+          cp "$work/source/signed-index/ubuntu-archive-keyring.gpg" "$out/signed-index/"
+          cmp "$out/signed-index/ubuntu-archive-keyring.gpg" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          for pocket in noble noble-updates noble-security; do
+            prefix="$work/source/signed-index/snapshot.ubuntu.com_ubuntu_20261129T120000Z_dists_$pocket"
+            release="$out/signed-index/$pocket.InRelease"
+            cp "${prefix}_InRelease" "$release"
+            cmp "$release" "$work/binary-index/signed-index/$pocket.InRelease"
+            gpgv --status-fd 1 --keyring "$out/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$out/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$out/signed-index/$pocket.gpgv.log"
+            for index in main/source/Sources main/binary-amd64/Packages.xz; do
+              entry="$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
+              read -r hash size <<< "$entry"
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              [[ "$size" =~ ^[0-9]+$ ]]
+              if test "$index" = main/source/Sources; then
+                dest="${prefix}_Sources"
+              else
+                dest="$work/binary-index/signed-index/$pocket.Packages.xz"
+              fi
+              test "$(stat -c %s "$dest")" = "$size"
+              printf '%s  %s\n' "$hash" "$dest" | sha256sum --strict -c
+              if test "$index" = main/source/Sources; then
+                cp "$dest" "$work/$pocket.Sources"
+              else
+                xz -dc "$dest" > "$work/$pocket.Packages"
+              fi
+            done
+          done
+      - name: Retain exact binutils source and backend publisher packages without installing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-c-bootstrap-binutils-backend"
+          out="$PWD/evidence"
+          base="https://snapshot.ubuntu.com/ubuntu/$(cat "$out/snapshot-id.txt")"
+          # Exact original historical version and driver identity from 52125957906.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17983106381/zip" > "$work/host-bootstrap.zip"
+          echo '8efa0e5066eff313b98eea605155c79f217fee247238fa8866e7846e68453bc7  '"$work/host-bootstrap.zip" | sha256sum --strict -c
+          unzip -p "$work/host-bootstrap.zip" build-tool-packages.txt > "$out/historical-build-tool-packages.txt"
+          unzip -p "$work/host-bootstrap.zip" host-c-compiler.sha256 > "$out/historical-host-c-compiler.sha256"
+          grep -Fx $'binutils\t2.42-4ubuntu2.11' "$out/historical-build-tool-packages.txt"
+          grep -Fx $'gcc-13\t13.3.0-6ubuntu2~24.04.1' "$out/historical-build-tool-packages.txt"
+          # Original signed stanza and exact download/extraction pattern
+          # from 72f7e655119f9344ab5973eabcefec591ca7fbfc.
+          version=2.42-4ubuntu2.11
+          awk -v p=binutils -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work/noble-updates.Sources" > "$out/exact-binutils-Sources-stanza.txt"
+          test -s "$out/exact-binutils-Sources-stanza.txt"
+          directory="$(sed -n 's/^Directory: //p' "$out/exact-binutils-Sources-stanza.txt")"
+          test "$directory" = pool/main/b/binutils
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$out/exact-binutils-Sources-stanza.txt" > "$out/source-expected.tsv"
+          cat > "$work/pinned.tsv" <<'SUMS'
+          f6e4d41fd5fc778b06b7891457b3620da5ecea1006c6a4a41ae998109f85a800 27567160 binutils_2.42.orig.tar.xz
+          4b829127ac487f2442eb4e6744a8c3262d0c353334c72d4aaf91475fa2412041 213140 binutils_2.42-4ubuntu2.11.debian.tar.xz
+          353f6b47a29fe41d7c7c0bca64953173e958d428f5e78b22ee54793b7927006c 10152 binutils_2.42-4ubuntu2.11.dsc
+          SUMS
+          diff -u <(awk '{print $1,$2,$3}' "$out/source-expected.tsv" | sort) <(sort "$work/pinned.tsv")
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            [[ "$name" =~ ^binutils_[A-Za-z0-9.+_~:-]+$ ]]
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 240 --proto '=https' --proto-redir '=https' "$base/$directory/$name" > "$out/source-originals/$name"
+            test "$(stat -c %s "$out/source-originals/$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$out/source-originals/$name" | sha256sum --strict -c
+          done < "$out/source-expected.tsv"
+          dpkg-source -x "$out/source-originals/binutils_$version.dsc" "$work/unpacked" > "$out/source-extract.log" 2>&1
+          cp "$work/unpacked/debian/copyright" "$out/binutils-source-copyright"
+          mkdir "$out/publisher-packages" "$work/binary"
+          cat > "$out/pinned-binary-packages.tsv" <<'SUMS'
+          binutils 2.42-4ubuntu2.11 17954 79ca084c77df63e9b4508ca3d92764231115540c0ca4e288a30f0f203807ead3
+          binutils-common 2.42-4ubuntu2.11 241056 8f1c43b47462f3afcf2d68fe444ecbe301272aac76139442204f5afd2ca48f54
+          binutils-x86-64-linux-gnu 2.42-4ubuntu2.11 2462858 693b6f0278e4627105579535c3ecb6d2594d7b89c25cd2946d499c575a319acb
+          libbinutils 2.42-4ubuntu2.11 577684 db89b9cbe748872d98619c7b24adcf5c4ec2ea71f10e4695c2d0ffef7c52412b
+          cpp-13-x86-64-linux-gnu 13.3.0-6ubuntu2~24.04.1 10714542 2ca48bf0c2d6465bc39322899715a85d934b4d7442dd5586a7bebbe3ce0f806b
+          SUMS
+          while read -r package version size hash; do
+            stanza="$out/$package.stanza.txt"
+            awk -v p="$package" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work/noble-updates.Packages" > "$stanza"
+            test -s "$stanza"
+            test "$(sed -n 's/^Architecture: //p' "$stanza")" = amd64
+            filename="$(sed -n 's/^Filename: //p' "$stanza")"
+            [[ "$filename" =~ ^pool/[A-Za-z0-9._+~/-]+\.deb$ ]]
+            test "$(sed -n 's/^SHA256: //p' "$stanza")" = "$hash"
+            test "$(sed -n 's/^Size: //p' "$stanza")" = "$size"
+            deb="$out/publisher-packages/$(basename "$filename")"
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+            test "$(stat -c %s "$deb")" = "$size"
+            printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+            test "$(dpkg-deb -f "$deb" Package)" = "$package"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            dpkg-deb -x "$deb" "$work/binary"
+          done < "$out/pinned-binary-packages.tsv"
+          # Recover already archived GCC driver package, not its source again.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17983585473/zip" > "$work/gcc-prior.zip"
+          echo '2401f09cc4e009f73150d56e45b8076c4d1e9f3df0333f91d294f6786b2b616b  '"$work/gcc-prior.zip" | sha256sum --strict -c
+          unzip -p "$work/gcc-prior.zip" publisher-packages/gcc-13-x86-64-linux-gnu_13.3.0-6ubuntu2~24.04.1_amd64.deb > "$work/gcc.deb"
+          echo 'a134b0319a82d14581b3a14820d2832af4ec9778ed8b9b4ddaeecfb0555ec325  '"$work/gcc.deb" | sha256sum --strict -c
+          unzip -p "$work/gcc-prior.zip" publisher-packages/gcc-13-base_13.3.0-6ubuntu2~24.04.1_amd64.deb > "$work/gcc-base.deb"
+          echo 'e859aca26585bb91113a451f1e66bc0e5283cb08797d679aacc1d936ae6dff8e  '"$work/gcc-base.deb" | sha256sum --strict -c
+          dpkg-deb -x "$work/gcc.deb" "$work/binary"
+          dpkg-deb -x "$work/gcc-base.deb" "$work/binary"
+          unzip -p "$work/gcc-prior.zip" source-copyright > "$out/gcc-source-copyright"
+          # Native executable identity and ELF dependency inspection. No
+          # execution of retrieved packages, no host install or replacement.
+          mkdir "$out/dynamic"
+          : > "$out/publisher-executables.sha256"
+          for file in /usr/bin/x86_64-linux-gnu-gcc-13 /usr/libexec/gcc/x86_64-linux-gnu/13/cc1 /usr/libexec/gcc/x86_64-linux-gnu/13/collect2 /usr/libexec/gcc/x86_64-linux-gnu/13/lto1 /usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper /usr/bin/x86_64-linux-gnu-as /usr/bin/x86_64-linux-gnu-ld.bfd; do
+            test -f "$work/binary$file" && test -x "$work/binary$file"
+            printf '%s  %s\n' "$(sha256sum "$work/binary$file" | cut -d' ' -f1)" "$file" >> "$out/publisher-executables.sha256"
+            readelf -d "$work/binary$file" > "$out/dynamic/$(basename "$file").txt"
+          done
+          grep -Fx "$(cat "$out/historical-host-c-compiler.sha256")" "$out/publisher-executables.sha256"
+          # Current hosted identity is a separate observation, not an
+          # historical cc1/as/ld hash that was never captured in 52125957906.
+          : > "$out/current-host-executable-comparison.tsv"
+          while read -r hash file; do
+            if test -f "$file"; then
+              actual="$(sha256sum "$file" | cut -d' ' -f1)"
+              equal=false; if test "$actual" = "$hash"; then equal=true; fi
+              printf '%s\t%s\t%s\t%s\n' "$file" "$hash" "$actual" "$equal" >> "$out/current-host-executable-comparison.tsv"
+            else
+              printf '%s\t%s\tmissing\tfalse\n' "$file" "$hash" >> "$out/current-host-executable-comparison.tsv"
+            fi
+          done < "$out/publisher-executables.sha256"
+          dpkg-query -W -f='${Package}\t${Version}\n' binutils binutils-common binutils-x86-64-linux-gnu libbinutils cpp-13-x86-64-linux-gnu gcc-13-x86-64-linux-gnu > "$out/current-host-package-versions.tsv"
+          cp -L "$work/binary/usr/share/doc/binutils-common/copyright" "$out/binutils-publisher-copyright"
+          cp -L "$work/binary/usr/share/doc/gcc-13-base/copyright" "$out/gcc-publisher-copyright"
+          bin_equal=false; if cmp -s "$out/binutils-source-copyright" "$out/binutils-publisher-copyright"; then bin_equal=true; fi
+          gcc_equal=false; if cmp -s "$out/gcc-source-copyright" "$out/gcc-publisher-copyright"; then gcc_equal=true; fi
+          matches="$(awk -F '\t' '$4=="true"{n++} END{print n+0}' "$out/current-host-executable-comparison.tsv")"
+          jq -n --argjson matches "$matches" --argjson bin_equal "$bin_equal" --argjson gcc_equal "$gcc_equal" '{signed_release_signatures:3,signed_source_and_binary_indexes:6,binutils_source_originals:3,new_publisher_packages:5,retained_gcc_packages_recovered:2,publisher_executable_identities:7,historical_driver_digest_equal:true,current_host_executable_matches:$matches,binutils_source_publisher_copyright_equal:$bin_equal,gcc_source_publisher_copyright_equal:$gcc_equal,historical_backend_hashes_recorded:false,independent_compiler_trust_verified:false,full_runtime_dependency_and_license_closure:false,source_to_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal original public source and binary files and signed index evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-c-bootstrap-binutils-backend"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-c-bootstrap-binutils-backend-exact-origin
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
