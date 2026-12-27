@@ -36,7 +36,7 @@ jobs:
           snapshot=20261129T120000Z
           printf '%s\n' "$snapshot" > "$out/snapshot-id.txt"
           cat > "$work/snapshot.sources" <<EOF
-          Types: deb deb-src
+          Types: deb
           URIs: https://snapshot.ubuntu.com/ubuntu/$snapshot/
           Suites: noble noble-updates noble-security
           Components: main universe
@@ -63,53 +63,20 @@ jobs:
           sudo apt-get "${opts[@]}" -y --no-install-recommends --no-remove install tpm2-tools swtpm libtss2-tcti-swtpm0t64 > "$out/apt-install.log" 2>&1 || { cat "$out/apt-install.log"; exit 1; }
           dpkg-query -W -f='${Package}\t${Version}\t${source:Package}\t${source:Version}\n' tpm2-tools swtpm libtpms0 libtss2-tcti-swtpm0t64 > "$out/runtime-package-identities.tsv"
           sha256sum "$(command -v tpm2)" "$(command -v swtpm)" > "$out/runtime-executables.sha256"
-          # Exact signed Sources stanzas for each runtime source, reusing native
-          # raw index checks and source download/extract from prior workflow.
-          for component in main universe; do
-            for pocket in noble noble-updates noble-security; do
-              prefix="snapshot.ubuntu.com_ubuntu_${snapshot}_dists_$pocket"
-              release="$work/lists/${prefix}_InRelease"
-              mapfile -t list < <(find "$work/lists" -maxdepth 1 -type f -name "${prefix}_${component}_source_Sources*")
-              test "${#list[@]}" = 1
-              raw="$work/${pocket}-${component}.Sources"
-              /usr/lib/apt/apt-helper cat-file "${list[0]}" > "$raw"
-              index="$component/source/Sources"
-              read -r hash size <<< "$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
-              test "$(stat -c %s "$raw")" = "$size"
-              printf '%s  %s\n' "$hash" "$raw" | sha256sum --strict -c
-              printf '%s\t%s\t%s\t%s\n' "$pocket" "$index" "$hash" "$size" >> "$out/signed-source-index-identities.tsv"
-              # Retain exact original apt compressed representation for later
-              # independent decompression and comparison, not private data.
-              cp "${list[0]}" "$out/signed-index/"
-            done
-          done
-          cut -f3,4 "$out/runtime-package-identities.tsv" | sort -u > "$out/source-identities.tsv"
-          while IFS=$'\t' read -r pkg version; do
-            awk -v p="$pkg" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work"/*.Sources > "$out/metadata/$pkg-stanza.txt"
-            test -s "$out/metadata/$pkg-stanza.txt"
-            awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$out/metadata/$pkg-stanza.txt" > "$out/metadata/$pkg-expected.tsv"
-            sudo install -d -m 0755 -o _apt -g root "$work/download-$pkg"
-            (cd "$work/download-$pkg"; sudo -u _apt env -i HOME=/tmp PATH=/usr/bin:/bin LC_ALL=C apt-get "${opts[@]}" source --download-only --only-source "$pkg=$version") > "$out/metadata/$pkg-download.log" 2>&1
-            if grep -Ei 'unsandboxed|couldn.t be accessed by user' "$out/metadata/$pkg-download.log"; then exit 32; fi
-            mkdir "$out/source-originals/$pkg"
-            while IFS=$'\t' read -r hash size name; do
-              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
-              [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$ ]]
-              test "$(stat -c %s "$work/download-$pkg/$name")" = "$size"
-              printf '%s  %s\n' "$hash" "$work/download-$pkg/$name" | sha256sum --strict -c
-              cp "$work/download-$pkg/$name" "$out/source-originals/$pkg/$name"
-            done < "$out/metadata/$pkg-expected.tsv"
-            mapfile -t dsc < <(find "$out/source-originals/$pkg" -name '*.dsc' -type f)
-            test "${#dsc[@]}" = 1
-            dpkg-source -x "${dsc[0]}" "$work/unpacked/$pkg" > "$out/metadata/$pkg-extract.log" 2>&1
-            cp "$work/unpacked/$pkg/debian/copyright" "$out/notices/$pkg-copyright"
-          done < "$out/source-identities.tsv"
-          test "$(wc -l < "$out/source-identities.tsv")" = 4
-          cp "$work/unpacked/tpm2-tools/test/integration/tests/nv.sh" "$out/upstream-nv.sh"
-          cp "$work/unpacked/tpm2-tools/test/integration/helpers.sh" "$out/upstream-helpers.sh"
-          # Crop original counter definition and assertion; exclude unrelated
-          # tests and the final undefine until after restart observation.
-          awk '/^# Test human readable NV counter$/{on=1} on&&/^tpm2 nvundefine/{exit} on{print}' "$out/upstream-nv.sh" > "$out/native-counter-excerpt.sh"
+          # Reuse actual signed source acquisition from 52151146798;
+          # do not fetch twelve source originals again.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17993180155/zip" > "$work/retained.zip"
+          echo '5e5da70db424e79f181f6893601af7739848f2265fb16722381a1d4275b67e84  '"$work/retained.zip" | sha256sum --strict -c
+          unzip -q "$work/retained.zip" -d "$work/retained"
+          (cd "$work/retained"; sha256sum --strict -c SHA256SUMS)
+          cmp "$out/runtime-package-identities.tsv" "$work/retained/runtime-package-identities.tsv"
+          cmp "$out/runtime-executables.sha256" "$work/retained/runtime-executables.sha256"
+          cp "$work/retained/"upstream-*.sh "$out/"
+          cp "$work/retained/native-counter-excerpt.sh" "$out/"
+          cp "$work/retained/source-identities.tsv" "$out/"
+          cp "$work/retained/signed-source-index-identities.tsv" "$out/"
+          cp "$work/retained/notices/"* "$out/notices/"
+          tar -xOzf "$work/retained/source-originals/swtpm/swtpm_0.7.3.orig.tar.gz" swtpm-0.7.3/man/man8/swtpm.pod > "$out/upstream-swtpm.pod"
           grep -F 'nt=counter|ownerread|ownerwrite' "$out/native-counter-excerpt.sh"
           grep -F 'expected="counter: 1"' "$out/native-counter-excerpt.sh"
       - name: Run native NV counter and persistent simulator restart observation in isolated namespace
@@ -132,7 +99,19 @@ jobs:
           # fixed isolated loopback ports; retain default seccomp.
           cleanup(){ if test -n "${pid:-}"; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; }
           trap cleanup EXIT
-          start(){ swtpm socket --tpm2 --server port=2321 --ctrl type=tcp,port=2322 --flags not-need-init --tpmstate dir="$work/state" > "$work/simulator.log" 2>&1 & pid=$!; sleep 1; kill -0 "$pid"; tpm2 startup -c; }
+          # Preserve exit diagnostics; exact swtpm.pod documents bindaddr.
+          # Default seccomp and no-new-privileges remain unchanged.
+          swtpm socket --help > "$out/swtpm-help.txt" 2>&1
+          attempt=0
+          start(){
+            attempt=$((attempt+1))
+            swtpm socket --tpm2 --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 --flags not-need-init --tpmstate dir="$work/state" > "$out/simulator-$attempt.log" 2>&1 &
+            pid=$!
+            sleep 1
+            if ! kill -0 "$pid"; then set +e; wait "$pid"; rc=$?; set -e; printf '%s\n' "$rc" > "$out/simulator-$attempt-exit-code.txt"; cat "$out/simulator-$attempt.log"; exit 1; fi
+            ss -ltn | grep -E ':232[12] ' > "$out/simulator-$attempt-listeners.txt"
+            tpm2 startup -c
+          }
           start
           tpm2 getcap properties-fixed > "$out/simulator-properties.txt"
           nv_test_index=0x1500018
