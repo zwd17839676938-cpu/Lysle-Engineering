@@ -86,7 +86,8 @@ jobs:
               test ! -e "/proc/$pid" || test "$(awk '/^State:/{print $2}' "/proc/$pid/status")" = Z
             done
             systemctl show "$unit" -p MainPID -p ActiveState -p SubState -p Result -p ControlGroup > "$out/$mode-after.txt"
-            systemctl stop "$unit"
+            # Transient unit may already have been unloaded after verified exit.
+            if systemctl is-active --quiet "$unit"; then systemctl stop "$unit"; fi
             jq -n --arg mode "$mode" --argjson count "${#pids[@]}" '{mode:$mode,main_process_already_exited:true,service_active_with_descendants:true,nonprivileged_descendants:$count,original_cgroup_empty_or_removed:true,all_recorded_processes_dead_or_zombie:true}' > "$out/$mode-result.json"
           done
           jq -s '{native_parentless_cases:length,cases:.,both_terminated:true,arbitrary_business_task_verified:false,arbitrary_external_descendant_verified:false,revocation_commit_atomicity_verified:false,physical_power_loss_verified:false,production_clearance:false,p13_full_closure:false}' "$out/stop-result.json" "$out/kill-result.json" > "$out/result.json"
