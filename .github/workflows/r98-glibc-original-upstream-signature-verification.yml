@@ -1,0 +1,96 @@
+name: R98 glibc original upstream detached signature verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-glibc-original-upstream-signature-verification.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover previously verified original public source and detached signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-glibc-upstream-signature"
+          mkdir -m 0700 "$work" "$work/keyring"
+          # Exact retained public source, not private Library transport.
+          # Reuse source recovery and native gpgv verification from
+          # workflow blob ca35e88b0df161318f0841649b515aeac060b527.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17955655198/zip" > "$work/prior.zip"
+          echo '3ae385afe17eb634bef9b7254360975d376d8fd7b3666879a2460840e95704cb  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/prior/source-originals/glibc_2.35.orig.tar.xz" "$work/source.tar.xz"
+          cp "$work/prior/source-originals/glibc_2.35.orig.tar.xz.asc" evidence/original-upstream-signature.asc
+          echo '5123732f6b67ccd319305efd399971d58592122bcc2a6518a1bd2510dd0cf52e  '"$work/source.tar.xz" | sha256sum --strict -c
+          echo '853aaaf17d7366817e814057a467625ee7c0b26240e8b878db0f33c389c7bcb6  evidence/original-upstream-signature.asc' | sha256sum --strict -c
+          # Publisher's official page explicitly lists this release signer's
+          # primary fingerprint and public key. No arbitrary keyserver trust.
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' https://sourceware.org/glibc/security.html > evidence/publisher-security.html
+          grep -F '7273 542B 3996 2DF7 B299' evidence/publisher-security.html | grep -F '9314 1679 2B4E A253 40F8'
+          sed -n '/-----BEGIN PGP PUBLIC KEY BLOCK-----/,/-----END PGP PUBLIC KEY BLOCK-----/p' evidence/publisher-security.html | sed -E 's/<[^>]*>//g; s/^[[:space:]]+//' > "$work/publisher-keys.asc"
+          gpg --batch --no-options --homedir "$work/keyring" --import "$work/publisher-keys.asc" > evidence/key-import.log 2>&1
+          fpr=7273542B39962DF7B299931416792B4EA25340F8
+          gpg --batch --no-options --homedir "$work/keyring" --export "$fpr" > evidence/exact-publisher-public-key.gpg
+          test -s evidence/exact-publisher-public-key.gpg
+          gpg --batch --no-options --homedir "$work/keyring" --show-keys --with-colons evidence/exact-publisher-public-key.gpg > evidence/key-identity.txt
+          test "$(grep -c '^pub:' evidence/key-identity.txt)" = 1
+          test "$(awk -F: '$1=="fpr"{print $10;exit}' evidence/key-identity.txt)" = "$fpr"
+          gpg --version > evidence/gpg-version.txt
+      - name: Independently verify upstream source bytes in disconnected network
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-glibc-upstream-signature"
+          out="$PWD/evidence"
+          # Native GnuPG detached signature verification. No algorithm
+          # implementation changes or validation bypass. Do not fake the clock.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" /bin/bash -s -- "$work" "$out" <<'VERIFY'
+          set -euo pipefail
+          work="$1";out="$2"
+          fpr=7273542B39962DF7B299931416792B4EA25340F8
+          # Verify using the isolated keyring and also the single-key gpgv ring.
+          gpg --batch --no-options --homedir "$work/keyring" --no-auto-key-retrieve --status-fd 1 --verify "$out/original-upstream-signature.asc" "$work/source.tar.xz" > "$out/gpg-status.log" 2> "$out/gpg-diagnostics.log"
+          grep -F "[GNUPG:] VALIDSIG $fpr " "$out/gpg-status.log"
+          grep -F '[GNUPG:] GOODSIG 16792B4EA25340F8 ' "$out/gpg-status.log"
+          ! grep -E '^\[GNUPG:\] (BADSIG|ERRSIG|NO_PUBKEY|REVKEYSIG|EXPKEYSIG|EXPSIG|KEYEXPIRED|SIGEXPIRED)( |$)' "$out/gpg-status.log"
+          gpgv --status-fd 1 --keyring "$out/exact-publisher-public-key.gpg" "$out/original-upstream-signature.asc" "$work/source.tar.xz" > "$out/gpgv-status.log" 2> "$out/gpgv-diagnostics.log"
+          grep -F "[GNUPG:] VALIDSIG $fpr " "$out/gpgv-status.log"
+          # Native signature must also reject the altered source bytes.
+          cp "$work/source.tar.xz" "$work/altered.tar.xz"
+          printf x >> "$work/altered.tar.xz"
+          if gpgv --status-fd 1 --keyring "$out/exact-publisher-public-key.gpg" "$out/original-upstream-signature.asc" "$work/altered.tar.xz" > "$out/tamper-status.log" 2> "$out/tamper-diagnostics.log"; then exit 1; fi
+          grep -F '[GNUPG:] BADSIG ' "$out/tamper-status.log"
+          echo '5123732f6b67ccd319305efd399971d58592122bcc2a6518a1bd2510dd0cf52e  '"$work/source.tar.xz" | sha256sum --strict -c
+          jq -n --arg fpr "$fpr" '{upstream_original_glibc_version:"2.35",publisher_primary_fingerprint:$fpr,official_publisher_key_obtained:true,exact_original_source_signature_verified:true,native_gpg_and_gpgv_verified:true,altered_source_rejected:true,network_isolated:true,maintainer_dsc_signature_independently_verified:false,ubuntu_patch_signature_independently_verified:false,source_to_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          VERIFY
+          BASH
+          cat "$out/result.json"
+      - name: Preserve limited public signature evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          rm -rf "$RUNNER_TEMP/r98-glibc-upstream-signature"
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-glibc-original-upstream-signature-verification
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
