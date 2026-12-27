@@ -19,6 +19,16 @@ jobs:
           mkdir -p evidence
           systemd --version > evidence/systemd-version.txt
           logger --version > evidence/logger-version.txt
+          # Native strace delay_exit keeps the actual sending process alive
+          # for journal credential collection; no syscall return or data changed.
+          # https://man7.org/linux/man-pages/man1/strace.1.html
+          if ! command -v strace >/dev/null; then
+            sudo apt-get -o APT::Update::Error-Mode=any update
+            sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install strace
+          fi
+          strace -V > evidence/strace-version.txt
+          dpkg-query -W strace > evidence/strace-package.txt
+          sha256sum "$(command -v strace)" > evidence/strace-sha256.txt
           dpkg-query -W systemd util-linux > evidence/package-identities.tsv
           sha256sum "$(command -v journalctl)" "$(command -v systemd-run)" "$(command -v logger)" > evidence/executable-sha256.txt
           # Reuse native transient service configuration from R98 managed task
@@ -46,8 +56,8 @@ jobs:
           printf '%s\n' 'MESSAGE_ID=fd2f1e43334b483dbdcb0aa701f91880' 'MESSAGE=R98 synthetic management event' 'CLAIMED_ROLE=admin' > "$root/admin.event"
           printf '%s\n' 'MESSAGE_ID=fd2f1e43334b483dbdcb0aa701f91880' 'MESSAGE=R98 synthetic evaluator event' 'CLAIMED_ROLE=admin' "_UID=$a" '_SYSTEMD_UNIT=r98-journal-admin.service' > "$root/evaluator.event"
           chmod 0444 "$root/"*.event
-          systemd-run --wait --collect --unit=r98-journal-admin --property=User=lysler98ja --property=LogNamespace=r98audit --property=NoNewPrivileges=yes --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=CapabilityBoundingSet= /usr/bin/logger --journald="$root/admin.event"
-          systemd-run --wait --collect --unit=r98-journal-evaluator --property=User=lysler98jb --property=LogNamespace=r98audit --property=NoNewPrivileges=yes --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=CapabilityBoundingSet= /usr/bin/logger --journald="$root/evaluator.event"
+          systemd-run --wait --collect --unit=r98-journal-admin --property=User=lysler98ja --property=LogNamespace=r98audit --property=NoNewPrivileges=yes --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=CapabilityBoundingSet= /usr/bin/strace -e trace=sendmsg,sendto -e inject=sendmsg,sendto:delay_exit=1s /usr/bin/logger --journald="$root/admin.event"
+          systemd-run --wait --collect --unit=r98-journal-evaluator --property=User=lysler98jb --property=LogNamespace=r98audit --property=NoNewPrivileges=yes --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=CapabilityBoundingSet= /usr/bin/strace -e trace=sendmsg,sendto -e inject=sendmsg,sendto:delay_exit=1s /usr/bin/logger --journald="$root/evaluator.event"
           journalctl --namespace=r98audit --sync
           journalctl --namespace=r98audit --no-pager -o json MESSAGE_ID=fd2f1e43334b483dbdcb0aa701f91880 | jq -sc 'map({MESSAGE,MESSAGE_ID,CLAIMED_ROLE,_UID,_GID,_PID,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID,_TRANSPORT})' > "$out/events.json"
           jq -e --arg a "$a" --arg b "$b" 'length==2 and all(.[]; .CLAIMED_ROLE=="admin" and ._TRANSPORT=="journal") and any(.[]; .MESSAGE=="R98 synthetic management event" and ._UID==$a and ._SYSTEMD_UNIT=="r98-journal-admin.service") and any(.[]; .MESSAGE=="R98 synthetic evaluator event" and ._UID==$b and ._SYSTEMD_UNIT=="r98-journal-evaluator.service") and ([.[]._SYSTEMD_INVOCATION_ID]|unique|length)==2' "$out/events.json"
