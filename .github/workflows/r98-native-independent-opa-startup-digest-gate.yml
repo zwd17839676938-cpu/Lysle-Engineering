@@ -67,7 +67,15 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/r98-independent-gate"
-          base=/opt/r98-independent-gate
+          # Avoid noexec /run and non-root-writable protection gap under /opt.
+          base=/var/lib/r98-independent-gate
+          sudo test ! -e "$base"
+          sudo namei -l /var/lib > evidence/protected-parent-permissions.txt
+          for parent in / /var /var/lib; do
+            test "$(stat -c %u "$parent")" = 0
+            mode="$(stat -c %a "$parent")"
+            (( (8#$mode & 8#022) == 0 ))
+          done
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gateeval
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gateclient
           eval_uid="$(id -u r98gateeval)"
@@ -75,6 +83,7 @@ jobs:
           client_uid="$(id -u r98gateclient)"
           client_gid="$(id -g r98gateclient)"
           test "$eval_uid" != "$client_uid"
+          test "$eval_gid" != "$client_gid"
           test "$eval_uid" != "$(id -u)"
           test "$client_uid" != "$(id -u)"
           sudo install -d -o root -g root -m 0755 "$base"
@@ -154,8 +163,20 @@ jobs:
             done
             if sudo setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all cat "$base/authority/prior-native-receipt" >> evidence/identity-denials.log 2>&1; then exit 1; fi
           done
-          # Caller cannot execute the protected evaluator binary directly.
-          if sudo setpriv --reuid "$client_uid" --regid "$client_gid" --clear-groups --no-new-privs --bounding-set=-all "$base/release/opa" version >> evidence/identity-denials.log 2>&1; then exit 1; fi
+          # Preserve actual process identities and access checks before a
+          # separate actual exec probe, using the existing setpriv harness.
+          sudo stat -c '%u:%g:%a %n' "$base" "$base/release" "$base/release/opa" > evidence/protected-exec-modes.txt
+          sudo setpriv --reuid "$client_uid" --regid "$client_gid" --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c 'id; grep -E "^(Uid|Gid|Groups|CapEff|NoNewPrivs):" /proc/self/status' > evidence/client-process-identity.txt
+          grep -F "uid=$client_uid(" evidence/client-process-identity.txt
+          grep -F "gid=$client_gid(" evidence/client-process-identity.txt
+          grep -E '^CapEff:[[:space:]]+0+$' evidence/client-process-identity.txt
+          grep -E '^NoNewPrivs:[[:space:]]+1$' evidence/client-process-identity.txt
+          # Actual direct execution must still fail; no substitute assertion.
+          rc=0
+          sudo setpriv --reuid "$client_uid" --regid "$client_gid" --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c 'id; exec "$1" version' _ "$base/release/opa" > evidence/client-direct-exec.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/client-direct-exec-status.txt
+          test "$rc" -ne 0
+          grep -i 'Permission denied' evidence/client-direct-exec.log
           printf '%s\t%s\n' "$eval_uid" "$client_uid" > evidence/distinct-identities.tsv
           : > evidence/execution-verdict.tsv
           for name in current-a current-b missing old restored-b; do
