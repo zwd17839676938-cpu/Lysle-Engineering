@@ -1,0 +1,85 @@
+name: R98 native journal process identity isolation candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-journal-identity-isolation.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify native systemd journal identity attribution and isolated journal permissions
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(cat /proc/1/comm)" = systemd
+          mkdir -p evidence
+          systemd --version > evidence/systemd-version.txt
+          logger --version > evidence/logger-version.txt
+          dpkg-query -W systemd util-linux > evidence/package-identities.tsv
+          sha256sum "$(command -v journalctl)" "$(command -v systemd-run)" "$(command -v logger)" > evidence/executable-sha256.txt
+          # Reuse native transient service configuration from R98 managed task
+          # workflow commit afc1554a5995eb681a3c40dab24fe6361ee8f0bf.
+          # Native interface sources: systemd.exec LogNamespace=,
+          # systemd.journal-fields(7) trusted fields; logger(1) --journald.
+          # https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html
+          # https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html
+          # https://man7.org/linux/man-pages/man1/logger.1.html
+          # Only nonsecret, synthetic event strings. Do not copy host journals.
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98ja
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98jb
+          sudo env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'BASH'
+          set -euo pipefail
+          umask 077
+          out="$1"
+          a="$(id -u lysler98ja)"; b="$(id -u lysler98jb)"
+          test "$a" != "$b"; test "$a" != 0; test "$b" != 0
+          root="$(mktemp -d)"
+          chmod 0755 "$root"
+          trap 'systemctl stop systemd-journald@r98audit.service systemd-journald@r98audit.socket >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
+          # Same caller-controlled MESSAGE_ID; only trusted journal metadata
+          # distinguishes the actual process. Explicitly try forged trusted
+          # fields and an ordinary untrusted claimed identity.
+          printf '%s\n' 'MESSAGE_ID=fd2f1e43334b483dbdcb0aa701f91880' 'MESSAGE=R98 synthetic management event' 'CLAIMED_ROLE=admin' > "$root/admin.event"
+          printf '%s\n' 'MESSAGE_ID=fd2f1e43334b483dbdcb0aa701f91880' 'MESSAGE=R98 synthetic evaluator event' 'CLAIMED_ROLE=admin' "_UID=$a" '_SYSTEMD_UNIT=r98-journal-admin.service' > "$root/evaluator.event"
+          chmod 0444 "$root/"*.event
+          systemd-run --wait --collect --unit=r98-journal-admin --property=User=lysler98ja --property=LogNamespace=r98audit --property=NoNewPrivileges=yes --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=CapabilityBoundingSet= /usr/bin/logger --journald="$root/admin.event"
+          systemd-run --wait --collect --unit=r98-journal-evaluator --property=User=lysler98jb --property=LogNamespace=r98audit --property=NoNewPrivileges=yes --property=PrivateNetwork=yes --property=ProtectSystem=strict --property=CapabilityBoundingSet= /usr/bin/logger --journald="$root/evaluator.event"
+          journalctl --namespace=r98audit --sync
+          journalctl --namespace=r98audit --no-pager -o json MESSAGE_ID=fd2f1e43334b483dbdcb0aa701f91880 | jq -sc 'map({MESSAGE,MESSAGE_ID,CLAIMED_ROLE,_UID,_GID,_PID,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID,_TRANSPORT})' > "$out/events.json"
+          jq -e --arg a "$a" --arg b "$b" 'length==2 and all(.[]; .CLAIMED_ROLE=="admin" and ._TRANSPORT=="journal") and any(.[]; .MESSAGE=="R98 synthetic management event" and ._UID==$a and ._SYSTEMD_UNIT=="r98-journal-admin.service") and any(.[]; .MESSAGE=="R98 synthetic evaluator event" and ._UID==$b and ._SYSTEMD_UNIT=="r98-journal-evaluator.service") and ([.[]._SYSTEMD_INVOCATION_ID]|unique|length)==2' "$out/events.json"
+          machine="$(cat /etc/machine-id)"
+          dir="/var/log/journal/$machine.r98audit"
+          test -d "$dir"
+          mapfile -t journals < <(find "$dir" -maxdepth 1 -type f -name '*.journal' -print)
+          test "${#journals[@]}" -ge 1
+          for j in "${journals[@]}"; do
+            test "$(stat -c %u "$j")" = 0
+            for uid in "$a" "$b"; do
+              gid="$(id -g "$uid")"
+              # Test actual append-open denial on the isolated namespace only.
+              if setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all sh -c 'printf x >> "$1"' sh "$j" >/dev/null 2>&1; then exit 1; fi
+              if setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all sh -c 'test -r "$1"' sh "$j"; then exit 1; fi
+            done
+          done
+          journalctl --namespace=r98audit --verify > "$out/journal-verify.txt" 2>&1
+          jq -n '{native_trusted_uid_and_unit_attribution:true,forged_trusted_fields_rejected:true,untrusted_claimed_role_not_identity:true,distinct_invocation_ids:true,independent_root_owned_journal:true,unprivileged_journal_append_denied:true,unprivileged_journal_read_denied:true,native_journal_structural_verification:true,cryptographic_sealing_verified:false,management_tls_event_identity_verified:false,root_adversary_excluded:true,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          BASH
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          cat evidence/result.json
+      - name: Preserve limited nonsecret evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-identity-isolation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
