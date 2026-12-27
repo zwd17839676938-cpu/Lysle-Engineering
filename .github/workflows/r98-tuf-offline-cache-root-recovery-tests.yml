@@ -1,0 +1,155 @@
+name: R98 TUF retained dependency offline cache and trusted root recovery tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-tuf-offline-cache-root-recovery-tests.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover exact public source tree and all retained selected graph module originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-tuf-offline"
+          mkdir -m 0700 "$work" "$work/toolchain" "$work/source" "$work/proxy" "$work/modcache" "$work/gocache" "$work/tmp"
+          # Reuse prior exact source and public module archives, not private Library data.
+          # Original source and test workflow 3775aa7af9e901703f6963fbf634f28e652c9eba.
+          # Native local proxy approach from 2852568926ff05cfb964f4e5299b1a866f86d69d.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17944326706/zip" > "$work/tuf.zip"
+          echo 'a074243c5171323d796daf73377ecefee02c35b70b1679d33963a6f2c74cf314  '"$work/tuf.zip" | sha256sum --strict -c
+          unzip -q "$work/tuf.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          tar -xzf "$work/original/upstream-exact-tree.tar.gz" -C "$work/source"
+          cd "$work/source"
+          sha256sum --strict -c "$work/original/upstream-files.sha256"
+          cp "$work/original/upstream-files.sha256" "$out/"
+          cp "$work/original/dependency-versions.txt" "$out/recorded-graph.txt"
+          # Exact previously retained module files, native Go proxy escape syntax.
+          cat > "$work/assets.tsv" <<'ASSETS'
+          17951989290 7cb8bbd65bbb88e763af18433f4f390b32ec87889bd4b6027bf93f78b675ebd4
+          17952142089 94aac3f9324752f840656859cabd0adb3c21b5a7bd31e78ef75ff36751970b6e
+          17952561758 d4c73d831ba05f64c0803617926758be1accc2b99156202235bba96758d4f616
+          17952276695 26161dfe7a6080a90131f6912ccf5669316c44d1418ba696d7a04c0c44f4f367
+          ASSETS
+          : > "$out/recovered-module-identities.tsv"
+          stage_module(){
+            local dir="$1" n="$2" module="$3" version="$4" sum="$5" modsum="$6"
+            local escaped ev loc
+            escaped="$(printf '%s' "$module" | sed -E 's/([A-Z])/!\L\1/g')"
+            ev="$(printf '%s' "$version" | sed -E 's/([A-Z])/!\L\1/g')"
+            loc="$work/proxy/$escaped/@v"
+            mkdir -p "$loc"
+            for ext in zip mod info; do
+              test ! -e "$loc/$ev.$ext"
+              cp "$dir/modules/$n/source.$ext" "$loc/$ev.$ext"
+            done
+            printf '%s\t%s\t%s\t%s\n' "$module" "$version" "$sum" "$modsum" >> "$out/recovered-module-identities.tsv"
+          }
+          mkdir "$work/archives"
+          while read -r id hash; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$id.zip"
+            printf '%s  %s\n' "$hash" "$work/$id.zip" | sha256sum --strict -c
+            dest="$work/archives/$id"
+            unzip -q "$work/$id.zip" -d "$dest"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            while IFS=$'\t' read -r n p v sum modsum rest; do stage_module "$dest" "$n" "$p" "$v" "$sum" "$modsum"; done < "$dest/module-review.tsv"
+          done < "$work/assets.tsv"
+          test "$(wc -l < "$out/recovered-module-identities.tsv")" = 64
+          cp "$work/archives/17951989290/reused-module-receipts.tsv" "$work/reuse.tsv"
+          for id in 17952142089 17952561758 17952276695; do cmp "$work/reuse.tsv" "$work/archives/$id/reused-module-receipts.tsv"; done
+          cat > "$work/old-assets.tsv" <<'ASSETS'
+          17939411938 cf3212aa0f11bc749053d0d7469a13ed693e0cfd64dcb941321d55409a635153
+          17940320209 01e4251d4f070bca5c5bf46193b50c7266419e13ee4a067e7602546b2ce2cfbd
+          17939616431 d8335ba104f605de2a0f94ca6cf0ff37b22ddbc913d4caa390d73b7a9382c9ea
+          17939802732 c719dad44597ad64ef312e57dc81cec5ae3ff76e893727f9346ef72a6721fe76
+          17938994448 3a92e6875656cb7884cce33264c33dbe6d73f62df740abd921542744f5c6426a
+          ASSETS
+          while read -r id hash; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$id.zip"
+            printf '%s  %s\n' "$hash" "$work/$id.zip" | sha256sum --strict -c
+            dest="$work/archives/$id"
+            unzip -q "$work/$id.zip" -d "$dest"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            while IFS=$'\t' read -r p v sum modsum ref n; do
+              if test "$ref" = "$id"; then
+                grep -Fx "$(printf '%s\t%s\t%s\t%s\t%s' "$n" "$p" "$v" "$sum" "$modsum")" "$dest/module-review.tsv"
+                stage_module "$dest" "$n" "$p" "$v" "$sum" "$modsum"
+              fi
+            done < "$work/reuse.tsv"
+          done < "$work/old-assets.tsv"
+          test "$(wc -l < "$out/recovered-module-identities.tsv")" = 72
+          test "$(find "$work/proxy" -name '*.zip' | wc -l)" = 72
+          diff -u <(tail -n +2 "$out/recorded-graph.txt" | awk '{print $1"\t"$2}' | sort) <(cut -f1,2 "$out/recovered-module-identities.tsv" | sort)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17941305727/zip" > "$work/go.zip"
+          echo 'eacc4c172805e1ca84484b983c4ff6eee841e42a3b07ffbedbc8cbe0cca33d80  '"$work/go.zip" | sha256sum --strict -c
+          unzip -p "$work/go.zip" go1.27.4.linux-amd64.tar.gz > "$work/go.tar.gz"
+          echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  '"$work/go.tar.gz" | sha256sum --strict -c
+          tar -xzf "$work/go.tar.gz" --no-same-owner -C "$work/toolchain"
+          echo 'de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050  '"$work/toolchain/go/bin/go" | sha256sum --strict -c
+          chmod -R a-w "$work/source" "$work/proxy" "$work/toolchain"
+      - name: Verify recovered modules and run new exact upstream recovery tests with no network
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-tuf-offline"
+          out="$PWD/evidence"
+          # Native Go download from file proxy, compare both h1 values against
+          # verified prior receipts. No new external payload or checksum retrieval.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$work/toolchain/go/bin:/usr/bin:/bin" HOME="$work" GOENV=off GOTOOLCHAIN=local GOPROXY="file://$work/proxy" GOSUMDB=off GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" GOTMPDIR="$work/tmp" GOMAXPROCS=2 /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work"
+          go version > "$out/toolchain-version.txt"
+          : > "$out/offline-module-checks.tsv"
+          while IFS=$'\t' read -r p v sum modsum; do
+            go mod download -json "$p@$v" > "$work/download.json"
+            jq -e --arg p "$p" --arg v "$v" --arg s "$sum" --arg ms "$modsum" '(.Error|not) and .Path==$p and .Version==$v and .Sum==$s and .GoModSum==$ms' "$work/download.json" >/dev/null
+            printf '%s\t%s\t%s\t%s\n' "$p" "$v" "$sum" "$modsum" >> "$out/offline-module-checks.tsv"
+          done < "$out/recovered-module-identities.tsv"
+          cmp "$out/recovered-module-identities.tsv" "$out/offline-module-checks.tsv"
+          export GOPROXY=off
+          cd "$work/source"
+          go test -mod=readonly -json -count=1 -p=2 -timeout=120s -run '^(TestTrustedRootUnsignedTable|TestTrustedRootExpiredRecoveryTable|TestRefreshRecoversFromInvalidCachedMetadata|TestRefreshServerErrorTable|TestMetadataStorePreservesRotatedRootAcrossRestarts|TestHashMismatchTable)$' ./metadata/updater > "$out/upstream-test.jsonl"
+          TEST
+          BASH
+          cd "$work/source"
+          sha256sum --strict -c "$out/upstream-files.sha256"
+          jq -se '[.[]|select(.Action=="pass" and .Test!=null and (.Test|contains("/")|not))|.Test]|sort==(["TestTrustedRootUnsignedTable","TestTrustedRootExpiredRecoveryTable","TestRefreshRecoversFromInvalidCachedMetadata","TestRefreshServerErrorTable","TestMetadataStorePreservesRotatedRootAcrossRestarts","TestHashMismatchTable"]|sort)' "$out/upstream-test.jsonl"
+          jq -se '[.[]|select(.Action=="fail")]|length==0' "$out/upstream-test.jsonl"
+          jq -se '[.[]|select(.Action=="pass" and .Test==null)]|length==1' "$out/upstream-test.jsonl"
+          subtests="$(jq -s '[.[]|select(.Action=="pass" and .Test!=null and (.Test|contains("/")))]|length' "$out/upstream-test.jsonl")"
+          jq -n --argjson subtests "$subtests" '{selected_graph_modules_offline_verified:72,network_isolated:true,exact_upstream_tests_reused:true,upstream_top_level_passed:6,upstream_subtests_passed:$subtests,original_test_bytes_unchanged:true,upstream_cache_recovery_and_root_tests_verified:true,lysle_authoritative_revocation_state_verified:false,physical_power_loss_verified:false,production_integration:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal limited nonsecret recovery and test evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-tuf-offline"
+          if test -x "$work/toolchain/go/bin/go"; then GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache" "$work/toolchain/go/bin/go" clean -modcache; fi
+          for p in "$work/source" "$work/proxy" "$work/toolchain"; do if test -d "$p"; then chmod -R u+w "$p"; fi; done
+          rm -rf "$work"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-tuf-offline-cache-root-recovery-tests
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
