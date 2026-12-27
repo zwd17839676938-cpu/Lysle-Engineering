@@ -1,0 +1,104 @@
+name: R98 exact iproute2 publisher binary origin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-iproute2-exact-publisher-binary-origin.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover original signed historical metadata and exact binary index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-iproute2-binary"
+          mkdir -m 0700 "$work"
+          # Reuse signed source verification from original workflow
+          # 2e9cd45c02109d072f1ea45709f37b30196f858a, and native
+          # publisher binary extraction from ecfc75c3a1d6ae93ef3b78c1bb559f771942ce4a.
+          # Only public-origin inputs are downloaded, never private Library.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17914779810/zip" > "$work/prior.zip"
+          echo 'bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          test "$(cat "$work/prior/snapshot-id.txt")" = 20261129T120000Z
+          cmp "$work/prior/signed-index/ubuntu-archive-keyring.gpg" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          mkdir evidence/signed-index
+          cp "$work/prior/signed-index/ubuntu-archive-keyring.gpg" evidence/signed-index/
+          # Previous source selection is known to be noble-updates. Retain
+          # the same signed release, not today's updated package.
+          mapfile -t releases < <(find "$work/prior/signed-index" -name '*noble-updates*InRelease' -type f)
+          test "${#releases[@]}" = 1
+          cp "${releases[0]}" evidence/signed-index/noble-updates.InRelease
+          gpgv --status-fd 1 --keyring "$PWD/evidence/signed-index/ubuntu-archive-keyring.gpg" evidence/signed-index/noble-updates.InRelease > evidence/gpgv.log 2>&1
+          grep -F '[GNUPG:] VALIDSIG ' evidence/gpgv.log
+          index=main/binary-amd64/Packages.xz
+          entry="$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' evidence/signed-index/noble-updates.InRelease)"
+          read -r hash size <<< "$entry"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$size" =~ ^[0-9]+$ ]]
+          base=https://snapshot.ubuntu.com/ubuntu/20261129T120000Z
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/dists/noble-updates/$index" > evidence/signed-index/noble-updates.Packages.xz
+          test "$(stat -c %s evidence/signed-index/noble-updates.Packages.xz)" = "$size"
+          printf '%s  %s\n' "$hash" evidence/signed-index/noble-updates.Packages.xz | sha256sum --strict -c
+          xz -dc evidence/signed-index/noble-updates.Packages.xz > "$work/Packages"
+          awk 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: iproute2")a=1;if($i=="Version: 6.1.0-1ubuntu6.4")b=1}if(a&&b){print;exit}}' "$work/Packages" > evidence/exact-binary-stanza.txt
+          test -s evidence/exact-binary-stanza.txt
+          test "$(sed -n 's/^Architecture: //p' evidence/exact-binary-stanza.txt)" = amd64
+          filename="$(sed -n 's/^Filename: //p' evidence/exact-binary-stanza.txt)"
+          test "$filename" = pool/main/i/iproute2/iproute2_6.1.0-1ubuntu6.4_amd64.deb
+          hash="$(sed -n 's/^SHA256: //p' evidence/exact-binary-stanza.txt)"
+          size="$(sed -n 's/^Size: //p' evidence/exact-binary-stanza.txt)"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$size" =~ ^[0-9]+$ ]]
+          deb="evidence/$(basename "$filename")"
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+          test "$(stat -c %s "$deb")" = "$size"
+          printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+      - name: Extract exact publisher executable and compare retained historical identity
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-iproute2-binary"
+          deb=evidence/iproute2_6.1.0-1ubuntu6.4_amd64.deb
+          test "$(dpkg-deb -f "$deb" Package)" = iproute2
+          test "$(dpkg-deb -f "$deb" Version)" = 6.1.0-1ubuntu6.4
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          dpkg-deb -f "$deb" Package Version Architecture > evidence/binary-package-identity.txt
+          dpkg-deb -x "$deb" "$work/binary"
+          mapfile -t candidates < <(find "$work/binary" -type f -name ss -print)
+          test "${#candidates[@]}" = 1
+          ss_path="${candidates[0]}"
+          test -x "$ss_path"
+          case "$ss_path" in "$work/binary/bin/ss"|"$work/binary/usr/bin/ss") ;; *) exit 1;; esac
+          printf '%s\n' "${ss_path#"$work/binary"}" > evidence/ss-package-path.txt
+          actual="$(sha256sum "$ss_path" | cut -d' ' -f1)"
+          historical=31124eb6385718f551751a580c7e17203bc307efa207ab5315b66b4ad5793e8c
+          printf '%s  %s\n' "$actual" ss > evidence/publisher-ss.sha256
+          test "$actual" = "$historical"
+          readelf -n "$ss_path" > evidence/publisher-ss-elf-notes.txt
+          cp "$work/binary/usr/share/doc/iproute2/copyright" evidence/publisher-copyright
+          jq -n --arg hash "$actual" '{exact_publisher_binary_package_verified:true,source_and_binary_version:"6.1.0-1ubuntu6.4",publisher_ss_sha256:$hash,publisher_ss_matches_historical_digest:true,historical_source_rebuild_matches:false,source_to_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > evidence/result.json
+          cat evidence/result.json
+      - name: Seal limited public publisher evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-iproute2-binary"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-iproute2-exact-publisher-binary-origin
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
