@@ -1,0 +1,159 @@
+name: R98 native Go 1.27.4 generated source recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-go1274-native-generated-source-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Restore exact source and actual C-derived Go 1.24.6 bootstrap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-generated"
+          mkdir -m 0700 "$work" "$work/tree" "$work/bootstrap" "$work/cache" "$work/tmp"
+          # Restore only public sources and public-source build artifacts.
+          # Reuse actual C-derived prior build, blob
+          # 55d8de655c246a2ba8031e7ce070393328e66425.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17983311606/zip" > "$work/actual.zip"
+          echo '4479db6f3de530c775a6f460bc261201232fc230aa7ce9ac3694dc0bcbaef75a  '"$work/actual.zip" | sha256sum --strict -c
+          unzip -q "$work/actual.zip" -d "$work/actual"
+          (cd "$work/actual"; sha256sum --strict -c SHA256SUMS)
+          jq -e '.independently_c_derived_go_chain_completed and .publisher_executables_byte_equal==10' "$work/actual/result.json"
+          tar -xzf "$work/actual/go1246-c-chain-built-linux-amd64.tar.gz" --no-same-owner -C "$work/bootstrap"
+          (cd "$work/bootstrap/go"; sha256sum --strict -c "$work/actual/go1.24.6-executables.sha256")
+          echo '3fda767f27330fd41fb8282a698770af13594a7b12629c6f00a75520ab45a2d9  '"$work/bootstrap/go/bin/go" | sha256sum --strict -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17940444423/zip" > "$work/source.zip"
+          echo '7e7387660233e2ccf2266da5c9c7d689b4af6cbb724ce5e568b139eceb4ef1d5  '"$work/source.zip" | sha256sum --strict -c
+          unzip -p "$work/source.zip" go1.27.4.src.tar.gz > "$work/source.tar.gz"
+          echo '73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099  '"$work/source.tar.gz" | sha256sum --strict -c
+          tar -xzf "$work/source.tar.gz" --no-same-owner -C "$work/tree"
+          cd "$work/tree/go"
+          cat > "$out/original-inputs.sha256" <<'SUMS'
+          c76c903c68b0a3848a55c46cdbe044d0d383b4206c9302d7f8f5512395d849db  src/make.bash
+          3ad72b3632ee08e8f94c67694663bbabff0beba4ab65f180b5271fc8597a10a2  src/cmd/dist/build.go
+          16791e7ca9bf6b06a22d94de9c8e3e2151d61bcc9853c1c063a11b1c4e169c9c  src/cmd/dist/buildtool.go
+          b053d3d34fa03b0e29d1d6f439fccca8a7ccc4b43425a3eb21cbb366102802da  src/cmd/dist/buildgo.go
+          d526f77bbe8a2118b29e5aad8c96d27fa2d8571d7aaecba1effece68f786c3a3  src/cmd/dist/buildruntime.go
+          41819817bc33ca1f87b2bf472ef0025c08af885604db6d0b3ce3515f49d5547b  src/cmd/dist/main.go
+          b2d18a7c8fa8142097a48c99609fb3c92db5ee98bc740294e57eab8ae9f94779  lib/time/zoneinfo.zip
+          28ff77ac2178f2faca8a4f535e60b1738e397c9086b3ecfc18c9955abe75634a  VERSION
+          SUMS
+          sha256sum --strict -c "$out/original-inputs.sha256"
+          cat > "$out/expected-generated.sha256" <<'SUMS'
+          f476aa257cbc0317f9b374ad381788c330ac8448fa866ac25f42cc73e7d7594f  src/cmd/cgo/zdefaultcc.go
+          d5c37c7f3dad61c06f58ff1cdfb09c30a9bd8a6296283365acccb734d268cf56  src/cmd/go/internal/cfg/zdefaultcc.go
+          d747f1f15f91fd8154c3572b1ecd48ccdf991bee4ea06650cbc1177c76917f76  src/cmd/internal/objabi/zbootstrap.go
+          1d4118e0234ab404bc09a92f3fb557b6cc639a28622eaefd21e03e56bf4c0ce8  src/internal/buildcfg/zbootstrap.go
+          f69c03727973664529c2e6fa2d2c53b2d3440c887938d0d9b22254f7984052f2  src/internal/runtime/sys/zversion.go
+          fdf3446025d8460a2d2e7f2b0fc79906daa338529030dd8204a8307bf4fb0302  src/time/tzdata/zzipdata.go
+          SUMS
+          while read -r hash file; do test ! -e "$file"; done < "$out/expected-generated.sha256"
+          # Crop the existing native bootstrap entry point, NOT a new
+          # generator. Original exact generator calls copied from
+          # buildtool.go bootstrapBuildTools (lines 156,157,194)
+          # and build.go gentab loop (lines 865-881), adapted only
+          # to iterate existing gentab without the package compiler.
+          # Preserve original source, adapted source and complete diff.
+          cp src/cmd/dist/build.go "$out/original-build.go"
+          python3 - src/cmd/dist/build.go <<'PY'
+          import sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          s=p.read_text()
+          start=s.index("func cmdbootstrap() {")
+          end=s.index("\nfunc cmdinstall()",start)
+          # Keep all other functions, including functions after cmdbootstrap.
+          close=s.index("\n}",start)+2
+          assert close<end
+          body='''func cmdbootstrap() {
+              xflagparse(0)
+              mkbuildcfg(pathf("%s/src/internal/buildcfg/zbootstrap.go", goroot))
+              mkobjabi(pathf("%s/src/cmd/internal/objabi/zbootstrap.go", goroot))
+              mkzdefaultcc("", pathf("%s/src/cmd/cgo/zdefaultcc.go", goroot))
+              for _, gt := range gentab {
+                  dir := pathf("%s/src/%s", goroot, gt.pkg)
+                  p := pathf("%s/%s", dir, gt.file)
+                  gt.gen(dir, p)
+              }
+          }'''
+          p.write_text(s[:start]+body+s[close:])
+          PY
+          cp src/cmd/dist/build.go "$out/adapted-build.go"
+          diff -u --label upstream/src/cmd/dist/build.go "$out/original-build.go" --label adapted/src/cmd/dist/build.go "$out/adapted-build.go" > "$out/generator-entrypoint.diff" || test "$?" = 1
+      - name: Build only native dist tool and run cropped generator entrypoint offline
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-generated"
+          out="$PWD/evidence"
+          # Upstream make.bash --dist-tool stops before bootstrap.
+          # Reuse disconnected execution from prior exact builds.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOTELEMETRY=off GOOS=linux GOARCH=amd64 GOAMD64=v1 GOCACHE="$work/cache" GOTMPDIR="$work/tmp" /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work/tree/go/src"
+          "$work/bootstrap/go/bin/go" version | tee "$out/bootstrap-version.txt"
+          grep -Fx 'go version go1.24.6 linux/amd64' "$out/bootstrap-version.txt"
+          GOROOT_BOOTSTRAP="$work/bootstrap/go" bash ./make.bash --dist-tool "$work/dist" > "$out/dist-only-build.log" 2>&1 || { tail -n 40 "$out/dist-only-build.log"; exit 1; }
+          GOROOT="$work/tree/go" "$work/dist" bootstrap > "$out/native-generation.log" 2>&1
+          cd "$work/tree/go"
+          while read -r hash file; do
+            test -s "$file"
+            mkdir -p "$out/generated/$(dirname "$file")"
+            cp "$file" "$out/generated/$file"
+          done < "$out/expected-generated.sha256"
+          (cd "$out/generated"; sha256sum --strict -c "$out/expected-generated.sha256")
+          cp "$out/original-build.go" src/cmd/dist/build.go
+          sha256sum --strict -c "$out/original-inputs.sha256"
+          TEST
+          BASH
+      - name: Fetch official comparison-only originals after native generation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-generated"
+          out="$PWD/evidence"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17941305727/zip" > "$work/publisher.zip"
+          echo 'eacc4c172805e1ca84484b983c4ff6eee841e42a3b07ffbedbc8cbe0cca33d80  '"$work/publisher.zip" | sha256sum --strict -c
+          unzip -p "$work/publisher.zip" go1.27.4.linux-amd64.tar.gz > "$work/publisher.tar.gz"
+          echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  '"$work/publisher.tar.gz" | sha256sum --strict -c
+          while read -r hash file; do
+            tar -xOzf "$work/publisher.tar.gz" "go/$file" > "$work/compare"
+            cmp "$work/compare" "$out/generated/$file"
+            printf '%s\t%s\t%s\n' "$file" "$hash" "$(stat -c %s "$work/compare")" >> "$out/comparison.tsv"
+          done < "$out/expected-generated.sha256"
+          test "$(wc -l < "$out/comparison.tsv")" = 6
+          jq -n '{native_generator_functions_reused:true,only_dist_tool_built:true,publisher_generated_source_files_used_as_inputs:0,generated_files_byte_equal:6,full_toolchain_rebuilt_in_this_run:false,distpack_repeated:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Preserve generated public sources and original adaptation evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-generated"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-go1274-native-generated-source-recovery
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
