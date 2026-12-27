@@ -1,0 +1,105 @@
+name: R98 exact upstream Badger conflict and version tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-badger-exact-upstream-conflict-tests.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover immutable source module and prepare only native upstream test dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-badger-upstream-tests"
+          mkdir -m 0700 "$work" "$work/modcache" "$work/gocache" "$work/tmp"
+          # Restore exact public OPA-linked Badger module retained in
+          # prior source shard 17939751204 (module 2); no new storage engine.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17939751204/zip" > "$work/source.zip"
+          echo '231d6af683eacd53cfa81dcf7c8eea0de6a5f6d10116a0a8e132323eab0e890e  '"$work/source.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/modules/2/identity.json" "$GITHUB_WORKSPACE/evidence/badger-identity.json"
+          jq -e '.Path=="github.com/dgraph-io/badger/v4" and .Version=="v4.9.6" and .Origin.Hash=="fbd8d2eefad8be8757249767255faf989945b599"' "$GITHUB_WORKSPACE/evidence/badger-identity.json"
+          echo 'f1b41e7c0114195c44ac816fba9d17dcbaf20a0587c1216e0d7ebe499a647bce  '"$work/original/modules/2/source.zip" | sha256sum --strict -c
+          unzip -q "$work/original/modules/2/source.zip" -d "$work/source"
+          src="$work/source/github.com/dgraph-io/badger/v4@v4.9.6"
+          cd "$src"
+          cat > "$work/tests.sha256" <<'SUMS'
+          c3528ec5ca190ddb79c8d7965730e480888c78531c88a0a066027c622692e62b  txn_test.go
+          df51df21e3353d4463fa76b125a4f3a23ddd168084e64ae82447f7b3a0cb580a  txn.go
+          823fe02d0797e1e95bab29523a26fb4fda0bee8f7635397d41acad6e05359f7a  db.go
+          ed25db129cec4375c55e625abe3178c3fe188a285f11012ce68e6fd8cee9f178  go.mod
+          b961a1f59fc5de52c2872c2f7cf66d74d4128264e5a15728768a247999dd2952  go.sum
+          a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9  LICENSE
+          SUMS
+          sha256sum --strict -c "$work/tests.sha256"
+          cp "$work/tests.sha256" "$GITHUB_WORKSPACE/evidence/upstream-tests.sha256"
+          export GOENV=off GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE='' GONOSUMDB='' GONOPROXY='' GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" GOTMPDIR="$work/tmp"
+          go version > "$GITHUB_WORKSPACE/evidence/go-toolchain.txt"
+          sha256sum go.mod go.sum > "$work/module.sha256"
+          go list -mod=readonly -deps -test  . > "$GITHUB_WORKSPACE/evidence/test-package-dependencies.txt"
+          go mod verify > "$GITHUB_WORKSPACE/evidence/dependency-verification.txt"
+          sha256sum --strict -c "$work/module.sha256"
+          # Only the recovered upstream source is made read-only; Go cache and
+          # test temporary directory are separately writable.
+          chmod -R a-w "$work/source"
+      - name: Run existing upstream Badger read write conflict and version tests offline
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-badger-upstream-tests"
+          out="$PWD/evidence"
+          # Upstream test names from exact module files listed in the prior step.
+          # Native go test (https://go.dev/cmd/go/#hdr-Test_packages), no authored
+          # test case or security decision implementation. Test toolchain is
+          # recorded separately and not claimed to reproduce historical binary.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" "$PATH" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4";p="$5"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$p" HOME="$work" GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" GOTMPDIR="$work/tmp" GOMAXPROCS=2 /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work/source/github.com/dgraph-io/badger/v4@v4.9.6"
+          go test -mod=readonly -json -count=1 -p=2 -timeout=120s -run '^(TestTxnWriteSkew|TestConflict|TestTxnVersions|TestTxnReadAfterWrite)$'  . > "$out/upstream-test.jsonl"
+          TEST
+          BASH
+          cd "$work/source/github.com/dgraph-io/badger/v4@v4.9.6"
+          sha256sum --strict -c "$work/tests.sha256"
+          sha256sum --strict -c "$work/module.sha256"
+          jq -se '[.[]|select(.Action=="pass" and .Test!=null and (.Test|contains("/")|not))|.Test]|sort==(["TestTxnWriteSkew","TestConflict","TestTxnVersions","TestTxnReadAfterWrite"]|sort)' "$out/upstream-test.jsonl"
+          jq -se '[.[]|select(.Action=="pass" and .Test==null)|.Package]|length==1' "$out/upstream-test.jsonl"
+          jq -se '[.[]|select(.Action=="fail")]|length==0' "$out/upstream-test.jsonl"
+          jq -n '{exact_upstream_tests_reused:true,upstream_top_level_tests_passed:4,upstream_packages_passed:1,native_badger_conflict_and_version_tests_passed:true,application_compare_and_swap_verified:false,independent_business_revision_verified:false,isolated_network:true,original_test_and_module_bytes_unchanged:true,real_mfa_joint_runtime_verified:false,authoritative_revocation_store_verified:false,atomic_cross_system_revocation_commit_verified:false,source_to_fixed_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Preserve limited public upstream test evidence and clean disposable cache
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-badger-upstream-tests"
+          if test -d "$work"; then
+            GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache" go clean -modcache
+            if test -d "$work/source"; then chmod -R u+w "$work/source"; fi
+            rm -rf "$work"
+            test ! -e "$work"
+          fi
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-badger-exact-upstream-conflict-tests
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
