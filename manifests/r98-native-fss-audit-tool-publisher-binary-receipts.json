@@ -1,0 +1,178 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "798d83190a6b52f45784e4129974ffc55e47a473",
+  "scope": "Public upstream source and publisher packages and synthetic test evidence only. No private Library payloads, real Owner identity, business data or production credentials transmitted. No original cryptography or production authority. No stable asset promotion.",
+  "records": [
+    {
+      "commit": "735386c7eff74c79e00b38b5f09d9819df519edc",
+      "workflow_blob": "d4761202afe3ad7ff20b832ab6c06a44d7d2003f",
+      "run": 52109703061,
+      "job": 161129590186,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17976291423,
+      "bytes": 4155,
+      "sha256": "705dad599dbabf93f023dfc916fb49e1494d97c4cf78411f158c244db261f36f",
+      "zip_members": 11,
+      "internal_checksums": 10,
+      "prior_source_asset": 17956447493,
+      "upstream_source": "systemd-stable-255.4/test/units/testsuite-04.fss.sh",
+      "upstream_test_sha256": "047bd74ad7e03dade6ca590c3b8a34d3c3b32812c7a56cea347016610589d942",
+      "native_version": "255.4-1ubuntu8.19",
+      "sealed_entries": 1,
+      "unsealed_entries_reported": 0,
+      "tag_objects": 2,
+      "scope": "Adapted native commands from upstream FSS remote sealing test, not full unmodified upstream suite. Disposable isolated key store and synthetic journal export. Native SEALED and SEALED_CONTINUOUS flags, one synthetic entry, correct-key verification PASS, zero final unsealed entries. Wrong key and altered copy rejected. No raw sealed journal or real/test key retained; public synthetic receipt header includes ephemeral hosted runner machine/boot/file identifiers. Local independent readback verifies evidence bytes, hashes and native verification text, not an independent repeat of cryptographic verification. Remote trust anchor, end-to-end TLS identity attribution, log completeness, privileged adversary protection and production key custody not established.",
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "54dbd3d37f1bcf41e57770d463fe40380abfb97a",
+      "workflow_blob": "42ec2af3eeafc54d0cb5cf7d53dda0dd6a8c1fd9",
+      "run": 52109833239,
+      "job": 161130019207,
+      "terminal": "failure",
+      "failed_step": 3,
+      "artifact": 17976217139,
+      "bytes": 8459442,
+      "sha256": "80d5a14976e1263799206295683f1eb4bc6b6006d80fbd4ef480b24748fb64c8",
+      "zip_members": 21,
+      "internal_checksums": 20,
+      "error": "All three publisher packages obtained; unique basename check failed because package includes bash-completion files with same basename as executable. Independently reproduced from extracted original package contents; real /usr/bin files match four prior historical hashes. Original failed run did not reach comparison receipt.",
+      "repair_commit": "13614e2bf4c344df83e7fdd08ed0b753c8b680d6",
+      "repair_run": 52110182664,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "13614e2bf4c344df83e7fdd08ed0b753c8b680d6",
+      "workflow_blob": "f2da0800e07f48e33b6822fadb7b591de33d7a91",
+      "run": 52110182664,
+      "job": 161131129951,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17976452834,
+      "bytes": 10245628,
+      "sha256": "d7df299bf993ed863527ddfbd0ef5f843cd6d6f6f2a9f0a2baf0cd4518a4c27b",
+      "zip_members": 27,
+      "internal_checksums": 26,
+      "prior_failed_asset": 17976217139,
+      "prior_fss_asset": 17976291423,
+      "snapshot": "20261129T120000Z",
+      "publisher_packages": [
+        {
+          "package": "bsdutils",
+          "version": "1:2.39.3-9ubuntu6.6",
+          "bytes": 96370,
+          "sha256": "761e5ad2ff5c30d1bfa9f41dcfe042b3475495c78c11949a9792585bd1f6765b"
+        },
+        {
+          "package": "strace",
+          "version": "6.8-0ubuntu2",
+          "bytes": 584172,
+          "sha256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b"
+        },
+        {
+          "package": "systemd-journal-remote",
+          "version": "255.4-1ubuntu8.19",
+          "bytes": 66860,
+          "sha256": "0061bc0c1ef5866f3cabde91f64e9d3d0e814b0bb4fd0018df5ae53a03a77753"
+        },
+        {
+          "package": "systemd",
+          "version": "255.4-1ubuntu8.19",
+          "bytes": 3475692,
+          "sha256": "40d77b8e62d3d2524ca1c4a9dbcfcd946c11ee730d859207d290b988952bcce7"
+        }
+      ],
+      "executables": [
+        {
+          "path": "/usr/bin/logger",
+          "bytes": 39904,
+          "sha256": "df703fd10b4a207f145c709970c28bb39c992b67ff1eae2be470ed02784edabf",
+          "prior_runtime_digest_equal": true
+        },
+        {
+          "path": "/usr/bin/strace",
+          "bytes": 2087432,
+          "sha256": "28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001",
+          "prior_runtime_digest_equal": true
+        },
+        {
+          "path": "/usr/lib/systemd/systemd-journal-remote",
+          "bytes": 60168,
+          "sha256": "6fa515c077fa004b89d38be072a9722d5ad88b1a5d0bc0e5b195fa7ee33d67b5",
+          "prior_runtime_digest_equal": true
+        },
+        {
+          "path": "/usr/bin/journalctl",
+          "bytes": 80800,
+          "sha256": "aeb3dd73eaf2565cb44c16d14c754d0137f60d8d53c41a4677c05eea15984640",
+          "prior_runtime_digest_equal": true
+        },
+        {
+          "path": "/usr/bin/systemd-run",
+          "bytes": 68392,
+          "sha256": "5aa54bd1d1840bf5be8212208315e34e0bf39be410da01a7f9b82b913e10ceb5",
+          "prior_runtime_digest_equal": true
+        }
+      ],
+      "local_independent_gpgv_valid": 3,
+      "local_signed_index_size_hash_checks": 4,
+      "local_exact_stanza_checks": 4,
+      "local_package_size_hash_checks": 4,
+      "local_native_extraction_verified": 4,
+      "local_executable_digest_equal": 5,
+      "scope": "Reuse three prior acquired public publisher packages; repair actual executable path selection. Additional signed universe index and exact journal-remote package acquired. Private readback verifies three signatures, four indexes, four package stanzas and packages, four native extractions, five executable hashes. Local initial extraction parent-directory error corrected, full independent verification reran successfully. Not source-to-binary rebuild or full dependencies or license closure.",
+      "private_original_independently_read_back_byte_equal": true
+    }
+  ],
+  "private_archive_totals": {
+    "files": 3,
+    "bytes": 18709225,
+    "zip_members": 59,
+    "internal_sha256": 56
+  },
+  "inherited_archive_rechecked": {
+    "files": 6,
+    "bytes": 29063009,
+    "zip_members": 57,
+    "internal_sha256": 51
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "workflow_blob": "88a0be14846dc448c376a021d88cc39b329cfb4c",
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "protected authoritative durable admission and automatic monotonic revisions integrated with production startup",
+    "live TUF cache-to-release transaction and active evaluator concurrent commit, arbitrary check/use race",
+    "arbitrary in-flight cancellation and atomic revocation/commit race",
+    "trustworthy production identity-to-socket mapping and arbitrary selective TLS termination",
+    "authenticated per-management-event TLS identity, independent remote audit verifier and production key custody; native FSS one synthetic entry verified, keys and journal bytes not retained; log completeness and privileged adversary remain open",
+    "arbitrary derived writer process isolation, production atomic recovery and physical power loss",
+    "Go independent compiler trust chain and complete distribution reproduction, full licenses, exact Wolfi base recipes/source, iproute2 historical source build mismatch, coreutils and glibc rebuild, audit tool source-to-binary reproduction and runtime dependencies, downstream maintainer signatures",
+    "D04 private phased build",
+    "all remaining core/center/memory/system formal acceptance"
+  ]
+}
