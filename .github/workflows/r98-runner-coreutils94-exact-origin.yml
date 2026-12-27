@@ -63,7 +63,9 @@ jobs:
               fi
             done
           done
-      - name: Retrieve exact signed source and binary identities and compare native sleep
+      - name: Restore exact retained source originals and compare native publisher sleep
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/r98-runner-coreutils94"
@@ -79,17 +81,25 @@ jobs:
           test "$directory" = pool/main/c/coreutils
           awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$source" > "$out/source-expected.tsv"
           test "$(wc -l < "$out/source-expected.tsv")" = 3
+          # Restore exact original files from failed copyright-path attempt.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17981663515/zip" > "$work/failed.zip"
+          echo '4abdfec5d243e58ffdd1d21d19076ea1751bc9bcc4cd18fffed4cfb1f960ad1b  '"$work/failed.zip" | sha256sum --strict -c
+          unzip -q "$work/failed.zip" -d "$work/failed"
+          (cd "$work/failed"; sha256sum --strict -c SHA256SUMS)
+          cmp "$out/source-expected.tsv" "$work/failed/source-expected.tsv"
           while IFS=$'\t' read -r hash size name; do
             [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
             [[ "$size" =~ ^[0-9]+$ ]]
             [[ "$name" =~ ^coreutils_[A-Za-z0-9.+_~:-]+$ ]]
-            curl --fail --location --retry 2 --connect-timeout 15 --max-time 150 --proto '=https' --proto-redir '=https' "$base/$directory/$name" > "$out/source-originals/$name"
+            cp "$work/failed/source-originals/$name" "$out/source-originals/$name"
             test "$(stat -c %s "$out/source-originals/$name")" = "$size"
             printf '%s  %s\n' "$hash" "$out/source-originals/$name" | sha256sum --strict -c
           done < "$out/source-expected.tsv"
           dpkg-source -x "$out/source-originals/coreutils_$version.dsc" "$work/unpacked" > "$out/source-extract.log" 2>&1
           cp "$work/unpacked/debian/copyright" "$out/source-copyright"
-          cp "$work/unpacked/debian/coreutils.copyright" "$out/source-package-copyright"
+          # Exact 9.4 package uses the single debian/copyright, unlike 8.32.
+          cmp "$out/source-copyright" "$work/failed/source-copyright"
+          cp "$out/source-copyright" "$out/source-package-copyright"
           binary="$out/exact-Packages-stanza.txt"
           test "$(sed -n 's/^Architecture: //p' "$binary")" = amd64
           filename="$(sed -n 's/^Filename: //p' "$binary")"
