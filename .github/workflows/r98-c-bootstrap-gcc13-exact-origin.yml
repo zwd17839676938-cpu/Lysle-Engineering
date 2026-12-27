@@ -1,0 +1,146 @@
+name: R98 C bootstrap GCC 13 exact signed source and publisher driver origin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-c-bootstrap-gcc13-exact-origin.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover retained public signed historical Ubuntu archive indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/signed-index evidence/source-originals
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-c-bootstrap-gcc13"
+          mkdir -m 0700 "$work"
+          # Reuse signed public source metadata 17914779810 and binary
+          # indexes 17976452834. Native verification from ecfc75c3a1d6ae93ef3b78c1bb559f771942ce4a.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17914779810/zip" > "$work/source.zip"
+          echo 'bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0  '"$work/source.zip" | sha256sum --strict -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976452834/zip" > "$work/binary.zip"
+          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f6f2a9f0a2baf0cd4518a4c27b  '"$work/binary.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/source"
+          unzip -q "$work/binary.zip" -d "$work/binary-index"
+          (cd "$work/source"; sha256sum --strict -c SHA256SUMS)
+          (cd "$work/binary-index"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/source/snapshot-id.txt" "$out/"
+          test "$(cat "$out/snapshot-id.txt")" = 20261129T120000Z
+          cp "$work/source/signed-index/ubuntu-archive-keyring.gpg" "$out/signed-index/"
+          cmp "$out/signed-index/ubuntu-archive-keyring.gpg" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          for pocket in noble noble-updates noble-security; do
+            prefix="$work/source/signed-index/snapshot.ubuntu.com_ubuntu_20261129T120000Z_dists_$pocket"
+            release="$out/signed-index/$pocket.InRelease"
+            cp "${prefix}_InRelease" "$release"
+            cmp "$release" "$work/binary-index/signed-index/$pocket.InRelease"
+            gpgv --status-fd 1 --keyring "$out/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$out/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$out/signed-index/$pocket.gpgv.log"
+            for index in main/source/Sources main/binary-amd64/Packages.xz; do
+              entry="$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
+              read -r hash size <<< "$entry"
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              [[ "$size" =~ ^[0-9]+$ ]]
+              if test "$index" = main/source/Sources; then
+                dest="${prefix}_Sources"
+              else
+                dest="$work/binary-index/signed-index/$pocket.Packages.xz"
+              fi
+              test "$(stat -c %s "$dest")" = "$size"
+              printf '%s  %s\n' "$hash" "$dest" | sha256sum --strict -c
+              if test "$index" = main/source/Sources; then
+                cp "$dest" "$work/$pocket.Sources"
+              else
+                xz -dc "$dest" > "$work/$pocket.Packages"
+              fi
+            done
+          done
+      - name: Retrieve exact signed GCC source and compiler package originals
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-c-bootstrap-gcc13"
+          out="$PWD/evidence"
+          base="https://snapshot.ubuntu.com/ubuntu/$(cat "$out/snapshot-id.txt")"
+          version='13.3.0-6ubuntu2~24.04.1'
+          # Reuse exact source and native extraction pattern from
+          # ee5c42d10c4db0fe3a83dc9f184bcd3b2c07d878.
+          # Actual C bootstrap identity recorded by run 52125957906.
+          awk -v p=gcc-13 -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work/noble-updates.Sources" > "$out/exact-Sources-stanza.txt"
+          test -s "$out/exact-Sources-stanza.txt"
+          directory="$(sed -n 's/^Directory: //p' "$out/exact-Sources-stanza.txt")"
+          test "$directory" = pool/main/g/gcc-13
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$out/exact-Sources-stanza.txt" > "$out/source-expected.tsv"
+          cat > "$work/pinned.tsv" <<'SUMS'
+          3b85d91bf38d1b858d9d01134f4046b3359731968ed4e6e912d29717a35d1a46 92761021 gcc-13_13.3.0.orig.tar.gz
+          5523658f272ad6d15a83b6e26d178fbd5cb7709ec7ce2ca52b0c843e19c228e3 646156 gcc-13_13.3.0-6ubuntu2~24.04.1.debian.tar.xz
+          86b4012c312ac13e3e092877719a62a5b5dbab082ae7e9680780a25c6a13ddc6 39540 gcc-13_13.3.0-6ubuntu2~24.04.1.dsc
+          SUMS
+          diff -u <(awk '{print $1,$2,$3}' "$out/source-expected.tsv" | sort) <(sort "$work/pinned.tsv")
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            [[ "$name" =~ ^gcc-13_[A-Za-z0-9.+_~:-]+$ ]]
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 240 --proto '=https' --proto-redir '=https' "$base/$directory/$name" > "$out/source-originals/$name"
+            test "$(stat -c %s "$out/source-originals/$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$out/source-originals/$name" | sha256sum --strict -c
+          done < "$out/source-expected.tsv"
+          dpkg-source -x "$out/source-originals/gcc-13_$version.dsc" "$work/unpacked" > "$out/source-extract.log" 2>&1
+          cp "$work/unpacked/debian/copyright" "$out/source-copyright"
+          mkdir "$out/publisher-packages" "$work/binary"
+          for package in gcc-13-x86-64-linux-gnu gcc-13-base; do
+            stanza="$out/$package.stanza.txt"
+            awk -v p="$package" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work/noble-updates.Packages" > "$stanza"
+            test -s "$stanza"
+            test "$(sed -n 's/^Architecture: //p' "$stanza")" = amd64
+            test "$(sed -n 's/^Source: //p' "$stanza")" = gcc-13
+            filename="$(sed -n 's/^Filename: //p' "$stanza")"
+            test "$filename" = "pool/main/g/gcc-13/${package}_${version}_amd64.deb"
+            hash="$(sed -n 's/^SHA256: //p' "$stanza")"
+            size="$(sed -n 's/^Size: //p' "$stanza")"
+            case "$package" in
+              gcc-13-x86-64-linux-gnu) test "$hash $size" = 'a134b0319a82d14581b3a14820d2832af4ec9778ed8b9b4ddaeecfb0555ec325 21084546';;
+              gcc-13-base) test "$hash $size" = 'e859aca26585bb91113a451f1e66bc0e5283cb08797d679aacc1d936ae6dff8e 51616';;
+              *) exit 1;;
+            esac
+            deb="$out/publisher-packages/$(basename "$filename")"
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+            test "$(stat -c %s "$deb")" = "$size"
+            printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+            test "$(dpkg-deb -f "$deb" Package)" = "$package"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            dpkg-deb -x "$deb" "$work/binary"
+          done
+          driver="$work/binary/usr/bin/x86_64-linux-gnu-gcc-13"
+          test -f "$driver" && test ! -L "$driver" && test -x "$driver"
+          historical=1b99826121ae6682a634e5efe09bd3e3df58ce58e0b28f849114ab5b89139c26
+          actual="$(sha256sum "$driver" | cut -d' ' -f1)"
+          printf '%s  %s\n' "$actual" /usr/bin/x86_64-linux-gnu-gcc-13 > "$out/publisher-driver.sha256"
+          test "$actual" = "$historical"
+          readelf -d "$driver" > "$out/driver-dynamic.txt"
+          cp "$work/binary/usr/share/doc/gcc-13-base/copyright" "$out/publisher-base-copyright"
+          copyright_equal=false; if cmp -s "$out/source-copyright" "$out/publisher-base-copyright"; then copyright_equal=true; fi
+          jq -n --arg version "$version" --arg hash "$actual" --argjson equal "$copyright_equal" '{package:"gcc-13",version:$version,signed_historical_source_indexes_verified:3,signed_historical_binary_indexes_verified:3,source_originals_retained:3,source_extraction_verified:true,publisher_binary_packages_retained:2,publisher_driver_sha256:$hash,publisher_driver_matches_c_bootstrap_runtime:true,source_and_base_package_copyright_equal:$equal,compiler_backend_historical_runtime_identity_verified:false,source_to_binary_reproduction_verified:false,full_compiler_trust_chain_verified:false,full_runtime_dependency_and_license_closure:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal original public source and binary files and signed index evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-c-bootstrap-gcc13"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-c-bootstrap-gcc13-exact-origin
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
