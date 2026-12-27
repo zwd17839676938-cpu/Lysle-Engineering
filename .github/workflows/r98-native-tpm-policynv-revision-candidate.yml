@@ -146,7 +146,7 @@ jobs:
           # substitute the counter's 8-byte big-endian operands and owner
           # hierarchy already used by the native counter excerpt. No
           # application policy or cryptography is implemented here.
-          sed -n '/^evaluate_failing_test_case() {/,/^evaluate_passing_test_case() {/p' "$out/upstream-policynv.sh" | sed '$d' | sed 's/-P nvpass/-C o/' > "$out/adapted-negative-function.sh"
+          sed -n '/^evaluate_failing_test_case() {/,/^evaluate_passing_test_case() {/p' "$out/upstream-policynv.sh" | sed '$d' | sed -e 's/-P nvpass/-C o/' -e '/^  trap - ERR$/a\  set +e' -e 's/^  if \[ $? != 1 \];then$/  rc=$?\n  set -e\n  if [ "$rc" != 1 ];then/' > "$out/adapted-negative-function.sh"
           source "$out/adapted-negative-function.sh"
           onerror(){ exit 1; }
           # Native example comparison, session and flush commands unchanged
