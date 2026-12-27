@@ -1,0 +1,63 @@
+name: R98 retain exact public tzdata upstream tree from historical Wolfi source identity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-wolfi-tzdata-exact-upstream-source.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and verify exact publicly available upstream Git objects
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          # Original public source only. Reuse exact Git tree acquisition
+          # from workflow blob 7652574a1cfa01f6fff0e57dec703878733c476f.
+          # The upstream commit is from the prior base-image source receipt,
+          # not a replacement for the missing exact Wolfi Melange recipe.
+          commit=a6cb1a1cebcc96269a02b25323c1a9424e3349a8
+          tree=f3bf94dad6b05ca9a2de6c3734a5ad4b58596388
+          git init -q "$work/repo"
+          git -C "$work/repo" -c credential.helper= fetch --no-tags --depth=1 https://github.com/eggert/tz.git "$commit"
+          test "$(git -C "$work/repo" rev-parse FETCH_HEAD)" = "$commit"
+          test "$(git -C "$work/repo" rev-parse "$commit^{tree}")" = "$tree"
+          git -C "$work/repo" cat-file commit "$commit" > "$out/upstream-commit.txt"
+          git -C "$work/repo" ls-tree -r --full-tree "$tree" > "$out/upstream-tree.tsv"
+          test "$(wc -l < "$out/upstream-tree.tsv")" = 54
+          test "$(grep -cE '^100644 blob [0-9a-f]{40}[[:space:]]' "$out/upstream-tree.tsv")" = 54
+          git -C "$work/repo" archive --format=tar "$tree" | gzip -n > "$out/upstream-exact-tree.tar.gz"
+          mkdir "$work/unpacked"
+          tar -xzf "$out/upstream-exact-tree.tar.gz" -C "$work/unpacked"
+          test "$(find "$work/unpacked" -type f | wc -l)" = 54
+          test -z "$(find "$work/unpacked" -type l -print -quit)"
+          while IFS=$'\t' read -r metadata name; do
+            read -r mode type expected <<< "$metadata"
+            test "$type" = blob
+            case "$name" in /*|../*|*/../*|*/..) exit 1;; esac
+            test "$(git hash-object --no-filters "$work/unpacked/$name")" = "$expected"
+          done < "$out/upstream-tree.tsv"
+          cp "$work/unpacked/LICENSE" "$out/LICENSE"
+          test "$(git hash-object "$out/LICENSE")" = 8ba4399c622d3a1a3175865c39c3469e82539795
+          jq -n '{exact_public_tz_upstream_tree_verified:true,tracked_git_blobs:54,source_execution:false,upstream_commit_signature_independently_verified:false,exact_wolfi_packaging_recipe_recovered:false,wolfi_package_source_to_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal only public upstream source original evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-wolfi-tzdata-exact-upstream-source
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
