@@ -79,6 +79,11 @@ jobs:
           echo 'a2df570cf9d76a498858bf143a1abe929ef385faccb8d4540ff7ba204dbef4b8  '"$work/prior.zip" | sha256sum --strict -c
           unzip -q "$work/prior.zip" -d "$work/prior"
           (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          # Reuse seven verified binary originals from the failed copyright-path run.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18004979136/zip" > "$work/failed.zip"
+          echo 'a20611bd8ac199b6e3c8172a6a7b99a6b569c1167cba0127107b3069c12dfb9b  '"$work/failed.zip" | sha256sum --strict -c
+          unzip -q "$work/failed.zip" -d "$work/failed"
+          (cd "$work/failed"; sha256sum --strict -c SHA256SUMS)
           cp "$work/prior/publisher-executables.sha256" "$out/"
           mkdir "$out/dynamic" "$out/metadata" "$out/publisher-packages" "$out/notices" "$work/binary" "$work/unpacked"
           cp "$work/prior/dynamic/"*.txt "$out/dynamic/"
@@ -112,7 +117,12 @@ jobs:
             [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
             [[ "$size" =~ ^[0-9]+$ ]]
             deb="$out/publisher-packages/$(basename "$filename")"
-            curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+            if test -f "$work/failed/publisher-packages/$(basename "$filename")"; then
+              cp "$work/failed/publisher-packages/$(basename "$filename")" "$deb"
+              printf '%s\n' "$package" >> "$out/reused-binaries.txt"
+            else
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+            fi
             test "$(stat -c %s "$deb")" = "$size"
             printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
             test "$(dpkg-deb -f "$deb" Package)" = "$package"
@@ -133,6 +143,18 @@ jobs:
             test -f "$host"
             cmp "$lib" "$host"
             printf '%s\t%s\t%s\t%s\n' "$package" "$soname" "$(sha256sum "$lib" | cut -d' ' -f1)" "$host" >> "$out/current-host-library-byte-matches.tsv"
+            # Preserve the actual Debian doc symlink chain, not a substitute
+            # installed host notice. Exact original prior packages (verified
+            # archive SHA256 and internal manifest above) supply linked files.
+            if test "$package" = libctf0; then
+              test "$version" = 2.42-4ubuntu2.11
+              test "$(readlink "$dest/usr/share/doc/libctf0")" = libbinutils
+              dpkg-deb -x "$work/prior/publisher-packages/libbinutils_2.42-4ubuntu2.11_amd64.deb" "$dest"
+              test "$(readlink "$dest/usr/share/doc/libbinutils")" = binutils-common
+              dpkg-deb -x "$work/prior/publisher-packages/binutils-common_2.42-4ubuntu2.11_amd64.deb" "$dest"
+              printf '%s\n' 'libctf0 -> libbinutils -> binutils-common' > "$out/libctf0-copyright-link-chain.txt"
+              cmp "$dest/usr/share/doc/libctf0/copyright" "$work/prior/binutils-publisher-copyright"
+            fi
             cp -L "$dest/usr/share/doc/$package/copyright" "$out/notices/$package-publisher-copyright"
           done < "$out/selected-direct-libraries.tsv"
           # Native exact source stanza, download and extraction from prior
@@ -172,6 +194,7 @@ jobs:
             printf '%s\t%s\t%s\n' "$package" "$source" "$equal" >> "$out/source-publisher-copyright-comparison.tsv"
           done < "$out/current-host-library-identities.tsv"
           test "$(wc -l < "$out/current-host-library-byte-matches.tsv")" = 8
+          test "$(wc -l < "$out/reused-binaries.txt")" = 7
           count="$(find "$out/source-originals" -type f | wc -l)"
           matches="$(awk -F '\t' '$3=="true"{n++} END{print n+0}' "$out/source-publisher-copyright-comparison.tsv")"
           jq -n --argjson count "$count" --argjson matches "$matches" '{signed_release_signatures:3,signed_source_and_binary_indexes:6,selected_runtime_packages:8,new_source_originals:$count,current_host_library_byte_matches:8,source_publisher_copyright_matches:$matches,prior_binutils_source_reused:true,historical_library_hashes_verified:false,complete_transitive_runtime_closure:false,source_to_binary_reproduction_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
