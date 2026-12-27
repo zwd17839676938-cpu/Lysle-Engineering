@@ -1,0 +1,125 @@
+name: R98 native audit tools exact publisher binary origin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-journal-tool-exact-publisher-binaries.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover historical signed indexes and prior nonsecret executable identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/signed-index evidence/publisher-packages
+          work="$RUNNER_TEMP/r98-audit-binaries"
+          mkdir -m 0700 "$work"
+          # Exact signed index and publisher package identity process from
+          # workflow blob 1f4c9dfd29b0c848ce03914be0dfd0b467fd283f.
+          # Reuse prior public metadata and synthetic evidence, never private Library.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17914779810/zip" > "$work/prior.zip"
+          echo 'bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          test "$(cat "$work/prior/snapshot-id.txt")" = 20261129T120000Z
+          cmp "$work/prior/signed-index/ubuntu-archive-keyring.gpg" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cp "$work/prior/signed-index/ubuntu-archive-keyring.gpg" evidence/signed-index/
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17955977330/zip" > "$work/audit.zip"
+          echo 'efdab0aaa39dc4ffed53199b372f43aadd794ae5a01d529f41970c92a842d48d  '"$work/audit.zip" | sha256sum --strict -c
+          unzip -q "$work/audit.zip" -d "$work/audit"
+          (cd "$work/audit"; sha256sum --strict -c SHA256SUMS)
+          cat "$work/audit/executable-sha256.txt" "$work/audit/strace-sha256.txt" > evidence/historical-executables.sha256
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956232906/zip" > "$work/iproute.zip"
+          echo '43023badb2291f65448fd2644063a4f9ef148b0a4bc5270f345dd687ab7a27c5  '"$work/iproute.zip" | sha256sum --strict -c
+          unzip -q "$work/iproute.zip" -d "$work/iproute"
+          (cd "$work/iproute"; sha256sum --strict -c SHA256SUMS)
+          base=https://snapshot.ubuntu.com/ubuntu/20261129T120000Z
+          for pocket in noble noble-updates noble-security; do
+            mapfile -t releases < <(find "$work/prior/signed-index" -name "*${pocket}_InRelease" -type f)
+            test "${#releases[@]}" = 1
+            release="evidence/signed-index/$pocket.InRelease"
+            cp "${releases[0]}" "$release"
+            gpgv --status-fd 1 --keyring "$PWD/evidence/signed-index/ubuntu-archive-keyring.gpg" "$release" > "evidence/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "evidence/signed-index/$pocket.gpgv.log"
+            index=main/binary-amd64/Packages.xz
+            entry="$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
+            read -r hash size <<< "$entry"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            dest="evidence/signed-index/$pocket.Packages.xz"
+            if test "$pocket" = noble-updates; then
+              cp "$work/iproute/signed-index/noble-updates.Packages.xz" "$dest"
+            else
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/dists/$pocket/$index" > "$dest"
+            fi
+            test "$(stat -c %s "$dest")" = "$size"
+            printf '%s  %s\n' "$hash" "$dest" | sha256sum --strict -c
+            xz -dc "$dest" > "$work/$pocket.Packages"
+          done
+      - name: Recover exact three publisher packages and compare four original executable hashes
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-audit-binaries"
+          base=https://snapshot.ubuntu.com/ubuntu/20261129T120000Z
+          # logger is shipped in bsdutils, from util-linux source; Debian epoch
+          # applies to binary version. Require exact version and source identity.
+          for spec in 'systemd|255.4-1ubuntu8.19|systemd' 'bsdutils|1:2.39.3-9ubuntu6.6|util-linux' 'strace|6.8-0ubuntu2|strace'; do
+            IFS='|' read -r package version source <<< "$spec"
+            stanza="evidence/$package.stanza.txt"
+            awk -v p="$package" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work"/*.Packages > "$stanza"
+            test -s "$stanza"
+            test "$(sed -n 's/^Architecture: //p' "$stanza")" = amd64
+            filename="$(sed -n 's/^Filename: //p' "$stanza")"
+            hash="$(sed -n 's/^SHA256: //p' "$stanza")"
+            size="$(sed -n 's/^Size: //p' "$stanza")"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            case "$filename" in pool/main/s/systemd/systemd_*_amd64.deb|pool/main/u/util-linux/bsdutils_*_amd64.deb|pool/main/s/strace/strace_*_amd64.deb) ;; *) exit 1;; esac
+            deb="evidence/publisher-packages/$(basename "$filename")"
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+            test "$(stat -c %s "$deb")" = "$size"
+            printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+            test "$(dpkg-deb -f "$deb" Package)" = "$package"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            dpkg-deb -f "$deb" Package Version Architecture Source > "evidence/$package.package-identity.txt"
+            if test "$package" = bsdutils; then grep -F 'Source: util-linux' "evidence/$package.package-identity.txt"; fi
+            dpkg-deb -x "$deb" "$work/$package"
+          done
+          for spec in systemd:journalctl systemd:systemd-run bsdutils:logger strace:strace; do
+            IFS=: read -r package executable <<< "$spec"
+            mapfile -t candidates < <(find "$work/$package" -type f -name "$executable" -print)
+            test "${#candidates[@]}" = 1
+            file="${candidates[0]}"
+            test -x "$file"
+            expected="$(awk -v path="/usr/bin/$executable" '$2==path{print $1}' evidence/historical-executables.sha256)"
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            actual="$(sha256sum "$file" | cut -d' ' -f1)"
+            printf '%s\t%s\t%s\t%s\n' "$package" "$executable" "$expected" "$actual" >> evidence/executable-comparison.tsv
+            test "$actual" = "$expected"
+          done
+          test "$(wc -l < evidence/executable-comparison.tsv)" = 4
+          jq -n '{publisher_packages_verified:3,exact_historical_executable_digests_matched:4,signed_release_indexes_verified:3,source_to_binary_reproduction_verified:false,full_runtime_dependency_and_license_closure:false,p13_full_closure:false,production_clearance:false}' > evidence/result.json
+          cat evidence/result.json
+      - name: Preserve limited public publisher evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-audit-binaries"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-tool-exact-publisher-binaries
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
