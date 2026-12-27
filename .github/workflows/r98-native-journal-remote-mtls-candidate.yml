@@ -27,6 +27,12 @@ jobs:
           (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
           tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/test/units/testsuite-04.journal-remote.sh > evidence/upstream-testsuite-04.journal-remote.sh
           echo '228aac52020a855548b3c10a37cbe3295aecdec71477399286d197c0a1ef80ef  evidence/upstream-testsuite-04.journal-remote.sh' | sha256sum --strict -c
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/units/systemd-journal-remote.service.in > evidence/upstream-journal-remote.service.in
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/man/systemd-socket-activate.xml > evidence/upstream-socket-activate.xml
+          echo 'b67a28b44edcd7566e48d3de0248d56c8561702a2d8eb277daec735394a211c0  evidence/upstream-journal-remote.service.in' | sha256sum --strict -c
+          echo '313b1427619c8d3058651420ed5add85eb01ac2b71c1638cd1eea766a65855c5  evidence/upstream-socket-activate.xml' | sha256sum --strict -c
+          echo '162327078ab94e9ea6c931b109b21bc81a4f23d11aeb43f186d6d53f527c990d  /usr/bin/systemd-socket-activate' | sha256sum --strict -c
+          sha256sum /usr/bin/systemd-socket-activate > evidence/socket-activate-sha256.txt
           if ! test -x /usr/lib/systemd/systemd-journal-remote; then
             sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
             sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install systemd-journal-remote
@@ -78,7 +84,7 @@ jobs:
           chown -R lysler98sender:lysler98sender "$root/sender"
           cu="$(id -u lysler98collector)"; cg="$(id -g lysler98collector)"
           su="$(id -u lysler98sender)"; sg="$(id -g lysler98sender)"
-          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug /usr/lib/systemd/systemd-journal-remote --listen-https=19532 --key="$root/collector/server.key" --cert="$root/collector/server.crt" --trust="$root/collector/ca.crt" --split-mode=host --seal=no --output="$root/collector/" > "$root/collector.private" 2>&1 &
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug /usr/bin/systemd-socket-activate --listen=127.0.0.1:19532 /usr/lib/systemd/systemd-journal-remote --listen-https=-3 --key="$root/collector/server.key" --cert="$root/collector/server.crt" --trust="$root/collector/ca.crt" --split-mode=host --seal=no --output="$root/collector/" > "$root/collector.private" 2>&1 &
           server=$!
           for i in $(seq 1 50); do
             if ! kill -0 "$server"; then set +e; wait "$server"; rc=$?; set -e; printf '%s\n' "$rc" > "$out/receiver-exit-code.txt"; exit 1; fi
@@ -109,7 +115,7 @@ jobs:
           journalctl --file="$journal" --verify > "$out/verify.txt" 2>&1
           if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all sh -c 'printf x >> "$1"' sh "$journal" >/dev/null 2>&1; then exit 1; fi
           if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all cat "$journal" >/dev/null 2>&1; then exit 1; fi
-          jq -n '{native_tls_trusted_sender_accepted:true,missing_client_certificate_rejected:true,untrusted_client_certificate_rejected:true,exactly_one_expected_event_received:true,collector_different_uid:true,sender_direct_read_and_append_denied:true,native_structural_verification:true,network_loopback_only:true,per_event_certificate_identity_verified:false,cryptographic_sealing_in_this_transport_test:false,remote_independent_machine_verified:false,production_key_custody_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          jq -n '{native_tls_trusted_sender_accepted:true,missing_client_certificate_rejected:true,untrusted_client_certificate_rejected:true,exactly_one_expected_event_received:true,collector_different_uid:true,sender_direct_read_and_append_denied:true,native_structural_verification:true,network_loopback_only:true,native_socket_activation:true,per_event_certificate_identity_verified:false,cryptographic_sealing_in_this_transport_test:false,remote_independent_machine_verified:false,production_key_custody_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
           OUTER
           sudo chown -R "$(id -u):$(id -g)" evidence
           cat evidence/result.json
