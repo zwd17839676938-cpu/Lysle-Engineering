@@ -1,0 +1,339 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "a350212ed715795b39eee129d1bbd6a3b801db20",
+  "scope": "Public upstream original sources, official publisher binaries, public-source compiler build outputs and nonsecret test evidence only in public Actions. No private Library payloads, real Owner identity, business data, production secrets or private archived image bytes transferred. Existing native upstream build scripts and tests reused. No new cryptography or security implementation; no stable asset promotion.",
+  "records": [
+    {
+      "commit": "fc52434a08ded8d0f434d008beaf47931b3ce93c",
+      "workflow_blob": "fd6ff1375fb2b808ba7328fc60ba5266625b4499",
+      "run": 52125682805,
+      "job": 161180555484,
+      "artifact": 17981843699,
+      "bytes": 16475,
+      "sha256": "ff230dfcc3efb2baf6a4e7e34644985c397e75088b34bda2d36a9f88f62df7c5",
+      "zip_members": 9,
+      "internal_checksums": 8,
+      "successful_steps": 6,
+      "upstream_commit": "04f3122f8e27b8a2f73c521c6f3ae2282a7c043a",
+      "reused_workflow_blob": "e08e24b14e28300c17fee9340c23d3b39bc460f3",
+      "selected_graph_modules_offline_verified": 72,
+      "tests": [
+        "TestTimestampFastForwardRecovery",
+        "TestSnapshotFastForwardRecovery",
+        "TestTargetsFastForwardRecovery"
+      ],
+      "local_original_source_hashes": {
+        "metadata/updater/updater_test.go": "06e44789f442e2d1f833c315153a274fba2c998e2a278870b832de5a23f059fd",
+        "metadata/updater/updater.go": "3f63e2fc5f2eb4dd919fc0ac6f28ae0ba6503c93b33145ed133c44ca3d8c5af1",
+        "metadata/config/config.go": "58cb5aa27cfbe63681e5b97e4846a8172180f23205ae2dd31e3b9f518f207ceb"
+      },
+      "scope": "Three untouched upstream tests verify recovery from role version 99999 to 1 after proper root/key rotation. Intended recovery, not vulnerability. Default persistMetadata uses temporary file, close, rename and readback without explicit file/directory fsync. DownloadTargetContext verifies length/hashes then os.WriteFile separately. MetadataStore Load/Persist per role, requires atomic persistence of each document; caller owns synchronization; targets stored separately. Updater not thread safe. Native role version not permanent application revision; no cross-system transaction or production authority.",
+      "terminal": "success",
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "e980b62740bb53691f593c18890a774f2a05feb2",
+      "workflow_blob": "5b3713bcb9fe1bb8cffaa1515828b4733dd1e741",
+      "run": 52125957906,
+      "job": 161181435953,
+      "artifact": 17983106381,
+      "bytes": 213778504,
+      "sha256": "8efa0e5066eff313b98eea605155c79f217fee247238fa8866e7846e68453bc7",
+      "zip_members": 20,
+      "internal_checksums": 19,
+      "successful_steps": 6,
+      "reused_workflow_blob": "31164c6a03c3cc34f8d0a66ea6772494b8a3b874",
+      "source_references": [
+        "https://go.dev/doc/install/source#bootstrapFromSource",
+        "https://lists.buildroot.org/pipermail/buildroot/2021-June/301008.html"
+      ],
+      "source_originals": [
+        [
+          "go1.4-bootstrap-20171003.tar.gz",
+          11009739,
+          "f4ff5b5eb3a3cae1c993723f3eab519c5bae18866b5e5f96fe1102f0cb5c3e52"
+        ],
+        [
+          "go1.17.13.src.tar.gz",
+          22206518,
+          "a1a48b23afb206f95e7bbaa9b898d965f90826f6f1d1fc0c1d784ada0cd300fd"
+        ]
+      ],
+      "built_toolchains": [
+        [
+          "go14-c-built-linux-amd64.tar.gz",
+          36995185,
+          "e86f4a9f9777ed70b3e47cc1cc44b95b83bb1c831ef5506dba0073ae082cc528"
+        ],
+        [
+          "go11713-c-chain-built-linux-amd64.tar.gz",
+          144792492,
+          "d9e4f6928f42820965cb6e7ea6f79d50e04cf2870203d4b4b1d497ecc525071d"
+        ]
+      ],
+      "runtime_versions": [
+        "go1.4-bootstrap-20170531",
+        "go1.17.13"
+      ],
+      "original_regular_files_equal": [
+        4392,
+        10191
+      ],
+      "original_regular_files_changed_or_missing": 0,
+      "local_nested_archives_read": 4,
+      "local_native_build_scripts_verified": 2,
+      "local_retained_executable_digests_verified": 8,
+      "go11713_executable_sha256": "1ebf2d7a9bf5a4ad7dde5ae84460569b3cba7624f444f69b519c34f1888fd914",
+      "host_c_compiler_sha256": "1b99826121ae6682a634e5efe09bd3e3df58ce58e0b28f849114ab5b89139c26",
+      "scope": "Actual C-derived Go1.4 and Go1.17.13 builds using original make.bash, disconnected network and unprivileged user. No preexisting Go binary initial bootstrap. Both complete generated toolchain trees retained. All original regular file bytes independently compared. Host C compiler and system environment trusted.",
+      "terminal": "success",
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "5c952bf8504b9587a7c9819f76ddbd88b37fb3a5",
+      "workflow_blob": "55d8de655c246a2ba8031e7ce070393328e66425",
+      "run": 52126796563,
+      "job": 161184116416,
+      "artifact": 17983311606,
+      "bytes": 199665462,
+      "sha256": "4479db6f3de530c775a6f460bc261201232fc230aa7ce9ac3694dc0bcbaef75a",
+      "zip_members": 40,
+      "internal_checksums": 39,
+      "successful_steps": 7,
+      "prior_c_bootstrap_asset": 17983106381,
+      "prior_official_go1274_source_asset": 17940444423,
+      "prior_official_go1274_binary_asset": 17941305727,
+      "intermediate_source_originals": [
+        [
+          "go1.20.14.src.tar.gz",
+          26202564,
+          "1aef321a0e3e38b7e91d2d7eb64040666cabdcc77d383de3c9522d0d69b67f4e"
+        ],
+        [
+          "go1.22.12.src.tar.gz",
+          27566409,
+          "012a7e1f37f362c0918c1dfa3334458ac2da1628c4b9cf4d9ca02db986e17d71"
+        ],
+        [
+          "go1.24.6.src.tar.gz",
+          30794139,
+          "e1cb5582aab588668bc04c07de18688070f6b8c9b2aaf361f821e19bd47cfdbd"
+        ]
+      ],
+      "go_executable_chain": [
+        [
+          "go1.17.13",
+          "1ebf2d7a9bf5a4ad7dde5ae84460569b3cba7624f444f69b519c34f1888fd914"
+        ],
+        [
+          "go1.20.14",
+          "c80a9966d338766d63aeed24c3f5239d7f577df02de44b70c99f4e5da5585bc8"
+        ],
+        [
+          "go1.22.12",
+          "eb47f9f7d81d85ad2d1d8e01587ea043fc1ba69dcfc548e959a6b499eda4b225"
+        ],
+        [
+          "go1.24.6",
+          "3fda767f27330fd41fb8282a698770af13594a7b12629c6f00a75520ab45a2d9"
+        ],
+        [
+          "go1.27.4",
+          "de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050"
+        ]
+      ],
+      "actual_retained_go1246_tree_bytes": 81659386,
+      "actual_retained_go1274_tools_bytes": 34944802,
+      "local_go1246_original_regular_files_equal": 14143,
+      "local_go1246_original_files_changed_or_missing": 0,
+      "local_source_scripts_and_licenses_verified": 4,
+      "local_chain_links_verified": 4,
+      "official_tools": [
+        {
+          "path": "bin/go",
+          "bytes": 17256487,
+          "sha256": "de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "bin/gofmt",
+          "bytes": 3144728,
+          "sha256": "96d48ae3c8754e4a10e8f5ec2472d1344767d276e0ba6e94948c00cf8558e378",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/asm",
+          "bytes": 5435657,
+          "sha256": "a67997d99985e3ef3ecd30f029685d67d778a0c8f78b852396ef7738426c04b5",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/cgo",
+          "bytes": 4475043,
+          "sha256": "0ac696dfbbcdd912cb833d7190c7f91388bac2d89d4dc79c8915a4e43239b675",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/compile",
+          "bytes": 28272322,
+          "sha256": "40307e5f5c65a4b4220bbf35dbe014348780589ea2964003f0bf318fa14640e1",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/cover",
+          "bytes": 5820112,
+          "sha256": "2b7a8781df1d9dfed7f1d394335f0834fb1059fe1d75789bcaebf090fc9f60c5",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/fix",
+          "bytes": 9536304,
+          "sha256": "f4433fdcefac03c12434324a88130681e43fc0c8f4340f0a12d08a152043f71c",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/link",
+          "bytes": 7289218,
+          "sha256": "e2248a29fbbf15dac1fe72c9d646776dbcd38c9813b78182fe01a4a47f3299c3",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/preprofile",
+          "bytes": 2379482,
+          "sha256": "e812e1bcc739468e98a844431ff99d321c1190333ba221e46c8b033e8690b451",
+          "local_direct_byte_equal": true
+        },
+        {
+          "path": "pkg/tool/linux_amd64/vet",
+          "bytes": 9247161,
+          "sha256": "d8a579657a9222c8e69e19e3f9783d5694976b2a0bbf39cda12e90e49944ba52",
+          "local_direct_byte_equal": true
+        }
+      ],
+      "scope": "Actual recovered C-derived Go1.17.13 bootstrapped exact source Go1.20.14, 1.22.12, 1.24.6 and 1.27.4 in disconnected native make.bash builds. Official 1.27.4 binaries comparison only. Complete 1.24.6 tree and actual ten final binaries retained, original intermediate sources and logs retained. Local direct byte comparison of actual final and official tar members 10/10. Running job log API transient 404, final logs retrieved. C-origin Go compiler executable chain reproduced conditional on trusted GCC and host; no independent GCC rebuild, diverse-double-compilation, full distribution packaging or production clearance.",
+      "independently_c_derived_go_chain_completed": true,
+      "publisher_executables_byte_equal": 10,
+      "local_direct_byte_comparisons": 10,
+      "full_toolchain_distribution_reproduction_verified": false,
+      "host_c_compiler_independently_reproduced": false,
+      "terminal": "success",
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "c2dcbb3ec0b37732c7fc9af409cd04501660c795",
+      "workflow_blob": "72f7e655119f9344ab5973eabcefec591ca7fbfc",
+      "run": 52127372822,
+      "job": 161185935640,
+      "artifact": 17983585473,
+      "bytes": 114775280,
+      "sha256": "2401f09cc4e009f73150d56e45b8076c4d1e9f3df0333f91d294f6786b2b616b",
+      "zip_members": 24,
+      "internal_checksums": 23,
+      "successful_steps": 6,
+      "source_package": "gcc-13",
+      "version": "13.3.0-6ubuntu2~24.04.1",
+      "snapshot": "20261129T120000Z",
+      "source_originals": [
+        [
+          "gcc-13_13.3.0.orig.tar.gz",
+          92761021,
+          "3b85d91bf38d1b858d9d01134f4046b3359731968ed4e6e912d29717a35d1a46"
+        ],
+        [
+          "gcc-13_13.3.0-6ubuntu2~24.04.1.debian.tar.xz",
+          646156,
+          "5523658f272ad6d15a83b6e26d178fbd5cb7709ec7ce2ca52b0c843e19c228e3"
+        ],
+        [
+          "gcc-13_13.3.0-6ubuntu2~24.04.1.dsc",
+          39540,
+          "86b4012c312ac13e3e092877719a62a5b5dbab082ae7e9680780a25c6a13ddc6"
+        ]
+      ],
+      "publisher_packages": [
+        [
+          "gcc-13-x86-64-linux-gnu",
+          21084546,
+          "a134b0319a82d14581b3a14820d2832af4ec9778ed8b9b4ddaeecfb0555ec325"
+        ],
+        [
+          "gcc-13-base",
+          51616,
+          "e859aca26585bb91113a451f1e66bc0e5283cb08797d679aacc1d936ae6dff8e"
+        ]
+      ],
+      "publisher_driver": {
+        "path": "/usr/bin/x86_64-linux-gnu-gcc-13",
+        "bytes": 1023032,
+        "sha256": "1b99826121ae6682a634e5efe09bd3e3df58ce58e0b28f849114ab5b89139c26",
+        "runtime_receipt_equal": true
+      },
+      "local_independent_release_signatures": 3,
+      "local_signed_indexes_size_hash_checks": 6,
+      "local_exact_stanzas": 3,
+      "local_source_originals_verified": 3,
+      "local_binary_packages_verified": 2,
+      "local_native_source_extraction_verified": true,
+      "local_native_binary_extractions": 2,
+      "source_publisher_base_copyright_equal": true,
+      "copyright_sha256": "08c6f3dee4c19aa1e57eb7d4ad45829b2e99656313bd07fa0922e2553f500be5",
+      "scope": "Exact GCC source and two official binary packages retained. Native driver SHA equals actual C bootstrap runtime receipt in both stages. Local independent gpgv, index size/hash, exact stanzas, all five source/binary payloads and native extraction plus copyright equality. Maintainer dsc inline signature lacks key 8B401BEFE41B434C9048432CF63B668A969B07C0. Actual compiler backend and assembler historical identities, GCC source rebuild and full legal/dependency closure remain open.",
+      "maintainer_dsc_signature_independently_verified": false,
+      "compiler_backend_historical_runtime_identity_verified": false,
+      "source_to_binary_reproduction_verified": false,
+      "terminal": "success",
+      "private_original_independently_read_back_byte_equal": true
+    }
+  ],
+  "private_archive_totals": {
+    "files": 4,
+    "bytes": 528235721,
+    "zip_members": 93,
+    "internal_sha256": 89
+  },
+  "inherited_archive_rechecked": {
+    "files": 3,
+    "bytes": 13810942,
+    "zip_members": 56,
+    "internal_sha256": 53
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "workflow_blob": "88a0be14846dc448c376a021d88cc39b329cfb4c",
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "protected authoritative durable admission and automatic monotonic revisions integrated with production startup; TUF role metadata version cannot directly implement permanent business monotonic sequence",
+    "live TUF cache-to-release transaction and active evaluator concurrent commit, arbitrary check/use race",
+    "arbitrary in-flight business task cancellation and atomic revocation/commit race",
+    "trustworthy production identity-to-socket mapping and arbitrary selective TLS termination",
+    "authenticated per-management-event TLS identity, independent remote audit verifier and production key custody; prior four native transport failures retained, last listener established but upload timeout, no new attempts or proven root cause",
+    "arbitrary derived writers outside managed cgroup, production atomic recovery and physical power loss",
+    "Go C-derived chain through 1.27.4 and ten publisher executables now verified; full release packaging, independent GCC/backend/assembler and host environment trust, complete dependencies and licenses remain open",
+    "exact Wolfi base recipes/source, iproute2 historical source build mismatch, coreutils and glibc rebuild, audit tool source-to-binary reproduction and runtime dependencies, downstream maintainer signatures",
+    "D04 private phased build",
+    "all remaining core/center/memory/system formal acceptance"
+  ]
+}
