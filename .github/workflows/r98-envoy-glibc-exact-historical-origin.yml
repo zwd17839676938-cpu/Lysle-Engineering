@@ -1,0 +1,126 @@
+name: R98 exact historical glibc source and network anchor loader origin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-envoy-glibc-exact-historical-origin.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover already retained public signed historical Ubuntu archive indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/signed-index evidence/source-originals
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-glibc-origin"
+          mkdir -m 0700 "$work"
+          # Reuse original public signed index asset 17954536763, not private
+          # image data. Original snapshot source workflow ecfc75c3a1d6ae93ef3b78c1bb559f771942ce4a.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17954536763/zip" > "$work/prior.zip"
+          echo 'ec57dd3eafa2db911c6209e74f46ac6f8afda6b22212fe58596b02c267dc0904  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/prior/snapshot-id.txt" "$out/"
+          test "$(cat "$out/snapshot-id.txt")" = 20260424T000000Z
+          cmp "$work/prior/signed-index/ubuntu-archive-keyring.gpg" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          for pocket in jammy jammy-updates jammy-security; do
+            release="$work/prior/signed-index/$pocket.InRelease"
+            gpgv --status-fd 1 --keyring "$work/prior/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$out/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$out/signed-index/$pocket.gpgv.log"
+            for index in main/source/Sources.xz main/binary-amd64/Packages.xz; do
+              entry="$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
+              read -r hash size <<< "$entry"
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              [[ "$size" =~ ^[0-9]+$ ]]
+              dest="$work/prior/signed-index/$pocket.$(basename "$index")"
+              test "$(stat -c %s "$dest")" = "$size"
+              printf '%s  %s\n' "$hash" "$dest" | sha256sum --strict -c
+              xz -dc "$dest" > "$work/$pocket.$(basename "$index" .xz)"
+            done
+          done
+      - name: Retrieve exact glibc source and libc6 binary package and compare historical dynamic library and loader
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-glibc-origin"
+          out="$PWD/evidence"
+          base="https://snapshot.ubuntu.com/ubuntu/$(cat "$out/snapshot-id.txt")"
+          version=2.35-0ubuntu3.13
+          for kind in Sources Packages; do
+            if test "$kind" = Sources; then package=glibc; else package=libc6; fi
+            awk -v p="$package" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work"/*."$kind" > "$out/exact-$kind-stanza.txt"
+            test -s "$out/exact-$kind-stanza.txt"
+          done
+          source="$out/exact-Sources-stanza.txt"
+          directory="$(sed -n 's/^Directory: //p' "$source")"
+          test "$directory" = pool/main/g/glibc
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$source" > "$out/source-expected.tsv"
+          test "$(wc -l < "$out/source-expected.tsv")" = 4
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            [[ "$name" =~ ^glibc_[A-Za-z0-9.+_~:-]+$ ]]
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 150 --proto '=https' --proto-redir '=https' "$base/$directory/$name" > "$out/source-originals/$name"
+            test "$(stat -c %s "$out/source-originals/$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$out/source-originals/$name" | sha256sum --strict -c
+          done < "$out/source-expected.tsv"
+          dpkg-source -x "$out/source-originals/glibc_$version.dsc" "$work/unpacked" > "$out/source-extract.log" 2>&1
+          cp "$work/unpacked/debian/copyright" "$out/source-copyright"
+          expected_copyright=d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265
+          actual_copyright="$(sha256sum "$out/source-copyright" | cut -d' ' -f1)"
+          copyright_equal=false; if test "$expected_copyright" = "$actual_copyright"; then copyright_equal=true; fi
+          binary="$out/exact-Packages-stanza.txt"
+          test "$(sed -n 's/^Architecture: //p' "$binary")" = amd64
+          filename="$(sed -n 's/^Filename: //p' "$binary")"
+          test "$filename" = "pool/main/g/glibc/libc6_${version}_amd64.deb"
+          hash="$(sed -n 's/^SHA256: //p' "$binary")"
+          size="$(sed -n 's/^Size: //p' "$binary")"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$size" =~ ^[0-9]+$ ]]
+          deb="$out/$(basename "$filename")"
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+          test "$(stat -c %s "$deb")" = "$size"
+          printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+          dpkg-deb -f "$deb" Package Version Architecture > "$out/binary-package-identity.txt"
+          test "$(dpkg-deb -f "$deb" Package)" = libc6
+          test "$(dpkg-deb -f "$deb" Version)" = "$version"
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          dpkg-deb -x "$deb" "$work/binary"
+          # Exact historical image file hashes independently extracted from
+          # retained archival OCI bytes. Only public-origin identities in CI.
+          libc="$work/binary/lib/x86_64-linux-gnu/libc.so.6"
+          loader="$work/binary/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+          test -f "$libc" && test ! -L "$libc"
+          test -f "$loader" && test ! -L "$loader"
+          printf '%s  %s\n' c53819710b163d3f1d2541778590d58d3ef31cb0ed75adcbe059faac68c1e72d "$libc" | sha256sum --strict -c
+          printf '%s  %s\n' 9eb34cb2da3ae2a9398cc09b3cd2d069563ec40d9858cb711af15cd23fa80abf "$loader" | sha256sum --strict -c
+          sha256sum "$libc" "$loader" > "$out/publisher-library-hashes.txt"
+          readelf -d "$libc" > "$out/libc-dynamic.txt"
+          readelf -n "$libc" > "$out/libc-notes.txt"
+          readelf -n "$loader" > "$out/loader-notes.txt"
+          cp "$work/binary/usr/share/doc/libc6/copyright" "$out/publisher-package-copyright"
+          binary_copyright="$(sha256sum "$out/publisher-package-copyright" | cut -d' ' -f1)"
+          binary_copyright_equal=false; if test "$binary_copyright" = "$expected_copyright"; then binary_copyright_equal=true; fi
+          jq -n --arg version "$version" --argjson copyright_equal "$copyright_equal" --argjson binary_copyright_equal "$binary_copyright_equal" '{package:"libc6",source_package:"glibc",version:$version,signed_historical_source_indexes_verified:3,signed_historical_binary_indexes_verified:3,source_originals_retained:4,source_extraction_verified:true,publisher_binary_package_retained:true,publisher_libc_and_loader_match_historical_image:true,source_copyright_matches_installed:$copyright_equal,publisher_package_copyright_matches_installed:$binary_copyright_equal,upstream_detached_signature_independently_verified:false,source_to_binary_reproduction_verified:false,full_runtime_dependency_and_license_closure:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal original public source and binary files and signed index evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-glibc-origin"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-envoy-glibc-exact-historical-origin
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
