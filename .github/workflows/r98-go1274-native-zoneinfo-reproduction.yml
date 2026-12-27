@@ -43,9 +43,14 @@ jobs:
           echo 'de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050  '"$work/go/bin/go" | sha256sum --strict -c
           # Exact publisher announcement SHA512 values:
           # https://lists.iana.org/hyperkitty/list/tz-announce%40iana.org/message/NVHSX2PAQIT44U5FCCEVNJJYXQMMTJSA/
+          # Restore exact public IANA originals obtained before HTTPS key failure.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17992485424/zip" > "$work/failed.zip"
+          echo '8785e3a2bbe41fe60d3d0af77237e6a2794a3dd8105707f61b5f70615ebcb70f  '"$work/failed.zip" | sha256sum --strict -c
+          unzip -q "$work/failed.zip" -d "$work/failed"
+          (cd "$work/failed"; sha256sum --strict -c SHA256SUMS)
           for name in tzcode2026c.tar.gz tzdata2026c.tar.gz; do
             for suffix in '' .asc; do
-              curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "https://www.iana.org/time-zones/repository/releases/$name$suffix" > "$out/$name$suffix"
+              cp "$work/failed/$name$suffix" "$out/$name$suffix"
             done
           done
           cat > "$out/publisher-SHA512SUMS" <<'SUMS'
@@ -54,8 +59,10 @@ jobs:
           SUMS
           (cd "$out"; sha512sum --strict -c publisher-SHA512SUMS)
           # Maintainer key source announced on the IANA list:
-          # https://mm.icann.org/pipermail/tz/2021-September/030333.html
-          curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' https://www.cs.ucla.edu/~eggert/public-key.gpg > "$out/maintainer-public-key.gpg"
+          # https://lists.iana.org/hyperkitty/list/tz%40iana.org/thread/BTLBUUQB3FZB7NUV3NSYXPO6YPOT7WZ2/
+          # Maintainer confirms public key on GitHub; keep pinned fingerprint.
+          # Prior UCLA URL redirected to HTTP; no protocol relaxation.
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' https://github.com/eggert.gpg > "$out/maintainer-public-key.gpg"
           gpg --batch --homedir "$work/gnupg" --import "$out/maintainer-public-key.gpg"
           gpg --batch --homedir "$work/gnupg" --with-colons --fingerprint 7E3792A9D8ACF7D633BC1588ED97E90E62AA7E34 > "$out/maintainer-fingerprint.txt"
           grep -F '7E3792A9D8ACF7D633BC1588ED97E90E62AA7E34' "$out/maintainer-fingerprint.txt"
