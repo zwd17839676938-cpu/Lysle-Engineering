@@ -1,0 +1,107 @@
+name: R98 exact iproute2 native Debian build and historical ss comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-iproute2-native-debian-rebuild.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover already retained exact publisher sources and historical ss identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-iproute-rebuild"
+          mkdir -m 0700 "$work"
+          out="$PWD/evidence"
+          # Reuse exact public source acquisition workflow blob
+          # 2e9cd45c02109d072f1ea45709f37b30196f858a. No private Library bytes.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17944191042/zip" > "$work/original.zip"
+          echo '221a1043f8650c95d07920ed93c90a04238377e9423c64c63adfbda9e1227506  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cd "$work/original/source-originals"
+          while IFS=$'\t' read -r hash size name; do
+            test "$(stat -c %s "$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$name" | sha256sum --strict -c
+          done < ../expected.tsv
+          dpkg-source -x iproute2_6.1.0-1ubuntu6.4.dsc "$work/source" > "$out/source-extract.log" 2>&1
+          cmp "$work/source/debian/copyright" ../source-copyright
+          cp ../historical-ss.sha256 "$out/historical-ss.sha256"
+          grep -F '31124eb6385718f551751a580c7e17203bc307efa207ab5315b66b4ad5793e8c' "$out/historical-ss.sha256"
+          cd "$work/source"
+          test "$(dpkg-parsechangelog -SVersion)" = 6.1.0-1ubuntu6.4
+          sha256sum debian/control debian/rules debian/changelog > "$out/original-build-files.sha256"
+          sha256sum "$work/original.zip" > "$work/original-archive.sha256"
+          # Actual native distribution packaging build requirements as recorded
+          # in retained debian/control. Use only signed Ubuntu APT packages,
+          # not a claim that current dependency versions equal the historical build.
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update > "$out/apt-update.log" 2>&1
+          sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install bison debhelper flex libxtables-dev libatm1-dev libbsd-dev libbpf-dev libcap-dev libdb-dev libelf-dev libmnl-dev libselinux1-dev linux-libc-dev pkg-config po-debconf zlib1g-dev > "$out/apt-build-deps.log" 2>&1
+          dpkg-checkbuilddeps
+          dpkg-query -W > "$out/build-environment-packages.tsv"
+          gcc --version > "$out/gcc-version.txt"
+          dpkg-query -W iproute2 > "$out/current-runner-iproute2.txt"
+          sha256sum "$(command -v ss)" > "$out/current-runner-ss.sha256"
+      - name: Build original Debian binary package offline and compare extracted ss executable
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-iproute-rebuild"
+          out="$PWD/evidence"
+          # Native package build command using unchanged publisher debian/rules.
+          # https://manpages.debian.org/dpkg-buildpackage
+          # The upstream rules skip upstream tests; this is a build only.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C DEB_BUILD_OPTIONS=parallel=2 /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work/source"
+          dpkg-buildpackage -B -uc -us > "$out/debian-build.log" 2>&1 || { tail -n 40 "$out/debian-build.log"; exit 1; }
+          deb="$work/iproute2_6.1.0-1ubuntu6.4_amd64.deb"
+          test -f "$deb"
+          dpkg-deb -f "$deb" Package Version Architecture > "$out/candidate-package.txt"
+          dpkg-deb -x "$deb" "$work/candidate"
+          test -x "$work/candidate/usr/bin/ss"
+          sha256sum "$work/candidate/usr/bin/ss" | awk '{print $1"  ss"}' > "$out/candidate-ss.sha256"
+          readelf -n "$work/candidate/usr/bin/ss" > "$out/candidate-ss-elf-notes.txt"
+          "$work/candidate/usr/bin/ss" -V > "$out/candidate-ss-version.txt" 2>&1
+          TEST
+          BASH
+          cd "$work/source"
+          sha256sum --strict -c "$out/original-build-files.sha256"
+          sha256sum --strict -c "$work/original-archive.sha256"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          original="$(cut -d' ' -f1 "$out/historical-ss.sha256")"
+          candidate="$(cut -d' ' -f1 "$out/candidate-ss.sha256")"
+          test "$original" = 31124eb6385718f551751a580c7e17203bc307efa207ab5315b66b4ad5793e8c
+          equal=false; if test "$original" = "$candidate"; then equal=true; fi
+          jq -n --arg original "$original" --arg candidate "$candidate" --argjson equal "$equal" '{exact_source_package_recovered:true,native_debian_candidate_build_succeeded:true,isolated_network:true,original_source_and_build_rules_unchanged:true,historical_ss_sha256:$original,candidate_ss_sha256:$candidate,ss_byte_reproduction_by_digest:$equal,historical_build_dependency_identity_verified:false,candidate_promoted:false,upstream_runtime_tests_executed:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal limited nonsecret build evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-iproute-rebuild"
+          if test -d "$work"; then rm -rf "$work"; fi
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-iproute2-native-debian-rebuild
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
