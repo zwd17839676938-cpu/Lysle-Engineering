@@ -14,7 +14,7 @@ jobs:
     steps:
       - name: Recover already verified public synthetic target evidence and fixed OPA image
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
