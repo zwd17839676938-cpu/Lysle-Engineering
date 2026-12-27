@@ -79,22 +79,35 @@ jobs:
           tar -xOzf "$work/retained/source-originals/swtpm/swtpm_0.7.3.orig.tar.gz" swtpm-0.7.3/man/man8/swtpm.pod > "$out/upstream-swtpm.pod"
           grep -F 'nt=counter|ownerread|ownerwrite' "$out/native-counter-excerpt.sh"
           grep -F 'expected="counter: 1"' "$out/native-counter-excerpt.sh"
+          # Exact distribution profile from the previously retained Debian source.
+          tar -xOJf "$work/retained/source-originals/swtpm/swtpm_0.7.3-0ubuntu5.24.04.1.debian.tar.xz" debian/usr.bin.swtpm > "$out/upstream-apparmor-profile"
+          echo '3c743471444bd10f54775a8314e09c6034ab14dbea5fb4b6fc62f9e1b87d39fe  '"$out/upstream-apparmor-profile" | sha256sum --strict -c
+          cmp /etc/apparmor.d/usr.bin.swtpm "$out/upstream-apparmor-profile"
+          grep -F '/tmp/** rwk,' "$out/upstream-apparmor-profile"
+          sudo cat /sys/kernel/security/apparmor/profiles | grep -Fx 'swtpm (enforce)' > "$out/apparmor-before.txt"
       - name: Run native NV counter and persistent simulator restart observation in isolated namespace
         run: |
           set -euo pipefail
           work=/opt/r98-tpm-nv
           out="$PWD/evidence"
-          mkdir -m 0700 "$work/state"
-          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          # The installed, unchanged distribution profile permits /tmp/** rwk.
+          # Reuse mktemp private directory pattern; no policy edits or new rights.
+          state="$(mktemp -d /tmp/r98-tpm-nv.XXXXXXXX)"
+          chmod 0700 "$state"
+          trap 'rm -rf -- "$state"' EXIT
+          sudo -u "$(id -un)" test -w "$state"
+          stat -c '%a %u %g' "$state" > "$out/state-directory-mode-owner.txt"
+          test "$(stat -c %a "$state")" = 700
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" "$state" <<'BASH'
           set -euo pipefail
-          uid="$1";gid="$2";work="$3";out="$4"
+          uid="$1";gid="$2";work="$3";out="$4";state="$5"
           ip link set lo up
           ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
           ip -json route show default | jq -e 'length==0'
           test ! -e /dev/tpm0 && test ! -e /dev/tpmrm0
-          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321 /bin/bash -s -- "$work" "$out" <<'TEST'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321 /bin/bash -s -- "$work" "$out" "$state" <<'TEST'
           set -euo pipefail
-          work="$1";out="$2"
+          work="$1";out="$2";state="$3"
           # Adapt exact upstream helper swtpm socket and tpm2 startup to
           # fixed isolated loopback ports; retain default seccomp.
           cleanup(){ if test -n "${pid:-}"; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; }
@@ -105,11 +118,17 @@ jobs:
           attempt=0
           start(){
             attempt=$((attempt+1))
-            swtpm socket --tpm2 --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 --flags not-need-init --tpmstate dir="$work/state" > "$out/simulator-$attempt.log" 2>&1 &
+            swtpm socket --tpm2 --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 --flags not-need-init --tpmstate dir="$state",mode=0600 > "$out/simulator-$attempt.log" 2>&1 &
             pid=$!
             sleep 1
             if ! kill -0 "$pid"; then set +e; wait "$pid"; rc=$?; set -e; printf '%s\n' "$rc" > "$out/simulator-$attempt-exit-code.txt"; cat "$out/simulator-$attempt.log"; exit 1; fi
             ss -ltn | grep -E ':232[12] ' > "$out/simulator-$attempt-listeners.txt"
+            cat "/proc/$pid/attr/current" > "$out/simulator-$attempt-apparmor.txt"
+            grep -Fx 'swtpm (enforce)' "$out/simulator-$attempt-apparmor.txt"
+            grep -E '^(Uid|Gid|CapEff|NoNewPrivs|Seccomp):' "/proc/$pid/status" > "$out/simulator-$attempt-security.txt"
+            grep -E '^CapEff:[[:space:]]+0+$' "$out/simulator-$attempt-security.txt"
+            grep -E '^NoNewPrivs:[[:space:]]+1$' "$out/simulator-$attempt-security.txt"
+            grep -E '^Seccomp:[[:space:]]+2$' "$out/simulator-$attempt-security.txt"
             tpm2 startup -c
           }
           start
@@ -136,7 +155,10 @@ jobs:
           tpm2 shutdown -c
           TEST
           BASH
-          jq -n '{native_upstream_counter_excerpt_passed:true,counter_values:[1,2,2,3],orderly_simulator_restart_preserved_counter:true,physical_tpm_used:false,simulator_state_rollback_protected:false,independent_production_authority_verified:false,physical_power_loss_verified:false,atomic_revocation_business_commit_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          sudo cat /sys/kernel/security/apparmor/profiles | grep -Fx 'swtpm (enforce)' > "$out/apparmor-after.txt"
+          cmp "$out/apparmor-before.txt" "$out/apparmor-after.txt"
+          cmp /etc/apparmor.d/usr.bin.swtpm "$out/upstream-apparmor-profile"
+          jq -n '{unchanged_apparmor_enforced:true,nonprivileged_seccomp_retained:true,native_upstream_counter_excerpt_passed:true,counter_values:[1,2,2,3],orderly_simulator_restart_preserved_counter:true,physical_tpm_used:false,simulator_state_rollback_protected:false,independent_production_authority_verified:false,physical_power_loss_verified:false,atomic_revocation_business_commit_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
           cat "$out/result.json"
       - name: Preserve public sources and nonsecret simulator receipts only
         if: always()
