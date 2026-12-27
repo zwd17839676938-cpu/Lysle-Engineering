@@ -1,0 +1,109 @@
+name: R98 exact SQLite upstream sequence and savepoint tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-sqlite-exact-upstream-sequence-savepoint-tests.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover previously acquired exact signed-index SQLite source and upstream test originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-sqlite-upstream"
+          mkdir -m 0700 "$work" "$work/build" "$work/cases"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17932389929/zip" > "$work/original.zip"
+          echo '19281294daffe910227de20d22ae106196e5cf4113330181358aff4ce0f9403c  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cd "$work/original/source-originals"
+          while IFS=$'\t' read -r hash size name; do
+            test "$(stat -c %s "$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$name" | sha256sum --strict -c
+          done < ../expected.tsv
+          # Original public Ubuntu source payload already authenticated by
+          # retained archive signature and Sources index; no claim of separate
+          # maintainer-key inline dsc verification.
+          dpkg-source -x sqlite3_3.45.1-1ubuntu2.11.dsc "$work/source" > "$GITHUB_WORKSPACE/evidence/dpkg-source.log" 2>&1
+          cmp "$work/source/debian/copyright" ../source-copyright
+          cd "$work/source"
+          cat > "$work/tests.sha256" <<'SUMS'
+          ccbf462be967c305ccc747f6319fa172590e578db4804dd2e8f4f6806c9be43f  test/autoinc.test
+          0a3f77c5067a3c71593e6cbd95e77dcef4b1bbd70f28a69df6b04b8ddfa0eba9  test/savepoint.test
+          381ef737785962e5941409d14c2527dcf4294838826b927d1de59b19a0bc3215  test/savepoint2.test
+          SUMS
+          sha256sum --strict -c "$work/tests.sha256"
+          cp "$work/tests.sha256" "$GITHUB_WORKSPACE/evidence/upstream-tests.sha256"
+          # Native upstream testfixture build prerequisites, ordinary signed
+          # Ubuntu packages in disposable runner; no historical toolchain claim.
+          if ! dpkg-query -W -f='${Status}\n' tcl-dev 2>/dev/null | grep -Fx 'install ok installed'; then
+            sudo apt-get -o APT::Update::Error-Mode=any update
+            sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install tcl-dev
+          fi
+          dpkg-query -W gcc make tcl-dev tcl8.6-dev dpkg-dev > "$GITHUB_WORKSPACE/evidence/tool-packages.txt"
+          gcc --version > "$GITHUB_WORKSPACE/evidence/gcc-version.txt"
+          chmod -R a-w "$work/source"
+      - name: Build native SQLite testfixture and run original sequence and savepoint tests offline
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-sqlite-upstream"
+          out="$PWD/evidence"
+          # Native SQLite configure / make testfixture and existing Tcl tests,
+          # not newly authored implementation or test cases.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work/build"
+          "$work/source/configure" --disable-shared > "$out/configure.log" 2>&1
+          make -j2 testfixture > "$out/build.log" 2>&1
+          test -x testfixture
+          sha256sum testfixture > "$out/testfixture.sha256"
+          : > "$out/test-summary.tsv"
+          for name in autoinc savepoint savepoint2; do
+            mkdir "$work/cases/$name"
+            cd "$work/cases/$name"
+            "$work/build/testfixture" "$work/source/test/$name.test" > "$out/$name.log" 2>&1
+            grep -E '^0 errors out of [1-9][0-9]* tests' "$out/$name.log" | tee -a "$out/test-summary.tsv"
+            ! grep -Ei 'skipping tests|test(s)? skipped|[1-9][0-9]* errors out of' "$out/$name.log"
+          done
+          cd "$work/source"
+          sha256sum --strict -c "$work/tests.sha256"
+          TEST
+          BASH
+          test "$(wc -l < "$out/test-summary.tsv")" = 3
+          jq -n '{exact_source_and_existing_upstream_test_files_verified:true,native_testfixture_built:true,sequence_and_savepoint_test_files_passed:3,native_database_transaction_tests_only:true,sqlite_sequence_is_independent_antirollback_authority:false,production_writer_fence_verified:false,atomic_revocation_business_commit_verified:false,isolated_network:true,original_test_bytes_unchanged:true,physical_power_loss_verified:false,production_cross_system_atomic_recovery_verified:false,fixed_historical_binary_reproduced:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Preserve limited public native test evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-sqlite-upstream"
+          if test -d "$work"; then
+            if test -d "$work/source"; then chmod -R u+w "$work/source"; fi
+            rm -rf "$work"
+          fi
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-sqlite-exact-upstream-sequence-savepoint-tests
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
