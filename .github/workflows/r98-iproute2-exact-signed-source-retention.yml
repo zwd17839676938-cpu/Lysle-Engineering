@@ -1,0 +1,106 @@
+name: R98 exact iproute2 signed source retention
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-iproute2-exact-signed-source-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: iproute2
+            artifact: 17914779810
+            sha256: bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0
+            version: 6.1.0-1ubuntu6.4
+            directory: pool/main/i/iproute2
+            count: 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Recover only public historical signed source identities and retrieve exact publisher payloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG: ${{ matrix.package }}
+          ARTIFACT: ${{ matrix.artifact }}
+          EXPECTED: ${{ matrix.sha256 }}
+          VERSION: ${{ matrix.version }}
+          DIRECTORY: ${{ matrix.directory }}
+          COUNT: ${{ matrix.count }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/source-originals
+          out="$PWD/evidence"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          # Reuse signed index verification and exact publisher-file identity
+          # checks from r98-memory-native-runtime-historical-source.yml,
+          # blob a25e86898b6f6abbb525e5d0ef3d957c7d36a301.
+          # The prior Actions archives contain public signed Ubuntu metadata.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$work/prior.zip"
+          printf '%s  %s\n' "$EXPECTED" "$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          cd "$work/prior"
+          test "$(cat snapshot-id.txt)" = 20261129T120000Z
+          cmp signed-index/ubuntu-archive-keyring.gpg /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          for release in signed-index/*_InRelease; do
+            gpgv --status-fd 1 --keyring "$PWD/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$work/gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$work/gpgv.log"
+            sources="${release%_InRelease}_Sources"
+            hash="$(awk '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3=="main/source/Sources"{print $1}' "$release")"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$hash" "$sources" | sha256sum --strict -c
+          done
+          awk -v p="$PKG" -v v="$VERSION" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' signed-index/*_Sources > "$work/stanza.txt"
+          test -s "$work/stanza.txt"
+          test "$(sed -n 's/^Directory: //p' "$work/stanza.txt")" = "$DIRECTORY"
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$work/stanza.txt" > "$work/expected.tsv"
+          cat > "$work/pinned.tsv" <<'SUMS'
+          5ce12a0fec6b212725ef218735941b2dab76244db7e72646a76021b0537b43ab	905512	iproute2_6.1.0.orig.tar.xz
+          d127ad985c91e0cc4192876721e533efc893deed08e256b3662205d8401552cd	47000	iproute2_6.1.0-1ubuntu6.4.debian.tar.xz
+          e1a68d3819d17295c958922bc5a4bd8a0df951d183e4414f9661a75a1e6e8ced	2402	iproute2_6.1.0-1ubuntu6.4.dsc
+          SUMS
+          diff -u <(sort "$work/pinned.tsv") <(sort "$work/expected.tsv")
+          test "$(wc -l < "$work/expected.tsv")" = "$COUNT"
+          cp "$work/stanza.txt" "$out/signed-stanza.txt"
+          cp "$work/expected.tsv" "$out/expected.tsv"
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$ ]]
+            url="https://snapshot.ubuntu.com/ubuntu/20261129T120000Z/$DIRECTORY/$name"
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 150 --proto '=https' --proto-redir '=https' --output "$work/$name" "$url"
+            test "$(stat -c %s "$work/$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$work/$name" | sha256sum --strict -c
+            cp "$work/$name" "$out/source-originals/$name"
+          done < "$work/expected.tsv"
+          test "$(find "$out/source-originals" -maxdepth 1 -type f | wc -l)" = "$COUNT"
+          # Reuse exact native extraction and copyright comparison from the
+          # historical Ubuntu source workflow a25e86898b6f6abbb525e5d0ef3d957c7d36a301.
+          dpkg-source -x "$out/source-originals/iproute2_6.1.0-1ubuntu6.4.dsc" "$work/unpacked" > "$out/source-extract.log" 2>&1
+          cp "$work/unpacked/debian/copyright" "$out/source-copyright"
+          test -s "$out/source-copyright"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17942193976/zip" > "$work/ss-prior.zip"
+          echo '262ba88a4592a4258cc4dc21876da619c6f39c21bad6ddb4fcac765ddd1d6891  '"$work/ss-prior.zip" | sha256sum --strict -c
+          unzip -p "$work/ss-prior.zip" iproute2-copyright > "$out/historical-installed-copyright"
+          cmp "$out/source-copyright" "$out/historical-installed-copyright"
+          unzip -p "$work/ss-prior.zip" ss-executable.sha256 > "$out/historical-ss.sha256"
+          jq -n --arg package "$PKG" --arg version "$VERSION" --argjson count "$COUNT" '{package:$package,version:$version,signed_source_identity_verified:true,exact_publisher_payloads_verified:$count,source_execution:false,source_extraction_verified:true,historical_installed_copyright_byte_equal:true,source_to_binary_reproduction_verified:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+      - name: Seal only public upstream publisher originals and source identities
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-public-origin-${{ matrix.package }}-source
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
