@@ -67,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/r98-independent-gate"
-          base=/run/r98-independent-gate
+          base=/opt/r98-independent-gate
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gateeval
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gateclient
           eval_uid="$(id -u r98gateeval)"
@@ -102,6 +102,15 @@ jobs:
           }
           trap cleanup EXIT
           sudo sha256sum "$base/release/opa" "$base/release/approved.json" "$base/release/policy.rego" "$base/release/fixture-a.json" "$base/release/fixture-b.json" "$base/gate/expected" "$base/gate/current" "$base/gate/old" > evidence/protected-before.sha256
+          # Preserve diagnosis of native 203/EXEC. Use the existing protected
+          # /opt publication path pattern; no sandbox or permission relaxation.
+          findmnt -T /run -o TARGET,SOURCE,FSTYPE,OPTIONS > evidence/run-mount.txt
+          findmnt -T "$base" -o TARGET,SOURCE,FSTYPE,OPTIONS > evidence/exec-mount.txt
+          sudo namei -l "$base/release/opa" > evidence/executable-path-permissions.txt
+          sudo file "$base/release/opa" > evidence/executable-file-type.txt
+          id r98gateeval > evidence/evaluator-identity.txt
+          id r98gateclient > evidence/client-identity.txt
+          sudo setpriv --reuid "$eval_uid" --regid "$eval_gid" --clear-groups --no-new-privs --bounding-set=-all "$base/release/opa" version > evidence/evaluator-version-preflight.txt 2>&1
           # Adapt prior native D06 service configuration (70d5ed8192b5ebb5bc85f7d799b3c1c88646f20d).
           # Native cmp condition evaluates only stored receipt equality.
           for name in current-a current-b missing old restored-b; do
@@ -163,6 +172,7 @@ jobs:
             sudo systemctl start "$unit" || rc=$?
             sudo systemctl show "$unit" -p Result -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p NoNewPrivileges -p PrivateNetwork -p ProtectSystem > "evidence/$name-state.txt"
             sudo journalctl -u "$unit" --no-pager -o cat > "evidence/$name-journal.txt"
+            sudo journalctl -u "$unit" --no-pager -o short-precise > "evidence/$name-journal-precise.txt"
             case "$name" in
               current-a|current-b|restored-b)
                 test "$rc" = 0
