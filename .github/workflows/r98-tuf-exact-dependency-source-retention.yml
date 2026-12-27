@@ -1,0 +1,121 @@
+name: R98 TUF exact resolved dependency source retention
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-tuf-exact-dependency-source-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Recover recorded graph and verify previously retained public module identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence/modules
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-tuf-deps"
+          mkdir -m 0700 "$work" "$work/toolchain" "$work/modcache"
+          # Reuse previously verified public originals only, never private Library bytes.
+          # Original TUF candidate workflow blob 3775aa7af9e901703f6963fbf634f28e652c9eba.
+          # Original module acquisition workflow blob a69b3a93d5a280002ef2b2f9aa1528b30f069305.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17944326706/zip" > "$work/tuf.zip"
+          echo 'a074243c5171323d796daf73377ecefee02c35b70b1679d33963a6f2c74cf314  '"$work/tuf.zip" | sha256sum --strict -c
+          unzip -p "$work/tuf.zip" dependency-versions.txt > "$out/recorded-graph.txt"
+          unzip -p "$work/tuf.zip" go.sum > "$out/upstream-go.sum"
+          tail -n +2 "$out/recorded-graph.txt" | awk 'NF!=2{exit 1}{print $1"\t"$2}' > "$work/graph.tsv"
+          test "$(wc -l < "$work/graph.tsv")" = 72
+          test "$(cut -f1 "$work/graph.tsv" | sort -u | wc -l)" = 72
+          cat > "$work/reuse-assets.tsv" <<'ASSETS'
+          17939411938 cf3212aa0f11bc749053d0d7469a13ed693e0cfd64dcb941321d55409a635153
+          17940320209 01e4251d4f070bca5c5bf46193b50c7266419e13ee4a067e7602546b2ce2cfbd
+          17939616431 d8335ba104f605de2a0f94ca6cf0ff37b22ddbc913d4caa390d73b7a9382c9ea
+          17939802732 c719dad44597ad64ef312e57dc81cec5ae3ff76e893727f9346ef72a6721fe76
+          17938994448 3a92e6875656cb7884cce33264c33dbe6d73f62df740abd921542744f5c6426a
+          ASSETS
+          : > "$out/reused-module-receipts.tsv"
+          while read -r id hash; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/prior.zip"
+            printf '%s  %s\n' "$hash" "$work/prior.zip" | sha256sum --strict -c
+            unzip -p "$work/prior.zip" module-review.tsv > "$work/prior.tsv"
+            while IFS=$'\t' read -r n p v sum modsum; do
+              if grep -Fx "$(printf '%s\t%s' "$p" "$v")" "$work/graph.tsv" >/dev/null; then
+                if grep -F "$p $v " "$out/upstream-go.sum" >/dev/null; then grep -Fx "$p $v $sum" "$out/upstream-go.sum"; fi
+                if grep -F "$p $v/go.mod " "$out/upstream-go.sum" >/dev/null; then grep -Fx "$p $v/go.mod $modsum" "$out/upstream-go.sum"; fi
+                printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "$v" "$sum" "$modsum" "$id" "$n" >> "$out/reused-module-receipts.tsv"
+              fi
+            done < "$work/prior.tsv"
+          done < "$work/reuse-assets.tsv"
+          test "$(wc -l < "$out/reused-module-receipts.tsv")" = 8
+          awk -F '\t' 'NR==FNR{a[$1 FS $2]=1;next}!a[$1 FS $2]' "$out/reused-module-receipts.tsv" "$work/graph.tsv" > "$work/new.tsv"
+          test "$(wc -l < "$work/new.tsv")" = 64
+          awk -v n="$SHARD" '(NR-1)%4==n' "$work/new.tsv" > "$out/shard.tsv"
+          test "$(wc -l < "$out/shard.tsv")" = 16
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17941305727/zip" > "$work/go.zip"
+          echo 'eacc4c172805e1ca84484b983c4ff6eee841e42a3b07ffbedbc8cbe0cca33d80  '"$work/go.zip" | sha256sum --strict -c
+          unzip -p "$work/go.zip" go1.27.4.linux-amd64.tar.gz > "$work/go.tar.gz"
+          echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  '"$work/go.tar.gz" | sha256sum --strict -c
+          tar -xzf "$work/go.tar.gz" --no-same-owner -C "$work/toolchain"
+          echo 'de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050  '"$work/toolchain/go/bin/go" | sha256sum --strict -c
+      - name: Acquire missing exact public source originals and root notices using native Go
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-tuf-deps"
+          out="$PWD/evidence"
+          export PATH="$work/toolchain/go/bin:$PATH" GOENV=off GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOMODCACHE="$work/modcache" GOPRIVATE='' GONOSUMDB='' GONOPROXY=''
+          cd "$work"
+          : > "$out/module-review.tsv"
+          count=0
+          while IFS=$'\t' read -r p v; do
+            count=$((count+1))
+            go mod download -json "$p@$v" > "$work/download.json"
+            jq -e --arg p "$p" --arg v "$v" '(.Error|not) and .Path==$p and .Version==$v and (.Sum|startswith("h1:")) and (.GoModSum|startswith("h1:"))' "$work/download.json"
+            sum="$(jq -er .Sum "$work/download.json")"; modsum="$(jq -er .GoModSum "$work/download.json")"
+            pinned=false
+            if grep -F "$p $v " "$out/upstream-go.sum" >/dev/null; then grep -Fx "$p $v $sum" "$out/upstream-go.sum"; pinned=true; fi
+            modpinned=false
+            if grep -F "$p $v/go.mod " "$out/upstream-go.sum" >/dev/null; then grep -Fx "$p $v/go.mod $modsum" "$out/upstream-go.sum"; modpinned=true; fi
+            dest="$out/modules/$count"
+            mkdir -p "$dest/notices"
+            for pair in Zip:zip GoMod:mod Info:info; do
+              cp "$(jq -er ".${pair%:*}" "$work/download.json")" "$dest/source.${pair#*:}"
+            done
+            jq '{Path,Version,Sum,GoModSum,Origin}' "$work/download.json" > "$dest/identity.json"
+            unzip -tq "$dest/source.zip"
+            dir="$(jq -er .Dir "$work/download.json")"
+            while IFS= read -r -d '' pth; do cp "$pth" "$dest/notices/$(basename "$pth")"; done < <(find "$dir" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents*' \) -print0 | sort -z)
+            n="$(find "$dest/notices" -type f | wc -l)"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$count" "$p" "$v" "$sum" "$modsum" "$pinned" "$modpinned" "$n" >> "$out/module-review.tsv"
+          done < "$out/shard.tsv"
+          test "$count" = 16
+          jq -n --argjson shard "$SHARD" '{shard:$shard,new_exact_public_module_archives:16,reused_prior_module_identities:8,native_public_checksum_database_enabled:true,pinned_checksums_checked_where_present:true,full_license_obligations_closed:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+      - name: Seal public source archives and clean native cache
+        if: always()
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-tuf-deps"
+          if test -x "$work/toolchain/go/bin/go"; then GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache" "$work/toolchain/go/bin/go" clean -modcache; fi
+          rm -rf "$work"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-tuf-exact-dependency-sources-${{ matrix.shard }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
