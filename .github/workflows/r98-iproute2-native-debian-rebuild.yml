@@ -75,10 +75,19 @@ jobs:
           test -f "$deb"
           dpkg-deb -f "$deb" Package Version Architecture > "$out/candidate-package.txt"
           dpkg-deb -x "$deb" "$work/candidate"
-          test -x "$work/candidate/usr/bin/ss"
-          sha256sum "$work/candidate/usr/bin/ss" | awk '{print $1"  ss"}' > "$out/candidate-ss.sha256"
-          readelf -n "$work/candidate/usr/bin/ss" > "$out/candidate-ss-elf-notes.txt"
-          "$work/candidate/usr/bin/ss" -V > "$out/candidate-ss-version.txt" 2>&1
+          # Native package layout can differ from installed merged-/usr layout.
+          # Require exactly one actual regular executable named ss, never select
+          # a symlink or silently ignore ambiguity.
+          dpkg-deb -c "$deb" > "$out/candidate-package-members.txt"
+          mapfile -t candidates < <(find "$work/candidate" -type f -name ss -print)
+          test "${#candidates[@]}" = 1
+          ss_path="${candidates[0]}"
+          test -x "$ss_path"
+          case "$ss_path" in "$work/candidate/bin/ss"|"$work/candidate/usr/bin/ss") ;; *) exit 1;; esac
+          printf '%s\n' "${ss_path#"$work/candidate"}" > "$out/candidate-ss-package-path.txt"
+          sha256sum "$ss_path" | awk '{print $1"  ss"}' > "$out/candidate-ss.sha256"
+          readelf -n "$ss_path" > "$out/candidate-ss-elf-notes.txt"
+          "$ss_path" -V > "$out/candidate-ss-version.txt" 2>&1
           TEST
           BASH
           cd "$work/source"
