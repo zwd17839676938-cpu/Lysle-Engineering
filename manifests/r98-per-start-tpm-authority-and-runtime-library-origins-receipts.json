@@ -1,0 +1,255 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "276f7ae4e83c97865e1b13cdf5b61a0f42e0b964",
+  "scope": "Only public upstream source/documentation, publisher packages and nonsecret synthetic diagnostics in public Actions. No private Library payloads, real Owner identity, business data, production secrets, physical TPM, simulator state or session contexts uploaded. Native source and CLI reuse and controlled fixture adaptation only; no original authority or cryptography implementation; no stable asset promotion.",
+  "records": [
+    {
+      "commit": "90223a58d88ee34061e5197e286bc209568dd6ba",
+      "workflow_blob": "20fb01ac167067e2fdbe23057974d0f12e4f542a",
+      "run": 52185381526,
+      "job": 161372341805,
+      "terminal": "success",
+      "successful_steps": 9,
+      "artifact": 18006291218,
+      "bytes": 337888,
+      "sha256": "cf46b32016dac311e4c1de3b64f15c59f726cf39feda9dddec21f7f7cc4bb881",
+      "zip_members": 94,
+      "internal_checksums": 93,
+      "reused_workflow_blob": "5d4d0e47b1e6825f5d3aeefc947d9512de4b65dc",
+      "prior_joint_asset": 17999901411,
+      "local_common_files_byte_equal": 57,
+      "systemd_doc_commit": "387a14a7b67b8b76adaed4175e14bb7e39b2f738",
+      "local_original_doc_blobs": {
+        "man/systemd.unit.xml": "301fe77ce9381d7977ec737d73a98026ea9a52bd",
+        "man/systemd.exec.xml": "a6716495dba969cf456a7f06fe45687a72596838"
+      },
+      "native_tuf_verified_revision": 2,
+      "offline_module_checks": 72,
+      "local_target_sha256": "a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2",
+      "provisioner_uid": 1001,
+      "authority_uid": 997,
+      "evaluator_uid": 999,
+      "local_journal_verified": [
+        {
+          "case": "current-a",
+          "authority_uid": 997,
+          "authority_digest_record_count": 1,
+          "authority_invocation_id": "e45fe8702d9747bda789de134547248b",
+          "authority_monotonic_us": 186808156,
+          "evaluator_uid": 999,
+          "opa_records": 1,
+          "opa_invocation_id": "0aebb6fa8ac642bbafbfa4baf359d193",
+          "opa_monotonic_us": 186844306,
+          "decision": false
+        },
+        {
+          "case": "current-b",
+          "authority_uid": 997,
+          "authority_digest_record_count": 1,
+          "authority_invocation_id": "f7ba8dd50da844ad9a5efb82d2f69742",
+          "authority_monotonic_us": 186944303,
+          "evaluator_uid": 999,
+          "opa_records": 1,
+          "opa_invocation_id": "9221af6bdbf040329c3bba8a0e4631f6",
+          "opa_monotonic_us": 186985311,
+          "decision": true
+        },
+        {
+          "case": "revoked",
+          "authority_uid": 997,
+          "authority_exit_status": 1,
+          "native_policy_error": "0x1C4",
+          "actual_systemd_dependency_start_failure": true,
+          "opa_records": 0,
+          "opa_main_start_timestamp": 0
+        }
+      ],
+      "shared_cached_receipt_used": false,
+      "reader_release_write_denied": true,
+      "provisioner_release_write_denied": true,
+      "evaluator_tpm_state_read_denied": true,
+      "evaluator_authority_read_denied": true,
+      "final_protected_sha256_checks": 6,
+      "simulator_apparmor_enforce": true,
+      "simulator_cap_eff_zero": true,
+      "simulator_no_new_privs": 1,
+      "simulator_seccomp": 2,
+      "scope": "Two distinct sequential oneshot evaluator units each start a separate Requires/After authority oneshot. Original TPM protected-read commands cropped from previous fixture, dedicated authority UID997 connects only in simulator loopback namespace via native NetworkNamespacePath. Native PolicyNV/PolicyPCR/PolicyCommandCode/NVRead and cmp, no shared published success receipt. Local logs show separate invocation IDs and two successful authority reads precede actual evaluator UID999 records, third fresh PolicyPCR fails 0x1C4 and authority exits1, dependent start fails with zero OPA records. Local target SHA and 72 module receipts checked. Provisioner runner UID1001 and root coordinator trusted; owner hierarchy and simulator test credentials, no physical TPM. Authority shares test TPM command namespace; command-level least privilege not established. Separate service names; no same-unit restart or concurrent issuance, ongoing service revocation, per-start TUF refresh (one revision2 verification in job), post-read race or atomic business commit proof. No mandatory production gate or whole-state rollback proof.",
+      "private_original_independently_read_back_byte_equal": true,
+      "production_clearance": false,
+      "p13_full_closure": false
+    },
+    {
+      "commit": "53401020eb42fbb3d1bb877cddbdf59d1520ce5d",
+      "workflow_blob": "3fec01ea37602bb47893dd915e50e5a8e6147a66",
+      "run": 52186054431,
+      "job": 161374536137,
+      "terminal": "failure",
+      "failed_step": 3,
+      "artifact": 18004979136,
+      "bytes": 1985778,
+      "sha256": "a20611bd8ac199b6e3c8172a6a7b99a6b569c1167cba0127107b3069c12dfb9b",
+      "zip_members": 48,
+      "internal_checksums": 47,
+      "actual_partial_publisher_packages": 7,
+      "actual_partial_current_host_byte_matches": 7,
+      "failed_reason": "libctf0 publisher copyright path unresolved in isolated single-deb extraction",
+      "scope": "Seven signed publisher packages downloaded and compared to current installed libraries, seventh libctf0 copyright copy failed because package provides symlink to libbinutils. Native package listing independently confirms libctf0->libbinutils; existing original libbinutils package links to binutils-common. No eighth package or new source acquisition in failed run. Preserve failure, reuse exact seven deb files in repair.",
+      "repair_commit": "d1b4dbc73d3be656083a7857217a48689a95339b",
+      "private_original_independently_read_back_byte_equal": true,
+      "production_clearance": false,
+      "p13_full_closure": false
+    },
+    {
+      "commit": "d1b4dbc73d3be656083a7857217a48689a95339b",
+      "workflow_blob": "3220df2270b762ed5b5d2f727b62219a0c715bd3",
+      "run": 52186280409,
+      "job": 161375262658,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 18007195304,
+      "bytes": 11463210,
+      "sha256": "78a2a09d46b43cee935d2029fe84c09c6b0917951b66752f89f3a2c433a5fe01",
+      "zip_members": 110,
+      "internal_checksums": 109,
+      "reused_workflow_blob": "83d7cf1293964f3c92b9913072407708019ff4f4",
+      "prior_binutils_asset": 17999414853,
+      "prior_failed_asset": 18004979136,
+      "source_index_asset": 17914779810,
+      "binary_index_asset": 17976452834,
+      "snapshot": "20261129T120000Z",
+      "local_independent_release_signatures": 3,
+      "local_signed_indexes": 6,
+      "local_source_stanzas": 8,
+      "local_binary_stanzas": 8,
+      "local_new_source_originals": 21,
+      "local_native_source_extractions": 7,
+      "prior_binutils_source_reused": true,
+      "local_native_binary_extractions": 8,
+      "local_publisher_library_digest_matches": 8,
+      "actual_ci_current_host_byte_matches": 8,
+      "local_source_publisher_copyright_equal": 8,
+      "local_reused_failed_run_binaries_byte_equal": 7,
+      "libctf0_copyright_link_chain": "libctf0 -> libbinutils -> binutils-common",
+      "libraries": [
+        {
+          "package": "libisl23",
+          "version": "0.26-3build1.1",
+          "source": "isl",
+          "soname": "libisl.so.23",
+          "sha256": "db4f717fd1678b48e5dddea1cbdd2d239594a70b57e96d0923bfd9533351efa8"
+        },
+        {
+          "package": "libmpc3",
+          "version": "1.3.1-1build1.1",
+          "source": "mpclib3",
+          "soname": "libmpc.so.3",
+          "sha256": "91d2b2b0b794028c733431e01acc227ff39ee289384fdf22869c8b42ad3aaa3b"
+        },
+        {
+          "package": "libmpfr6",
+          "version": "4.2.1-1build1.1",
+          "source": "mpfr4",
+          "soname": "libmpfr.so.6",
+          "sha256": "2156351fa3dedd04a7381c6ac7a8a26efa2d6fb08b80f8a2d644ccdd653710ae"
+        },
+        {
+          "package": "libgmp10",
+          "version": "2:6.3.0+dfsg-2ubuntu6.1",
+          "source": "gmp",
+          "soname": "libgmp.so.10",
+          "sha256": "0ccdfb6d6f5c039465f6d002cf7e4c072d48ac6a2cffc8dd6c748dec31592804"
+        },
+        {
+          "package": "zlib1g",
+          "version": "1:1.3.dfsg-3.1ubuntu2.3",
+          "source": "zlib",
+          "soname": "libz.so.1",
+          "sha256": "f61677c7bdb7c2aa2a243ea781bfd16afcb361cede7b4ef76127a9d8eb9a5242"
+        },
+        {
+          "package": "libzstd1",
+          "version": "1.5.5+dfsg2-2build1.1",
+          "source": "libzstd",
+          "soname": "libzstd.so.1",
+          "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb"
+        },
+        {
+          "package": "libctf0",
+          "version": "2.42-4ubuntu2.11",
+          "source": "binutils",
+          "soname": "libctf.so.0",
+          "sha256": "52b22518a968d50168ad6d5f39a48818151a4755d9f12bbb2697d7dd6f444da8"
+        },
+        {
+          "package": "libjansson4",
+          "version": "2.14-2build2",
+          "source": "jansson",
+          "soname": "libjansson.so.4",
+          "sha256": "c49935a4b3ac599064281b1f257576087806d0dad7ec46f353bd983b052c5e26"
+        }
+      ],
+      "scope": "Retained exact selected direct compiler runtime libraries from actual installed current runner identities, not inferred historical identity. Reuse 7 publisher packages from failed run, acquire 8th; resolve actual libctf0 doc link by native extraction of prior exact libbinutils/binutils-common packages, no host notice substitution. Original 21 new source files across seven new source packages; prior binutils source reused. Local independent gpgv3/3, signed indices6/6, exact source and binary stanzas8/8 each, source file lengths/digests21/21, native source extraction7/7, official packages8/8 and extracted library SHA8/8 compared with CI records; notices8/8 direct compared; seven reused binaries independently byte equal. CI actual current host eight direct bytes compare; no historic library hash attribution, no independent current host bytes outside CI, no source-to-binary rebuild, no complete transitive library closure or maintainer inline signature authentication. Current host libc6/loader, remaining transitive build/runtime dependencies and full licensing/independent compiler trust remain.",
+      "private_original_independently_read_back_byte_equal": true,
+      "production_clearance": false,
+      "p13_full_closure": false
+    }
+  ],
+  "precommit_generation_failures": [
+    "Initial workflow text anchor mismatch; no Git write; repaired",
+    "Initial receipt generation reserved identifier syntax error; no Git write; repaired"
+  ],
+  "private_archive_totals": {
+    "files": 3,
+    "bytes": 13786876,
+    "zip_members": 252,
+    "internal_sha256": 249
+  },
+  "inherited_archive_rechecked": {
+    "files": 2,
+    "bytes": 42244562,
+    "zip_members": 122,
+    "internal_sha256": 120
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "workflow_blob": "88a0be14846dc448c376a021d88cc39b329cfb4c",
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "Same-unit restart, concurrent starts, unique per-session workspace/lifecycle, independent TUF refresh per start, least privilege on TPM command namespace, production mandatory entry and continuous running-service revocation remain open",
+    "TPM PolicyNV-only preexisting-session gap retained; native PCR command-time revalidation and reset boundary; physical TPM and simulator whole-state rollback unverified",
+    "TUF cache-to-release transaction, production authoritative durable revision and revocation commit, independent permanent business monotonic revision, check/use race",
+    "arbitrary in-flight business task cancellation and atomic revocation/commit race",
+    "trustworthy production identity-to-socket mapping and arbitrary selective TLS termination",
+    "authenticated per-management-event TLS identity, independent remote audit verifier and production key custody; previous four mTLS transport failures retained, no new attempt or root cause established",
+    "arbitrary derived writers outside managed cgroup, production atomic recovery and physical power loss",
+    "Go complete C-derived toolchain and regenerated-input distpack and IANA zoneinfo verified; expired historical signing key and host compiler trust boundary remain. Prior exact GCC/binutils and seven current host tools plus eight selected compiler direct libraries and seven new source packages now retained; absent historical library/backend hashes not retroactively attributed; remaining libc/loader and transitive build/runtime source/licensing, independent compiler cross-check and source rebuild open",
+    "TPM complete transitive runtime sources/licenses and source-to-binary rebuild and independent maintainer signatures",
+    "Wolfi exact recipes, iproute2 historical source build mismatch, coreutils and glibc rebuild, audit tool reproduction including exact runtime dependency provenance and remaining licensing",
+    "D04 private phased build",
+    "remaining core/center/memory/system formal acceptance"
+  ]
+}
