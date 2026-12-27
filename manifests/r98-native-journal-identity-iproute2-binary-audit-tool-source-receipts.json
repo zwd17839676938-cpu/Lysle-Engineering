@@ -1,0 +1,293 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "7b93dfa3e091701c42b76a55779c2bb7f18d0a3d",
+  "scope": "Only public publisher original source and binary packages and nonsecret synthetic event results in public Actions. No private Library payloads, real Owner identity, business data, production secrets or private archived image bytes transferred to public CI. Native tools and documented configuration reused. No new production authorization implementation, no stable asset promotion; P13 and all production gates remain closed.",
+  "records": [
+    {
+      "commit": "31c4982b6487a768803aff1ce7495edd43fce106",
+      "workflow_blob": "81bd7e33cb95d9564175efa0464b6f57ba6df0ff",
+      "run": 52060492640,
+      "job": 160972151865,
+      "terminal": "failure",
+      "failed_step": 2,
+      "artifact": 17956730234,
+      "bytes": 1828,
+      "sha256": "e64d248463efaac723ecc832474f6644c26a3c2034fad43c3b7982d818494ec6",
+      "zip_members": 6,
+      "internal_checksums": 5,
+      "error": "Full native journal trusted attribution predicate returned false: actual management event UID 999 but _SYSTEMD_UNIT and _SYSTEMD_INVOCATION_ID null; evaluator UID 997, evaluator unit and invocation retained. Both native logger processes completed in 10ms. Likely short-lived sender credential metadata collection race; exact internal causal sequence not independently traced. Original strict gate preserved; no permission or structural journal checks reached. Failure retained.",
+      "repair_commit": "42a72085daed6fc93d73819112fa2f7a8642d89e",
+      "repair_run": 52060630074,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "42a72085daed6fc93d73819112fa2f7a8642d89e",
+      "workflow_blob": "c63440a5e1612bd9be3a3cf60144ae658248ef17",
+      "run": 52060630074,
+      "job": 160972587307,
+      "terminal": "success",
+      "successful_steps": 5,
+      "artifact": 17955977330,
+      "bytes": 3355,
+      "sha256": "efdab0aaa39dc4ffed53199b372f43aadd794ae5a01d529f41970c92a842d48d",
+      "zip_members": 11,
+      "internal_checksums": 10,
+      "native_tools": {
+        "systemd": "255.4-1ubuntu8.19",
+        "util-linux": "2.39.3-9ubuntu6.6",
+        "strace": "6.8-0ubuntu2"
+      },
+      "source_interfaces": [
+        "https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html",
+        "https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html",
+        "https://man7.org/linux/man-pages/man1/logger.1.html",
+        "https://man7.org/linux/man-pages/man1/strace.1.html"
+      ],
+      "reused_transient_service_workflow_commit": "afc1554a5995eb681a3c40dab24fe6361ee8f0bf",
+      "scope": "Two synthetic native logger events via distinct systemd transient unprivileged services in isolated LogNamespace. Both send same user-claimed admin role and message identifier; evaluator attempts forged _UID and _SYSTEMD_UNIT. Native strace delay_exit=1s on sendmsg/sendto keeps sending process alive, no syscall result or payload change; strict original predicate unchanged. Actual UID 999 admin unit and UID 997 evaluator unit distinct invocation IDs. Native journal file owned by root; both accounts actual append denied and read permission check denied; journalctl --verify structural PASS. Local private readback confirms exact event records and result. Test instrumentation not production sender lifecycle guarantee, not authenticated TLS per-event identity, remote independent trust root, FSS seal, log completeness or privileged adversary protection. No production authorization.",
+      "native_trusted_uid_and_unit_attribution": true,
+      "forged_trusted_fields_rejected": true,
+      "untrusted_claimed_role_not_identity": true,
+      "distinct_invocation_ids": true,
+      "independent_root_owned_journal": true,
+      "unprivileged_journal_append_denied": true,
+      "unprivileged_journal_read_denied": true,
+      "native_journal_structural_verification": true,
+      "cryptographic_sealing_verified": false,
+      "management_tls_event_identity_verified": false,
+      "root_adversary_excluded": true,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "534c4fb347306bb41e0ed373361283fe04e49046",
+      "workflow_blob": "1f4c9dfd29b0c848ce03914be0dfd0b467fd283f",
+      "run": 52060719596,
+      "job": 160972867766,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 17956232906,
+      "bytes": 2664110,
+      "sha256": "43023badb2291f65448fd2644063a4f9ef148b0a4bc5270f345dd687ab7a27c5",
+      "zip_members": 13,
+      "internal_checksums": 12,
+      "package": "iproute2",
+      "version": "6.1.0-1ubuntu6.4",
+      "snapshot": "20261129T120000Z",
+      "prior_signed_index_asset": 17914779810,
+      "prior_source_asset": 17944191042,
+      "publisher_deb": {
+        "name": "iproute2_6.1.0-1ubuntu6.4_amd64.deb",
+        "bytes": 1119922,
+        "sha256": "f6c91ec6dba02f8965c88f901205c7db72bc8bf38ef1fdfaaee51030dfa145ea"
+      },
+      "signed_binary_index": {
+        "path": "noble-updates/main/binary-amd64/Packages.xz",
+        "bytes": 1500532,
+        "sha256": "6b598fa46275694b5e09353b215f2da0883edb86a0c7c019fbe13e17bd5e96dc"
+      },
+      "publisher_ss_sha256": "31124eb6385718f551751a580c7e17203bc307efa207ab5315b66b4ad5793e8c",
+      "local_gpgv_valid": true,
+      "local_index_size_hash_verified": true,
+      "local_exact_stanza_verified": true,
+      "local_deb_size_hash_verified": true,
+      "local_native_extraction_verified": true,
+      "source_publisher_copyright_byte_equal": true,
+      "scope": "Exact original Ubuntu archive signature and binary index verified, exact official binary package recovered and extracted, ss digest matches previous historical executable identity; independent local repetition including copyright comparison to prior retained source. Previously rebuilt candidate SHA ce52f033d692d7b3bd7ae11f541457b94a7add9f3d2716a68d6a290293c14c66 differs; not a new source build or byte reproduction. Historical binary identity now backed by exact publisher package. Full dependency and maintainer signature/legal closure not claimed.",
+      "historical_source_rebuild_matches": false,
+      "source_to_binary_reproduction_verified": false,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "package": "systemd",
+      "version": "255.4-1ubuntu8.19",
+      "job": 160973643936,
+      "artifact": 17956447493,
+      "bytes": 15209996,
+      "sha256": "82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1",
+      "source_originals": [
+        {
+          "name": "systemd_255.4.orig.tar.gz",
+          "bytes": 14952427,
+          "sha256": "96e75bd08c57ad401677456fb88ef54a9f05bb1695693013bc6ecce839640fd5"
+        },
+        {
+          "name": "systemd_255.4-1ubuntu8.19.debian.tar.xz",
+          "bytes": 285192,
+          "sha256": "4bfea4f297fa948369cba99a371fc104062be1f9145c822a9bc7bcc36b997e96"
+        },
+        {
+          "name": "systemd_255.4-1ubuntu8.19.dsc",
+          "bytes": 7536,
+          "sha256": "4a6620bfc005468d25887e815a9a4396ba9c43c0af0857d47304d2e73f779d3f"
+        }
+      ],
+      "commit": "a86b112111fdeafaeda8ce3fcb8237de9d8f143a",
+      "workflow_blob": "e765f4f507f47e12cb4196aa499073294179ab93",
+      "run": 52060961885,
+      "terminal": "success",
+      "successful_steps": 5,
+      "zip_members": 9,
+      "internal_checksums": 8,
+      "reused_source_workflow_blob": "2e9cd45c02109d072f1ea45709f37b30196f858a",
+      "prior_signed_index_asset": 17914779810,
+      "snapshot": "20261129T120000Z",
+      "local_exact_stanza_verified": true,
+      "local_original_file_size_and_hash_verified": 3,
+      "local_native_source_extraction_verified": true,
+      "local_source_copyright_byte_equal": true,
+      "scope": "Exact source version of audit fixture tool identified by actual run 52060630074. Reuse prior signed source archive identity and native dpkg-source extraction. Source originals 3/3 independently compared, copyright re-extracted and matches. No execution of recovered source, binary package identity or byte reproduction verified, maintainer inline signature not independently verified, complete legal obligations not closed.",
+      "maintainer_dsc_signature_independently_verified": false,
+      "running_binary_reproduction_verified": false,
+      "full_license_obligations_closed": false,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "package": "strace",
+      "version": "6.8-0ubuntu2",
+      "job": 160973644165,
+      "artifact": 17956197708,
+      "bytes": 2486316,
+      "sha256": "96d67d46fa538bbed9cfbb13b2eea7f9f85cfa4b76cf8c7bf03f6019af10b85a",
+      "source_originals": [
+        {
+          "name": "strace_6.8-0ubuntu2.dsc",
+          "bytes": 2285,
+          "sha256": "330679ec872f5d097809a28fe0bcd4fe3a0ba2a57e639feec53ffc3745aa831b"
+        },
+        {
+          "name": "strace_6.8.orig.tar.xz",
+          "bytes": 2457948,
+          "sha256": "ba6950a96824cdf93a584fa04f0a733896d2a6bc5f0ad9ffe505d9b41e970149"
+        },
+        {
+          "name": "strace_6.8-0ubuntu2.debian.tar.xz",
+          "bytes": 21776,
+          "sha256": "6efc6fde478f3beb37dbd246f1e9fe4f13e74eef794b5b66d7589f0933bc351b"
+        }
+      ],
+      "commit": "a86b112111fdeafaeda8ce3fcb8237de9d8f143a",
+      "workflow_blob": "e765f4f507f47e12cb4196aa499073294179ab93",
+      "run": 52060961885,
+      "terminal": "success",
+      "successful_steps": 5,
+      "zip_members": 9,
+      "internal_checksums": 8,
+      "reused_source_workflow_blob": "2e9cd45c02109d072f1ea45709f37b30196f858a",
+      "prior_signed_index_asset": 17914779810,
+      "snapshot": "20261129T120000Z",
+      "local_exact_stanza_verified": true,
+      "local_original_file_size_and_hash_verified": 3,
+      "local_native_source_extraction_verified": true,
+      "local_source_copyright_byte_equal": true,
+      "scope": "Exact source version of audit fixture tool identified by actual run 52060630074. Reuse prior signed source archive identity and native dpkg-source extraction. Source originals 3/3 independently compared, copyright re-extracted and matches. No execution of recovered source, binary package identity or byte reproduction verified, maintainer inline signature not independently verified, complete legal obligations not closed.",
+      "maintainer_dsc_signature_independently_verified": false,
+      "running_binary_reproduction_verified": false,
+      "full_license_obligations_closed": false,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "package": "util-linux",
+      "version": "2.39.3-9ubuntu6.6",
+      "job": 160973644185,
+      "artifact": 17955953722,
+      "bytes": 8697404,
+      "sha256": "0aa895cc2256f281e5a53e505d1098d5ed968ad241eaa8aa298f93534e9db95d",
+      "source_originals": [
+        {
+          "name": "util-linux_2.39.3.orig.tar.xz",
+          "bytes": 8526168,
+          "sha256": "7b6605e48d1a49f43cc4b4cfc59f313d0dd5402fa40b96810bd572e167dfed0f"
+        },
+        {
+          "name": "util-linux_2.39.3-9ubuntu6.6.debian.tar.xz",
+          "bytes": 155164,
+          "sha256": "d63476e26c149179ae8a19f4c701e27cf9235c3df2482714d369211683824e37"
+        },
+        {
+          "name": "util-linux_2.39.3-9ubuntu6.6.dsc",
+          "bytes": 4726,
+          "sha256": "b30cb22e05473810a48e14db8b5ea7786bb38aed7617dc89ad4f81cd7c6c3397"
+        }
+      ],
+      "commit": "a86b112111fdeafaeda8ce3fcb8237de9d8f143a",
+      "workflow_blob": "e765f4f507f47e12cb4196aa499073294179ab93",
+      "run": 52060961885,
+      "terminal": "success",
+      "successful_steps": 5,
+      "zip_members": 9,
+      "internal_checksums": 8,
+      "reused_source_workflow_blob": "2e9cd45c02109d072f1ea45709f37b30196f858a",
+      "prior_signed_index_asset": 17914779810,
+      "snapshot": "20261129T120000Z",
+      "local_exact_stanza_verified": true,
+      "local_original_file_size_and_hash_verified": 3,
+      "local_native_source_extraction_verified": true,
+      "local_source_copyright_byte_equal": true,
+      "scope": "Exact source version of audit fixture tool identified by actual run 52060630074. Reuse prior signed source archive identity and native dpkg-source extraction. Source originals 3/3 independently compared, copyright re-extracted and matches. No execution of recovered source, binary package identity or byte reproduction verified, maintainer inline signature not independently verified, complete legal obligations not closed.",
+      "maintainer_dsc_signature_independently_verified": false,
+      "running_binary_reproduction_verified": false,
+      "full_license_obligations_closed": false,
+      "private_original_independently_read_back_byte_equal": true
+    }
+  ],
+  "source_review": {
+    "journal_tool_source_packages": 3,
+    "exact_originals": 9,
+    "shared_historical_signed_source_release_signatures_locally_rechecked": 3,
+    "shared_historical_signed_source_indexes_locally_rechecked": 3,
+    "exact_source_stanzas_locally_rechecked": 3,
+    "local_native_source_extractions": 3,
+    "local_source_copyright_matches": 3,
+    "source_to_binary_reproduction_verified": false
+  },
+  "private_archive_totals": {
+    "files": 6,
+    "bytes": 29063009,
+    "zip_members": 57,
+    "internal_sha256": 51
+  },
+  "inherited_archive_rechecked": {
+    "files": 3,
+    "bytes": 63054,
+    "zip_members": 36,
+    "internal_sha256": 33
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false,
+    "scope": "Inherited from prior receipt; not newly built in this round."
+  },
+  "remaining": [
+    "protected authoritative durable admission and automatic monotonic revisions integrated with production startup",
+    "live TUF cache-to-release transaction and active evaluator concurrent commit, arbitrary check/use race, independently protected authority",
+    "arbitrary in-flight cancellation and atomic revocation/commit race",
+    "trustworthy production identity-to-socket mapping and arbitrary selective TLS termination",
+    "per-management-event authenticated TLS identity and independently sealed audit anchor; native process UID and unit attribution only with synthetic sender lifetime controlled; initial missing unit and invocation IDs preserved",
+    "arbitrary derived writer process isolation, production atomic recovery and physical power loss",
+    "Go independent compiler trust chain and complete distribution reproduction, full licenses, exact Wolfi base recipes/source, iproute2 historical source build reproduction mismatch despite exact official binary now retained, coreutils and glibc rebuild and remaining runtime dependencies and obligations, downstream maintainer signatures, audit-tool publisher executable identity and dependencies",
+    "D04 private phased build",
+    "all remaining core/center/memory/system formal acceptance"
+  ]
+}
