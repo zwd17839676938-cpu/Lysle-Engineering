@@ -1,0 +1,111 @@
+name: R98 native parentless cgroup cancellation candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-parentless-cgroup-cancellation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover exact original upstream parentless cgroup test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-parentless-source"
+          mkdir -m 0700 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/original.zip"
+          echo '82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/test/units/testsuite-19.ExitType-cgroup.sh > evidence/upstream-testsuite-19.ExitType-cgroup.sh
+          echo 'bb341e6404a6d716172c761bf84859a7b73a7a6907e7aa7a0fa080a0e4c2ced9  evidence/upstream-testsuite-19.ExitType-cgroup.sh' | sha256sum --strict -c
+          # Reuse the original parentless heredoc body, with its original
+          # unescaping. Pass true instead of privileged self-stop command;
+          # root test operator performs native stop or kill externally.
+          awk '/^cat >\/tmp\/test19-exit-cgroup-parentless.sh <<EOF$/{on=1;next} on&&/^EOF$/{exit} on{print}' evidence/upstream-testsuite-19.ExitType-cgroup.sh | sed 's/\\\$1/\$1/g' > evidence/parentless-payload.sh
+          test -s evidence/parentless-payload.sh
+          grep -Fx 'systemd-notify --ready' evidence/parentless-payload.sh
+          grep -Fx '(sleep 1; $1) &' evidence/parentless-payload.sh
+          dpkg-query -W systemd coreutils > evidence/package-identities.tsv
+          sha256sum "$(command -v systemd-run)" "$(command -v systemctl)" "$(command -v systemd-notify)" "$(command -v sleep)" > evidence/executable-sha256.txt
+          grep -Fx '5aa54bd1d1840bf5be8212208315e34e0bf39be410da01a7f9b82b913e10ceb5  /usr/bin/systemd-run' evidence/executable-sha256.txt
+      - name: Verify native cgroup lifetime and external cancellation after main process exits
+        run: |
+          set -euo pipefail
+          test "$(cat /proc/1/comm)" = systemd
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98parentless
+          sudo env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'BASH'
+          set -euo pipefail
+          out="$1"; root="$(mktemp -d)"
+          cleanup(){ systemctl stop r98-parentless-stop.service r98-parentless-kill.service >/dev/null 2>&1 || true; systemctl reset-failed r98-parentless-stop.service r98-parentless-kill.service >/dev/null 2>&1 || true; rm -rf "$root"; }
+          trap cleanup EXIT
+          chmod 0755 "$root"
+          install -o root -g root -m 0555 "$out/parentless-payload.sh" "$root/parentless.sh"
+          uid="$(id -u lysler98parentless)"
+          # Reuse prior native managed task settings and upstream ExitType=cgroup.
+          # Root test operator only; no privilege escalation by task.
+          for mode in stop kill; do
+            unit="r98-parentless-$mode.service"
+            systemd-run --unit="$unit" --property=Type=notify --property=ExitType=cgroup --property=NotifyAccess=all --property=User=lysler98parentless --property=KillMode=control-group --property=SendSIGKILL=yes --property=TimeoutStopSec=5s --property=NoNewPrivileges=yes --property=PrivateNetwork=yes --property=ProtectControlGroups=yes --property=CapabilityBoundingSet= --property=StandardOutput=null --property=StandardError=null "$root/parentless.sh" /usr/bin/true
+            for i in $(seq 1 50); do
+              if test "$(systemctl show -p MainPID --value "$unit")" = 0 && systemctl is-active --quiet "$unit"; then break; fi
+              sleep .1
+            done
+            test "$(systemctl show -p MainPID --value "$unit")" = 0
+            systemctl is-active --quiet "$unit"
+            cg="$(systemctl show -p ControlGroup --value "$unit")"
+            test "$cg" = "/system.slice/$unit"
+            systemctl show "$unit" -p MainPID -p ActiveState -p SubState -p ExitType -p KillMode -p ControlGroup -p User -p NoNewPrivileges -p ProtectControlGroups -p PrivateNetwork > "$out/$mode-before.txt"
+            mapfile -t pids < "/sys/fs/cgroup$cg/cgroup.procs"
+            test "${#pids[@]}" -ge 2
+            for pid in "${pids[@]}"; do
+              test "$(awk '/^Uid:/{print $2}' "/proc/$pid/status")" = "$uid"
+              printf '%s\t%s\t%s\n' "$pid" "$(cat "/proc/$pid/comm")" "$uid" >> "$out/$mode-descendants.tsv"
+            done
+            # Actual native termination; no application callback.
+            if test "$mode" = kill; then
+              systemctl kill --kill-whom=all --signal=KILL "$unit"
+            else
+              systemctl stop "$unit"
+            fi
+            for i in $(seq 1 50); do
+              if ! test -s "/sys/fs/cgroup$cg/cgroup.procs" || test "$(wc -l < "/sys/fs/cgroup$cg/cgroup.procs")" = 0; then break; fi
+              sleep .1
+            done
+            if test -e "/sys/fs/cgroup$cg/cgroup.procs"; then test "$(wc -l < "/sys/fs/cgroup$cg/cgroup.procs")" = 0; fi
+            for pid in "${pids[@]}"; do
+              test ! -e "/proc/$pid" || test "$(awk '/^State:/{print $2}' "/proc/$pid/status")" = Z
+            done
+            systemctl show "$unit" -p MainPID -p ActiveState -p SubState -p Result -p ControlGroup > "$out/$mode-after.txt"
+            systemctl stop "$unit"
+            jq -n --arg mode "$mode" --argjson count "${#pids[@]}" '{mode:$mode,main_process_already_exited:true,service_active_with_descendants:true,nonprivileged_descendants:$count,original_cgroup_empty_or_removed:true,all_recorded_processes_dead_or_zombie:true}' > "$out/$mode-result.json"
+          done
+          jq -s '{native_parentless_cases:length,cases:.,both_terminated:true,arbitrary_business_task_verified:false,arbitrary_external_descendant_verified:false,revocation_commit_atomicity_verified:false,physical_power_loss_verified:false,production_clearance:false,p13_full_closure:false}' "$out/stop-result.json" "$out/kill-result.json" > "$out/result.json"
+          BASH
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.native_parentless_cases==2 and all(.cases[]; .main_process_already_exited and .service_active_with_descendants and .original_cgroup_empty_or_removed and .all_recorded_processes_dead_or_zombie)' evidence/result.json
+          cat evidence/result.json
+      - name: Preserve limited public fixture evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-parentless-source"
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-parentless-cgroup-cancellation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
