@@ -1,0 +1,172 @@
+name: R98 protected admission single file atomic publication crash fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-protected-admission-atomic-publication-crash.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover already verified public synthetic target evidence and fixed OPA image
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-atomic-admission"
+          mkdir -m 0700 "$work"
+          # Only nonsecret synthetic results from the public prior Actions run,
+          # not private Library content. No TUF keys, no production authority.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17954505985/zip" > "$work/prior.zip"
+          echo '18ada5c48fa880318522645a2c2edd27b19d0c734200d3dc5af4b0730aa4cd0e  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          jq -e '.current_version==2 and .old_correctly_signed_timestamp_rejected and .legitimate_v2_server_recovery_verified' "$work/prior/result.json"
+          jq -e '.root_owned_release_verified and .protected_current_target_unchanged and .cached_timestamp_version==2' "$work/prior/protected-handoff.json"
+          echo 'a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2  '"$work/prior/admission-v2.json" | sha256sum --strict -c
+          jq -e '.device_admission=={"fixture-a":true,"fixture-b":true}' "$work/prior/admission-v1.json"
+          jq -e '.device_admission=={"fixture-a":false,"fixture-b":true}' "$work/prior/admission-v2.json"
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          test "$(docker image inspect openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc --format '{{.Id}} {{.Os}}/{{.Architecture}}')" = 'sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb linux/amd64'
+      - name: Adapt prior atomic rename crash fixture and native pinned startup check
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-atomic-admission"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98eval
+          sudo env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$work" "$PWD/evidence" <<'BASH'
+          set -euo pipefail
+          umask 077
+          work="$1";out="$2"
+          eval_uid="$(id -u lysler98eval)";eval_gid="$(id -g lysler98eval)"
+          root="$(mktemp -d)"
+          cleanup(){ docker rm -f r98-atomic-admission-eval >/dev/null 2>&1 || true; rm -rf -- "$root"; }
+          trap cleanup EXIT
+          chmod 0711 "$root"
+          install -d -o root -g root -m 0755 "$root/release"
+          install -d -o root -g root -m 0700 "$root/approved"
+          install -o root -g root -m 0444 "$work/prior/admission-v1.json" "$root/release/approved.json"
+          install -o root -g root -m 0400 "$work/prior/admission-v2.json" "$root/approved/verified-v2.json"
+          # Explicit trusted fixture pin, reusing native pinned startup from
+          # 481a506279c59ba500e96adcbfed73363b999119. Not automatic authority.
+          printf '%s  %s\n' a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2 approved.json > "$root/approved/SHA256SUMS"
+          chmod 0400 "$root/approved/SHA256SUMS"
+          # Exact original decision policy from 8f812a62e2f13a1035374ad7a963e408672d0dfa.
+          cat > "$root/release/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["x-lysle-tls-verified"] == "SUCCESS"
+            data.device_admission[http_request.headers["x-lysle-device-serial"]] == true
+          }
+          REGO
+          chmod 0444 "$root/release/policy.rego"
+          for device in fixture-a fixture-b; do
+            jq -nc --arg d "$device" '{attributes:{request:{http:{method:"GET",path:"/projects",headers:{"x-lysle-tls-verified":"SUCCESS","x-lysle-device-serial":$d}}}}}' > "$root/release/$device.json"
+            chmod 0444 "$root/release/$device.json"
+          done
+          # Reuse actual kill_at, receive, fsync_dir, os.replace primitives
+          # from existing writer fence fixture blob 1c8f2ba4e14a364a5f2aff3b2d8beef461cfd83a.
+          # Adapt only fixture paths and bytes. Single file, not cache+release
+          # transaction or a new production startup controller.
+          python3 -B - "$root" "$work" "$out" <<'PY'
+          import hashlib,json,multiprocessing,os,signal,subprocess,sys
+          from pathlib import Path
+          root,work,out=map(Path,sys.argv[1:])
+          base=root/'release'
+          pointer=base/'approved.json';pending=base/'pending.json'
+          ctx=multiprocessing.get_context('fork')
+          original=(work/'prior/admission-v1.json').read_bytes()
+          current=(root/'approved/verified-v2.json').read_bytes()
+          def fsync_dir():
+              fd=os.open(base,os.O_RDONLY|os.O_DIRECTORY)
+              try: os.fsync(fd)
+              finally: os.close(fd)
+          def make_pending(value):
+              with pending.open('xb') as f:
+                  f.write(value);f.flush();os.fchmod(f.fileno(),0o444);os.fsync(f.fileno())
+              fsync_dir()
+          def commit_pointer():
+              os.replace(pending,pointer);fsync_dir()
+          def receive(pipe,expected):
+              assert pipe.poll(20),'process synchronization timeout'
+              assert pipe.recv()==expected
+          def crash_activation(pipe,phase):
+              assert pointer.read_bytes()==original
+              make_pending(current)
+              if phase=='after-fsync': commit_pointer()
+              pipe.send(phase)
+              pipe.recv()
+          def kill_at(phase):
+              parent,child=ctx.Pipe();proc=ctx.Process(target=crash_activation,args=(child,phase));proc.start();child.close()
+              try:
+                  receive(parent,phase)
+                  os.kill(proc.pid,signal.SIGKILL);proc.join(10)
+                  assert proc.exitcode==-signal.SIGKILL
+              finally:
+                  if proc.is_alive(): proc.kill();proc.join(10)
+                  parent.close()
+          def check():
+              return subprocess.run(['sha256sum','--strict','-c',str(root/'approved/SHA256SUMS')],cwd=base,capture_output=True,text=True)
+          kill_at('before-rename')
+          assert pointer.read_bytes()==original
+          assert pending.read_bytes()==current
+          r=check();assert r.returncode!=0
+          (out/'before-rename-pin-check.txt').write_text(r.stdout+r.stderr)
+          # Reject uncommitted pending data, do not auto-promote.
+          pending.unlink();fsync_dir()
+          assert pointer.read_bytes()==original
+          kill_at('after-fsync')
+          assert not pending.exists()
+          assert pointer.read_bytes()==current
+          r=check();assert r.returncode==0
+          (out/'after-fsync-pin-check.txt').write_text(r.stdout+r.stderr)
+          assert pointer.stat().st_uid==0 and pointer.stat().st_mode&0o777==0o444
+          (out/'publication-crash.json').write_text(json.dumps(dict(actual_sigkill_before_rename=True,uncommitted_pending_rejected=True,stale_active_target_pin_check_failed=True,actual_sigkill_after_directory_fsync=True,committed_target_reopened_byte_equal=True,root_owned_readonly_target=True,automatic_authority=False,cache_release_joint_transaction=False,physical_power_loss_verified=False,production_clearance=False),sort_keys=True,indent=2)+'\n')
+          PY
+          # Native fixed OPA only after the root-owned selected digest check.
+          # This is a new post-crash test of the existing pinned fixture,
+          # not rerunning the earlier TUF network verification.
+          (cd "$root/release"; sha256sum --strict -c "$root/approved/SHA256SUMS")
+          decision(){
+            local device="$1" expected_result="$2"
+            docker create --pull=never --name r98-atomic-admission-eval --network none --user "$eval_uid:$eval_gid" --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$root/release,target=/release,readonly" openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc eval --format raw --data /release/policy.rego --data /release/approved.json --input "/release/$device.json" data.envoy.authz.allow >/dev/null
+            docker inspect r98-atomic-admission-eval | jq -e '.[0] | .HostConfig.NetworkMode=="none" and .HostConfig.ReadonlyRootfs and (.Mounts|length==1 and all(.[]; .RW==false and .Destination=="/release"))'
+            docker start -a r98-atomic-admission-eval | grep -Fx "$expected_result"
+            test "$(docker inspect --format '{{.State.ExitCode}}' r98-atomic-admission-eval)" = 0
+            docker rm r98-atomic-admission-eval >/dev/null
+          }
+          decision fixture-a false
+          decision fixture-b true
+          (cd "$root/release"; sha256sum --strict -c "$root/approved/SHA256SUMS")
+          cp "$root/approved/SHA256SUMS" "$out/approved-target-sha256.txt"
+          jq -n '{native_opa_after_committed_publication:true,revoked_a_denied:true,unrevoked_b_allowed:true,readonly_mount_and_network_none_verified:true,prior_tuf_verified_fixture_target_used:true,live_tuf_cache_not_transactionally_linked:true,root_and_docker_admin_adversary_excluded:true,production_startup_sequence_verified:false,physical_power_loss_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/post-crash-evaluation.json"
+          BASH
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          jq -e '.actual_sigkill_before_rename and .uncommitted_pending_rejected and .stale_active_target_pin_check_failed and .actual_sigkill_after_directory_fsync and .committed_target_reopened_byte_equal and .root_owned_readonly_target and (.production_clearance|not)' evidence/publication-crash.json
+          jq -e '.native_opa_after_committed_publication and .revoked_a_denied and .unrevoked_b_allowed and .readonly_mount_and_network_none_verified and (.production_clearance|not)' evidence/post-crash-evaluation.json
+          cat evidence/publication-crash.json evidence/post-crash-evaluation.json
+      - name: Seal limited nonsecret crash evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          rm -rf "$RUNNER_TEMP/r98-atomic-admission"
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-protected-admission-atomic-publication-crash
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
