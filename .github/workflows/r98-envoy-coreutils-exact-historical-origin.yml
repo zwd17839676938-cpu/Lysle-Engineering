@@ -1,0 +1,119 @@
+name: R98 exact historical Ubuntu coreutils network anchor source and binary origin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-envoy-coreutils-exact-historical-origin.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Acquire public signed historical Ubuntu archive indexes
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/signed-index evidence/source-originals
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-coreutils-origin"
+          mkdir -m 0700 "$work"
+          # Exact image created 2026-04-23T23:35:58Z. Use next midnight
+          # archive snapshot as a candidate, require exact recorded version.
+          # Reuse signed InRelease and index verification from source
+          # workflow blob 2e9cd45c02109d072f1ea45709f37b30196f858a.
+          # Only public publisher files; do not transfer private image bytes.
+          snapshot=20260424T000000Z
+          base="https://snapshot.ubuntu.com/ubuntu/$snapshot"
+          printf '%s\n' "$snapshot" > "$out/snapshot-id.txt"
+          cp /usr/share/keyrings/ubuntu-archive-keyring.gpg "$out/signed-index/"
+          for pocket in jammy jammy-updates jammy-security; do
+            release="$out/signed-index/$pocket.InRelease"
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/dists/$pocket/InRelease" > "$release"
+            gpgv --status-fd 1 --keyring "$out/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$out/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$out/signed-index/$pocket.gpgv.log"
+            for index in main/source/Sources.xz main/binary-amd64/Packages.xz; do
+              entry="$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
+              read -r hash size <<< "$entry"
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              [[ "$size" =~ ^[0-9]+$ ]]
+              dest="$out/signed-index/$pocket.$(basename "$index")"
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/dists/$pocket/$index" > "$dest"
+              test "$(stat -c %s "$dest")" = "$size"
+              printf '%s  %s\n' "$hash" "$dest" | sha256sum --strict -c
+              xz -dc "$dest" > "$work/$pocket.$(basename "$index" .xz)"
+            done
+          done
+      - name: Retrieve exact signed source and binary identities and compare native sleep
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-coreutils-origin"
+          out="$PWD/evidence"
+          base="https://snapshot.ubuntu.com/ubuntu/$(cat "$out/snapshot-id.txt")"
+          version=8.32-4.1ubuntu1.3
+          for kind in Sources Packages; do
+            awk -v p=coreutils -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work"/*."$kind" > "$out/exact-$kind-stanza.txt"
+            test -s "$out/exact-$kind-stanza.txt"
+          done
+          source="$out/exact-Sources-stanza.txt"
+          directory="$(sed -n 's/^Directory: //p' "$source")"
+          test "$directory" = pool/main/c/coreutils
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$source" > "$out/source-expected.tsv"
+          test "$(wc -l < "$out/source-expected.tsv")" = 3
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            [[ "$name" =~ ^coreutils_[A-Za-z0-9.+_~:-]+$ ]]
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 150 --proto '=https' --proto-redir '=https' "$base/$directory/$name" > "$out/source-originals/$name"
+            test "$(stat -c %s "$out/source-originals/$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$out/source-originals/$name" | sha256sum --strict -c
+          done < "$out/source-expected.tsv"
+          dpkg-source -x "$out/source-originals/coreutils_$version.dsc" "$work/unpacked" > "$out/source-extract.log" 2>&1
+          cp "$work/unpacked/debian/copyright" "$out/source-copyright"
+          expected_copyright=350c1a60923248396acdf5aa3d20cdd5156e82648b3411bf9dff3a16b1ce9c7e
+          actual_copyright="$(sha256sum "$out/source-copyright" | cut -d' ' -f1)"
+          copyright_equal=false; if test "$expected_copyright" = "$actual_copyright"; then copyright_equal=true; fi
+          binary="$out/exact-Packages-stanza.txt"
+          test "$(sed -n 's/^Architecture: //p' "$binary")" = amd64
+          filename="$(sed -n 's/^Filename: //p' "$binary")"
+          test "$filename" = "pool/main/c/coreutils/coreutils_${version}_amd64.deb"
+          hash="$(sed -n 's/^SHA256: //p' "$binary")"
+          size="$(sed -n 's/^Size: //p' "$binary")"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$size" =~ ^[0-9]+$ ]]
+          deb="$out/$(basename "$filename")"
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+          test "$(stat -c %s "$deb")" = "$size"
+          printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+          dpkg-deb -f "$deb" Package Version Architecture > "$out/binary-package-identity.txt"
+          test "$(dpkg-deb -f "$deb" Package)" = coreutils
+          test "$(dpkg-deb -f "$deb" Version)" = "$version"
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          dpkg-deb -x "$deb" "$work/binary"
+          mapfile -t candidates < <(find "$work/binary" -type f -name sleep -print)
+          test "${#candidates[@]}" = 1
+          sleep_path="${candidates[0]}"
+          test -x "$sleep_path"
+          case "$sleep_path" in "$work/binary/bin/sleep"|"$work/binary/usr/bin/sleep") ;; *) exit 1;; esac
+          printf '%s\n' "${sleep_path#"$work/binary"}" > "$out/sleep-package-path.txt"
+          actual="$(sha256sum "$sleep_path" | cut -d' ' -f1)"
+          historical=659c54abcb4041a7abed5800b5db8935ae36325e1d1b61bd635cf711ecc4e969
+          equal=false; if test "$actual" = "$historical"; then equal=true; fi
+          jq -n --arg version "$version" --arg actual "$actual" --arg historical "$historical" --argjson equal "$equal" --argjson copyright_equal "$copyright_equal" '{package:"coreutils",version:$version,signed_historical_source_indexes_verified:3,signed_historical_binary_indexes_verified:3,source_originals_retained:3,source_extraction_verified:true,publisher_binary_package_retained:true,publisher_sleep_sha256:$actual,historical_runtime_sleep_sha256:$historical,publisher_sleep_matches_runtime:$equal,source_copyright_matches_installed:$copyright_equal,source_to_binary_reproduction_verified:false,full_runtime_dependency_and_license_closure:false,p13_full_closure:false,production_clearance:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal original public source and binary files and signed index evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-coreutils-origin"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-envoy-coreutils-exact-historical-origin
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
