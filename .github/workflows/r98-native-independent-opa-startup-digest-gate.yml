@@ -1,0 +1,192 @@
+name: R98 independent native OPA startup digest gate candidate
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-independent-opa-startup-digest-gate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Recover previous public native TUF TPM joint receipt and exact fixed OPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          root="$RUNNER_TEMP/r98-independent-gate"
+          mkdir -p "$root/evidence/source" "$root/fixtures"
+          cd "$root"
+          # Exact previously verified public synthetic target and TPM receipt.
+          # Not a fresh TUF refresh or live TPM authority read.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17997350080/zip" > prior.zip
+          echo '9c69145e3ca65dcf6027c6fc22dea8965098e6081128f38734cdb8799462c7be  prior.zip' | sha256sum --strict -c
+          unzip -q prior.zip -d prior
+          (cd prior; sha256sum --strict -c SHA256SUMS)
+          jq -e '.native_tuf_verified_revision==2 and .native_opa_revoked_a_denied and .native_opa_unrevoked_b_allowed and (.production_clearance|not)' prior/result.json
+          cmp prior/tuf-target-digest.txt prior/joint-tpm-read-digest.txt
+          echo 'a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2  prior/admission-v2.json' | sha256sum --strict -c
+          cp prior/{admission-v1.json,admission-v2.json,tuf-target-digest.txt,joint-tpm-read-digest.txt,tuf-verified.json} evidence/
+          sha256sum prior.zip > evidence/inherited.sha256
+          sha256sum prior/admission-v1.json | cut -d' ' -f1 > evidence/old-digest.txt
+          if cmp -s evidence/old-digest.txt evidence/joint-tpm-read-digest.txt; then exit 1; fi
+          # Original native D06 systemd ExecCondition documentation.
+          rev=387a14a7b67b8b76adaed4175e14bb7e39b2f738
+          curl -fsSL --max-time 40 "https://raw.githubusercontent.com/systemd/systemd/$rev/man/systemd.service.xml" > evidence/source/systemd.service.xml
+          test "$(git hash-object evidence/source/systemd.service.xml)" = a5f6179ec3d7f4a10b2f210673869292712b51da
+          # Native fixed OPA image retrieval from 26e26cb02afc0156a20c24b3770863a70f0a4f8e.
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          test "$(docker image inspect openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc --format '{{.Id}} {{.Os}}/{{.Architecture}}')" = 'sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb linux/amd64'
+          cid="$(docker create --network none openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc)"
+          docker cp "$cid:/opa" opa
+          docker rm "$cid" >/dev/null
+          echo '436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495  opa' | sha256sum --strict -c > evidence/opa-release.sha256
+          chmod 0555 opa
+          ./opa version > evidence/opa-version.txt
+          systemd --version > evidence/systemd-version.txt
+          # Exact previous native OPA policy and input shape from the joint fixture.
+          cat > evidence/policy.rego <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["x-lysle-tls-verified"] == "SUCCESS"
+            data.device_admission[http_request.headers["x-lysle-device-serial"]] == true
+          }
+          REGO
+          for device in fixture-a fixture-b; do
+            jq -nc --arg d "$device" '{attributes:{request:{http:{method:"GET",path:"/projects",headers:{"x-lysle-tls-verified":"SUCCESS","x-lysle-device-serial":$d}}}}}' > "fixtures/$device.json"
+          done
+      - name: Enforce protected digest match at native service start and isolate evaluator identity
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-independent-gate"
+          base=/run/r98-independent-gate
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gateeval
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gateclient
+          eval_uid="$(id -u r98gateeval)"
+          eval_gid="$(id -g r98gateeval)"
+          client_uid="$(id -u r98gateclient)"
+          client_gid="$(id -g r98gateclient)"
+          test "$eval_uid" != "$client_uid"
+          test "$eval_uid" != "$(id -u)"
+          test "$client_uid" != "$(id -u)"
+          sudo install -d -o root -g root -m 0755 "$base"
+          sudo install -d -o root -g "$eval_gid" -m 0750 "$base/release"
+          sudo install -d -o root -g "$eval_gid" -m 0750 "$base/gate"
+          sudo install -d -o root -g root -m 0700 "$base/authority"
+          # Synthetic public receipt cache in authority directory: not live TPM.
+          sudo install -m 0400 evidence/joint-tpm-read-digest.txt "$base/authority/prior-native-receipt"
+          sudo install -o root -g "$eval_gid" -m 0550 opa "$base/release/opa"
+          sudo install -o root -g "$eval_gid" -m 0440 evidence/admission-v2.json "$base/release/approved.json"
+          sudo install -o root -g "$eval_gid" -m 0440 evidence/policy.rego "$base/release/policy.rego"
+          for device in fixture-a fixture-b; do
+            sudo install -o root -g "$eval_gid" -m 0440 "fixtures/$device.json" "$base/release/$device.json"
+          done
+          sudo install -o root -g "$eval_gid" -m 0440 evidence/tuf-target-digest.txt "$base/gate/expected"
+          sudo install -o root -g "$eval_gid" -m 0440 "$base/authority/prior-native-receipt" "$base/gate/current"
+          sudo install -o root -g "$eval_gid" -m 0440 evidence/old-digest.txt "$base/gate/old"
+          cleanup() {
+            for name in current-a current-b missing old restored-b; do
+              sudo systemctl stop "r98-digest-$name.service" 2>/dev/null || true
+              sudo rm -f "/run/systemd/system/r98-digest-$name.service"
+            done
+            sudo systemctl daemon-reload || true
+            sudo rm -rf "$base"
+          }
+          trap cleanup EXIT
+          sudo sha256sum "$base/release/"* "$base/gate/expected" "$base/gate/current" "$base/gate/old" > evidence/protected-before.sha256
+          # Adapt prior native D06 service configuration (70d5ed8192b5ebb5bc85f7d799b3c1c88646f20d).
+          # Native cmp condition evaluates only stored receipt equality.
+          for name in current-a current-b missing old restored-b; do
+            receipt=current
+            device=fixture-b
+            case "$name" in current-a) device=fixture-a;; missing) receipt=missing;; old) receipt=old;; esac
+            cat > "evidence/$name.service" <<EOF
+          [Unit]
+          Description=R98 isolated synthetic digest startup gate $name
+          [Service]
+          Type=oneshot
+          User=r98gateeval
+          Group=r98gateeval
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+          PrivateNetwork=yes
+          PrivateTmp=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          InaccessiblePaths=$base/authority
+          MemoryMax=512M
+          MemorySwapMax=0
+          TasksMax=64
+          CPUQuota=50%
+          TimeoutStartSec=45
+          ExecCondition=/usr/bin/cmp -s $base/gate/expected $base/gate/$receipt
+          ExecStart=$base/release/opa eval --format raw --data $base/release/policy.rego --data $base/release/approved.json --input $base/release/$device.json data.envoy.authz.allow
+          EOF
+            sudo install -m 0644 "evidence/$name.service" "/run/systemd/system/r98-digest-$name.service"
+          done
+          sudo systemctl daemon-reload
+          # Actual unprivileged identities cannot alter protected gate or release.
+          : > evidence/identity-denials.tsv
+          for pair in "$eval_uid:$eval_gid" "$client_uid:$client_gid"; do
+            uid="$(cut -d: -f1 <<< "$pair")"; gid="$(cut -d: -f2 <<< "$pair")"
+            for target in "$base/release/approved.json" "$base/gate/current" /run/systemd/system/r98-digest-old.service; do
+              rc=0
+              sudo setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c ': >> "$1"' _ "$target" >> evidence/identity-denials.log 2>&1 || rc=$?
+              test "$rc" -ne 0
+              printf '%s\t%s\t%s\n' "$uid" "$target" "$rc" >> evidence/identity-denials.tsv
+            done
+            if sudo setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all cat "$base/authority/prior-native-receipt" >> evidence/identity-denials.log 2>&1; then exit 1; fi
+          done
+          # Caller cannot execute the protected evaluator binary directly.
+          if sudo setpriv --reuid "$client_uid" --regid "$client_gid" --clear-groups --no-new-privs --bounding-set=-all "$base/release/opa" version >> evidence/identity-denials.log 2>&1; then exit 1; fi
+          printf '%s\t%s\n' "$eval_uid" "$client_uid" > evidence/distinct-identities.tsv
+          : > evidence/execution-verdict.tsv
+          for name in current-a current-b missing old restored-b; do
+            unit="r98-digest-$name.service"
+            # Native protected receipt reinstall from retained actual receipt.
+            if test "$name" = restored-b; then
+              sudo install -o root -g "$eval_gid" -m 0440 "$base/authority/prior-native-receipt" "$base/gate/current"
+            fi
+            rc=0
+            sudo systemctl start "$unit" || rc=$?
+            sudo systemctl show "$unit" -p Result -p ExecCondition -p ExecStart -p ExecMainStartTimestampMonotonic -p ExecMainStatus -p User -p NoNewPrivileges -p PrivateNetwork -p ProtectSystem > "evidence/$name-state.txt"
+            sudo journalctl -u "$unit" --no-pager -o cat > "evidence/$name-journal.txt"
+            case "$name" in
+              current-a|current-b|restored-b)
+                test "$rc" = 0
+                grep -E '^ExecMainStartTimestampMonotonic=[1-9][0-9]*$' "evidence/$name-state.txt"
+                expected=true; if test "$name" = current-a; then expected=false; fi
+                grep -Fx "$expected" "evidence/$name-journal.txt"
+                printf '%s\tactual-executed\t%s\n' "$name" "$expected" >> evidence/execution-verdict.tsv ;;
+              *)
+                grep -Fx 'ExecMainStartTimestampMonotonic=0' "evidence/$name-state.txt"
+                grep -E '^ExecCondition=.*code=exited.*status=[1-9][0-9]*' "evidence/$name-state.txt"
+                printf '%s\tactual-not-executed\n' "$name" >> evidence/execution-verdict.tsv ;;
+            esac
+          done
+          sudo sha256sum --strict -c evidence/protected-before.sha256
+          test "$(wc -l < evidence/identity-denials.tsv)" = 6
+          jq -n '{native_systemd_execcondition:true,retained_native_tpm_digest_receipt:true,fresh_tpm_read_in_this_run:false,fresh_tuf_verification_in_this_run:false,distinct_evaluator_and_client_identities:true,protected_gate_release_write_denials:6,authority_receipt_read_denials:2,client_protected_opa_direct_exec_denied:true,matching_receipt_opa_starts:3,missing_or_old_receipt_opa_not_started:2,production_mandatory_gate_verified:false,live_tpm_authority_verified:false,check_use_race_closed:false,atomic_revocation_business_commit_verified:false,production_clearance:false,p13_full_closure:false}' > evidence/result.json
+          cat evidence/execution-verdict.tsv evidence/result.json
+      - name: Preserve limited public fixture evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-independent-gate/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-independent-opa-startup-digest-gate
+          path: ${{ runner.temp }}/r98-independent-gate/evidence
+          if-no-files-found: error
+          retention-days: 30
