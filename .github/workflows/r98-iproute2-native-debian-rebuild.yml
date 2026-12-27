@@ -46,7 +46,7 @@ jobs:
           # in retained debian/control. Use only signed Ubuntu APT packages,
           # not a claim that current dependency versions equal the historical build.
           sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update > "$out/apt-update.log" 2>&1
-          sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install bison debhelper flex libxtables-dev libatm1-dev libbsd-dev libbpf-dev libcap-dev libdb-dev libelf-dev libmnl-dev libselinux1-dev linux-libc-dev pkg-config po-debconf zlib1g-dev > "$out/apt-build-deps.log" 2>&1
+          sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install build-essential bison debhelper flex libxtables-dev libatm1-dev libbsd-dev libbpf-dev libcap-dev libdb-dev libelf-dev libmnl-dev libselinux1-dev linux-libc-dev pkg-config po-debconf zlib1g-dev > "$out/apt-build-deps.log" 2>&1
           dpkg-checkbuilddeps
           dpkg-query -W > "$out/build-environment-packages.tsv"
           gcc --version > "$out/gcc-version.txt"
