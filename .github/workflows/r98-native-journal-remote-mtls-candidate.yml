@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           umask 077
           out="$1"; root="$(mktemp -d)"
-          cleanup(){ rc=$?; if test -n "${server:-}"; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi; if test "$rc" != 0; then for kind in collector accepted no-cert wrong-cert; do if test -f "$root/$kind.private"; then sed "s|$root|<fixture>|g" "$root/$kind.private" | grep -Ei 'failed|error|denied|certificate|authorized|address|socket|listen|invalid|permission' > "$out/$kind.failure-diagnostic.txt" || true; fi; done; fi; rm -rf "$root"; }
+          cleanup(){ rc=$?; if test -n "${server:-}"; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi; if test "$rc" != 0; then for kind in collector accepted no-cert wrong-cert; do if test -f "$root/$kind.private"; then sed "s|$root|<fixture>|g" "$root/$kind.private" | grep -Ei 'failed|error|denied|certificate|authorized|address|socket|listen|invalid|permission|assert|cannot|not supported|refused|exiting|fatal|configuration' > "$out/$kind.failure-diagnostic.txt" || true; fi; done; fi; rm -rf "$root"; }
           trap cleanup EXIT
           ip link set lo up
           ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
@@ -78,14 +78,15 @@ jobs:
           chown -R lysler98sender:lysler98sender "$root/sender"
           cu="$(id -u lysler98collector)"; cg="$(id -g lysler98collector)"
           su="$(id -u lysler98sender)"; sg="$(id -g lysler98sender)"
-          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all /usr/lib/systemd/systemd-journal-remote --listen-https=127.0.0.1:19532 --key="$root/collector/server.key" --cert="$root/collector/server.crt" --trust="$root/collector/ca.crt" --split-mode=host --seal=no --output="$root/collector/" > "$root/collector.private" 2>&1 &
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug /usr/lib/systemd/systemd-journal-remote --listen-https=19532 --key="$root/collector/server.key" --cert="$root/collector/server.crt" --trust="$root/collector/ca.crt" --split-mode=host --seal=no --output="$root/collector/" > "$root/collector.private" 2>&1 &
           server=$!
           for i in $(seq 1 50); do
-            kill -0 "$server"
-            if ss -ltn | grep -q '127.0.0.1:19532'; then break; fi
+            if ! kill -0 "$server"; then set +e; wait "$server"; rc=$?; set -e; printf '%s\n' "$rc" > "$out/receiver-exit-code.txt"; exit 1; fi
+            if ss -ltn | grep -q ':19532 '; then break; fi
             sleep .1
           done
-          ss -ltn | grep '127.0.0.1:19532' > "$out/receiver-listener.txt"
+          ss -ltn | grep ':19532 ' > "$out/receiver-listener.txt"
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
           # Native journal-upload --file/--follow=no are documented upstream.
           upload(){
             local kind="$1"; shift
