@@ -1,0 +1,132 @@
+name: R98 native Go 1.27.4 distribution reassembly
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-go1274-native-distpack-reassembly.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Restore exact source and actual C-derived tools and explicitly inherited generated files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-distpack"
+          mkdir -m 0700 "$work" "$work/tree" "$work/cache" "$work/tmp"
+          # Reuse actual public-source toolchain output, not private Library.
+          # Original restore/build workflow 55d8de655c246a2ba8031e7ce070393328e66425.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17983311606/zip" > "$work/actual.zip"
+          echo '4479db6f3de530c775a6f460bc261201232fc230aa7ce9ac3694dc0bcbaef75a  '"$work/actual.zip" | sha256sum --strict -c
+          unzip -q "$work/actual.zip" -d "$work/actual"
+          (cd "$work/actual"; sha256sum --strict -c SHA256SUMS)
+          jq -e '.independently_c_derived_go_chain_completed and .publisher_executables_byte_equal==10' "$work/actual/result.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17940444423/zip" > "$work/source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17941305727/zip" > "$work/publisher.zip"
+          echo '7e7387660233e2ccf2266da5c9c7d689b4af6cbb724ce5e568b139eceb4ef1d5  '"$work/source.zip" | sha256sum --strict -c
+          echo 'eacc4c172805e1ca84484b983c4ff6eee841e42a3b07ffbedbc8cbe0cca33d80  '"$work/publisher.zip" | sha256sum --strict -c
+          unzip -p "$work/source.zip" go1.27.4.src.tar.gz > "$work/source.tar.gz"
+          unzip -p "$work/publisher.zip" go1.27.4.linux-amd64.tar.gz > "$work/publisher.tar.gz"
+          echo '73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099  '"$work/source.tar.gz" | sha256sum --strict -c
+          echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  '"$work/publisher.tar.gz" | sha256sum --strict -c
+          tar -xzf "$work/source.tar.gz" --no-same-owner -C "$work/tree"
+          root="$work/tree/go"
+          cd "$root"
+          cat > "$out/native-packaging-source.sha256" <<'SUMS'
+          40dd37b9c445549e07a1673bf6093b17bcf27f06baf4fb2c8924641388b1023e  src/cmd/distpack/pack.go
+          425ec584e36a5b462a01e5451bb57a4816389d644a48846fb8146665f24c598b  src/cmd/distpack/archive.go
+          3ad72b3632ee08e8f94c67694663bbabff0beba4ab65f180b5271fc8597a10a2  src/cmd/dist/build.go
+          28ff77ac2178f2faca8a4f535e60b1738e397c9086b3ecfc18c9955abe75634a  VERSION
+          SUMS
+          sha256sum --strict -c "$out/native-packaging-source.sha256"
+          # Six generated source files were not retained in the previous
+          # actual built-tool archive. Explicitly inherit ONLY these from
+          # the public publisher distribution, not its executable files.
+          cat > "$out/publisher-generated-inputs.sha256" <<'SUMS'
+          f476aa257cbc0317f9b374ad381788c330ac8448fa866ac25f42cc73e7d7594f  src/cmd/cgo/zdefaultcc.go
+          d5c37c7f3dad61c06f58ff1cdfb09c30a9bd8a6296283365acccb734d268cf56  src/cmd/go/internal/cfg/zdefaultcc.go
+          d747f1f15f91fd8154c3572b1ecd48ccdf991bee4ea06650cbc1177c76917f76  src/cmd/internal/objabi/zbootstrap.go
+          1d4118e0234ab404bc09a92f3fb557b6cc639a28622eaefd21e03e56bf4c0ce8  src/internal/buildcfg/zbootstrap.go
+          f69c03727973664529c2e6fa2d2c53b2d3440c887938d0d9b22254f7984052f2  src/internal/runtime/sys/zversion.go
+          fdf3446025d8460a2d2e7f2b0fc79906daa338529030dd8204a8307bf4fb0302  src/time/tzdata/zzipdata.go
+          SUMS
+          while read -r hash file; do
+            test ! -e "$file"
+            tar -xOzf "$work/publisher.tar.gz" "go/$file" > "$file"
+          done < "$out/publisher-generated-inputs.sha256"
+          sha256sum --strict -c "$out/publisher-generated-inputs.sha256"
+          # Copy five runtime include headers exactly as original cmd/dist
+          # runInstall does (source file and destination names unchanged).
+          mkdir -p pkg/include
+          for name in asm_amd64.h asm_ppc64x.h asm_riscv64.h funcdata.h textflag.h; do
+            cp "src/runtime/$name" "pkg/include/$name"
+            cmp "src/runtime/$name" "pkg/include/$name"
+          done
+          sha256sum pkg/include/*.h > "$out/source-derived-headers.sha256"
+          tar -xzf "$work/actual/go1274-c-chain-rebuilt-tools.tar.gz" --no-same-owner -C "$root"
+          awk -F '\t' '{print $3"  "$1}' "$work/actual/executable-comparison.tsv" > "$out/restored-c-derived-tools.sha256"
+          sha256sum --strict -c "$out/restored-c-derived-tools.sha256"
+          test "$(wc -l < "$out/restored-c-derived-tools.sha256")" = 10
+      - name: Run exact native distpack with actual rebuilt Go in disconnected namespace
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-distpack"
+          out="$PWD/evidence"
+          # Native upstream cmd/distpack/pack.go and cmd/dist build.go
+          # call go tool distpack. Only packaging tool itself is compiled
+          # by this invocation, no full Go bootstrap or toolchain rebuild.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$work/tree/go/bin:/usr/bin:/bin" HOME="$work" LC_ALL=C GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOTELEMETRY=off GOROOT="$work/tree/go" GOOS=linux GOARCH=amd64 GOAMD64=v1 GOCACHE="$work/cache" GOTMPDIR="$work/tmp" /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work/tree/go"
+          go version | tee "$out/packaging-go-version.txt"
+          grep -Fx 'go version go1.27.4 linux/amd64' "$out/packaging-go-version.txt"
+          go tool distpack > "$out/native-distpack.log" 2>&1 || { tail -n 40 "$out/native-distpack.log"; exit 1; }
+          sha256sum --strict -c "$out/native-packaging-source.sha256"
+          sha256sum --strict -c "$out/restored-c-derived-tools.sha256"
+          sha256sum --strict -c "$out/publisher-generated-inputs.sha256"
+          TEST
+          BASH
+      - name: Compare original archives to native reassembled distributions and preserve actual candidates
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-distpack"
+          out="$PWD/evidence"
+          root="$work/tree/go/pkg/distpack"
+          cp "$root/go1.27.4.src.tar.gz" "$out/reassembled-go1.27.4.src.tar.gz"
+          cp "$root/go1.27.4.linux-amd64.tar.gz" "$out/reassembled-go1.27.4.linux-amd64.tar.gz"
+          source_equal=false; if cmp -s "$work/source.tar.gz" "$out/reassembled-go1.27.4.src.tar.gz"; then source_equal=true; fi
+          binary_equal=false; if cmp -s "$work/publisher.tar.gz" "$out/reassembled-go1.27.4.linux-amd64.tar.gz"; then binary_equal=true; fi
+          sha256sum "$out"/reassembled-*.tar.gz > "$out/reassembled-archives.sha256"
+          jq -n --argjson source_equal "$source_equal" --argjson binary_equal "$binary_equal" '{native_distpack_completed:true,original_source_archive_byte_equal:$source_equal,publisher_binary_archive_byte_equal:$binary_equal,c_derived_executables_restored:10,source_derived_headers:5,publisher_generated_source_files_inherited:6,all_generated_files_independently_rebuilt:false,full_source_only_distribution_reproduction:false,full_toolchain_rebuilt_in_this_run:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          cat "$out/result.json"
+          test "$source_equal" = true && test "$binary_equal" = true
+      - name: Preserve limited public original and generated packaging receipts
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-distpack"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-go1274-native-distpack-reassembly
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
