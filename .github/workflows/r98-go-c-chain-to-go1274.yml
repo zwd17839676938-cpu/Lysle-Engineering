@@ -1,0 +1,172 @@
+name: R98 C-derived Go bootstrap chain to Go 1.27.4 publisher comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-go-c-chain-to-go1274.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Restore actual C-derived bootstrap and acquire exact intermediate public source originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          umask 077
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-go-c-chain"
+          mkdir -m 0700 "$work" "$work/stages" "$work/publisher" "$work/cache" "$work/tmp"
+          # Public-only original artifact: native C-built Go1.4 and Go1.17.13
+          # from workflow 5b3713bcb9fe1bb8cffaa1515828b4733dd1e741.
+          # No private Library data or production credentials are inputs.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17983106381/zip" > "$work/previous.zip"
+          echo '8efa0e5066eff313b98eea605155c79f217fee247238fa8866e7846e68453bc7  '"$work/previous.zip" | sha256sum --strict -c
+          unzip -q "$work/previous.zip" -d "$work/previous"
+          (cd "$work/previous"; sha256sum --strict -c SHA256SUMS)
+          jq -e '.native_c_bootstrap_go14_built and .go11713_built_from_c_derived_go14 and (.existing_go_binary_used_as_initial_bootstrap|not)' "$work/previous/result.json"
+          mkdir "$work/stages/go1.17.13"
+          tar -xzf "$work/previous/go11713-c-chain-built-linux-amd64.tar.gz" --no-same-owner -C "$work/stages/go1.17.13"
+          (cd "$work/stages/go1.17.13/go"; sha256sum --strict -c "$work/previous/stage117-executables.sha256")
+          echo '1ebf2d7a9bf5a4ad7dde5ae84460569b3cba7624f444f69b519c34f1888fd914  '"$work/stages/go1.17.13/go/bin/go" | sha256sum --strict -c
+          cp "$work/previous/stage117-executables.sha256" "$out/restored-bootstrap-executables.sha256"
+          rm -rf "$work/previous" "$work/previous.zip"
+          # Use publisher inventory and exact source releases; no Go binary
+          # releases as bootstrap inputs. Official minimum versions and
+          # native make.bash, following Go's source installation instructions.
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 --proto '=https' --proto-redir '=https' 'https://go.dev/dl/?mode=json&include=all' > "$work/publisher.json"
+          for version in go1.20.14 go1.22.12 go1.24.6; do
+            jq -e --arg v "$version" '[.[]|select(.version==$v)|.files[]|select(.filename==($v+".src.tar.gz") and .kind=="source")]|if length==1 then .[0] else error("missing exact source") end' "$work/publisher.json" > "$out/$version-publisher-source.json"
+            hash="$(jq -er '.sha256' "$out/$version-publisher-source.json")"
+            size="$(jq -er '.size' "$out/$version-publisher-source.json")"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "https://go.dev/dl/$version.src.tar.gz" > "$out/$version.src.tar.gz"
+            test "$(stat -c %s "$out/$version.src.tar.gz")" = "$size"
+            printf '%s  %s\n' "$hash" "$out/$version.src.tar.gz" | sha256sum --strict -c
+            mkdir "$work/stages/$version"
+            tar -xzf "$out/$version.src.tar.gz" --no-same-owner -C "$work/stages/$version"
+            test ! -e "$work/stages/$version/go/bin/go"
+          done
+          # Exact original Go 1.27.4 sources and publisher comparison-only
+          # binary archive from prior proven acquisition. Neither is used as
+          # an existing Go bootstrap compiler.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17940444423/zip" > "$work/source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17941305727/zip" > "$work/publisher.zip"
+          echo '7e7387660233e2ccf2266da5c9c7d689b4af6cbb724ce5e568b139eceb4ef1d5  '"$work/source.zip" | sha256sum --strict -c
+          echo 'eacc4c172805e1ca84484b983c4ff6eee841e42a3b07ffbedbc8cbe0cca33d80  '"$work/publisher.zip" | sha256sum --strict -c
+          unzip -p "$work/source.zip" go1.27.4.src.tar.gz > "$work/source.tar.gz"
+          unzip -p "$work/publisher.zip" go1.27.4.linux-amd64.tar.gz > "$work/publisher.tar.gz"
+          echo '73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099  '"$work/source.tar.gz" | sha256sum --strict -c
+          echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  '"$work/publisher.tar.gz" | sha256sum --strict -c
+          mkdir "$work/stages/go1.27.4"
+          tar -xzf "$work/source.tar.gz" --no-same-owner -C "$work/stages/go1.27.4"
+          tar -xzf "$work/publisher.tar.gz" --no-same-owner -C "$work/publisher"
+          test ! -e "$work/stages/go1.27.4/go/bin/go"
+          chmod -R a-w "$work/publisher"
+          for version in go1.20.14 go1.22.12 go1.24.6 go1.27.4; do
+            (cd "$work/stages/$version/go"; sha256sum src/make.bash > "$out/$version-build-script.sha256")
+            cp "$work/stages/$version/go/LICENSE" "$out/$version-LICENSE"
+          done
+          dpkg-query -W gcc gcc-13 binutils libc6 libc6-dev > "$out/build-tool-packages.txt"
+          sha256sum "$(readlink -f /usr/bin/gcc)" > "$out/host-c-compiler.sha256"
+          gcc --version > "$out/gcc-version.txt"
+      - name: Execute each native make.bash offline with only the preceding C-derived compiler
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-go-c-chain"
+          out="$PWD/evidence"
+          # Native offline, unprivileged pattern from exact previous Go
+          # build workflow 31164c6a03c3cc34f8d0a66ea6772494b8a3b874.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOTELEMETRY=off GOOS=linux GOARCH=amd64 GOAMD64=v1 GOCACHE="$work/cache" GOTMPDIR="$work/tmp" /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          previous=go1.17.13
+          : > "$out/bootstrap-chain.tsv"
+          for version in go1.20.14 go1.22.12 go1.24.6 go1.27.4; do
+            prior="$work/stages/$previous/go"
+            candidate="$work/stages/$version/go"
+            test -x "$prior/bin/go"
+            "$prior/bin/go" version | tee "$out/$version-bootstrap-version.txt"
+            grep -Fx "go version $previous linux/amd64" "$out/$version-bootstrap-version.txt"
+            priorhash="$(sha256sum "$prior/bin/go" | cut -d' ' -f1)"
+            if test "$previous" = go1.17.13; then
+              test "$priorhash" = 1ebf2d7a9bf5a4ad7dde5ae84460569b3cba7624f444f69b519c34f1888fd914
+            else
+              test "$priorhash" = "$(awk '$2=="bin/go"{print $1}' "$out/$previous-executables.sha256")"
+            fi
+            cd "$candidate/src"
+            if test "$version" = go1.27.4; then
+              unset CGO_ENABLED
+            else
+              export CGO_ENABLED=0
+            fi
+            GOROOT_BOOTSTRAP="$prior" bash ./make.bash > "$out/$version-native-build.log" 2>&1 || { tail -n 40 "$out/$version-native-build.log"; exit 1; }
+            "$candidate/bin/go" version | tee "$out/$version-version.txt"
+            grep -Fx "go version $version linux/amd64" "$out/$version-version.txt"
+            (cd "$candidate"; sha256sum --strict -c "$out/$version-build-script.sha256"; sha256sum bin/go bin/gofmt pkg/tool/linux_amd64/compile pkg/tool/linux_amd64/link > "$out/$version-executables.sha256")
+            actual="$(sha256sum "$candidate/bin/go" | cut -d' ' -f1)"
+            printf '%s\t%s\t%s\t%s\n' "$previous" "$priorhash" "$version" "$actual" >> "$out/bootstrap-chain.tsv"
+            # Retain exact C-derived 1.24.6 toolchain for next-stage recovery,
+            # even if final comparison fails. Earlier stages are reconstructible
+            # from retained exact source plus actual 1.17.13 bootstrap.
+            if test "$version" = go1.24.6; then
+              tar -czf "$out/go1246-c-chain-built-linux-amd64.tar.gz" -C "$work/stages/$version" go
+            fi
+            previous="$version"
+          done
+          test "$(wc -l < "$out/bootstrap-chain.tsv")" = 4
+          TEST
+          BASH
+      - name: Compare exact ten official Go 1.27.4 executable files and retain actual rebuilt tools
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-go-c-chain"
+          out="$PWD/evidence"
+          cd "$work/publisher/go"
+          : > "$out/executable-comparison.tsv"
+          while IFS= read -r -d '' p; do
+            expected="$(sha256sum "$p" | cut -d' ' -f1)"
+            candidate="$work/stages/go1.27.4/go/$p"
+            test -f "$candidate" && test -x "$candidate"
+            actual="$(sha256sum "$candidate" | cut -d' ' -f1)"
+            equal=false
+            if cmp -s "$p" "$candidate"; then equal=true; fi
+            printf '%s\t%s\t%s\t%s\n' "$p" "$expected" "$actual" "$equal" >> "$out/executable-comparison.tsv"
+          done < <(find bin pkg/tool/linux_amd64 -maxdepth 1 -type f -perm /111 -print0 | sort -z)
+          test "$(wc -l < "$out/executable-comparison.tsv")" = 10
+          cd "$work/stages/go1.27.4/go"
+          tar -czf "$out/go1274-c-chain-rebuilt-tools.tar.gz" bin pkg/tool/linux_amd64
+          matched="$(awk -F '\t' '$4=="true"{n++}END{print n+0}' "$out/executable-comparison.tsv")"
+          jq -n --argjson matched "$matched" '{c_derived_bootstrap_restored:true,native_intermediate_source_builds:3,native_go1274_source_build:true,publisher_executables_compared:10,publisher_executables_byte_equal:$matched,host_c_compiler_trusted:true,independently_c_derived_go_chain_completed:true,full_toolchain_distribution_reproduction_verified:false,host_c_compiler_independently_reproduced:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          cat "$out/result.json"
+          test "$matched" = 10
+      - name: Preserve exact sources and actual nonsecret compiler build evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-go-c-chain"
+          mkdir -p evidence
+          if test -d "$work/publisher"; then chmod -R u+w "$work/publisher"; fi
+          rm -rf "$work"
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-go-c-chain-to-go1274
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
