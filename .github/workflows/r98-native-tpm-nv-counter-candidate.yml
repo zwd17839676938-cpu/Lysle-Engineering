@@ -20,8 +20,9 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test ! -e /dev/tpm0 && test ! -e /dev/tpmrm0
           mkdir -p evidence/source-originals evidence/notices evidence/metadata evidence/signed-index
-          work="$RUNNER_TEMP/r98-tpm-nv"
-          mkdir -m 0755 "$work" "$work/lists" "$work/unpacked"
+          work=/opt/r98-tpm-nv
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$work"
+          mkdir -m 0755 "$work/lists" "$work/unpacked"
           sudo install -d -m 0700 -o _apt -g root "$work/lists/partial"
           out="$PWD/evidence"
           # Reuse source archive identity and apt sandbox pattern from
@@ -43,6 +44,9 @@ jobs:
           Snapshot: no
           EOF
           cp "$work/snapshot.sources" "$out/"
+          sudo -u _apt test -w "$work/lists/partial"
+          sudo -u _apt test -r "$work/snapshot.sources"
+          id _apt > "$out/apt-identity.txt"
           opts=(-o "Dir::Etc::sourcelist=$work/snapshot.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
           sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > "$out/apt-update.log" 2>&1 || { cat "$out/apt-update.log"; exit 1; }
           if grep -Ei 'unsandboxed|couldn.t be accessed by user|Sandbox user.*does not exist' "$out/apt-update.log"; then exit 31; fi
@@ -111,7 +115,7 @@ jobs:
       - name: Run native NV counter and persistent simulator restart observation in isolated namespace
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/r98-tpm-nv"
+          work=/opt/r98-tpm-nv
           out="$PWD/evidence"
           mkdir -m 0700 "$work/state"
           sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
@@ -159,7 +163,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/r98-tpm-nv"
+          work=/opt/r98-tpm-nv
           # Never publish emulator state or keys, only public source and
           # synthetic count/identity receipts.
           sudo rm -rf "$work"
