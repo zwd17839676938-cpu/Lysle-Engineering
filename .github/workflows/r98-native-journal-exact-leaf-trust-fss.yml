@@ -1,0 +1,399 @@
+name: R98 native exact leaf trust control for same issuer same DN and fixed sealed output
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-journal-exact-leaf-trust-fss.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Recover exact retained public upstream candidate binaries without recompiling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-retained-journal"
+          mkdir -m 0755 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18028966066/zip" > "$work/original.zip"
+          echo 'f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/"{root-cause.json,required-native-feature-flags.txt,build-package-identities.tsv,upstream-journal-remote-main.c,upstream-journal-importer.c,upstream-journal-file.c,upstream-journal-authenticate.c,upstream-testsuite-04.fss.sh,upstream-LICENSE.LGPL2.1,publisher-debian-rules} evidence/
+          cp "$work/original/sealed-header.txt" evidence/prior-sealed-header.txt
+          cp "$work/original/received-events.json" evidence/prior-received-events.json
+          cp "$work/original/receiver.diagnostic.txt" evidence/prior-receiver-diagnostic.txt
+          cp "$work/original/build-result.json" evidence/prior-build-result.json
+          grep -Fx '#define HAVE_GNUTLS 1' evidence/required-native-feature-flags.txt
+          grep -Fx '#define HAVE_GCRYPT 1' evidence/required-native-feature-flags.txt
+          grep -w SEALED evidence/prior-sealed-header.txt
+          grep -Fx 'Tag objects: 3' evidence/prior-sealed-header.txt
+          test "$(git hash-object evidence/upstream-journal-remote-main.c)" = da0f20d3ce05ba0dee83a5fb10039fc2b7beee5a
+          cat > evidence/retained-binary-sha256.txt <<'HASHES'
+          5ae3412bd6cb489d6ac551800e95ec71cb390178691c7dfc69e8fe569411272a  libsystemd-shared-r98-joint-255.4.so
+          356a1b9cd6e8d9b7b4b8d442eff0137451a3a913498c2bd00243b43f50178477  systemd-journal-remote
+          a3d262112660d41915ff1f2166bfa03c405aeed293f651ae70c2e103bcf6d62e  systemd-journal-upload
+          HASHES
+          cmp evidence/retained-binary-sha256.txt "$work/original/retained-binary-sha256.txt"
+          (cd "$work/original/public-upstream-build"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18026610306/zip" > "$work/control.zip"
+          echo '5503908ff7066562194b011bc9d62aac25ffc2c70e71e60499f71d3168b7b61d  '"$work/control.zip" | sha256sum --strict -c
+          unzip -q "$work/control.zip" -d "$work/control"
+          (cd "$work/control"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/control/installed-byte-comparisons.tsv" evidence/prior-installed-byte-comparisons.tsv
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18029806767/zip" > "$work/offline.zip"
+          echo '540c52bcd7aa6fa0be1ab20e6a4b58a1ef12bb9cff90659c5439680daf0eb0ef  '"$work/offline.zip" | sha256sum --strict -c
+          unzip -q "$work/offline.zip" -d "$work/offline"
+          (cd "$work/offline"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/offline/matrix.tsv" evidence/prior-offline-matrix.tsv
+          cp "$work/offline/upstream-journal-verify.c" evidence/
+          test "$(git hash-object evidence/upstream-journal-verify.c)" = bdaa01d66faa5b162d81a36324dae1c22e11950e
+          awk -F '\t' 'NR>1 {n++; if($6!=0 || $7==0 || $8==0) bad++} END{exit !(n==6 && bad==0)}' evidence/prior-offline-matrix.tsv
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/source.zip"
+          echo '82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  '"$work/source.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/source"
+          (cd "$work/source"; sha256sum --strict -c SHA256SUMS)
+          for file in journal-remote.c journal-remote-write.c; do
+            tar -xOzf "$work/source/source-originals/systemd_255.4.orig.tar.gz" "systemd-stable-255.4/src/journal-remote/$file" > "evidence/upstream-$file"
+          done
+          test "$(git hash-object evidence/upstream-journal-remote.c)" = 79010d048280fcfd8ba6518b5c66256ea99eb3b7
+          test "$(git hash-object evidence/upstream-journal-remote-write.c)" = d794277b2793b866419f406ecd684338c5fe8d93
+          grep -F 'key = "one and only";' evidence/upstream-journal-remote.c
+          grep -F 'journal_file_offline_close(w->journal);' evidence/upstream-journal-remote-write.c
+      - name: Verify root-owned executable candidate location and actual runtime dependency gate
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-retained-journal"
+          stage=/opt/r98-journal-joint-runtime
+          # Never remount /run or change its noexec policy. This is a separate
+          # root-owned executable application directory on the hosted runner.
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-before.txt
+          test ! -e "$stage"
+          sudo install -d -o root -g root -m 0755 "$stage"
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$stage" > evidence/runtime-stage-mount.txt
+          if grep -E '(^|,)noexec(,|$)' evidence/runtime-stage-mount.txt; then exit 1; fi
+          for name in systemd-journal-remote systemd-journal-upload; do
+            sudo install -o root -g root -m 0555 "$work/original/public-upstream-build/$name" "$stage/$name"
+            cmp "$work/original/public-upstream-build/$name" "$stage/$name"
+          done
+          lib=libsystemd-shared-r98-joint-255.4.so
+          sudo install -o root -g root -m 0444 "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          cmp "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          (cd "$stage"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+          stat -c '%u %g %a %n' "$stage" "$stage/"* > evidence/runtime-stage-ownership.tsv
+          # Only runtime dependencies; no compiler or full build.
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          sudo apt-get -y --no-install-recommends --no-remove -o APT::Get::AllowUnauthenticated=false install libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1 libgcrypt20 libgpg-error0
+          dpkg-query -W libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1 libgcrypt20 libgpg-error0 libc6 libc-bin > evidence/runtime-package-identities.tsv
+          while IFS=$'\t' read -r pkg file hash; do
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --strict -c
+          done < evidence/prior-installed-byte-comparisons.tsv
+          interp=/lib64/ld-linux-x86-64.so.2
+          sudo install -o root -g root -m 0555 /usr/bin/true "$stage/control-true"
+          cmp /usr/bin/true "$stage/control-true"
+          "$stage/control-true"
+          "$interp" --verify "$stage/control-true"
+          "$interp" --list "$stage/control-true" > evidence/control-loader-list.txt
+          /usr/bin/ldd "$stage/control-true" > evidence/control-ldd.txt
+          for kind in remote upload; do
+            exe="$stage/systemd-journal-$kind"
+            readelf -h -l -d "$exe" > "evidence/$kind-elf.txt"
+            grep -F 'Requesting program interpreter: /lib64/ld-linux-x86-64.so.2' "evidence/$kind-elf.txt"
+            "$interp" --verify "$exe"
+            "$interp" --library-path "$stage" --list "$exe" > "evidence/$kind-loader-list.txt"
+            LD_LIBRARY_PATH="$stage" /usr/bin/ldd "$exe" > "evidence/$kind-ldd.txt"
+            ! grep -F 'not found' "evidence/$kind-loader-list.txt" "evidence/$kind-ldd.txt"
+            grep -F "$stage/$lib" "evidence/$kind-loader-list.txt"
+            grep -F "$stage/$lib" "evidence/$kind-ldd.txt"
+            LD_LIBRARY_PATH="$stage" "$exe" --version > "evidence/$kind-version.txt"
+          done
+          grep -F 'libgnutls.so.30' evidence/remote-loader-list.txt
+          grep -F 'libgcrypt.so.20' evidence/remote-loader-list.txt
+          grep -F '+GNUTLS' evidence/remote-version.txt
+          grep -F '+GCRYPT' evidence/remote-version.txt
+          LD_LIBRARY_PATH="$stage" SYSTEMD_PAGER=cat "$stage/systemd-journal-remote" --trust=/run/r98-synthetic-capability-probe-ca.pem --help > evidence/candidate-trust-help.txt
+          # Record the observed dynamic dependencies and exact current file
+          # digests; this is not full build/runtime source closure.
+          awk '$2=="=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' evidence/remote-loader-list.txt evidence/upload-loader-list.txt | sort -u > evidence/observed-runtime-paths.txt
+          while read -r file; do sha256sum "$file"; done < evidence/observed-runtime-paths.txt > evidence/observed-runtime-sha256.txt
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-after.txt
+          cmp evidence/current-run-mount-before.txt evidence/current-run-mount-after.txt
+          jq -n '{exact_retained_candidate_binaries:3,actual_rebuild:false,known_good_native_loader_checks:4,candidate_loader_checks:8,mandatory_gnutls_feature_verified:true,mandatory_gcrypt_feature_verified:true,run_mount_policy_unchanged:true,native_trust_option_accepted:true,complete_runtime_source_closure:false,production_clearance:false}' > evidence/runtime-gate.json
+      - name: Verify native authenticated receiver and independent rejection cases in disconnected namespace
+        run: |
+          set -euo pipefail
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gnutlscollector
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gnutlssender
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"; stage=/opt/r98-journal-joint-runtime; root="$(mktemp -d /run/r98-pki.XXXXXXXX)"
+          server=
+          cleanup(){
+            rc=$?
+            if test -n "$server"; then
+              kill "$server" 2>/dev/null || true
+              for i in $(seq 1 30); do if ! kill -0 "$server" 2>/dev/null; then break; fi; sleep .1; done
+              if kill -0 "$server" 2>/dev/null; then kill -KILL "$server" 2>/dev/null || true; fi
+              wait "$server" 2>/dev/null || true
+            fi
+            for kind in receiver accepted no-cert wrong-cert same-dn-leaf native-upload accepted.preflight no-cert.preflight wrong-cert.preflight native-upload.preflight; do
+              if test -f "$root/$kind.private"; then
+                sed "s|$root|<fixture>|g" "$root/$kind.private" | grep -Ei 'certificate|authorized|error|failed|listen|TLS|SSL|connection|^[0-9]{3}$|finishing|writing' > "$out/$kind.diagnostic.txt" || true
+              fi
+            done
+            rm -rf "$root"
+          }
+          trap cleanup EXIT
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          chmod 0711 "$root"
+          mkdir "$root/pki" "$root/collector" "$root/sender"
+          # Reuse the retained original isolated FSS setup. No host journal
+          # files or production keys touched. Verification key stays root-only.
+          mkdir -m 0700 "$root/fss-store"
+          mount --bind "$root/fss-store" /var/log/journal
+          test "$(stat -c '%d:%i' "$root/fss-store")" = "$(stat -c '%d:%i' /var/log/journal)"
+          machine="$(cat /etc/machine-id)"
+          mkdir -m 0700 "/var/log/journal/$machine"
+          test ! -e "/var/log/journal/$machine/fss"
+          journalctl --version | grep -F +GCRYPT > "$out/fss-verifier-capability.txt"
+          journalctl --setup-keys --interval=2 > "$root/key-output.private" 2>&1
+          key="$(sed -rn '/([a-f0-9]{6}\-){3}[a-f0-9]{6}\/[a-f0-9]+\-[a-f0-9]+/p' "$root/key-output.private")"
+          [[ "$key" =~ ^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$ ]]
+          test -s "/var/log/journal/$machine/fss"
+          fss="/var/log/journal/$machine/fss"
+          cd "$root/pki"
+          # Adapt exact existing upstream full PKI test and previous synthetic fixture.
+          openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 -subj '/CN=R98 synthetic CA' -addext 'basicConstraints=critical,CA:TRUE' -keyout ca.key -out ca.crt >/dev/null 2>&1
+          for role in server client clientb; do
+            if test "$role" = server; then subject=localhost; else subject='R98 synthetic sender'; fi
+            openssl req -nodes -newkey rsa:2048 -sha256 -subj "/CN=$subject" -keyout "$role.key" -out "$role.csr" >/dev/null 2>&1
+            openssl x509 -req -days 1 -in "$role.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -out "$role.crt" >/dev/null 2>&1
+          done
+          openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 -subj '/CN=Untrusted synthetic sender' -keyout wrong.key -out wrong.crt >/dev/null 2>&1
+          install -m 0444 ca.crt "$root/collector/ca.crt"
+          install -m 0400 server.key "$root/collector/server.key"
+          install -m 0444 server.crt "$root/collector/server.crt"
+          install -m 0444 ca.crt "$root/sender/ca.crt"
+          install -m 0400 client.key clientb.key wrong.key "$root/sender/"
+          install -m 0444 client.crt clientb.crt wrong.crt "$root/sender/"
+          install -d -o root -g root -m 0755 "$root/trust"
+          install -o root -g root -m 0444 client.crt "$root/trust/allowed-leaf.crt"
+          for label in client clientb; do
+            openssl verify -CAfile ca.crt -purpose sslclient "$label.crt"
+            openssl x509 -in "$label.crt" -noout -subject -issuer -nameopt RFC2253 > "$out/$label-dn.txt"
+            openssl x509 -in "$label.crt" -noout -fingerprint -sha256 -serial > "$out/$label-identity.txt"
+            cp "$label.crt" "$out/$label-public.crt"
+          done
+          cp ca.crt "$out/fixture-ca-public.crt"
+          cmp "$out/client-dn.txt" "$out/clientb-dn.txt"
+          ! cmp -s "$out/client-identity.txt" "$out/clientb-identity.txt"
+          sha256sum "$root/trust/allowed-leaf.crt" > "$out/protected-leaf-before.sha256"
+          # Native importer and journal-file source require timestamps and
+          # a nonempty boot ID. Use one fresh synthetic boot ID, not host logs.
+          boot="$(systemd-id128 new)"
+          monotonic=1000000
+          for kind in accepted no-cert wrong-cert native-upload; do
+            monotonic=$((monotonic+1000))
+            printf '__REALTIME_TIMESTAMP=%s\n__MONOTONIC_TIMESTAMP=%s\n_BOOT_ID=%s\nMESSAGE=R98 synthetic %s\nSYSLOG_IDENTIFIER=r98-mtls-fixture\n_UID=999\n\n' "$(date +%s%6N)" "$monotonic" "$boot" "$kind" > "$root/sender/$kind.export"
+          done
+          chown -R r98gnutlscollector:r98gnutlscollector "$root/collector"
+          chown -R r98gnutlssender:r98gnutlssender "$root/sender"
+          cu="$(id -u r98gnutlscollector)"; cg="$(id -g r98gnutlscollector)"
+          su="$(id -u r98gnutlssender)"; sg="$(id -g r98gnutlssender)"
+          test "$cu" != "$su"
+          for pair in "$cu:$cg" "$su:$sg"; do
+            setpriv --reuid "${pair%:*}" --regid "${pair#*:}" --clear-groups --no-new-privs --bounding-set=-all test -r "$root/trust/allowed-leaf.crt"
+            if setpriv --reuid "${pair%:*}" --regid "${pair#*:}" --clear-groups --no-new-privs --bounding-set=-all sh -c 'printf x >> "$1"' _ "$root/trust/allowed-leaf.crt"; then exit 1; fi
+            if setpriv --reuid "${pair%:*}" --regid "${pair#*:}" --clear-groups --no-new-privs --bounding-set=-all rm "$root/trust/allowed-leaf.crt"; then exit 1; fi
+          done
+          # Native FSS state requires read-write mmap by the collector.
+          # Root-only verification key remains outside that UID's reach.
+          chmod 0711 /var/log/journal
+          chown "$cu:$cg" "/var/log/journal/$machine" "$fss"
+          chmod 0700 "/var/log/journal/$machine"
+          chmod 0600 "$fss"
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all test -w "$fss"
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all test -r "$fss"; then exit 1; fi
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all test -w "$fss"; then exit 1; fi
+          for pair in "$cu:$cg" "$su:$sg"; do
+            if setpriv --reuid "${pair%:*}" --regid "${pair#*:}" --clear-groups --no-new-privs --bounding-set=-all test -r "$root/key-output.private"; then exit 1; fi
+          done
+          openssl verify -CAfile "$root/collector/ca.crt" -purpose sslserver -verify_hostname localhost "$root/collector/server.crt"
+          openssl verify -CAfile "$root/sender/ca.crt" -purpose sslclient "$root/sender/client.crt"
+          # Preflight the same native binary's journal importer with synthetic
+          # file input and verify each event before any network transport.
+          cd /
+          for kind in accepted no-cert wrong-cert native-upload; do
+            setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-remote" --split-mode=none --seal=no --output="$root/sender/$kind.journal" "$root/sender/$kind.export" > "$root/$kind.preflight.private" 2>&1
+            journalctl --file="$root/sender/$kind.journal" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -se --arg m "R98 synthetic $kind" 'length==1 and .[0].MESSAGE==$m'
+            journalctl --file="$root/sender/$kind.journal" --no-pager -o export SYSLOG_IDENTIFIER=r98-mtls-fixture > "$root/sender/$kind.native-export"
+            grep -q '^__REALTIME_TIMESTAMP=' "$root/sender/$kind.native-export"
+            grep -q '^__MONOTONIC_TIMESTAMP=' "$root/sender/$kind.native-export"
+            grep -q '^_BOOT_ID=' "$root/sender/$kind.native-export"
+            chown "$su:$sg" "$root/sender/$kind.native-export"
+            chmod 0400 "$root/sender/$kind.native-export"
+            printf '%s\t%s\n' "$kind" 1 >> "$out/native-source-event-counts.tsv"
+          done
+          # Use a readable cwd and an actual trust option. Never trust all.
+          receiver(){ setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 SYSTEMD_PAGER=cat "$stage/systemd-journal-remote" "$@"; }
+          receiver --trust="$root/trust/allowed-leaf.crt" --help > "$out/receiver-unprivileged-trust-help.txt"
+          # exec ensures the recorded PID belongs to the receiver, not a tracing wrapper.
+          (exec setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-remote" --listen-https=127.0.0.1:19532 --key="$root/collector/server.key" --cert="$root/collector/server.crt" --trust="$root/trust/allowed-leaf.crt" --split-mode=none --seal=yes --output="$root/collector/isolated-scope.journal") > "$root/receiver.private" 2>&1 &
+          server=$!
+          for i in $(seq 1 50); do
+            kill -0 "$server"
+            if ss -ltn | grep -q ':19532 '; then break; fi
+            sleep .1
+          done
+          ss -ltn | grep ':19532 ' > "$out/receiver-listener.txt"
+          upload(){
+            local kind="$1"; shift
+            setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all /usr/bin/curl --noproxy '*' --resolve localhost:19532:127.0.0.1 --connect-timeout 4 --max-time 10 --silent --show-error --fail-with-body --cacert "$root/sender/ca.crt" --header 'Content-Type: application/vnd.fdo.journal' --data-binary "@$root/sender/$kind.native-export" --write-out '\n%{http_code}\n' "$@" https://localhost:19532/upload
+          }
+          # Positive control first. Retain each exit and HTTP response immediately.
+          rc=0
+          upload accepted --key "$root/sender/client.key" --cert "$root/sender/client.crt" > "$root/accepted.private" 2>&1 || rc=$?
+          printf '%s\n' "$rc" > "$out/accepted-exit.txt"
+          grep -E '^[0-9]{3}$' "$root/accepted.private" > "$out/leaf-positive-http-status.txt" || true
+          test "$rc" = 0
+          grep -Fx 202 "$root/accepted.private" > "$out/accepted-http-status.txt"
+          for kind in no-cert wrong-cert; do
+            rc=0
+            if test "$kind" = no-cert; then upload "$kind" > "$root/$kind.private" 2>&1 || rc=$?
+            else upload "$kind" --key "$root/sender/wrong.key" --cert "$root/sender/wrong.crt" > "$root/$kind.private" 2>&1 || rc=$?; fi
+            printf '%s\n' "$rc" > "$out/$kind-exit.txt"
+            test "$rc" -ne 0
+            test "$rc" -ne 28
+            grep -Ei '401|403|not authorized|certificate|TLS|SSL' "$root/$kind.private" > "$out/$kind-refusal.txt"
+            kill -0 "$server"
+          done
+          # The opposite leaf is valid under the same CA and has the same DN.
+          # The actual native trust result, not a local fingerprint assertion,
+          # determines whether this scope is a usable exact-leaf boundary.
+          rc=0
+          upload accepted --key "$root/sender/clientb.key" --cert "$root/sender/clientb.crt" > "$root/same-dn-leaf.private" 2>&1 || rc=$?
+          printf '%s\n' "$rc" > "$out/same-dn-leaf-exit.txt"
+          grep -E '^[0-9]{3}$' "$root/same-dn-leaf.private" > "$out/same-dn-leaf-http-status.txt"
+          test "$rc" = 22
+          grep -Fx 401 "$out/same-dn-leaf-http-status.txt"
+          sha256sum --strict -c "$out/protected-leaf-before.sha256"
+          # Independently verify the accepted curl event is actually written,
+          # and neither rejected event is present, before native uploader test.
+          mapfile -t current_journals < <(find "$root/collector" -maxdepth 1 -type f -name '*.journal' -print)
+          test "${#current_journals[@]}" = 1
+          journalctl --file="${current_journals[0]}" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -sc 'map({MESSAGE,SYSLOG_IDENTIFIER,_UID})' > "$out/received-after-curl.json"
+          jq -e 'length==1 and .[0].MESSAGE=="R98 synthetic accepted"' "$out/received-after-curl.json"
+          # Native FSS upstream test waits for a new key epoch. Retain the
+          # actual state comparison only as a Boolean, never a state digest.
+          cp "$fss" "$root/state-before.private"
+          sleep 5
+          # Generate a genuinely later synthetic event with native importer.
+          # The earlier source journal is retained separately in the fixture.
+          mv "$root/sender/native-upload.journal" "$root/native-upload-before.journal"
+          printf '__REALTIME_TIMESTAMP=%s\n__MONOTONIC_TIMESTAMP=2000000\n_BOOT_ID=%s\nMESSAGE=R98 synthetic native-upload\nSYSLOG_IDENTIFIER=r98-mtls-fixture\n_UID=999\n\n' "$(date +%s%6N)" "$boot" > "$root/sender/native-upload-later.export"
+          chown "$su:$sg" "$root/sender/native-upload-later.export"
+          setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-remote" --split-mode=none --seal=no --output="$root/sender/native-upload.journal" "$root/sender/native-upload-later.export" > "$root/later.preflight.private" 2>&1
+          journalctl --file="$root/sender/native-upload.journal" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -se 'length==1 and .[0].MESSAGE=="R98 synthetic native-upload"'
+          # Reuse the historical native uploader --file/--follow=no contract.
+          # The uploader sees only its synthetic file, never the host journal.
+          rc=0
+          timeout -k 2 15 setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-upload" --url=https://localhost:19532 --trust="$root/sender/ca.crt" --key="$root/sender/client.key" --cert="$root/sender/client.crt" --file="$root/sender/native-upload.journal" --follow=no > "$root/native-upload.private" 2>&1 || rc=$?
+          printf '%s\n' "$rc" > "$out/native-upload-exit.txt"
+          # Stop the receiver and inspect all received records even if native
+          # upload exits nonzero. A later gate requires actual uploader success.
+          kill "$server"
+          for i in $(seq 1 30); do if ! kill -0 "$server" 2>/dev/null; then break; fi; sleep .1; done
+          ! kill -0 "$server" 2>/dev/null
+          rc=0
+          wait "$server" || rc=$?
+          printf '%s\n' "$rc" > "$out/receiver-stop-exit.txt"
+          test "$rc" = 0 || test "$rc" = 143
+          server=
+          mapfile -t received < <(find "$root/collector" -maxdepth 1 -type f -name '*.journal' -print)
+          test "${#received[@]}" = 1
+          journal="${received[0]}"
+          test "$(basename "$journal")" = isolated-scope.journal
+          grep -E 'Opened output file |Closing journal file ' "$root/receiver.private" | sed "s|$root|<fixture>|g" > "$out/native-writer-lifecycle.txt" || true
+          journalctl --file="$journal" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -sc 'map({MESSAGE,SYSLOG_IDENTIFIER,_UID})' > "$out/received-events.json"
+          jq -e 'length==2 and ([.[].MESSAGE]|sort)==["R98 synthetic accepted","R98 synthetic native-upload"]' "$out/received-events.json"
+          test "$(cat "$out/native-upload-exit.txt")" = 0
+          # Structural checks alone cannot admit FSS. Require real sealed
+          # flags, positive tag count, authenticated verification and wrong key
+          # and altered-copy refusals. Never retain verification key or raw
+          # private diagnostic output.
+          journalctl --file="$journal" --header | grep -E '^Compatible flags:|^Tag objects:' > "$out/sealed-header.txt"
+          grep -w SEALED "$out/sealed-header.txt"
+          awk '/^Tag objects:/ {n=$3} END {exit !(n>0)}' "$out/sealed-header.txt"
+          # Collect each exit independently. Never print key or raw key
+          # setup output. Redact even a possible verification-key string.
+          diagnostic(){
+            local kind="$1"
+            sed -E "s|$root|<fixture>|g; s/([a-fA-F0-9]{6}-){3}[a-fA-F0-9]{6}\\/[a-fA-F0-9]+-[a-fA-F0-9]+/<redacted-key>/g" "$root/$kind.private" | grep -Ei 'PASS:|FAIL:|corrupt|invalid|failed|error|tag|seal|validat|verification|entry|offset|hash|object|not supported' > "$out/$kind-diagnostic.txt" || true
+          }
+          wrong=0
+          journalctl --file="$journal" --verify --verify-key="000000-000000-000000-000000/00000000-00000" > "$root/wrong-key.private" 2>&1 || wrong=$?
+          printf '%s\n' "$wrong" > "$out/wrong-key-exit.txt"
+          diagnostic wrong-key
+          right=0
+          journalctl --file="$journal" --verify --verify-key="$key" > "$root/right-key.private" 2>&1 || right=$?
+          printf '%s\n' "$right" > "$out/right-key-exit.txt"
+          diagnostic right-key
+          structural=0
+          journalctl --file="$journal" --verify > "$root/structural.private" 2>&1 || structural=$?
+          printf '%s\n' "$structural" > "$out/structural-exit.txt"
+          diagnostic structural
+          changed=false
+          if ! cmp -s "$root/state-before.private" "$fss"; then changed=true; fi
+          printf '%s\n' "$changed" > "$out/fss-state-evolution.txt"
+          grep -E 'Evolving FSPRG key from epoch [0-9]+ to [0-9]+|Writing tag [0-9]+ for epoch [0-9]+' "$root/receiver.private" > "$out/native-epoch-observations.txt" || true
+          cp "$journal" "$out/sealed-synthetic.journal"
+          # A correct-key refusal is a failed gate, not evidence that
+          # alteration rejection succeeded. Run that negative only after
+          # positive verification.
+          test "$wrong" -ne 0
+          test "$right" = 0
+          grep -F 'PASS:' "$root/right-key.private" | sed "s|$root/||" > "$out/authenticated-verify.txt"
+          test "$changed" = true
+          grep -F 'Evolving FSPRG key from epoch ' "$out/native-epoch-observations.txt"
+          cp "$journal" "$root/altered.journal"
+          perl -pi -e 's/R98 synthetic accepted/R98 synthetic alteredx/g' "$root/altered.journal"
+          ! cmp -s "$journal" "$root/altered.journal"
+          altered=0
+          journalctl --file="$root/altered.journal" --verify --verify-key="$key" > "$root/altered.private" 2>&1 || altered=$?
+          printf '%s\n' "$altered" > "$out/altered-key-exit.txt"
+          diagnostic altered
+          test "$altered" -ne 0
+          printf '%s\n' 'wrong verification key rejected' 'altered synthetic journal rejected' > "$out/fss-negative-checks.txt"
+          unset key
+          rm -f "$root/key-output.private" "$root/state-before.private"
+          test ! -e "$root/key-output.private"
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all cat "$journal" >/dev/null 2>&1; then exit 1; fi
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all sh -c 'printf x >> "$1"' sh "$journal" >/dev/null 2>&1; then exit 1; fi
+          jq -n --argjson collector "$cu" --argjson sender "$su" '{gnutls_enabled:true,gcrypt_enabled:true,actual_new_feature_build:false,exact_retained_joint_candidate:true,native_fixed_output_single_trust_scope:true,native_exact_leaf_trust_control:true,root_owned_leaf_write_delete_denials:4,same_issuer_same_dn_other_leaf_http401:true,native_fss_sealed_flag_verified:true,native_fss_positive_tag_count_verified:true,native_authenticated_fss_verify_passed:true,native_wrong_fss_key_rejected:true,altered_journal_copy_rejected:true,synthetic_fss_sender_read_write_denials:2,synthetic_verification_key_read_denials:2,keys_exported:false,forward_key_epoch_evolution_verified:true,independent_fss_verifier_trust_root:false,native_trust_option_verified:true,native_tls_trusted_sender_accepted:true,missing_client_certificate_rejected:true,untrusted_client_certificate_rejected:true,exactly_two_expected_events_received:true,native_source_journal_preflight:4,collector_uid:$collector,sender_uid:$sender,sender_direct_read_and_append_denied:true,native_structural_verification:true,network_loopback_only:true,explicit_export_http_client:true,prior_native_uploader_failure_repaired_in_synthetic_candidate:true,per_event_certificate_identity_verified:false,remote_independent_machine_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          OUTER
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          cat evidence/result.json
+      - name: Seal original nonsecret evidence and remove candidate runtime files
+        if: always()
+        run: |
+          set -euo pipefail
+          sudo rm -rf /opt/r98-journal-joint-runtime
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-exact-leaf-trust-fss
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
