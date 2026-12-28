@@ -1,0 +1,57 @@
+name: R98 archive-bound runtime dependency ownership
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-journal-runtime-transitive-inventory.yml'
+      - 'scripts/r98-journal-runtime-transitive-inventory.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover the measured runtime and prior signed publisher evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-runtime-ownership"
+          mkdir -m 0700 "$work"
+          # Adapt exact archive recovery from the publisher-set workflow at 2f84bae.
+          for fixture in runtime direct-one direct-set; do
+            case "$fixture" in
+              runtime) id=18077093669; sha=e1879fe410416e152b80b51a991b5c8cc48cb2b31a934c939e2f1a2ea9116dd5 ;;
+              direct-one) id=18076344405; sha=a6446ea01ac4c15601e38025a0ca5653fc76e51a714247091d6341a390cda27c ;;
+              direct-set) id=18079407154; sha=fdd02d13055576968791f41e2f42249bd616954db418ade0a04c177f051ea723 ;;
+            esac
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$fixture.zip" 2> "$work/download-error" ||
+              { echo "Required public input $id unavailable"; exit 1; }
+            printf '%s  %s\n' "$sha" "$work/$fixture.zip" | sha256sum --strict -c
+            unzip -tq "$work/$fixture.zip"
+            unzip -q "$work/$fixture.zip" -d "$work/$fixture"
+            (cd "$work/$fixture"; sha256sum --strict -c SHA256SUMS)
+          done
+      - name: Verify current package ownership against retained ELF bytes
+        run: bash scripts/r98-journal-runtime-transitive-inventory.sh "$RUNNER_TEMP/r98-runtime-ownership" "$PWD/evidence"
+      - name: Seal public dependency and measurement evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-runtime-transitive-inventory
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
