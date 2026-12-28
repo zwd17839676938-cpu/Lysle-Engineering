@@ -26,10 +26,11 @@ jobs:
           mkdir -p evidence
           work="$RUNNER_TEMP/r98-transitive-publisher-set"
           mkdir -m 0700 "$work"
-          for fixture in inventory direct-set; do
+          for fixture in inventory direct-set first; do
             case "$fixture" in
               inventory) id=18097240238; sha=506e4f050b7d60dad7320014f15b4223d2f315506f10a5d3f6b120538e6d84cc ;;
               direct-set) id=18079407154; sha=fdd02d13055576968791f41e2f42249bd616954db418ade0a04c177f051ea723 ;;
+              first) id=18094674253; sha=435ba6bba07cb2b1c1701a52ca430a8528436aa24675c6745cc1b83074c25ffc ;;
             esac
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$fixture.zip" 2> "$work/download-error" ||
               { echo "Required public input $id unavailable"; exit 1; }

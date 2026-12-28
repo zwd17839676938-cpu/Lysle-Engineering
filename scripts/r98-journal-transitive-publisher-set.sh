@@ -9,6 +9,7 @@ out=$2
 keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
 
 mkdir -p "$out/packages" "$out/stanzas" "$out/notices" "$out/index-signatures"
+mkdir -p "$work/extracted"
 printf '80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31  %s\n' "$keyring" | sha256sum --strict -c
 
 indexes=()
@@ -85,8 +86,12 @@ while IFS=$'\t' read -r path canonical expected installed package version source
         fi
 
         deb="$out/packages/${filename##*/}"
-        curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 75 \
-            --proto '=https' --proto-redir '=https' --output "$deb" "https://snapshot.ubuntu.com/ubuntu/$snapshot/$filename"
+        if test "$package" = libblkid1; then
+            cp "$work/first/packages/${filename##*/}" "$deb"
+        else
+            curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 75 \
+                --proto '=https' --proto-redir '=https' --output "$deb" "https://snapshot.ubuntu.com/ubuntu/$snapshot/$filename"
+        fi
         test "$(stat -c %s "$deb")" = "$size"
         printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
         test "$(dpkg-deb -f "$deb" Package)" = "$package"
