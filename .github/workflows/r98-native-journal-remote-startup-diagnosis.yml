@@ -1,0 +1,191 @@
+name: R98 native journal receiver startup syscall diagnosis
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-journal-remote-startup-diagnosis.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover exact retained native upstream journal remote PKI test and tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-remote-source"
+          mkdir -m 0700 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/original.zip"
+          echo '82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/test/units/testsuite-04.journal-remote.sh > evidence/upstream-testsuite-04.journal-remote.sh
+          echo '228aac52020a855548b3c10a37cbe3295aecdec71477399286d197c0a1ef80ef  evidence/upstream-testsuite-04.journal-remote.sh' | sha256sum --strict -c
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/units/systemd-journal-remote.service.in > evidence/upstream-journal-remote.service.in
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/man/systemd-socket-activate.xml > evidence/upstream-socket-activate.xml
+          echo 'b67a28b44edcd7566e48d3de0248d56c8561702a2d8eb277daec735394a211c0  evidence/upstream-journal-remote.service.in' | sha256sum --strict -c
+          echo '313b1427619c8d3058651420ed5add85eb01ac2b71c1638cd1eea766a65855c5  evidence/upstream-socket-activate.xml' | sha256sum --strict -c
+          # Retain exact previously observed binary identity; not used by this listener.
+          echo '162327078ab94e9ea6c931b109b21bc81a4f23d11aeb43f186d6d53f527c990d  /usr/bin/systemd-socket-activate' | sha256sum --strict -c
+          sha256sum /usr/bin/systemd-socket-activate > evidence/socket-activate-sha256.txt
+          if ! test -x /usr/lib/systemd/systemd-journal-remote; then
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+            sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install systemd-journal-remote
+          fi
+          dpkg-query -W systemd systemd-journal-remote curl > evidence/package-identities.tsv
+          sha256sum /usr/bin/curl > evidence/curl-installed.sha256
+          # Retain exact previously verified publisher strace package, not an
+          # unpinned package download. The trace never includes buffer data.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976452834/zip" > "$work/trace-original.zip"
+          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f2a9f0a2baf0cd4518a4c27b  '"$work/trace-original.zip" | sha256sum --strict -c
+          unzip -q "$work/trace-original.zip" -d "$work/trace-original"
+          (cd "$work/trace-original"; sha256sum --strict -c SHA256SUMS)
+          trace_deb="$(find "$work/trace-original/publisher-packages" -name 'strace_*.deb' -type f)"
+          test -f "$trace_deb"
+          echo 'd588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b  '"$trace_deb" | sha256sum --strict -c
+          dpkg-deb -x "$trace_deb" "$work/trace-bin"
+          echo '28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001  '"$work/trace-bin/usr/bin/strace" | sha256sum --strict -c
+          sudo install -o root -g root -m 0555 "$work/trace-bin/usr/bin/strace" /run/r98-verified-strace
+          /run/r98-verified-strace --version > evidence/strace-version.txt
+          sha256sum /run/r98-verified-strace > evidence/strace-sha256.txt
+          # Exact original native protocol implementation from retained source tar.
+          tar -xOzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/src/journal-remote/journal-remote-main.c > evidence/upstream-journal-remote-main.c
+          test "$(git hash-object evidence/upstream-journal-remote-main.c)" = da0f20d3ce05ba0dee83a5fb10039fc2b7beee5a
+          grep -F 'application/vnd.fdo.journal' evidence/upstream-journal-remote-main.c
+          grep -F 'MHD_HTTP_ACCEPTED' evidence/upstream-journal-remote-main.c
+          test "$(dpkg-query -W -f='${Version}' systemd-journal-remote)" = 255.4-1ubuntu8.19
+          sha256sum /usr/lib/systemd/systemd-journal-remote /usr/lib/systemd/systemd-journal-upload "$(command -v journalctl)" > evidence/executable-sha256.txt
+          grep -Fx '6fa515c077fa004b89d38be072a9722d5ad88b1a5d0bc0e5b195fa7ee33d67b5  /usr/lib/systemd/systemd-journal-remote' evidence/executable-sha256.txt
+      - name: Adapt authenticated PKI portion of native test to disconnected loopback and separate collector UID
+        run: |
+          set -euo pipefail
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98collector
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin lysler98sender
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"; root="$(mktemp -d)"
+          cleanup(){
+            rc=$?
+            if test -n "${server:-}"; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
+            # Only synthetic paths and metadata syscalls. Do not retain
+            # reads, writes, TLS buffers, private key bytes or process environment.
+            if test -f "$root/collector/receiver.trace"; then
+              sed "s|$root|<fixture>|g" "$root/collector/receiver.trace" > "$out/receiver-syscalls.txt"
+            fi
+            for kind in collector accepted no-cert wrong-cert; do
+              if test -f "$root/$kind.private"; then
+                sed "s|$root|<fixture>|g" "$root/$kind.private" | grep -Ei 'failed|error|denied|certificate|authorized|address|socket|listen|invalid|permission|assert|cannot|not supported|refused|exiting|fatal|configuration|curl:|^[0-9]{3}$|TLS|SSL' > "$out/$kind.diagnostic.txt" || true
+              fi
+            done
+            rm -rf "$root"
+          }
+          trap cleanup EXIT
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          chmod 0711 "$root"
+          mkdir "$root/pki" "$root/collector" "$root/sender"
+          # Adapt the full PKI section of original testsuite-04.journal-remote.sh.
+          # Never use the original unauthenticated trust=all case.
+          cd "$root/pki"
+          openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 -subj '/CN=R98 synthetic CA' -addext 'basicConstraints=critical,CA:TRUE' -keyout ca.key -out ca.crt > /dev/null 2>&1
+          for role in server client; do
+            if test "$role" = server; then subject=localhost; else subject='R98 synthetic sender'; fi
+            openssl req -nodes -newkey rsa:2048 -sha256 -subj "/CN=$subject" -keyout "$role.key" -out "$role.csr" > /dev/null 2>&1
+            openssl x509 -req -days 1 -in "$role.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -out "$role.crt" > /dev/null 2>&1
+          done
+          openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 -subj '/CN=Untrusted synthetic sender' -keyout wrong.key -out wrong.crt >/dev/null 2>&1
+          install -m 0444 ca.crt "$root/collector/ca.crt"
+          install -m 0400 server.key "$root/collector/server.key"
+          install -m 0444 server.crt "$root/collector/server.crt"
+          install -m 0444 ca.crt "$root/sender/ca.crt"
+          install -m 0400 client.key wrong.key "$root/sender/"
+          install -m 0444 client.crt wrong.crt "$root/sender/"
+          # Reuse the native export payload and actual journal-remote
+          # HTTPS /upload protocol. Avoid the prior file uploader timeout;
+          # this is a separate curl transport candidate, not an uploader fix.
+          for kind in accepted no-cert wrong-cert; do
+            printf 'MESSAGE=R98 synthetic %s\nSYSLOG_IDENTIFIER=r98-mtls-fixture\n_UID=999\n\n' "$kind" > "$root/sender/$kind.export"
+          done
+          chown -R lysler98collector:lysler98collector "$root/collector"
+          chown -R lysler98sender:lysler98sender "$root/sender"
+          cu="$(id -u lysler98collector)"; cg="$(id -g lysler98collector)"
+          su="$(id -u lysler98sender)"; sg="$(id -g lysler98sender)"
+          # Preflight uses the identical collector account and strict trust.
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all test -r "$root/collector/server.key"
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all test -r "$root/collector/server.crt"
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all test -r "$root/collector/ca.crt"
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all test -w "$root/collector"
+          openssl verify -CAfile "$root/collector/ca.crt" -purpose sslserver -verify_hostname localhost "$root/collector/server.crt" | sed "s|$root|<fixture>|g" > "$out/server-cert-preflight.txt"
+          openssl verify -CAfile "$root/sender/ca.crt" -purpose sslclient "$root/sender/client.crt" | sed "s|$root|<fixture>|g" > "$out/client-cert-preflight.txt"
+          test "$(openssl x509 -in "$root/collector/server.crt" -pubkey -noout | sha256sum)" = "$(openssl pkey -in "$root/collector/server.key" -pubout | sha256sum)"
+          printf '%s\n' 'collector files readable; key matches cert; both certificate purposes verified' > "$out/preflight.txt"
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all /usr/lib/systemd/systemd-journal-remote --help > "$out/receiver-help.txt" 2>&1
+          setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 /run/r98-verified-strace -f -s 256 -e trace=openat,newfstatat,access,readlink,statx,socket,bind,listen,getsockname,setsockopt,exit_group -o "$root/collector/receiver.trace" /usr/lib/systemd/systemd-journal-remote --listen-https=127.0.0.1:19532 --key="$root/collector/server.key" --cert="$root/collector/server.crt" --trust="$root/collector/ca.crt" --split-mode=host --seal=no --output="$root/collector/" > "$root/collector.private" 2>&1 &
+          server=$!
+          for i in $(seq 1 50); do
+            if ! kill -0 "$server"; then set +e; wait "$server"; rc=$?; set -e; printf '%s\n' "$rc" > "$out/receiver-exit-code.txt"; exit 1; fi
+            if ss -ltn | grep -q ':19532 '; then break; fi
+            sleep .1
+          done
+          ss -ltn | grep ':19532 ' > "$out/receiver-listener.txt"
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          # Native journal-remote upstream protocol requires POST /upload
+          # and application/vnd.fdo.journal; explicit loopback resolution
+          # keeps hostname verification enabled. No insecure TLS option.
+          upload(){
+            local kind="$1"; shift
+            setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all /usr/bin/curl --noproxy '*' --resolve localhost:19532:127.0.0.1 --connect-timeout 5 --max-time 12 --silent --show-error --fail-with-body --cacert "$root/sender/ca.crt" --header 'Content-Type: application/vnd.fdo.journal' --data-binary "@$root/sender/$kind.export" --write-out '\n%{http_code}\n' "$@" https://localhost:19532/upload
+          }
+          upload accepted --key "$root/sender/client.key" --cert "$root/sender/client.crt" > "$root/accepted.private" 2>&1
+          grep -Fx 202 "$root/accepted.private" > "$out/accepted-http-status.txt"
+          for kind in no-cert wrong-cert; do
+            rc=0
+            if test "$kind" = no-cert; then
+              upload "$kind" > "$root/$kind.private" 2>&1 || rc=$?
+            else
+              upload "$kind" --key "$root/sender/wrong.key" --cert "$root/sender/wrong.crt" > "$root/$kind.private" 2>&1 || rc=$?
+            fi
+            test "$rc" -ne 0
+            test "$rc" -ne 28
+            printf '%s\n' "$rc" > "$out/$kind-exit.txt"
+            grep -Ei '401|403|not authorized|certificate|TLS|SSL' "$root/$kind.private" > "$out/$kind-refusal.txt"
+          done
+          kill -0 "$server"
+          kill "$server"; wait "$server" || true; unset server
+          mapfile -t received < <(find "$root/collector" -maxdepth 1 -type f -name '*.journal' -print)
+          test "${#received[@]}" = 1
+          journal="${received[0]}"
+          basename "$journal" > "$out/receiver-source-file.txt"
+          journalctl --file="$journal" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -sc 'map({MESSAGE,SYSLOG_IDENTIFIER,_UID})' > "$out/received-events.json"
+          jq -e 'length==1 and .[0].MESSAGE=="R98 synthetic accepted"' "$out/received-events.json"
+          journalctl --file="$journal" --verify > "$out/verify.txt" 2>&1
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all sh -c 'printf x >> "$1"' sh "$journal" >/dev/null 2>&1; then exit 1; fi
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all cat "$journal" >/dev/null 2>&1; then exit 1; fi
+          jq -n '{native_tls_trusted_sender_accepted:true,missing_client_certificate_rejected:true,untrusted_client_certificate_rejected:true,exactly_one_expected_event_received:true,collector_different_uid:true,sender_direct_read_and_append_denied:true,native_structural_verification:true,network_loopback_only:true,native_socket_activation:false,native_explicit_https_listener:true,explicit_export_http_client:true,prior_native_uploader_failure_repaired:false,per_event_certificate_identity_verified:false,cryptographic_sealing_in_this_transport_test:false,remote_independent_machine_verified:false,production_key_custody_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          OUTER
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          cat evidence/result.json
+      - name: Preserve limited public synthetic receipts
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-remote-source"
+          sudo rm -f /run/r98-verified-strace
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-remote-startup-diagnosis
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
