@@ -1,0 +1,60 @@
+name: R98 signed publisher coverage for transitive journal libraries
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-journal-transitive-publisher-set.yml'
+      - 'scripts/r98-journal-transitive-publisher-set.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-publisher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover immutable signed indexes and the first runtime ownership result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-transitive-publisher-set"
+          mkdir -m 0700 "$work"
+          for fixture in inventory direct-set; do
+            case "$fixture" in
+              inventory) id=18097240238; sha=506e4f050b7d60dad7320014f15b4223d2f315506f10a5d3f6b120538e6d84cc ;;
+              direct-set) id=18079407154; sha=fdd02d13055576968791f41e2f42249bd616954db418ade0a04c177f051ea723 ;;
+            esac
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$fixture.zip" 2> "$work/download-error" ||
+              { echo "Required public input $id unavailable"; exit 1; }
+            printf '%s  %s\n' "$sha" "$work/$fixture.zip" | sha256sum --strict -c
+            unzip -tq "$work/$fixture.zip"
+            unzip -q "$work/$fixture.zip" -d "$work/$fixture"
+            (cd "$work/$fixture"; sha256sum --strict -c SHA256SUMS)
+          done
+          jq -e '.archive_bound_package_owners==26 and .byte_drift==1 and .unresolved==0' "$work/inventory/result.json"
+          jq -e '.verified_runtime_elf_matches==15' "$work/direct-set/result.json"
+      - name: Verify transitive and drifted ELF bytes against the publisher packages
+        run: |
+          set -euo pipefail
+          dpkg-query -W curl gpgv ubuntu-keyring dpkg binutils xz-utils > evidence/verification-tool-packages.tsv
+          bash scripts/r98-journal-transitive-publisher-set.sh "$RUNNER_TEMP/r98-transitive-publisher-set" "$PWD/evidence"
+      - name: Seal publisher originals and runtime comparison evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-transitive-publisher-set
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
