@@ -1,6 +1,12 @@
 name: R98 exact Ubuntu source and notices for retained journal libraries
 on:
   workflow_dispatch:
+    inputs:
+      source-package:
+        description: Ubuntu source package
+        type: choice
+        options: [gnutls28, libgcrypt20]
+        default: gnutls28
   push:
     branches: [r98/codex-continuation]
     paths: ['.github/workflows/r98-journal-library-source-retention.yml']
@@ -11,32 +17,24 @@ jobs:
   verify-source:
     runs-on: ubuntu-24.04
     timeout-minutes: 9
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - package: gnutls28
-            version: 3.8.3-1.1ubuntu3.6
-            directory: pool/main/g/gnutls28
-            dev: libgnutls28-dev
-            runtime: libgnutls30t64
-          - package: libgcrypt20
-            version: 1.10.3-2ubuntu0.2
-            directory: pool/main/libg/libgcrypt20
-            dev: libgcrypt20-dev
-            runtime: libgcrypt20
+    env:
+      # Push-based correction targets only the failed GnuTLS notice check.
+      PACKAGE: ${{ inputs.source-package || 'gnutls28' }}
     steps:
       - name: Verify the exact recorded package versions and signed Ubuntu source index
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ matrix.package }}
-          VERSION: ${{ matrix.version }}
-          DIRECTORY: ${{ matrix.directory }}
-          DEV: ${{ matrix.dev }}
-          RUNTIME: ${{ matrix.runtime }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$PACKAGE" in
+            gnutls28)
+              VERSION=3.8.3-1.1ubuntu3.6; DIRECTORY=pool/main/g/gnutls28; DEV=libgnutls28-dev; RUNTIME=libgnutls30t64 ;;
+            libgcrypt20)
+              VERSION=1.10.3-2ubuntu0.2; DIRECTORY=pool/main/libg/libgcrypt20; DEV=libgcrypt20-dev; RUNTIME=libgcrypt20 ;;
+            *) exit 1 ;;
+          esac
+          printf 'VERSION=%s\nDIRECTORY=%s\n' "$VERSION" "$DIRECTORY" >> "$GITHUB_ENV"
           mkdir -p evidence
           work="$RUNNER_TEMP/r98-library-source"
           mkdir -m 0700 "$work"
@@ -87,19 +85,31 @@ jobs:
           test "$(wc -l < evidence/publisher-source-files.tsv)" = 4
       - name: Verify publisher payloads and recover source copyright without executing source
         env:
-          PACKAGE: ${{ matrix.package }}
-          VERSION: ${{ matrix.version }}
-          DIRECTORY: ${{ matrix.directory }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/r98-library-source"
           mkdir -p evidence/source-originals evidence/notices
+          if test "$PACKAGE" = gnutls28; then
+            # The first run verified and retained all four signed source files.
+            # Reuse those exact bytes after the notice path assertion failed.
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18076592892/zip" > "$work/prior.zip" 2> "$work/download-error" ||
+              { echo 'Retained GnuTLS source archive unavailable'; exit 1; }
+            echo '235003727d65869c3970d2cb176aa6ac6d759725355faf9b3f65bea96d8b7438  '"$work/prior.zip" | sha256sum --strict -c
+            unzip -tq "$work/prior.zip"
+            unzip -q "$work/prior.zip" -d "$work/prior"
+            (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          fi
           while IFS=$'\t' read -r hash size name; do
             [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
             [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$ ]]
-            url="https://snapshot.ubuntu.com/ubuntu/20261129T120000Z/$DIRECTORY/$name"
-            curl --fail --location --retry 2 --connect-timeout 15 --max-time 100 --proto '=https' --proto-redir '=https' \
-              --output "$work/$name" "$url"
+            if test "$PACKAGE" = gnutls28; then
+              cp "$work/prior/source-originals/$name" "$work/$name"
+            else
+              url="https://snapshot.ubuntu.com/ubuntu/20261129T120000Z/$DIRECTORY/$name"
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 100 --proto '=https' --proto-redir '=https' \
+                --output "$work/$name" "$url"
+            fi
             test "$(stat -c %s "$work/$name")" = "$size"
             printf '%s  %s\n' "$hash" "$work/$name" | sha256sum --strict -c
             cp "$work/$name" "evidence/source-originals/$name"
@@ -110,7 +120,16 @@ jobs:
           test -s evidence/notices/debian-copyright
           find "$work/unpacked" -maxdepth 1 -type f \( -name 'COPYING*' -o -name 'LICENSE*' \) \
             -exec cp -- {} evidence/notices/ \;
-          test -s evidence/notices/COPYING
+          if test "$PACKAGE" = gnutls28; then
+            test -s evidence/notices/LICENSE
+            for notice in COPYING COPYING.LESSER fdl-1.3.texi; do
+              test -s "$work/unpacked/doc/$notice"
+              cp "$work/unpacked/doc/$notice" "evidence/notices/doc-$notice"
+            done
+          else
+            test -s evidence/notices/COPYING
+            test -s evidence/notices/COPYING.LIB
+          fi
           dpkg-query -W curl dpkg-dev gpgv ubuntu-keyring > evidence/verification-tool-packages.tsv
           jq -n --arg package "$PACKAGE" --arg version "$VERSION" '{package:$package,version:$version,signed_source_payloads:4,historical_build_and_runtime_version_matched:true,publisher_notice_extracted:true,detached_upstream_signature_verified:false,maintainer_dsc_signature_independently_verified:false,binary_rebuilt:false,full_licensing_review_complete:false,p13_full_closure:false}' > evidence/result.json
           cat evidence/result.json
@@ -123,7 +142,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: r98-journal-library-source-${{ matrix.package }}
+          name: r98-journal-library-source-${{ env.PACKAGE }}
           path: evidence/
           if-no-files-found: error
           retention-days: 30

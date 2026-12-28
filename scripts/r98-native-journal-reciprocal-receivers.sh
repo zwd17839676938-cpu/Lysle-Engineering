@@ -24,7 +24,8 @@ verify_snapshot() {
     local anchor=$1 snapshot=$2 key
     IFS= read -r key < "$anchor"
     [[ "$key" =~ ^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$ ]]
-    exec journalctl --file="$snapshot" --verify --verify-key="$key"
+    exec env SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=info SYSTEMD_LOG_COLOR=0 SYSTEMD_COLORS=0 \
+        journalctl --no-pager --file="$snapshot" --verify --verify-key="$key"
 }
 
 run_receiver() {
@@ -268,11 +269,16 @@ for pair in 'a b' 'b a'; do
         printf '%s\t%s\t%s\t%s\n' "$scope" "$label" "$uid" "$rc" >> "$output/independent-verifier-exits.tsv"
         if test "$label" = own; then
             test "$rc" = 0
-            grep -q '^PASS:' "$verification_home/$label.verify.log"
+            marker='PASS:'
         else
             test "$rc" = 1
-            grep -q '^FAIL:' "$verification_home/$label.verify.log"
+            marker='FAIL:'
         fi
+        if ! grep -Fq "$marker" "$verification_home/$label.verify.log"; then
+            printf 'Receiver %s %s snapshot: expected native %s marker after exit %s\n' "$scope" "$label" "$marker" "$rc" >&2
+            exit 1
+        fi
+        printf '%s\t%s\t%s\n' "$scope" "$label" "$marker" >> "$output/independent-verifier-markers.tsv"
     done
     cmp "$root/$scope/collector/received.journal" "$verification_home/own.journal"
 done
