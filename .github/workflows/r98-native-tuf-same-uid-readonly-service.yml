@@ -42,9 +42,20 @@ jobs:
           sudo bash -s -- "$PWD/evidence" <<'OUTER'
           set -euo pipefail
           umask 077
-          out="$1"; base="$(mktemp -d /var/tmp/r98-ro-fixture.XXXXXXXX)"
+          out="$1"; base="$(mktemp -d /run/r98-ro-fixture.XXXXXXXX)"
           unit=r98-same-uid-ro-fixture.service
-          cleanup(){ systemctl stop "$unit" >/dev/null 2>&1 || true; rm -f "/run/systemd/system/$unit"; systemctl daemon-reload || true; rm -rf "$base"; chown -R "${SUDO_UID:-1001}:${SUDO_GID:-1001}" "$out"; }
+          cleanup(){
+            rc=$?
+            if test "$rc" != 0; then
+              systemctl show "$unit" -p Result -p ExecMainStatus -p ExecMainCode -p ActiveState -p User > "$out/failure-state.txt" 2>/dev/null || true
+              journalctl -u "$unit" --no-pager -o cat | sed "s|$base|<fixture>|g" > "$out/failure-journal.txt" 2>/dev/null || true
+            fi
+            systemctl stop "$unit" >/dev/null 2>&1 || true
+            rm -f "/run/systemd/system/$unit"
+            systemctl daemon-reload || true
+            rm -rf "$base"
+            chown -R "${SUDO_UID:-1001}:${SUDO_GID:-1001}" "$out"
+          }
           trap cleanup EXIT
           u="$(id -u r98rofixture)"; g="$(id -g r98rofixture)"
           chmod 0755 "$base"
