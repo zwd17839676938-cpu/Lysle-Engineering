@@ -1,0 +1,68 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "9e2681b2718ce84dcb570da294b372855e517d45",
+  "supersedes_nonterminal_run": 52233999589,
+  "record": {
+    "commit": "3b34e1c3216031418790a198e76f35f79b2daf7e",
+    "workflow_blob": "87a9a10856d3e41af66e991b5433ea3d28ad7afb",
+    "workflow": ".github/workflows/r98-native-journal-remote-gnutls-build.yml",
+    "run": 52233999589,
+    "job": 161528032230,
+    "terminal": "failure",
+    "successful_steps": 5,
+    "failed_steps": 1,
+    "skipped_steps": 1,
+    "failed_step": 3,
+    "artifact": 18025995981,
+    "bytes": 118839,
+    "sha256": "2487303eeaf41167448d2e83eb22ebf4176f7a023c474ba18fc3774eb913c6c1",
+    "zip_members": 31,
+    "internal_checksums": 30,
+    "ninja_actions_completed": 404,
+    "three_candidate_binary_hashes_equal_previous_two_builds": true,
+    "receiver_elf_class": "ELF64",
+    "receiver_elf_type": "DYN (PIE)",
+    "receiver_elf_machine": "x86-64",
+    "receiver_interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "receiver_needed": [
+      "libsystemd-shared-r98-gnutls-255.4.so",
+      "libgnutls.so.30",
+      "libmicrohttpd.so.12",
+      "libc.so.6"
+    ],
+    "interpreter_sha256": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f",
+    "ldd_exit": 1,
+    "ldd_error": "not a dynamic executable",
+    "loader_verify_passed": false,
+    "loader_list_not_reached": true,
+    "strict_pki_persistence_test_not_reached": true,
+    "loader_failure_root_cause_verified": false,
+    "private_original_independently_read_back_byte_equal": true
+  },
+  "aggregate_new_private_archives": {
+    "files": 5,
+    "bytes": 345506,
+    "zip_members": 131,
+    "internal_sha256": 126,
+    "independent_readback_exact": 5
+  },
+  "scope": "Actual terminal follow-up replaces pending status in previous receipt. Same three candidate binary digests across three successful targeted compile/link phases, but latter two dynamic-loader checks failed. Latest ELF metadata contradicts a simplistic static-executable explanation; host loader/environment root cause remains open. Do not waive dynamic linking, retry blindly, or claim persisted audit success. Next independently verify host loader on known-good ELF and its package integrity, then isolate candidate failure before further native build. No production authorization or baseline promotion.",
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "original_rd_runtime_authorized": false,
+  "r99": false
+}
