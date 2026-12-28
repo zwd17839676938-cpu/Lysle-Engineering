@@ -1,0 +1,282 @@
+name: R98 Restic recovered generation process interruption and atomic pointer rollback
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-memory-restic-activation-process-interruption.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact retained R46 native Restic archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest=manifests/r98-owner-r46-repaired-binary-originals.json
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' "$manifest")
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          dest="$RUNNER_TEMP/r98-memory-restic-original"
+          mkdir -m 0700 "$dest"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          echo "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  $dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert len(z.infolist())==29 and len(set(z.namelist()))==29 and z.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          echo "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  $dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          "$dest/restic" version
+      - name: Verify native Restic recovery and controlled process interruption of existing atomic activation
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-reader-activation-evidence"
+          mkdir -m 0755 "$out"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root python3 -B - "$PWD" "$out" "$RUNNER_TEMP/r98-memory-restic-original/restic" <<'PY'
+          import contextlib,fcntl,hashlib,json,os,pathlib,queue,secrets,shutil,signal,sqlite3,stat,subprocess,sys,tempfile,threading,time
+          from pathlib import Path
+          source,out,restic=map(Path,sys.argv[1:])
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest(restic)=='2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b'
+          assert [x['ifname'] for x in json.loads(subprocess.check_output(['ip','-json','link','show']))]==['lo']
+          assert json.loads(subprocess.check_output(['ip','-json','route','show','default']))==[]
+          schemas=source/'integrations/memory'
+          names=('operational.sqlite','governance.sqlite')
+          def db(p,mode='ro'):
+              return contextlib.closing(sqlite3.connect(p.as_uri()+'?mode='+mode,uri=True,timeout=5))
+          def pair(a,b):
+              x=a.execute("SELECT version,body FROM memory_current WHERE record_id='activation'").fetchall()
+              y=b.execute("SELECT version,body FROM governance_current WHERE record_id='activation'").fetchall()
+              if len(x)!=1 or x!=y: raise ValueError('inconsistent paired generation')
+              generation,token=x[0]
+              if token!='generation'+str(generation): raise ValueError('invalid generation token')
+              if a.execute("SELECT m.version FROM memory_fts JOIN memory_current m ON m.version_rowid=memory_fts.rowid WHERE memory_fts MATCH ?",(token,)).fetchall()!=[(generation,)]: raise ValueError('FTS generation mismatch')
+              return generation
+          def inventory(root):
+              result={}
+              assert set(p.name for p in root.iterdir())==set(names)
+              for n in names:
+                  p=root/n;s=p.lstat()
+                  assert stat.S_ISREG(s.st_mode) and not p.is_symlink()
+                  result[n]=[digest(p),s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode)]
+              return result
+          def verify(root,g,expected):
+              if inventory(root)!=expected: raise ValueError('hash or metadata mismatch')
+              with db(root/names[0]) as a,db(root/names[1]) as b:
+                  if any(c.execute('PRAGMA integrity_check').fetchone()!=('ok',) for c in (a,b)): raise ValueError('database integrity failure')
+                  if pair(a,b)!=g: raise ValueError('unexpected generation')
+          def write(root,n):
+              with db(root/names[0],'rw') as c:
+                  c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES(?,?,?,?,?,?,?,?,?)",('activation',n,'M3','project','internal_execution','synthetic','verified_source','active','generation'+str(n)))
+                  c.commit()
+              with db(root/names[1],'rw') as c:
+                  c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES(?,?,?,?,?,?,?)",('activation',n,'project','fixture-approval','synthetic','active','generation'+str(n)))
+                  c.commit()
+          with tempfile.TemporaryDirectory(prefix='r98-reader-activation-') as name:
+              base=Path(name);base.chmod(0o700)
+              g1=base/'generation1';g1.mkdir(mode=0o700)
+              for n,s in zip(names,('r98-operational-memory.sql','r98-governance-memory.sql')):
+                  with contextlib.closing(sqlite3.connect(g1/n)) as c: c.executescript((schemas/s).read_text())
+                  (g1/n).chmod(0o600)
+              write(g1,1);expected1=inventory(g1);verify(g1,1,expected1)
+              g2=base/'generation2';shutil.copytree(g1,g2);write(g2,2)
+              expected2=inventory(g2);verify(g2,2,expected2)
+              vault=base/'vault';vault.mkdir(mode=0o700)
+              password=vault/'password';password.write_text(secrets.token_hex(32)+'\n');password.chmod(0o600)
+              repo=vault/'repo'
+              def rc(*args):
+                  return subprocess.run([str(restic),'--no-cache','--repo',str(repo),'--password-file',str(password),*args],check=True,timeout=90,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+              rc('init');rc('backup',str(g1));rc('check','--read-data')
+              snaps=json.loads(rc('snapshots','--json').stdout)
+              assert len(snaps)==1 and snaps[0]['paths']==[str(g1)]
+              sid=snaps[0]['id'];assert len(sid)==64
+              active=base/'active';active.symlink_to(g2,target_is_directory=True)
+              lock=base/'generation.lock';lock.touch(mode=0o600)
+              @contextlib.contextmanager
+              def guard():
+                  with lock.open('rb') as fd:
+                      fcntl.flock(fd,fcntl.LOCK_EX)
+                      try: yield
+                      finally: fcntl.flock(fd,fcntl.LOCK_UN)
+              def pin():
+                  p=Path(os.readlink(active))
+                  assert p.is_absolute() and p.is_relative_to(base) and p.resolve()==p
+                  return p
+              # No uncoordinated writers in this read-only activation fixture.
+              # Every reader pins one immutable generation path before opening either database.
+              def read_new():
+                  p=pin()
+                  with db(p/names[0]) as a,db(p/names[1]) as b: return pair(a,b)
+              def activate(expected_current,candidate,g,expected):
+                  with guard():
+                      if pin()!=expected_current: raise ValueError('stale activation request')
+                      verify(candidate,g,expected)
+                      pending=base/'pending'
+                      assert not pending.exists() and not pending.is_symlink()
+                      pending.symlink_to(candidate,target_is_directory=True)
+                      os.replace(pending,active)
+                      fd=os.open(base,os.O_RDONLY|os.O_DIRECTORY)
+                      try: os.fsync(fd)
+                      finally: os.close(fd)
+                      assert pin()==candidate
+              ready=threading.Event();switched=threading.Event();old_seen=threading.Event();finish=threading.Event()
+              seen1=threading.Event();seen2=threading.Event();errors=queue.Queue();counts={1:0,2:0}
+              def wait(e):
+                  if not e.wait(20): raise TimeoutError('fixture synchronization')
+              def old_reader():
+                  try:
+                      p=pin();assert p==g2
+                      with db(p/names[0]) as a,db(p/names[1]) as b:
+                          assert pair(a,b)==2
+                          ready.set();wait(switched)
+                          assert pair(a,b)==2
+                          old_seen.set();wait(finish)
+                          assert pair(a,b)==2
+                  except BaseException as e: errors.put(type(e).__name__)
+              def reader_loop():
+                  try:
+                      while not finish.is_set():
+                          g=read_new()
+                          assert g in (1,2)
+                          counts[g]+=1
+                          (seen1 if g==1 else seen2).set()
+                          time.sleep(.005)
+                  except BaseException as e: errors.put(type(e).__name__)
+              old=threading.Thread(target=old_reader,daemon=True);reader=threading.Thread(target=reader_loop,daemon=True)
+              old.start();reader.start()
+              try:
+                  wait(ready);wait(seen2)
+                  restored=base/'restored';restored.mkdir(mode=0o700)
+                  rc('restore',sid,'--target',str(restored),'--verify')
+                  candidate=restored/g1.relative_to('/')
+                  verify(candidate,1,expected1);assert old.is_alive() and reader.is_alive()
+                  mixed=base/'mixed';shutil.copytree(candidate,mixed);shutil.copy2(g2/names[1],mixed/names[1])
+                  try: activate(g2,mixed,1,inventory(mixed))
+                  except ValueError: pass
+                  else: raise AssertionError('mixed candidate accepted')
+                  assert pin()==g2 and read_new()==2
+                  activate(g2,candidate,1,expected1)
+                  switched.set();wait(old_seen);wait(seen1)
+                  assert old.is_alive() and reader.is_alive() and read_new()==1
+                  try: activate(g2,g2,2,expected2)
+                  except ValueError: pass
+                  else: raise AssertionError('stale activation accepted')
+                  assert pin()==candidate and read_new()==1
+                  activate(candidate,g2,2,expected2)
+                  assert read_new()==2 and old.is_alive() and reader.is_alive()
+              finally:
+                  switched.set();finish.set();old.join(20);reader.join(20)
+              assert not old.is_alive() and not reader.is_alive() and errors.empty()
+              assert counts[1]>0 and counts[2]>0
+              # After joining both threads, adapt the exact retained activate()
+              # primitives with three synthetic process-stop checkpoints.
+              # Native SIGSTOP/SIGKILL exercise process loss, not power loss.
+              def interrupt_activation(phase):
+                  assert pin()==g2
+                  pending=base/'pending'
+                  assert not pending.exists() and not pending.is_symlink()
+                  child=os.fork()
+                  if child==0:
+                      try:
+                          with guard():
+                              assert pin()==g2
+                              verify(candidate,1,expected1)
+                              pending.symlink_to(candidate,target_is_directory=True)
+                              if phase=='before-rename': os.kill(os.getpid(),signal.SIGSTOP)
+                              os.replace(pending,active)
+                              if phase=='after-rename': os.kill(os.getpid(),signal.SIGSTOP)
+                              fd=os.open(base,os.O_RDONLY|os.O_DIRECTORY)
+                              try: os.fsync(fd)
+                              finally: os.close(fd)
+                              if phase=='after-fsync': os.kill(os.getpid(),signal.SIGSTOP)
+                          os._exit(0)
+                      except BaseException: os._exit(1)
+                  reaped=False
+                  try:
+                      deadline=time.monotonic()+10
+                      while True:
+                          pid,status=os.waitpid(child,os.WNOHANG|os.WUNTRACED)
+                          if pid:
+                              if not os.WIFSTOPPED(status): reaped=True
+                              assert os.WIFSTOPPED(status) and os.WSTOPSIG(status)==signal.SIGSTOP
+                              break
+                          if time.monotonic()>=deadline: raise TimeoutError('activation checkpoint')
+                          time.sleep(.01)
+                      # Child demonstrably holds the same native lock.
+                      with lock.open('rb') as fd:
+                          try: fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                          except BlockingIOError: pass
+                          else: raise AssertionError('checkpoint lock not held')
+                      expected_path=g2 if phase=='before-rename' else candidate
+                      assert pin()==expected_path and read_new()==(2 if phase=='before-rename' else 1)
+                      os.kill(child,signal.SIGKILL)
+                      pid,status=os.waitpid(child,0);reaped=True
+                      assert pid==child and os.WIFSIGNALED(status) and os.WTERMSIG(status)==signal.SIGKILL
+                      # Kernel releases the lock on process death. Explicit
+                      # trusted fixture recovery removes only a known pending
+                      # link, then invokes the retained normal rollback path.
+                      with lock.open('rb') as fd:
+                          fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                          assert pin()==expected_path
+                          if phase=='before-rename':
+                              assert pending.is_symlink() and Path(os.readlink(pending))==candidate
+                              pending.unlink()
+                              pfd=os.open(base,os.O_RDONLY|os.O_DIRECTORY)
+                              try: os.fsync(pfd)
+                              finally: os.close(pfd)
+                          else: assert not pending.exists() and not pending.is_symlink()
+                          fcntl.flock(fd,fcntl.LOCK_UN)
+                      after=read_new()
+                      assert after==(2 if phase=='before-rename' else 1)
+                      verify(candidate,1,expected1);verify(g2,2,expected2)
+                      if pin()==candidate: activate(candidate,g2,2,expected2)
+                      assert pin()==g2 and read_new()==2
+                      return dict(phase=phase,stopped_signal=int(signal.SIGSTOP),terminated_signal=int(signal.SIGKILL),kernel_lock_released=True,active_generation_after_kill=after,known_pending_link_removed=(phase=='before-rename'),verified_rollback_generation=2)
+                  finally:
+                      if not reaped:
+                          try: os.kill(child,signal.SIGKILL)
+                          except ProcessLookupError: pass
+                          os.waitpid(child,0)
+              interruptions=[interrupt_activation(p) for p in ('before-rename','after-rename','after-fsync')]
+              (out/'activation-interruptions.json').write_text(json.dumps(interruptions,sort_keys=True,indent=2)+'\n')
+              verify(g1,1,expected1);verify(g2,2,expected2);verify(candidate,1,expected1)
+              rc('check','--read-data')
+              result=dict(native_sqlite=True,native_restic=True,controlled_process_interruption_checkpoints=3,kernel_lock_release_after_sigkill_verified=True,explicit_trusted_recovery_verified=True,physical_power_loss_verified=False,actual_readers_open_during_restore_and_activation=True,old_reader_connections_retained_original_generation=True,new_readers_pin_one_generation=True,concurrent_reader_pair_mismatch_count=0,reader_generation1_samples=counts[1],reader_generation2_samples=counts[2],mixed_candidate_rejected=True,stale_activation_rejected=True,verified_restore_selected=True,verified_rollback_selected=True,originals_and_restored_candidate_unchanged=True,network_isolated=True,synthetic_read_only_generation_fixture=True,production_writer_fencing_verified=False,automatic_crash_durable_activation_verified=False,online_production_atomic_activation_verified=False,formal_owner=False,production_clearance=False,p13_full_closure=False,full_five_layer_memory_acceptance=False)
+              (out/'reader-activation.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          jq -e '.native_sqlite and .native_restic and .actual_readers_open_during_restore_and_activation and .old_reader_connections_retained_original_generation and .new_readers_pin_one_generation and .concurrent_reader_pair_mismatch_count==0 and .reader_generation1_samples>0 and .reader_generation2_samples>0 and .mixed_candidate_rejected and .stale_activation_rejected and .verified_restore_selected and .verified_rollback_selected and .originals_and_restored_candidate_unchanged and .network_isolated and (.production_clearance|not)' "$out/reader-activation.json"
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$out/source-sha256.txt"
+          jq -e 'length==3 and ([.[].active_generation_after_kill]==[2,1,1]) and all(.[]; .kernel_lock_released and .terminated_signal==9 and .verified_rollback_generation==2)' "$out/activation-interruptions.json"
+          (cd "$out"; sha256sum reader-activation.json source-sha256.txt activation-interruptions.json > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - name: Seal available synthetic evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-reader-activation-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS; if test -s SHA256SUMS; then sha256sum --strict -c SHA256SUMS; fi)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-restic-activation-process-interruption
+          path: ${{ runner.temp }}/r98-reader-activation-evidence
+          if-no-files-found: warn
+          retention-days: 30
