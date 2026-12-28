@@ -558,7 +558,8 @@ jobs:
             grep -E '^ExecMainStartTimestampMonotonic=[1-9][0-9]*$' "$out/attempt-$attempt-state.txt"
             journalctl -u "$unit" --no-pager -o json > "$out/attempt-$attempt-opa.jsonl"
             journalctl -u "$reader" --no-pager -o json > "$out/attempt-$attempt-authority.jsonl"
-            jq -se --arg uid "$auth_uid" --arg digest "$(cat "$out/tuf-target-digest.txt")" --argjson n "$attempt" 'map(select(._UID==$uid and .MESSAGE==$digest)) as $r | ($r|length)==$n and ($r|map(._SYSTEMD_INVOCATION_ID)|unique|length)==$n and ($r|all(._SYSTEMD_INVOCATION_ID!=null))' "$out/attempt-$attempt-authority.jsonl"
+            reads="$attempt"; if test "$attempt" = 2; then reads=3; fi
+            jq -se --arg uid "$auth_uid" --arg digest "$(cat "$out/tuf-target-digest.txt")" --argjson n "$reads" 'map(select(._UID==$uid and .MESSAGE==$digest)) as $r | ($r|length)==$n and ($r|map(._SYSTEMD_INVOCATION_ID)|unique|length)==$n and ($r|all(._SYSTEMD_INVOCATION_ID!=null))' "$out/attempt-$attempt-authority.jsonl"
             jq -se --arg uid "$eval_uid" --argjson n "$attempt" 'map(select((._COMM=="opa" or .SYSLOG_IDENTIFIER=="opa") and .MESSAGE=="true" and ._UID==$uid)) as $r | ($r|length)==$n and ($r|map(._SYSTEMD_INVOCATION_ID)|unique|length)==$n and ($r|all(._SYSTEMD_INVOCATION_ID!=null))' "$out/attempt-$attempt-opa.jsonl"
             # Verify original cleanup removed transient local context and digest.
             test ! -e "$base/authority/session/session.ctx"
@@ -566,11 +567,15 @@ jobs:
             systemctl show "$reader" -p ActiveState -p SubState > "$out/attempt-$attempt-authority-state.txt"
             grep -Fx 'ActiveState=inactive' "$out/attempt-$attempt-authority-state.txt"
             if test "$attempt" = 1; then
-              # Idempotent start of already-active oneshot is not a new activation.
+              # Native start of already-active evaluator does not repeat
+              # its ExecStart, but observed inactive Requires oneshot runs
+              # again (52194755416). Verify that actual native behavior.
               systemctl start "$unit"
               journalctl -u "$reader" --no-pager -o json > "$out/idempotent-authority.jsonl"
               journalctl -u "$unit" --no-pager -o json > "$out/idempotent-opa.jsonl"
-              jq -se --arg uid "$auth_uid" --arg digest "$(cat "$out/tuf-target-digest.txt")" 'map(select(._UID==$uid and .MESSAGE==$digest))|length==1' "$out/idempotent-authority.jsonl"
+              jq -se --arg uid "$auth_uid" --arg digest "$(cat "$out/tuf-target-digest.txt")" 'map(select(._UID==$uid and .MESSAGE==$digest)) as $r | ($r|length)==2 and ($r|map(._SYSTEMD_INVOCATION_ID)|unique|length)==2 and ($r|all(._SYSTEMD_INVOCATION_ID!=null))' "$out/idempotent-authority.jsonl"
+              test ! -e "$base/authority/session/session.ctx"
+              test ! -e "$base/authority/session/read.digest"
               jq -se --arg uid "$eval_uid" 'map(select((._COMM=="opa" or .SYSLOG_IDENTIFIER=="opa") and .MESSAGE=="true" and ._UID==$uid))|length==1' "$out/idempotent-opa.jsonl"
             fi
             systemctl stop "$unit"
@@ -596,7 +601,7 @@ jobs:
           # Cumulative log retains two original successful process records;
           # no third OPA process record is permitted.
           jq -se --arg uid "$eval_uid" 'map(select(._COMM=="opa" or .SYSLOG_IDENTIFIER=="opa")) as $r | ($r|length)==2 and ($r|all(._UID==$uid and .MESSAGE=="true"))' "$out/revoked-journal.jsonl"
-          jq -se --arg uid "$auth_uid" --arg digest "$(cat "$out/tuf-target-digest.txt")" 'map(select(._UID==$uid and .MESSAGE==$digest))|length==2' "$out/authority-revoked-journal.jsonl"
+          jq -se --arg uid "$auth_uid" --arg digest "$(cat "$out/tuf-target-digest.txt")" 'map(select(._UID==$uid and .MESSAGE==$digest))|length==3' "$out/authority-revoked-journal.jsonl"
           test ! -e "$base/authority/session/session.ctx"
           test ! -e "$base/authority/session/read.digest"
           test ! -e "$base/gate/current"
@@ -609,7 +614,7 @@ jobs:
           sudo cat /sys/kernel/security/apparmor/profiles | grep -Fx 'swtpm (enforce)' > "$out/apparmor-after.txt"
           cmp "$out/apparmor-before.txt" "$out/apparmor-after.txt"
           cmp /etc/apparmor.d/usr.bin.swtpm "$out/upstream-apparmor-profile"
-          jq -n --arg hash "$(cat "$out/tuf-target-digest.txt")" --argjson provisioner "$(id -u)" --argjson authority "$auth_uid" --argjson evaluator "$eval_uid" '{native_tuf_verified_revision:2,verified_target_sha256:$hash,provisioner_uid:$provisioner,authority_uid:$authority,evaluator_uid:$evaluator,same_unit_successful_activations:2,distinct_authority_invocations:2,distinct_opa_invocations:2,already_active_start_idempotent:true,local_session_files_removed:true,changed_pcr_same_unit_dependency_failure:true,third_opa_process_not_started:true,unchanged_unit_configs:true,shared_cached_receipt_used:false,root_fixture_coordinator_trusted:true,sequential_fixture_not_atomic:true,concurrent_issuance_verified:false,continuous_revocation_verified:false,production_mandatory_gate_verified:false,physical_tpm_used:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          jq -n --arg hash "$(cat "$out/tuf-target-digest.txt")" --argjson provisioner "$(id -u)" --argjson authority "$auth_uid" --argjson evaluator "$eval_uid" '{native_tuf_verified_revision:2,verified_target_sha256:$hash,provisioner_uid:$provisioner,authority_uid:$authority,evaluator_uid:$evaluator,same_unit_successful_activations:2,distinct_successful_authority_invocations:3,distinct_opa_invocations:2,already_active_start_authority_reexecuted:true,already_active_start_opa_not_reexecuted:true,local_session_files_removed:true,changed_pcr_same_unit_dependency_failure:true,third_opa_process_not_started:true,unchanged_unit_configs:true,shared_cached_receipt_used:false,root_fixture_coordinator_trusted:true,sequential_fixture_not_atomic:true,concurrent_issuance_verified:false,continuous_revocation_verified:false,production_mandatory_gate_verified:false,physical_tpm_used:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
           cat "$out/result.json"
       - name: Seal limited nonsecret recovery and test evidence
         if: always()
