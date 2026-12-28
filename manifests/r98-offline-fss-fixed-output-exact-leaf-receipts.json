@@ -1,0 +1,209 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "fdd6cdb218bafce3cc55d74cfd72a3d93e0e6170",
+  "scope": "Public upstream code and synthetic hosted-runner tests only. No private Library payloads, real Owner data, production secrets, host default journals or private keys exported. Reused exact joint candidate artifact 18028966066 with no recompilation. All four new original ZIPs independently materialized from private Library and compared byte for byte with actual Actions downloads; CRC and inner SHA256 coverage verified locally. No formal or production admission.",
+  "upstream": {
+    "fixed_version": "systemd-stable v255.4",
+    "source_asset": 17956447493,
+    "journal_verify_blob": "bdaa01d66faa5b162d81a36324dae1c22e11950e",
+    "journal_remote_blob": "79010d048280fcfd8ba6518b5c66256ea99eb3b7",
+    "journal_remote_write_blob": "d794277b2793b866419f406ecd684338c5fe8d93",
+    "issue_url": "https://github.com/systemd/systemd/issues/27532",
+    "issue_state": "open",
+    "issue_and_comments_read": true,
+    "scope": "Online verification races and later comments describing concurrent logging/rotation and archived sealed corruption. Relevant but identical root cause not established; no ignored correct-key verification."
+  },
+  "records": [
+    {
+      "commit": "8143b81c3f3fce3e8c404ece5191855980a30e2e",
+      "workflow": ".github/workflows/r98-native-fss-offline-producer-matrix.yml",
+      "workflow_blob": "c9bc04f0a3de25a9516e080716989f50f7575200",
+      "run": 52245405191,
+      "job": 161564209183,
+      "terminal": "success",
+      "successful_steps": 8,
+      "artifact": 18029806767,
+      "bytes": 159704,
+      "sha256": "540c52bcd7aa6fa0be1ab20e6a4b58a1ef12bb9cff90659c5439680daf0eb0ef",
+      "zip_members": 96,
+      "internal_checksums": 95,
+      "exact_retained_joint_candidate_asset": 18028966066,
+      "actual_rebuild": false,
+      "independent_fresh_fss_stores": true,
+      "publisher_single_same_cross_tags": [
+        2,
+        2,
+        5
+      ],
+      "joint_single_same_cross_tags": [
+        2,
+        2,
+        4
+      ],
+      "correct_key_positive_checks": 6,
+      "wrong_and_absent_key_denials": 12,
+      "altered_copy_denials": 6,
+      "cross_epoch_state_changes": 2,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Six offline native getter producer cases using fresh independent FSS stores: publisher and joint candidate single, same-epoch, cross-epoch. All correct-key verifications pass, wrong/absent keys and altered copies reject. No network receiver verification in this matrix."
+    },
+    {
+      "commit": "eadbf53f9c0c7d2456ca0b466899b456d63b962c",
+      "workflow": ".github/workflows/r98-native-journal-fixed-output-fss.yml",
+      "workflow_blob": "b5262c25e134aa4a822c561ea15cfe3e0969bdd4",
+      "run": 52245736339,
+      "job": 161565258301,
+      "terminal": "success",
+      "successful_steps": 7,
+      "artifact": 18029636876,
+      "bytes": 113186,
+      "sha256": "8332e7598be5e19975f745b4d6beca2d78c4b03f57187b3e27dccd11f8dba7a5",
+      "zip_members": 79,
+      "internal_checksums": 78,
+      "actual_rebuild": false,
+      "exact_retained_joint_candidate_asset": 18028966066,
+      "native_split_mode": "none",
+      "native_writer_open_close_observed": [
+        1,
+        1
+      ],
+      "trusted_http": 202,
+      "missing_and_untrusted_certificate_rejected": true,
+      "native_uploader_exit": 0,
+      "expected_events_persisted": 2,
+      "sealed_flags": "SEALED SEALED_CONTINUOUS TAIL_ENTRY_BOOT_ID",
+      "tag_objects": 5,
+      "epoch_observations": [
+        0,
+        1,
+        3
+      ],
+      "correct_key_exit": 0,
+      "wrong_key_exit": 1,
+      "absent_key_exit": 1,
+      "altered_copy_exit": 1,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Native fixed-output configuration succeeds for single trust scope, single collector and cross-epoch synthetic loopback HTTPS. This is a working configuration mitigation, not proof of exact root cause of historical split-mode=host failure or a general multi-writer upstream fix. No independent remote machine or per-event fingerprint binding."
+    },
+    {
+      "commit": "db20a4fea11c807edc74f58e6d5e2c937d24351b",
+      "workflow": ".github/workflows/r98-native-journal-exact-leaf-trust-fss.yml",
+      "workflow_blob": "f15805e7cb211cac41cd0ec0ca32bc49e8b4794e",
+      "run": 52246041942,
+      "job": 161566233941,
+      "terminal": "success",
+      "successful_steps": 7,
+      "artifact": 18028144895,
+      "bytes": 118268,
+      "sha256": "478077f19aa9d88980d2af4f7caaba24e15e0dfb7a688ebd262048290a0b5f3b",
+      "zip_members": 91,
+      "internal_checksums": 90,
+      "actual_rebuild": false,
+      "exact_retained_joint_candidate_asset": 18028966066,
+      "root_owned_leaf_write_delete_denials": 4,
+      "same_issuer_same_dn": true,
+      "distinct_leaf_fingerprints": [
+        "8e538a974e8c570f0de8e22d47cd7b401d190b619321b866ece10cdea84fc058",
+        "05ed749ba03f697a80869474f65206d97a3b112da04e9f4547acc31910b5943a"
+      ],
+      "distinct_leaf_serials": [
+        "7E5FC18F60B126A09F830B7501C58B21B02C64D3",
+        "7E5FC18F60B126A09F830B7501C58B21B02C64D4"
+      ],
+      "native_alternate_same_issuer_dn_leaf_http": 401,
+      "trusted_http": 202,
+      "missing_and_untrusted_certificate_rejected": true,
+      "native_uploader_exit": 0,
+      "expected_events_persisted": 2,
+      "tag_objects": 6,
+      "epoch_observations": [
+        0,
+        1,
+        4
+      ],
+      "correct_key_exit": 0,
+      "wrong_key_exit": 1,
+      "absent_key_exit": 1,
+      "altered_copy_exit": 1,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Native explicit single-leaf trust file, root-owned protected bytes, positive allowed leaf and same-issuer same-DN distinct leaf rejection, fixed sealed output with correct FSS verification. Admission identity is constrained for this single preconfigured leaf scope; no individual event fingerprint field/cryptographic binding, independently provisioned trust root, concurrent multiple scope key store or production custody."
+    },
+    {
+      "associated_commit": "db20a4fea11c807edc74f58e6d5e2c937d24351b",
+      "workflow": ".github/workflows/r98-native-journal-retained-runtime-pki.yml",
+      "workflow_blob": "4a7a2cd6eb435bf73948629b9914d6657110c963",
+      "run": 52246041952,
+      "job": 161566233649,
+      "terminal": "success",
+      "successful_steps": 7,
+      "artifact": 18029906858,
+      "bytes": 81298,
+      "sha256": "4cbbbfda6ab199dee7d10e16b87264235b8beb848eab02c9c542e51d72c42fed",
+      "zip_members": 59,
+      "internal_checksums": 58,
+      "actual_rebuild": false,
+      "retained_prior_tls_candidate": true,
+      "expected_events_persisted": 2,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Additional prior workflow run returned by GitHub commit run query; actual commit file list only adds exact-leaf workflow. Trigger reason not independently established. Not intentionally dispatched, not counted as new functionality, no claim of FSS in old candidate."
+    }
+  ],
+  "new_private_archives": {
+    "files": 4,
+    "bytes": 472456,
+    "zip_members": 325,
+    "internal_sha256": 321,
+    "independent_readback_exact": 4
+  },
+  "inherited_private_rechecked": {
+    "files": 4,
+    "bytes": 4522530,
+    "zip_members": 292,
+    "internal_sha256": 288,
+    "full_zip_sha256_matches": 4
+  },
+  "actual_run_totals": {
+    "new_workflows": 3,
+    "new_workflow_success": 3,
+    "new_workflow_steps": 22,
+    "additional_old_workflow_success": 1,
+    "additional_old_workflow_steps": 7,
+    "total_success": 4,
+    "total_successful_steps": 29,
+    "failure": 0
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "Actual live independent remote mTLS transport and independently provisioned verifier trust root, per-event cryptographic fingerprint binding, multiple independent collector/key-state scopes and production key custody; fixed-output mitigation verified only in synthetic single scope",
+    "Root cause of prior split-host FSS verification failure not conclusively established; no admission for failing configuration",
+    "Shared physical TPM command broker and arbitrary fault-point/durable trusted recovery",
+    "TUF arbitrary same-UID mutable staging cache, independent business version and atomic admission, continuous revocation",
+    "Restic automatic production recovery, real writer fencing and physical power loss durability",
+    "P13 complete source, licensing, downstream exact build and dependency provenance; D04 private staged build; all formal core/center/memory/system acceptance"
+  ]
+}
