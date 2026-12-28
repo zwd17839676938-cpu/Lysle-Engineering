@@ -1,0 +1,150 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "b65b4f99911829937f4cd216eab0fa334fc3198b",
+  "scope": "Independent synthetic hosted-runner tests only. Native upstream CLI and retained fixture/configuration adaptations; no new cryptography, no production admission, no physical TPM, no private Library payloads, real Owner data or secrets in public repository. Private readback verified locally; public records contain only synthetic run evidence and public artifact digests.",
+  "records": [
+    {
+      "commit": "608732207cb3bfc1a3b3be1311c61b06668264cf",
+      "workflow_blob": "a4c4c28203579ff32d9b5dd6f2daa99095b2d504",
+      "workflow": ".github/workflows/r98-native-authority-stoppost-targeted-cleanup.yml",
+      "reused_workflow_blob": "78fe0a5142873e56773d0cfd59f363a5445f8645",
+      "run": 52203289872,
+      "job": 161429832751,
+      "terminal": "success",
+      "successful_steps": 10,
+      "artifact": 18013661316,
+      "bytes": 348169,
+      "sha256": "39ec08b20a7d5b2ffea68dd6a1af09aca9ac7dc2e62c36b5de1448b4488a036e",
+      "zip_members": 111,
+      "internal_checksums": 110,
+      "common_identical_files_vs_18012630344": 86,
+      "offline_module_checks": 72,
+      "native_tuf_verified_revision": 2,
+      "authority_uid": 997,
+      "evaluator_uid": 999,
+      "killed_invocation": "e522bf71428a46d998a1587b7d9ecea3",
+      "killed_result": "signal",
+      "killed_exec_main_status": 9,
+      "stoppost_exit": 0,
+      "stoppost_same_authority_uid": 997,
+      "killed_dependent_opa_start_timestamp": 0,
+      "killed_dependent_active_state": "inactive",
+      "saved_handle_before_kill": "0x2000000",
+      "saved_loaded_sessions_after_cleanup": 0,
+      "global_flush_used": false,
+      "manual_operator_flush_used": false,
+      "original_service_config_restored": true,
+      "retry_authority_invocation": "53c1a25d97a7472bb588f565047a2413",
+      "retry_evaluation_invocation": "17bc20c5a9e84149bd13c720aad2db02",
+      "retry_a_decision": false,
+      "b_decision": true,
+      "changed_pcr_native_error": "0x1C4",
+      "protected_file_hashes": 6,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Controlled service SIGKILL after saved context creation; native systemd ExecStopPost same UID/namespace runs targeted FlushContext with existing context; dependent OPA does not start. No global flush, original unit configuration restored, retry and changed PCR rejection verified. Not automatic recovery at arbitrary failure points, missing context, cleanup failure handling, unrelated survivor isolation, whole-state replay, mandatory production control or physical TPM."
+    },
+    {
+      "commit": "5a00b886cbf8c27767deb93e612c55f00ac20d8b",
+      "workflow_blob": "218cc4948d085b19ad07615d02672231303d7c5c",
+      "workflow": ".github/workflows/r98-native-tuf-tpm-service-refresh.yml",
+      "reused_workflow_blob": "78fe0a5142873e56773d0cfd59f363a5445f8645",
+      "run": 52203531688,
+      "job": 161430612593,
+      "terminal": "success",
+      "successful_steps": 10,
+      "artifact": 18012213720,
+      "bytes": 362790,
+      "sha256": "1aaaf4c4acbd8eccf742efbf235015357bcc56df24bba2f8c79647afb56207de",
+      "zip_members": 100,
+      "internal_checksums": 99,
+      "common_identical_files_vs_18012630344": 76,
+      "offline_module_checks": 72,
+      "native_tuf_verified_revision": 2,
+      "same_unit_fresh_tuf_refresh_successes": 3,
+      "same_unit_fresh_native_authority_reads": 3,
+      "same_unit_independent_opa_starts": 3,
+      "initial_timestamp_request_counts": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "actual_origin_timestamp_requests": 5,
+      "authority_invocations": [
+        "0e6088877c9c47208e01aa4fdb5af40f",
+        "d6aef12600c74e0abfd6b25337d682d0",
+        "97f72c95f894495cb0c34f93b93c3eb3"
+      ],
+      "evaluator_invocations": [
+        "7993edebba164b90938fd109852d8cc3",
+        "3402836a636c42968bec766759cc4331",
+        "8adea49336334e5b88dbffe9533faf76"
+      ],
+      "outage_native_tuf_execstartpre_exit": 1,
+      "outage_tpm_execstart_pid": 0,
+      "outage_tpm_execstart_not_invoked": true,
+      "outage_opa_start_timestamp": 0,
+      "outage_opa_active_state": "inactive",
+      "outage_opa_not_invoked": true,
+      "cache_sha256_checks": 5,
+      "cache_unchanged_after_outage_and_restore": true,
+      "a_decisions": [
+        false,
+        false,
+        false
+      ],
+      "b_decision": true,
+      "changed_pcr_native_error": "0x1C4",
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Same-unit native ExecStartPre TUF CLI fresh refresh, exact cached target comparison against protected fixture bytes, TPM authority, dependent OPA in actual loopback-only systemd fixture. Two successful stopped-and-started activations and one after origin restore, new independent authority and OPA invocation IDs; native CLI exit1 and no TPM/OPA start during outage despite cache. Does not verify already-active evaluation restart, concurrent starts, independent production signer/key custody, remote origin trust, atomic cache-to-business transaction, continuous revocation, hardware TPM, mandatory production gate."
+    }
+  ],
+  "new_private_archives": {
+    "files": 2,
+    "bytes": 710959,
+    "zip_members": 211,
+    "internal_sha256": 209,
+    "independent_readback_exact": 2
+  },
+  "inherited_private_rechecked": {
+    "files": 2,
+    "bytes": 372683,
+    "zip_members": 145,
+    "internal_sha256": 143
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "TPM arbitrary or missing-context crash, failed stop-post and concurrent survivor isolation, real hardware, whole-state replay, command least privilege",
+    "TUF concurrent starts and mandatory production startup gate, separate remote trust and key custody, independent business revision and atomic transaction",
+    "All previously unresolved P13, D04 phased build, Restic production recovery, identity, core/center/memory and system formal acceptance remain open; no stable asset promotion"
+  ]
+}
