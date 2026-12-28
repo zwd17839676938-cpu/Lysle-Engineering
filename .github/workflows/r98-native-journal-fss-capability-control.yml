@@ -1,0 +1,176 @@
+name: R98 native FSS publisher positive control versus retained TLS candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-journal-fss-capability-control.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Recover exact retained public upstream candidate binaries without recompiling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-retained-journal"
+          mkdir -m 0755 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18025482942/zip" > "$work/original.zip"
+          echo '4dd2c76c71fd6d910406c069c512ea220d5b641731523558951639b343ea292b  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/"{root-cause.json,required-native-feature-flags.txt,build-package-identities.tsv,upstream-journal-remote-main.c,upstream-journal-importer.c,upstream-journal-file.c,upstream-LICENSE.LGPL2.1,publisher-debian-rules,prior-installed-byte-comparisons.tsv,known-good-control-exits.tsv,candidate-control-exits.tsv,run-copy-mount.txt,run-copy-control-direct.txt,run-copy-remote-verify.trace} evidence/
+          grep -w noexec evidence/run-copy-mount.txt
+          grep -F 'EPERM (Operation not permitted)' evidence/run-copy-remote-verify.trace
+          grep -Fx '#define HAVE_GNUTLS 1' evidence/required-native-feature-flags.txt
+          test "$(git hash-object evidence/upstream-journal-remote-main.c)" = da0f20d3ce05ba0dee83a5fb10039fc2b7beee5a
+          cat > evidence/retained-binary-sha256.txt <<'HASHES'
+          f9f37d0cd7500f32a8b36e64493aac2c07532f204297cfba1da328be8edd317c  libsystemd-shared-r98-gnutls-255.4.so
+          0fa3aa7b90e0344285cd026eaf59231ed8202a5fdc65023f4c407eeb4d24db57  systemd-journal-remote
+          bcfcbdb17848d5f391442b5cf0f6177d1eb0d0c49fd1bda0608bf61f997174c7  systemd-journal-upload
+          HASHES
+          (cd "$work/original/public-upstream-build"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+      - name: Verify root-owned executable candidate location and actual runtime dependency gate
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-retained-journal"
+          stage=/opt/r98-journal-gnutls-runtime
+          # Never remount /run or change its noexec policy. This is a separate
+          # root-owned executable application directory on the hosted runner.
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-before.txt
+          test ! -e "$stage"
+          sudo install -d -o root -g root -m 0755 "$stage"
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$stage" > evidence/runtime-stage-mount.txt
+          if grep -E '(^|,)noexec(,|$)' evidence/runtime-stage-mount.txt; then exit 1; fi
+          for name in systemd-journal-remote systemd-journal-upload; do
+            sudo install -o root -g root -m 0555 "$work/original/public-upstream-build/$name" "$stage/$name"
+            cmp "$work/original/public-upstream-build/$name" "$stage/$name"
+          done
+          lib=libsystemd-shared-r98-gnutls-255.4.so
+          sudo install -o root -g root -m 0444 "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          cmp "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          (cd "$stage"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+          stat -c '%u %g %a %n' "$stage" "$stage/"* > evidence/runtime-stage-ownership.tsv
+          # Only runtime dependencies; no compiler or full build.
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          sudo apt-get -y --no-install-recommends --no-remove -o APT::Get::AllowUnauthenticated=false install libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1
+          dpkg-query -W libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1 libc6 libc-bin > evidence/runtime-package-identities.tsv
+          while IFS=$'\t' read -r pkg file hash; do
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --strict -c
+          done < evidence/prior-installed-byte-comparisons.tsv
+          interp=/lib64/ld-linux-x86-64.so.2
+          sudo install -o root -g root -m 0555 /usr/bin/true "$stage/control-true"
+          cmp /usr/bin/true "$stage/control-true"
+          "$stage/control-true"
+          "$interp" --verify "$stage/control-true"
+          "$interp" --list "$stage/control-true" > evidence/control-loader-list.txt
+          /usr/bin/ldd "$stage/control-true" > evidence/control-ldd.txt
+          for kind in remote upload; do
+            exe="$stage/systemd-journal-$kind"
+            readelf -h -l -d "$exe" > "evidence/$kind-elf.txt"
+            grep -F 'Requesting program interpreter: /lib64/ld-linux-x86-64.so.2' "evidence/$kind-elf.txt"
+            "$interp" --verify "$exe"
+            "$interp" --library-path "$stage" --list "$exe" > "evidence/$kind-loader-list.txt"
+            LD_LIBRARY_PATH="$stage" /usr/bin/ldd "$exe" > "evidence/$kind-ldd.txt"
+            ! grep -F 'not found' "evidence/$kind-loader-list.txt" "evidence/$kind-ldd.txt"
+            grep -F "$stage/$lib" "evidence/$kind-loader-list.txt"
+            grep -F "$stage/$lib" "evidence/$kind-ldd.txt"
+            LD_LIBRARY_PATH="$stage" "$exe" --version > "evidence/$kind-version.txt"
+          done
+          grep -F 'libgnutls.so.30' evidence/remote-loader-list.txt
+          grep -F '+GNUTLS' evidence/remote-version.txt
+          LD_LIBRARY_PATH="$stage" SYSTEMD_PAGER=cat "$stage/systemd-journal-remote" --trust=/run/r98-synthetic-capability-probe-ca.pem --help > evidence/candidate-trust-help.txt
+          # Record the observed dynamic dependencies and exact current file
+          # digests; this is not full build/runtime source closure.
+          awk '$2=="=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' evidence/remote-loader-list.txt evidence/upload-loader-list.txt | sort -u > evidence/observed-runtime-paths.txt
+          while read -r file; do sha256sum "$file"; done < evidence/observed-runtime-paths.txt > evidence/observed-runtime-sha256.txt
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-after.txt
+          cmp evidence/current-run-mount-before.txt evidence/current-run-mount-after.txt
+          jq -n '{exact_retained_candidate_binaries:3,actual_rebuild:false,known_good_native_loader_checks:4,candidate_loader_checks:8,mandatory_gnutls_feature_verified:true,run_mount_policy_unchanged:true,native_trust_option_accepted:true,complete_runtime_source_closure:false,production_clearance:false}' > evidence/runtime-gate.json
+      - name: Compare original native FSS and retained TLS candidate on isolated synthetic journal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-retained-journal"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976291423/zip" > "$work/fss.zip"
+          echo '705dad599dbabf93f023dfc916fb49e1494d97c4cf78411f158c244db261f36f  '"$work/fss.zip" | sha256sum --strict -c
+          unzip -q "$work/fss.zip" -d "$work/fss"
+          (cd "$work/fss"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/fss/"{upstream-testsuite-04.fss.sh,executable-sha256.txt} evidence/
+          cp "$work/fss/result.json" evidence/prior-fss-result.json
+          jq -e '.native_fss_sealed_flag_verified and .native_correct_verification_key_accepted and .native_wrong_key_rejected and .altered_journal_copy_rejected and (.keys_exported|not)' evidence/prior-fss-result.json
+          grep -F -- '-GCRYPT' evidence/remote-version.txt
+          grep -F 'seal = FLAGS_SET(file_flags, JOURNAL_SEAL) && journal_file_fss_load(f) >= 0;' evidence/upstream-journal-file.c
+          # Original publisher package and executable identities are mandatory.
+          if ! test -x /usr/lib/systemd/systemd-journal-remote; then
+            sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+            sudo apt-get -y --no-install-recommends --no-remove -o APT::Get::AllowUnauthenticated=false install systemd-journal-remote=255.4-1ubuntu8.19
+          fi
+          sha256sum --strict -c evidence/executable-sha256.txt
+          journalctl --version > evidence/publisher-fss-version.txt
+          grep -F +GCRYPT evidence/publisher-fss-version.txt
+          sudo unshare --mount --net --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"; root="$(mktemp -d /tmp/r98-fss-capability.XXXXXXXX)"; stage=/opt/r98-journal-gnutls-runtime
+          cleanup(){ rm -rf "$root"; chown -R "${SUDO_UID:-1001}:${SUDO_GID:-1001}" "$out"; }
+          trap cleanup EXIT
+          mkdir -m 0700 "$root/journal"
+          mount --bind "$root/journal" /var/log/journal
+          test "$(stat -c '%d:%i' "$root/journal")" = "$(stat -c '%d:%i' /var/log/journal)"
+          machine="$(cat /etc/machine-id)"
+          mkdir -m 0700 "/var/log/journal/$machine"
+          test ! -e "/var/log/journal/$machine/fss"
+          # Exact native historical FSS key procedure. Neither key is printed
+          # or archived. Only an isolated synthetic export is imported.
+          journalctl --setup-keys --interval=2 > "$root/key-output.private" 2>&1
+          key="$(sed -rn '/([a-f0-9]{6}\-){3}[a-f0-9]{6}\/[a-f0-9]+\-[a-f0-9]+/p' "$root/key-output.private")"
+          [[ "$key" =~ ^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$ ]]
+          test -s "/var/log/journal/$machine/fss"
+          boot="$(systemd-id128 new)"
+          printf '__REALTIME_TIMESTAMP=%s\n__MONOTONIC_TIMESTAMP=1000000\n_BOOT_ID=%s\nMESSAGE=R98 synthetic FSS capability control\nSYSLOG_IDENTIFIER=r98-fss-fixture\n\n' "$(date +%s%6N)" "$boot" > "$root/input.export"
+          /usr/lib/systemd/systemd-journal-remote --getter="cat $root/input.export" --split-mode=none --seal=yes --output="$root/publisher.journal" > "$root/publisher.private" 2>&1
+          journalctl --file="$root/publisher.journal" --header | grep -E '^Compatible flags:|^Tag objects:' > "$out/publisher-header.txt"
+          grep -w SEALED "$out/publisher-header.txt"
+          journalctl --file="$root/publisher.journal" --verify --verify-key="$key" > "$root/publisher-verify.private" 2>&1
+          grep -F 'PASS:' "$root/publisher-verify.private" | sed "s|$root/||" > "$out/publisher-verify.txt"
+          rc=0
+          LD_LIBRARY_PATH="$stage" "$stage/systemd-journal-remote" --getter="cat $root/input.export" --split-mode=none --seal=yes --output="$root/candidate.journal" > "$root/candidate.private" 2>&1 || rc=$?
+          printf '%s\n' "$rc" > "$out/candidate-seal-request-exit.txt"
+          test "$rc" = 0
+          journalctl --file="$root/candidate.journal" --header | grep -E '^Compatible flags:|^Tag objects:' > "$out/candidate-header.txt"
+          if grep -w SEALED "$out/candidate-header.txt"; then exit 1; fi
+          grep -Fx 'Tag objects: 0' "$out/candidate-header.txt"
+          for label in publisher candidate; do
+            journalctl --file="$root/$label.journal" --no-pager -o cat SYSLOG_IDENTIFIER=r98-fss-fixture > "$out/$label-message.txt"
+            grep -Fx 'R98 synthetic FSS capability control' "$out/$label-message.txt"
+          done
+          cmp "$out/publisher-message.txt" "$out/candidate-message.txt"
+          journalctl --file="$root/candidate.journal" --verify > "$root/candidate-structural.private" 2>&1
+          grep -F 'PASS:' "$root/candidate-structural.private" | sed "s|$root/||" > "$out/candidate-structural-verify.txt"
+          jq -n '{publisher_gcrypt_fss_control_passed:true,publisher_authenticated_fss_verify_passed:true,retained_tls_candidate_gcrypt_disabled:true,candidate_seal_request_exit:0,candidate_header_sealed:false,candidate_tag_objects:0,candidate_structural_verify_passed:true,identical_synthetic_message_recovered:true,seal_request_success_is_not_fss_evidence:true,integrated_tls_fss_admission:false,actual_rebuild:false,keys_exported:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          OUTER
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          cat evidence/result.json
+      - name: Seal original nonsecret evidence and remove candidate runtime files
+        if: always()
+        run: |
+          set -euo pipefail
+          sudo rm -rf /opt/r98-journal-gnutls-runtime
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-fss-capability-control
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
