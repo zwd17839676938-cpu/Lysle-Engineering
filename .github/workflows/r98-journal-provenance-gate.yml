@@ -1,0 +1,124 @@
+name: R98 retained journal source and binary provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths: ['.github/workflows/r98-journal-provenance-gate.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover the exact public source and build receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-provenance"
+          mkdir -m 0700 "$work"
+          # Archive recovery adapted from exact-leaf workflow f15805e7cb211cac41cd0ec0ca32bc49e8b4794e.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18028966066/zip" > "$work/build.zip"
+          (
+            cd "$work"
+            sha256sum --strict -c <<'HASHES'
+          82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  source.zip
+          f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf  build.zip
+          HASHES
+            for archive in source build; do
+              unzip -tq "$archive.zip"
+              unzip -q "$archive.zip" -d "$archive"
+              (cd "$archive"; sha256sum --strict -c SHA256SUMS)
+            done
+          )
+          # v255.4 annotated tag 4003dd6754e3446691402d3cc389fbfd4faccc90.
+          upstream=387a14a7b67b8b76adaed4175e14bb7e39b2f738
+          gh api "repos/systemd/systemd-stable/git/trees/$upstream?recursive=1" > "$work/tree.json"
+          jq -e '.truncated == false and (.tree | length > 0)' "$work/tree.json"
+          printf '%s\n' "$upstream" > evidence/upstream-commit.txt
+      - name: Cross-check build inputs against the source archive and upstream tree
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-provenance"
+          source="$work/source"
+          build="$work/build"
+          # Adapt the publisher-file checks from source-retention workflow
+          # e765f4f507f47e12cb4196aa499073294179ab93 and the original build
+          # workflow fbc0a39a6b837faf4f9762f76f0ef0a75335d93d.
+          cmp "$source/signed-stanza.txt" "$build/source-publisher-stanza.txt"
+          cmp "$source/SHA256SUMS" "$build/original-source-archive-checksums.txt"
+          cmp "$source/source-copyright" "$build/publisher-copyright"
+          version=255.4-1ubuntu8.19
+          tar -xOf "$source/source-originals/systemd_${version}.debian.tar.xz" debian/rules > "$work/debian-rules"
+          cmp "$work/debian-rules" "$build/publisher-debian-rules"
+          cp "$source/source-copyright" "$build/publisher-debian-rules" evidence/
+          tar -xzf "$source/source-originals/systemd_255.4.orig.tar.gz" -C "$work"
+          original="$work/systemd-stable-255.4"
+          printf 'path\tgit_blob\tsha256\tbuild_archive_member\n' > evidence/source-lineage.tsv
+          while read -r path member; do
+            expected="$(jq -er --arg path "$path" '.tree[] | select(.path == $path and .type == "blob") | .sha' "$work/tree.json")"
+            actual="$(git hash-object "$original/$path")"
+            test "$actual" = "$expected"
+            cmp "$original/$path" "$build/$member"
+            digest="$(sha256sum "$original/$path" | cut -d ' ' -f1)"
+            printf '%s\t%s\t%s\t%s\n' "$path" "$actual" "$digest" "$member" >> evidence/source-lineage.tsv
+          done <<'SOURCES'
+          LICENSE.LGPL2.1 upstream-LICENSE.LGPL2.1
+          meson.build upstream-meson.build
+          meson_options.txt upstream-meson_options.txt
+          src/journal-remote/meson.build upstream-journal-remote-meson.build
+          src/journal-remote/journal-remote-main.c upstream-journal-remote-main.c
+          src/shared/journal-importer.c upstream-journal-importer.c
+          src/libsystemd/sd-journal/journal-file.c upstream-journal-file.c
+          src/libsystemd/sd-journal/journal-authenticate.c upstream-journal-authenticate.c
+          test/units/testsuite-04.fss.sh upstream-testsuite-04.fss.sh
+          test/units/testsuite-04.journal-remote.sh upstream-testsuite-04.journal-remote.sh
+          SOURCES
+          test "$(wc -l < evidence/source-lineage.tsv)" = 11
+          cp "$build/upstream-LICENSE.LGPL2.1" evidence/
+      - name: Verify the three retained ELF identities and record dependency evidence
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/r98-provenance/build"
+          # Exact binary identities and native readelf inspection adapt the
+          # build and exact-leaf workflows identified in the preceding steps.
+          (
+            cd "$build/public-upstream-build"
+            sha256sum --strict -c <<'HASHES'
+          5ae3412bd6cb489d6ac551800e95ec71cb390178691c7dfc69e8fe569411272a  libsystemd-shared-r98-joint-255.4.so
+          356a1b9cd6e8d9b7b4b8d442eff0137451a3a913498c2bd00243b43f50178477  systemd-journal-remote
+          a3d262112660d41915ff1f2166bfa03c405aeed293f651ae70c2e103bcf6d62e  systemd-journal-upload
+          HASHES
+            sha256sum --strict -c "$build/retained-binary-sha256.txt"
+          )
+          grep -Fx -- '-Dgnutls=enabled' "$build/meson-options.txt"
+          grep -Fx -- '-Dgcrypt=enabled' "$build/meson-options.txt"
+          grep -Fx '#define HAVE_GNUTLS 1' "$build/required-native-feature-flags.txt"
+          grep -Fx '#define HAVE_GCRYPT 1' "$build/required-native-feature-flags.txt"
+          jq -e '.native_transport_targets_built and (.downstream_reproducibility_verified == false)' "$build/build-result.json"
+          for name in libsystemd-shared-r98-joint-255.4.so systemd-journal-remote systemd-journal-upload; do
+            readelf -h -l -d "$build/public-upstream-build/$name" > "evidence/$name.elf.txt"
+          done
+          grep -F 'Shared library: [libgnutls.so.30]' evidence/systemd-journal-remote.elf.txt
+          grep -F 'Shared library: [libgcrypt.so.20]' evidence/libsystemd-shared-r98-joint-255.4.so.elf.txt
+          cp "$build/"{retained-binary-sha256.txt,build-package-identities.tsv,meson-options.txt,required-native-feature-flags.txt,compiler-version.txt,meson-version.txt,ninja-version.txt,build-result.json} evidence/
+          jq -n '{source_payload:17956447493,retained_build:18028966066,upstream_build_input_matches:10,publisher_receipt_matches:4,verified_elfs:3,rebuild_performed:false,runtime_gate_executed:false,historical_split_host_gate_cleared:false,p13_full_closure:false,production_clearance:false}' > evidence/provenance-result.json
+          cat evidence/provenance-result.json
+      - name: Seal the scoped provenance results
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-provenance-gate
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
