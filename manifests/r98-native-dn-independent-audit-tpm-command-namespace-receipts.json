@@ -1,0 +1,215 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "6a1245b7d8489bdf81bac0d3db8c7f30b1f042a5",
+  "scope": "Public upstream code and nonsecret synthetic hosted-runner fixtures only. No private Library payloads, real Owner data, production secrets, host journal or private key material uploaded to public CI. No native candidate recompilation. All four actual original ZIPs independently materialized from private Library and compared byte for byte with Actions downloads; CRC and internal SHA256 verified locally. No formal or production admission.",
+  "records": [
+    {
+      "commit": "74df205cac9bf58c85a16b0fdeb2dce05002fb7c",
+      "workflow": ".github/workflows/r98-native-journal-dn-signed-receipt.yml",
+      "workflow_blob": "bbecc85cc6b8685667dbbbb08964cd7589d27a2c",
+      "reused_workflow_blob": "4a7a2cd6eb435bf73948629b9914d6657110c963",
+      "retained_candidate_asset": 18025482942,
+      "run": 52237989588,
+      "terminal": "success",
+      "jobs": [
+        {
+          "job": 161540665897,
+          "name": "collect",
+          "successful_steps": 8,
+          "artifact": 18026463436,
+          "bytes": 118217,
+          "sha256": "b87bf688c34b6b1ecd52edba6002e36838eb20691070dca2fbcf4a339a91f097",
+          "zip_members": 84,
+          "internal_checksums": 83,
+          "private_original_independently_read_back_byte_equal": true
+        },
+        {
+          "job": 161540846441,
+          "name": "independent-verifier",
+          "successful_steps": 5,
+          "artifact": 18025329725,
+          "bytes": 4055,
+          "sha256": "7a7f11c0cf4f1acec17cca3acd203762dee1ada479c584c9247ed3475a5dd19e",
+          "zip_members": 13,
+          "internal_checksums": 12,
+          "private_original_independently_read_back_byte_equal": true
+        }
+      ],
+      "upstream_sources": {
+        "original_asset": 17956447493,
+        "microhttpd_util_sha256": "70e1808e9176ee1e51924e76d0ef0fce4274f3eff89ab85b080a2b0c2a8dd0f6",
+        "journal_remote_sha256": "84347d7605b33cee830ff42b972c5ea0b8681ff8faedac2b88532c62c5a57c44"
+      },
+      "retained_exact_native_binaries": 3,
+      "actual_rebuild": false,
+      "certificate_dns": [
+        "CN=R98-A",
+        "CN=R98-B"
+      ],
+      "certificate_fingerprints": [
+        "fe1fcb00976ce2fd59ca3c9e2a020ef614643665dc54987b1084021e5af94d44",
+        "71a158fe338b76c498a963e93982765c224f97cdb9fe239f3d68f9561874ad24"
+      ],
+      "sender_asserted_uid_both": "999",
+      "actual_sender_uid": 997,
+      "collector_uid": 999,
+      "native_dn_separated_journal_files": 2,
+      "accepted_events_per_file": [
+        1,
+        1
+      ],
+      "native_uploader_exit": 0,
+      "missing_and_untrusted_certificate_http": [
+        401,
+        401
+      ],
+      "rejected_events_persisted": 0,
+      "synthetic_root_only_signing_key_read_write_denials": 4,
+      "synthetic_signing_key_removed": true,
+      "detached_native_openssl_rsa_sha256_manifest_signature": true,
+      "signed_files": 9,
+      "producer_boot_sha256": "578c1f0266f7c96e2498a9e7be43f60ec833c015457e21ff83a618c3c7e423bd",
+      "verifier_boot_sha256": "021877280c2e8148847ad71f318033246c09d81308d0557dd7557666ae029026",
+      "independent_runner_boot_distinct": true,
+      "independent_runner_original_signature_and_journal_checks_passed": true,
+      "negative_checks": [
+        "modified event content",
+        "modified manifest",
+        "wrong verification public key"
+      ],
+      "local_private_readback_signature_verified": true,
+      "local_private_readback_signed_files_verified": 9,
+      "local_private_readback_client_certificate_purpose_chain_verified": 2,
+      "scope": "Native DN-to-writer separation for two distinct trusted DNs and same sender-asserted UID. Same synthetic sender UID holds both client keys; this is not separate sender security principal proof. Two separate hosted-runner boot instances with artifact transfer, not live remote network transport. Producer-provided verification key hash is not an independently provisioned trust anchor. Detached snapshot signature, not forward-secure journal sealing; no certificate-fingerprint per-event binding or same-DN collision test; ephemeral root-only key is not production key custody."
+    },
+    {
+      "commit": "f0c182587a028c8cd05342dab537df597cde20a1",
+      "workflow": ".github/workflows/r98-native-tpm-independent-command-namespaces.yml",
+      "workflow_blob": "42aa96436b9d21eb25751295f0ea5e4517789242",
+      "reused_workflow_blob": "7a912ca6e16a3fbdf07cce2f123c71aab88ea8db",
+      "run": 52238226790,
+      "job": 161541443187,
+      "terminal": "failure",
+      "successful_steps": 5,
+      "failed_steps": 1,
+      "failed_step": 3,
+      "artifact": 18027275991,
+      "bytes": 206379,
+      "sha256": "c213398341decd7f7ab51dddd48620844d26f58657de258ac8543b03b564e02d",
+      "zip_members": 50,
+      "internal_checksums": 49,
+      "actual_distinct_simulators_started": true,
+      "actual_error": "/bin/bash: line 3: /home/runner/work/Lysle-Engineering/Lysle-Engineering/evidence/native-counter-excerpt.sh: Permission denied",
+      "counter_tests_not_reached": true,
+      "repair_commit": "d351865ba482a3eaffcf245b0d48f9ec1ec9fdef",
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Both simulators started with distinct network namespaces and original AppArmor enforce, zero effective capabilities and NoNewPrivileges; original low-privilege fixture could not read source excerpt in workspace. No counter or command isolation success claimed from first run."
+    },
+    {
+      "commit": "d351865ba482a3eaffcf245b0d48f9ec1ec9fdef",
+      "workflow": ".github/workflows/r98-native-tpm-independent-command-namespaces.yml",
+      "workflow_blob": "e209633166dedb9fdf7f9c69ac9a29259fb9a8a7",
+      "run": 52238399701,
+      "job": 161542002606,
+      "terminal": "success",
+      "successful_steps": 6,
+      "artifact": 18026568634,
+      "bytes": 209554,
+      "sha256": "e3803a8a09a033d659c524deda15ccc14c7190bf58a4c7b25f9cd9d2e539e7f1",
+      "zip_members": 62,
+      "internal_checksums": 61,
+      "source_excerpt_root_owned_readonly_copy_byte_equal": true,
+      "retained_signed_snapshot": "20261129T120000Z",
+      "retained_runtime_source_asset": 17993180155,
+      "simulator_uids": [
+        999,
+        997
+      ],
+      "simulator_network_namespace_ids": [
+        "net:[4026532326]",
+        "net:[4026532314]"
+      ],
+      "same_loopback_ports": [
+        2321,
+        2322
+      ],
+      "same_counter_index": "0x1500018",
+      "initial_counters": [
+        1,
+        2
+      ],
+      "final_counters": [
+        2,
+        2
+      ],
+      "cross_namespace_entry_denials": 2,
+      "cross_state_read_denials": 2,
+      "outside_command_endpoint_denials": 2,
+      "outside_command_exit_codes": [
+        1,
+        1
+      ],
+      "both_simulator_apparmor_enforce": true,
+      "both_zero_effective_caps": true,
+      "both_no_new_privileges": true,
+      "both_seccomp_filter": true,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Two separate native swtpm instances in distinct loopback-only namespaces, different UIDs and state directories; same command port and native NV counter index with independent counter mutation. Root coordinator explicitly trusted. No shared physical TPM command broker, physical hardware, arbitrary fault-point recovery or production identity claim."
+    }
+  ],
+  "new_private_archives": {
+    "files": 4,
+    "bytes": 538205,
+    "zip_members": 209,
+    "internal_sha256": 205,
+    "independent_readback_exact": 4
+  },
+  "inherited_private_rechecked": {
+    "files": 5,
+    "bytes": 9555581,
+    "zip_members": 211,
+    "internal_sha256": 206,
+    "full_zip_sha256_matches": 5
+  },
+  "actual_run_totals": {
+    "success": 2,
+    "failure": 1,
+    "successful_jobs": 3,
+    "failed_jobs": 1,
+    "successful_steps": 24,
+    "failed_steps": 1
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "Actual live independent remote mTLS transport, independently provisioned verifier trust anchor, distinct certificates with same DN, per-event fingerprint identity binding, forward-secure sealing and production key custody",
+    "Shared physical TPM command broker and arbitrary fault-point/durable trusted recovery",
+    "TUF arbitrary same-UID host process containment, independent business version/atomic commit, continuous revocation",
+    "Restic automatic production recovery, real writer fencing and physical power loss durability",
+    "P13 complete source, licensing, downstream exact build and dependency provenance; D04 private staged build; all formal core/center/memory/system acceptance"
+  ]
+}
