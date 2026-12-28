@@ -1,0 +1,193 @@
+name: R98 scoped native libffi package build and test
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths: ['.github/workflows/r98-journal-libffi-native-build.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BUILD_ROOT: /opt/r98-journal-libffi
+      BASE_IMAGE: ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+      PACKAGE_VERSION: 3.4.6-1build1
+      PUBLISHER_ELF_SHA256: 00f593fe192f2851b8ce23b25cec2488d769beb5a8f63e8c9e563071e1075153
+    steps:
+      - name: Recover the authenticated source and publisher package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo install -d -o "$(id -u)" -g "$(id -g)" "$BUILD_ROOT"
+          cd "$BUILD_ROOT"
+          mkdir -p input/source work evidence
+          for fixture in source publisher; do
+            case "$fixture" in
+              source) id=18097794301; sha=21e9c798aa9ce470e199dbbaa9f2a6cb193cc68e43a769ad5691fa183177b2eb ;;
+              publisher) id=18096976502; sha=25ad41860596f1d9f8755cb7605b3d2cf078d3d38739c93561039ef9a09cb17c ;;
+            esac
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$fixture.zip"
+            printf '%s  %s\n' "$sha" "$fixture.zip" | sha256sum --strict -c
+            printf '%s\t%s\t%s\n' "$fixture" "$id" "$sha" >> evidence/inherited-artifacts.tsv
+            unzip -tq "$fixture.zip"
+            unzip -q "$fixture.zip" -d "$fixture"
+            (cd "$fixture"; sha256sum --strict -c SHA256SUMS)
+          done
+          test "$(awk -F '\t' '$1=="libffi" {print $2}' source/source-coverage.tsv)" = "$PACKAGE_VERSION"
+          cp source/libffi/publisher-source-files.tsv evidence/source-files.tsv
+          test "$(wc -l < evidence/source-files.tsv)" = 3
+          while IFS=$'\t' read -r hash size file; do
+            original="source/libffi/source-originals/$file"
+            test "$(stat -c %s "$original")" = "$size"
+            printf '%s  %s\n' "$hash" "$original" | sha256sum --strict -c
+            cp "$original" input/source/
+          done < evidence/source-files.tsv
+          cp "publisher/packages/libffi8_${PACKAGE_VERSION}_amd64.deb" publisher.deb
+          printf '%s  publisher.deb\n' 637e6a7744de08cd331a41f4efd0d24e6ea9064843dea9d1c6ca87bdb5f038a2 | sha256sum --strict -c
+          dpkg-deb -x publisher.deb published
+          cp publisher/publisher-elf-identities.tsv evidence/publisher-elf-identities.tsv
+          sudo chown 65534:65534 work
+      - name: Provision dependencies from the signed Ubuntu snapshot
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT"
+          # Adapt the Ubuntu container, trust bundle and APT provisioning from
+          # r98-model-security-d04-glibc-gcc-native-build.yml at 6b1e609.
+          docker pull "$BASE_IMAGE" > evidence/base-pull.log 2>&1
+          docker image inspect "$BASE_IMAGE" --format '{{.Id}} {{json .RepoDigests}}' > evidence/base-image.txt
+          cp /etc/ssl/certs/ca-certificates.crt input/bootstrap-ca.crt
+          chmod 0444 input/bootstrap-ca.crt
+          cat > input/official.sources <<'EOF'
+          Types: deb deb-src
+          URIs: https://snapshot.ubuntu.com/ubuntu/20261228T120000Z
+          Suites: noble noble-updates noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          cp input/official.sources evidence/
+          cat > input/deps.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=-
+            -o APT::Sandbox::User=_apt -o Acquire::https::CaInfo=/input/bootstrap-ca.crt
+            -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false
+            -o Acquire::Retries=2 -o Acquire::https::Timeout=25)
+          apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+          apt-get "${opts[@]}" -y --no-install-recommends install build-essential dpkg-dev fakeroot
+          apt-get "${opts[@]}" -y --no-install-recommends build-dep "libffi=$1"
+          dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > /tmp/build-tools.tsv
+          sha256sum /var/lib/apt/lists/*InRelease > /tmp/inrelease.sha256
+          SH
+          c="r98-libffi-deps-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$c" >/dev/null 2>&1 || true' EXIT
+          docker create --name "$c" --security-opt no-new-privileges --memory 3g --memory-swap 3g \
+            --cpus 2 --pids-limit 256 --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            "$BASE_IMAGE" /bin/bash /input/deps.sh "$PACKAGE_VERSION" > evidence/deps-container.txt
+          rc=0
+          timeout 480s docker start -a "$c" > evidence/deps.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/deps-exit.txt
+          tail -60 evidence/deps.log
+          test "$rc" = 0
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/deps.log; then exit 1; fi
+          docker cp "$c:/tmp/build-tools.tsv" evidence/
+          docker cp "$c:/tmp/inrelease.sha256" evidence/
+          docker commit "$c" "r98-libffi:run-$GITHUB_RUN_ID" > evidence/build-image-id.txt
+      - name: Build and run the native upstream suite offline without privileges
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT"
+          cat > input/build.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C.UTF-8 HOME=/work DEB_BUILD_OPTIONS=parallel=2
+          test "$(id -u)" = 65534
+          grep -E '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          cd /work
+          dpkg-source -x /input/source/libffi_*.dsc source
+          cd source
+          dpkg-checkbuilddeps
+          dpkg-buildpackage -B -us -uc -j2
+          SH
+          c="r98-libffi-build-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$c" >/dev/null 2>&1 || true' EXIT
+          docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=$PWD/work,dst=/work" "r98-libffi:run-$GITHUB_RUN_ID" \
+            /bin/bash /input/build.sh > evidence/build-container.txt
+          docker inspect "$c" --format '{{json .HostConfig}} {{.Config.User}}' > evidence/build-hostconfig.txt
+          rc=0
+          timeout 420s docker start -a "$c" > evidence/build.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/build-exit.txt
+          docker inspect "$c" --format '{{json .State}}' > evidence/build-state.json
+          tail -80 evidence/build.log
+          for file in work/source/build/check.log work/source/build/testsuite/libffi.{sum,log}; do
+            if test -f "$file"; then cp "$file" evidence/; fi
+          done
+          test "$rc" = 0
+          # The original Debian rules pipe make check through tee. Read the native
+          # suite output so a failing test cannot be hidden by tee's exit code.
+          test -s evidence/libffi.sum
+          grep -E '^# of expected passes[[:space:]]+[1-9][0-9]*$' evidence/libffi.sum
+          if grep -E '^(FAIL|ERROR|UNRESOLVED|XPASS):' evidence/libffi.sum; then exit 1; fi
+          mkdir -p evidence/packages
+          cp work/*.deb work/*.buildinfo work/*.changes evidence/packages/
+      - name: Compare rebuilt native output with the measured Ubuntu package
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT"
+          new_deb="evidence/packages/libffi8_${PACKAGE_VERSION}_amd64.deb"
+          for deb in publisher.deb "$new_deb"; do
+            test "$(dpkg-deb -f "$deb" Package)" = libffi8
+            test "$(dpkg-deb -f "$deb" Version)" = "$PACKAGE_VERSION"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          done
+          dpkg-deb -x "$new_deb" rebuilt
+          sha256sum publisher.deb "$new_deb" > evidence/deb.sha256
+          pub=published/usr/lib/x86_64-linux-gnu/libffi.so.8
+          new=rebuilt/usr/lib/x86_64-linux-gnu/libffi.so.8
+          printf '%s  %s\n' "$PUBLISHER_ELF_SHA256" "$pub" | sha256sum --strict -c
+          sha256sum "$pub" "$new" > evidence/elf.sha256
+          byte_equal() {
+            local rc=0
+            cmp -s "$1" "$2" || rc=$?
+            case "$rc" in 0) echo true ;; 1) echo false ;; *) return "$rc" ;; esac
+          }
+          deb_equal=$(byte_equal publisher.deb "$new_deb")
+          elf_equal=$(byte_equal "$pub" "$new")
+          for mode in published rebuilt; do
+            lib="$mode/usr/lib/x86_64-linux-gnu/libffi.so.8"
+            readelf -W -h -d -n -V "$lib" > "evidence/$mode-elf.txt"
+            grep -E '\(SONAME\)[[:space:]].*\[libffi\.so\.8\]' "evidence/$mode-elf.txt"
+            LC_ALL=C nm -D --defined-only --format=posix "$lib" | awk '{print $1"\t"$2}' |
+              LC_ALL=C sort -u > "evidence/$mode-exports.tsv"
+            test -s "evidence/$mode-exports.tsv"
+            sha256sum "$mode/usr/share/doc/libffi8/copyright" >> evidence/copyright.sha256
+          done
+          diff -u evidence/published-exports.tsv evidence/rebuilt-exports.tsv > evidence/export-diff.txt
+          cmp published/usr/share/doc/libffi8/copyright rebuilt/usr/share/doc/libffi8/copyright
+          passes=$(awk '/^# of expected passes[[:space:]]/{print $NF}' evidence/libffi.sum)
+          jq -n --arg version "$PACKAGE_VERSION" --argjson passes "$passes" --argjson deb "$deb_equal" \
+            --argjson elf "$elf_equal" '{source_version:$version,architecture:"amd64",native_package_build:true,
+              upstream_expected_passes:$passes,exported_symbol_names_and_types_equal:true,notice_equal:true,
+              deb_byte_equal:$deb,elf_byte_equal:$elf,publisher_build_environment_recovered:false,p13_full_closure:false}' \
+            > evidence/result.json
+          cat evidence/result.json
+      - name: Seal original output, logs and comparison evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-libffi-native-build
+          path: /opt/r98-journal-libffi/evidence/
+          if-no-files-found: error
+          retention-days: 30
