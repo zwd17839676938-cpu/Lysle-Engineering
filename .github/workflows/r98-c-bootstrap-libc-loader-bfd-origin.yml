@@ -1,0 +1,225 @@
+name: R98 exact current compiler libc loader and retained BFD origins
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-c-bootstrap-libc-loader-bfd-origin.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover retained public signed historical Ubuntu archive indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          mkdir -p evidence/signed-index evidence/source-originals
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-c-bootstrap-libc-bfd"
+          mkdir -m 0700 "$work"
+          # Reuse signed public source metadata 17914779810 and binary
+          # indexes 17976452834. Native verification from ecfc75c3a1d6ae93ef3b78c1bb559f771942ce4a.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17914779810/zip" > "$work/source.zip"
+          echo 'bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0  '"$work/source.zip" | sha256sum --strict -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976452834/zip" > "$work/binary.zip"
+          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f6f2a9f0a2baf0cd4518a4c27b  '"$work/binary.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/source"
+          unzip -q "$work/binary.zip" -d "$work/binary-index"
+          (cd "$work/source"; sha256sum --strict -c SHA256SUMS)
+          (cd "$work/binary-index"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/source/snapshot-id.txt" "$out/"
+          test "$(cat "$out/snapshot-id.txt")" = 20261129T120000Z
+          cp "$work/source/signed-index/ubuntu-archive-keyring.gpg" "$out/signed-index/"
+          cmp "$out/signed-index/ubuntu-archive-keyring.gpg" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          for pocket in noble noble-updates noble-security; do
+            prefix="$work/source/signed-index/snapshot.ubuntu.com_ubuntu_20261129T120000Z_dists_$pocket"
+            release="$out/signed-index/$pocket.InRelease"
+            cp "${prefix}_InRelease" "$release"
+            cmp "$release" "$work/binary-index/signed-index/$pocket.InRelease"
+            gpgv --status-fd 1 --keyring "$out/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$out/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$out/signed-index/$pocket.gpgv.log"
+            for index in main/source/Sources main/binary-amd64/Packages.xz; do
+              entry="$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
+              read -r hash size <<< "$entry"
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              [[ "$size" =~ ^[0-9]+$ ]]
+              if test "$index" = main/source/Sources; then
+                dest="${prefix}_Sources"
+              else
+                dest="$work/binary-index/signed-index/$pocket.Packages.xz"
+              fi
+              test "$(stat -c %s "$dest")" = "$size"
+              printf '%s  %s\n' "$hash" "$dest" | sha256sum --strict -c
+              if test "$index" = main/source/Sources; then
+                cp "$dest" "$work/$pocket.Sources"
+              else
+                xz -dc "$dest" > "$work/$pocket.Packages"
+              fi
+            done
+          done
+      - name: Retain exact current glibc source and libc6 package and verify BFD from existing original
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-c-bootstrap-libc-bfd"
+          out="$PWD/evidence"
+          base="https://snapshot.ubuntu.com/ubuntu/$(cat "$out/snapshot-id.txt")"
+          # Exact signed stanza, fixed snapshot, native package extraction and
+          # byte comparison pattern from 83d7cf1293964f3c92b9913072407708019ff4f4.
+          # Reuse actual historical compiler dependency receipt; not a claim
+          # that library versions were recorded during historical bootstrap.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17999414853/zip" > "$work/prior.zip"
+          echo 'a2df570cf9d76a498858bf143a1abe929ef385faccb8d4540ff7ba204dbef4b8  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          # Reuse completed selected library graph receipts, not reacquisition.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18007195304/zip" > "$work/selected.zip"
+          echo '78a2a09d46b43cee935d2029fe84c09c6b0917951b66752f89f3a2c433a5fe01  '"$work/selected.zip" | sha256sum --strict -c
+          unzip -q "$work/selected.zip" -d "$work/selected"
+          (cd "$work/selected"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/prior/publisher-executables.sha256" "$out/"
+          mkdir "$out/dynamic" "$out/metadata" "$out/publisher-packages" "$out/notices" "$work/binary" "$work/unpacked"
+          cp "$work/selected/dynamic/"*.txt "$out/dynamic/"
+          cp "$work/selected/current-host-library-byte-matches.tsv" "$out/prior-selected-library-byte-matches.tsv"
+          cp "$work/selected/current-host-library-identities.tsv" "$out/prior-selected-library-identities.tsv"
+          cat > "$out/selected-direct-libraries.tsv" <<'LIBS'
+          libc6 libc.so.6
+          libbinutils libbfd-2.42-system.so
+          LIBS
+          # Native package query selects the actually installed exact versions,
+          # not an inferred historic identity or latest version.
+          while read -r package soname; do
+            grep -F "[$soname]" "$out/dynamic/"*.txt
+            version="$(dpkg-query -W -f='${Version}' "$package")"
+            source="$(dpkg-query -W -f='${source:Package}' "$package")"
+            sv="$(dpkg-query -W -f='${source:Version}' "$package")"
+            [[ "$source" =~ ^[a-z0-9][a-z0-9+.-]*$ ]]
+            [[ "$sv" =~ ^[A-Za-z0-9.+~:-]+$ ]]
+            printf '%s\t%s\t%s\t%s\t%s\n' "$package" "$version" "$source" "$sv" "$soname" >> "$out/current-host-library-identities.tsv"
+            stanza="$out/metadata/$package.binary-stanza.txt"
+            awk -v p="$package" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=c=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1;if($i=="Architecture: amd64")c=1}if(a&&b&&c){print;exit}}' "$work/noble-updates.Packages" "$work/noble-security.Packages" "$work/noble.Packages" > "$stanza"
+            test -s "$stanza"
+            filename="$(sed -n 's/^Filename: //p' "$stanza")"
+            hash="$(sed -n 's/^SHA256: //p' "$stanza")"
+            size="$(sed -n 's/^Size: //p' "$stanza")"
+            [[ "$filename" =~ ^pool/[A-Za-z0-9._+~/-]+\.deb$ ]]
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$size" =~ ^[0-9]+$ ]]
+            deb="$out/publisher-packages/$(basename "$filename")"
+            if test "$package" = libbinutils; then
+              test "$version" = 2.42-4ubuntu2.11
+              # Reuse official BFD package already retained in 17999414853.
+              cp "$work/prior/publisher-packages/$(basename "$filename")" "$deb"
+              printf '%s\n' "$package" >> "$out/reused-binaries.txt"
+            else
+              test "$package" = libc6
+              test "$source" = glibc
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+            fi
+            test "$(stat -c %s "$deb")" = "$size"
+            printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+            test "$(dpkg-deb -f "$deb" Package)" = "$package"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            dest="$work/binary/$package"
+            mkdir "$dest"
+            dpkg-deb -x "$deb" "$dest"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$package" "$version" "$filename" "$size" "$hash" >> "$out/publisher-package-identities.tsv"
+            # libc6 includes the ELF interpreter and math library. Select
+            # regular members, not absolute symlinks into the host root.
+            names=("$soname")
+            if test "$package" = libc6; then names+=(libm.so.6 ld-linux-x86-64.so.2); fi
+            for name in "${names[@]}"; do
+              grep -F "[$name]" "$out/dynamic/"*.txt
+              mapfile -t libs < <(find "$dest" -type f -name "$name")
+              test "${#libs[@]}" = 1
+              lib="$(realpath -e "${libs[0]}")"
+              [[ "$lib" = "$dest/"* ]]
+              readelf -d "$lib" > "$out/dynamic/$name.txt"
+              host="$(ldconfig -p | awk -v name="$name" '$1==name && /x86-64/{print $NF;exit}')"
+              if test "$name" = ld-linux-x86-64.so.2; then
+                readelf -l /usr/libexec/gcc/x86_64-linux-gnu/13/cc1 > "$out/current-cc1-program-headers.txt"
+                host="$(sed -n 's/.*Requesting program interpreter: \([^]]*\)].*/\1/p' "$out/current-cc1-program-headers.txt")"
+                test "$host" = /lib64/ld-linux-x86-64.so.2
+              fi
+              test -f "$host"
+              cmp "$lib" "$host"
+              printf '%s\t%s\t%s\t%s\n' "$package" "$name" "$(sha256sum "$lib" | cut -d' ' -f1)" "$host" >> "$out/current-host-library-byte-matches.tsv"
+            done
+            if test "$package" = libbinutils; then
+              test "$(readlink "$dest/usr/share/doc/libbinutils")" = binutils-common
+              dpkg-deb -x "$work/prior/publisher-packages/binutils-common_2.42-4ubuntu2.11_amd64.deb" "$dest"
+              cmp "$dest/usr/share/doc/libbinutils/copyright" "$work/prior/binutils-publisher-copyright"
+            fi
+            cp -L "$dest/usr/share/doc/$package/copyright" "$out/notices/$package-publisher-copyright"
+          done < "$out/selected-direct-libraries.tsv"
+          # Native exact source stanza, download and extraction from prior
+          # signed GCC/binutils workflow. No duplicated binutils original.
+          cut -f3,4 "$out/current-host-library-identities.tsv" | sort -u > "$out/source-identities.tsv"
+          while IFS=$'\t' read -r source sv; do
+            stanza="$out/metadata/$source.source-stanza.txt"
+            awk -v p="$source" -v v="$sv" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1}if(a&&b){print;exit}}' "$work/noble-updates.Sources" "$work/noble-security.Sources" "$work/noble.Sources" > "$stanza"
+            test -s "$stanza"
+            if test "$source" = binutils; then
+              test "$sv" = 2.42-4ubuntu2.11
+              cmp "$stanza" "$work/prior/exact-binutils-Sources-stanza.txt"
+              cp "$work/prior/binutils-source-copyright" "$out/notices/binutils-source-copyright"
+              cp "$work/prior/source-expected.tsv" "$out/binutils-reused-source-expected.tsv"
+              continue
+            fi
+            directory="$(sed -n 's/^Directory: //p' "$stanza")"
+            [[ "$directory" =~ ^pool/[A-Za-z0-9._+~/-]+$ ]]
+            awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha{print $1"\t"$2"\t"$3}' "$stanza" > "$out/metadata/$source.source-expected.tsv"
+            mkdir "$out/source-originals/$source"
+            while IFS=$'\t' read -r hash size name; do
+              [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+              [[ "$size" =~ ^[0-9]+$ ]]
+              [[ "$name" =~ ^[A-Za-z0-9.+_~:-]+$ ]]
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 240 --proto '=https' --proto-redir '=https' "$base/$directory/$name" > "$out/source-originals/$source/$name"
+              test "$(stat -c %s "$out/source-originals/$source/$name")" = "$size"
+              printf '%s  %s\n' "$hash" "$out/source-originals/$source/$name" | sha256sum --strict -c
+            done < "$out/metadata/$source.source-expected.tsv"
+            mapfile -t dsc < <(find "$out/source-originals/$source" -maxdepth 1 -name '*.dsc')
+            test "${#dsc[@]}" = 1
+            dpkg-source -x "${dsc[0]}" "$work/unpacked/$source" > "$out/metadata/$source.source-extract.log" 2>&1
+            cp "$work/unpacked/$source/debian/copyright" "$out/notices/$source-source-copyright"
+          done < "$out/source-identities.tsv"
+          while IFS=$'\t' read -r package version source sv soname; do
+            equal=false
+            if cmp -s "$out/notices/$package-publisher-copyright" "$out/notices/$source-source-copyright"; then equal=true; fi
+            printf '%s\t%s\t%s\n' "$package" "$source" "$equal" >> "$out/source-publisher-copyright-comparison.tsv"
+          done < "$out/current-host-library-identities.tsv"
+          test "$(wc -l < "$out/current-host-library-byte-matches.tsv")" = 4
+          test "$(wc -l < "$out/reused-binaries.txt")" = 1
+          count="$(find "$out/source-originals" -type f | wc -l)"
+          matches="$(awk -F '\t' '$3=="true"{n++} END{print n+0}' "$out/source-publisher-copyright-comparison.tsv")"
+          # Record the observed NEEDED names from the retained and new ELF
+          # files. Compare to covered names; this is a finite static graph,
+          # not proof of dlopen/NSS or full build-environment closure.
+          sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' "$out/dynamic/"*.txt | sort -u > "$out/observed-needed-sonames.txt"
+          cut -f2 "$out/prior-selected-library-byte-matches.tsv" "$out/current-host-library-byte-matches.tsv" | sort -u > "$out/retained-sonames.txt"
+          comm -23 "$out/observed-needed-sonames.txt" "$out/retained-sonames.txt" > "$out/remaining-observed-needed-sonames.txt"
+          unresolved="$(wc -l < "$out/remaining-observed-needed-sonames.txt")"
+          jq -n --argjson count "$count" --argjson matches "$matches" --argjson unresolved "$unresolved" '{signed_release_signatures:3,signed_source_and_binary_indexes:6,selected_runtime_packages:2,new_source_originals:$count,current_host_library_byte_matches:4,source_publisher_copyright_matches:$matches,prior_binutils_source_and_binary_reused:true,unresolved_observed_needed_sonames:$unresolved,prior_selected_library_receipts_reused:8,historical_library_hashes_verified:false,complete_transitive_runtime_closure:false,source_to_binary_reproduction_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal original public source and binary files and signed index evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/r98-c-bootstrap-libc-bfd"
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-c-bootstrap-libc-loader-bfd-origin
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
