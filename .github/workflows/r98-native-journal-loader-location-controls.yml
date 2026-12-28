@@ -1,0 +1,337 @@
+name: R98 native journal exact candidate loader location controls and strict PKI persistence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-journal-loader-location-controls.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Recover original source and prove historical publisher GnuTLS build exclusion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-gnutls-build"
+          mkdir -m 0755 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/source.zip"
+          echo '82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  '"$work/source.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/signed-stanza.txt" evidence/source-publisher-stanza.txt
+          cp "$work/original/source-copyright" evidence/publisher-copyright
+          cp "$work/original/SHA256SUMS" evidence/original-source-archive-checksums.txt
+          tar -xOf "$work/original/source-originals/systemd_255.4-1ubuntu8.19.debian.tar.xz" debian/rules > evidence/publisher-debian-rules
+          grep -F -- '-Dgnutls=disabled' evidence/publisher-debian-rules
+          tar -xzf "$work/original/source-originals/systemd_255.4.orig.tar.gz" -C "$work"
+          src="$work/systemd-stable-255.4"
+          for name in meson_options.txt meson.build LICENSE.LGPL2.1; do cp "$src/$name" "evidence/upstream-$name"; done
+          cp "$src/src/journal-remote/journal-remote-main.c" evidence/upstream-journal-remote-main.c
+          cp "$src/src/journal-remote/meson.build" evidence/upstream-journal-remote-meson.build
+          cp "$src/src/shared/journal-importer.c" evidence/upstream-journal-importer.c
+          cp "$src/src/libsystemd/sd-journal/journal-file.c" evidence/upstream-journal-file.c
+          grep -F 'Empty boot ID, refusing entry.' evidence/upstream-journal-file.c
+          grep -F '__REALTIME_TIMESTAMP=' evidence/upstream-journal-importer.c
+          grep -F '__MONOTONIC_TIMESTAMP=' evidence/upstream-journal-importer.c
+          grep -F '_BOOT_ID=' evidence/upstream-journal-importer.c
+          cp "$src/test/units/testsuite-04.journal-remote.sh" evidence/upstream-testsuite-04.journal-remote.sh
+          test "$(git hash-object evidence/upstream-journal-remote-main.c)" = da0f20d3ce05ba0dee83a5fb10039fc2b7beee5a
+          grep -F 'Option --trust= is not available.' evidence/upstream-journal-remote-main.c
+          grep -F 'static bool arg_trust_all = true;' evidence/upstream-journal-remote-main.c
+          grep -F "conf.set10('HAVE_GNUTLS', libgnutls.found())" evidence/upstream-meson.build
+          # Original previous actual cancelled run retained as public synthetic evidence.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18025650362/zip" > "$work/diagnosis.zip"
+          echo 'a5a6574c04594928446f12f7c3d9fd5aa50911443499074ba977077a1a7e0500  '"$work/diagnosis.zip" | sha256sum --strict -c
+          unzip -q "$work/diagnosis.zip" -d "$work/diagnosis"
+          (cd "$work/diagnosis"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/diagnosis/argument-prefix.tsv" "$work/diagnosis/argument-4-diagnostic.txt" evidence/
+          grep -Fx $'4\t--trust\t1' evidence/argument-prefix.tsv
+          grep -F 'Option --trust= is not available.' evidence/argument-4-diagnostic.txt
+          jq -n '{publisher_disabled_gnutls:true,actual_historical_trust_argument_rejected:true,source_matches_historical_blob:true,config_mode_http202_not_mtls_acceptance:true,production_clearance:false}' > evidence/root-cause.json
+          # Actual independent known-good control and exact publisher packages.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18026610306/zip" > "$work/loader-control.zip"
+          echo '5503908ff7066562194b011bc9d62aac25ffc2c70e71e60499f71d3168b7b61d  '"$work/loader-control.zip" | sha256sum --strict -c
+          unzip -q "$work/loader-control.zip" -d "$work/loader-control"
+          (cd "$work/loader-control"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/loader-control/control-exits.tsv" evidence/prior-known-good-control-exits.tsv
+          cp "$work/loader-control/installed-byte-comparisons.tsv" evidence/prior-installed-byte-comparisons.tsv
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976452834/zip" > "$work/trace.zip"
+          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f6f2a9f0a2baf0cd4518a4c27b  '"$work/trace.zip" | sha256sum --strict -c
+          unzip -q "$work/trace.zip" -d "$work/trace"
+          (cd "$work/trace"; sha256sum --strict -c SHA256SUMS)
+          trace_deb="$(find "$work/trace/publisher-packages" -name 'strace_*.deb' -type f)"
+          echo 'd588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b  '"$trace_deb" | sha256sum --strict -c
+          dpkg-deb -x "$trace_deb" "$work/tool"
+          echo '28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001  '"$work/tool/usr/bin/strace" | sha256sum --strict -c
+      - name: Configure and build only native journal transport targets with mandatory GnuTLS
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-gnutls-build"
+          src="$work/systemd-stable-255.4"
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          sudo apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install build-essential meson ninja-build pkg-config gperf python3-jinja2 python3-pyelftools gettext libcap-dev libmount-dev libblkid-dev libgnutls28-dev libmicrohttpd-dev libcurl4-openssl-dev liblz4-dev libzstd-dev liblzma-dev libssl-dev libcrypt-dev libpcre2-dev
+          dpkg-query -W build-essential meson ninja-build pkg-config gperf python3-jinja2 python3-pyelftools gettext libcap-dev libmount-dev libblkid-dev libgnutls28-dev libmicrohttpd-dev libcurl4-openssl-dev liblz4-dev libzstd-dev liblzma-dev libssl-dev libcrypt-dev libpcre2-dev > evidence/build-package-identities.tsv
+          gcc --version > evidence/compiler-version.txt
+          meson --version > evidence/meson-version.txt
+          ninja --version > evidence/ninja-version.txt
+          # Native fixed upstream Meson options; no changes to source or crypto.
+          # Not an exact downstream publisher rebuild. No meson install.
+          args=(--wrap-mode=nodownload --auto-features=disabled -Dmode=release -Dtests=false -Dman=disabled -Dhtml=disabled -Dtranslations=false -Dremote=enabled -Dgnutls=enabled -Dmicrohttpd=enabled -Dlibcurl=enabled -Dopenssl=enabled -Dcryptolib=openssl -Ddns-over-tls=false -Dxz=enabled -Dlz4=enabled -Dzstd=enabled -Dshared-lib-tag=r98-gnutls-255.4)
+          printf '%s\n' "${args[@]}" > evidence/meson-options.txt
+          meson setup "$work/build" "$src" "${args[@]}" 2>&1 | tee evidence/meson-setup.log
+          grep -Fx '#define HAVE_GNUTLS 1' "$work/build/config.h"
+          grep -Fx '#define HAVE_MICROHTTPD 1' "$work/build/config.h"
+          grep -Fx '#define HAVE_LIBCURL 1' "$work/build/config.h"
+          grep -E '^#define HAVE_(GNUTLS|MICROHTTPD|LIBCURL) ' "$work/build/config.h" > evidence/required-native-feature-flags.txt
+          ninja -C "$work/build" -j 4 systemd-journal-remote systemd-journal-upload 2>&1 | tee evidence/native-build.log
+          # Retain exact nonsecret public-upstream build outputs before any
+          # loader gate so further tests need not rebuild the same candidate.
+          stage=/run/r98-journal-gnutls-candidate
+          alt="$work/stage-copy"
+          sudo install -d -o root -g root -m 0755 "$stage" "$alt"
+          mkdir evidence/public-upstream-build
+          mapfile -t libs < <(find "$work/build" -type f -name 'libsystemd-shared-r98-gnutls-255.4.so' -print)
+          test "${#libs[@]}" = 1
+          buildlib="$(dirname "${libs[0]}")"
+          for exe in systemd-journal-remote systemd-journal-upload; do
+            test -x "$work/build/$exe"
+            cp "$work/build/$exe" evidence/public-upstream-build/
+            for d in "$stage" "$alt"; do
+              sudo install -o root -g root -m 0555 "$work/build/$exe" "$d/$exe"
+              cmp "$work/build/$exe" "$d/$exe"
+            done
+          done
+          cp "${libs[0]}" evidence/public-upstream-build/
+          for d in "$stage" "$alt"; do
+            sudo install -o root -g root -m 0444 "${libs[0]}" "$d/"
+            cmp "${libs[0]}" "$d/libsystemd-shared-r98-gnutls-255.4.so"
+          done
+          sha256sum evidence/public-upstream-build/* > evidence/candidate-binary-sha256.txt
+          dpkg-query -W binutils libc-bin libc6 > evidence/loader-package-identities.tsv
+          # The installed loader/ldd/true must still equal the exact publisher
+          # bytes validated in the previous independent control.
+          while IFS=$'\t' read -r pkg file hash; do
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --strict -c
+          done < evidence/prior-installed-byte-comparisons.tsv
+          interp=/lib64/ld-linux-x86-64.so.2
+          sha256sum "$interp" /usr/bin/ldd /usr/bin/readelf /usr/bin/true > evidence/loader-tool-sha256.txt
+          : > evidence/known-good-control-exits.tsv
+          : > evidence/candidate-control-exits.tsv
+          for label in build run-copy temp-copy; do
+            case "$label" in build) dir="$work/build"; libdir="$buildlib";; run-copy) dir="$stage"; libdir="$stage";; temp-copy) dir="$alt"; libdir="$alt";; esac
+            # Copy the same known-good publisher control to each location.
+            sudo install -o root -g root -m 0555 /usr/bin/true "$dir/control-true"
+            cmp /usr/bin/true "$dir/control-true"
+            findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$dir/control-true" > "evidence/$label-mount.txt"
+            for mode in direct verify list ldd; do
+              rc=0
+              case "$mode" in
+                direct) timeout 5 "$dir/control-true" > "evidence/$label-control-$mode.txt" 2>&1 || rc=$?;;
+                verify) timeout 5 "$interp" --verify "$dir/control-true" > "evidence/$label-control-$mode.txt" 2>&1 || rc=$?;;
+                list) timeout 5 "$interp" --list "$dir/control-true" > "evidence/$label-control-$mode.txt" 2>&1 || rc=$?;;
+                ldd) timeout 5 /usr/bin/ldd "$dir/control-true" > "evidence/$label-control-$mode.txt" 2>&1 || rc=$?;;
+              esac
+              printf '%s\t%s\t%s\n' "$label" "$mode" "$rc" >> evidence/known-good-control-exits.tsv
+            done
+            for kind in remote upload; do
+              exe="$dir/systemd-journal-$kind"
+              readelf -h -l -d "$exe" > "evidence/$label-$kind-elf.txt"
+              grep -F 'ELF64' "evidence/$label-$kind-elf.txt"
+              grep -F 'Requesting program interpreter: /lib64/ld-linux-x86-64.so.2' "evidence/$label-$kind-elf.txt"
+              for mode in verify list ldd version; do
+                rc=0
+                case "$mode" in
+                  verify) timeout 5 "$interp" --verify "$exe" > "evidence/$label-$kind-$mode.txt" 2>&1 || rc=$?;;
+                  list) timeout 5 "$interp" --library-path "$libdir" --list "$exe" > "evidence/$label-$kind-$mode.txt" 2>&1 || rc=$?;;
+                  ldd) LD_LIBRARY_PATH="$libdir" timeout 5 /usr/bin/ldd "$exe" > "evidence/$label-$kind-$mode.txt" 2>&1 || rc=$?;;
+                  version) LD_LIBRARY_PATH="$libdir" timeout 5 "$exe" --version > "evidence/$label-$kind-$mode.txt" 2>&1 || rc=$?;;
+                esac
+                printf '%s\t%s\t%s\t%s\n' "$label" "$kind" "$mode" "$rc" >> evidence/candidate-control-exits.tsv
+              done
+              rc=0
+              timeout 8 "$work/tool/usr/bin/strace" -f -s 256 -e trace=execve,openat,newfstatat,mmap,mprotect,exit_group -o "evidence/$label-$kind-verify.trace" "$interp" --verify "$exe" || rc=$?
+              printf '%s\t%s\t%s\n' "$label" "$kind" "$rc" >> evidence/candidate-trace-exits.tsv
+            done
+          done
+          cat evidence/known-good-control-exits.tsv
+          cat evidence/candidate-control-exits.tsv
+          cat evidence/candidate-trace-exits.tsv
+          # Strict: no fallback to failed path, missing dependency or omitted
+          # native ldd/verify. Record all controls before this gate.
+          awk -F '\t' '{n++; if($3!=0) bad++} END {exit !(n==12 && bad==0)}' evidence/known-good-control-exits.tsv
+          awk -F '\t' '{n++; if($4!=0) bad++} END {exit !(n==24 && bad==0)}' evidence/candidate-control-exits.tsv
+          awk -F '\t' '{n++; if($3!=0) bad++} END {exit !(n==6 && bad==0)}' evidence/candidate-trace-exits.tsv
+          for label in build run-copy temp-copy; do
+            case "$label" in build) libdir="$buildlib";; run-copy) libdir="$stage";; temp-copy) libdir="$alt";; esac
+            for kind in remote upload; do
+              ! grep -F 'not found' "evidence/$label-$kind-list.txt" "evidence/$label-$kind-ldd.txt"
+              grep -F "$libdir/libsystemd-shared-r98-gnutls-255.4.so" "evidence/$label-$kind-list.txt"
+              grep -F "$libdir/libsystemd-shared-r98-gnutls-255.4.so" "evidence/$label-$kind-ldd.txt"
+            done
+            grep -F 'libgnutls.so.30' "evidence/$label-remote-list.txt"
+            grep -F '+GNUTLS' "evidence/$label-remote-version.txt"
+          done
+          cp evidence/run-copy-remote-version.txt evidence/candidate-receiver-version.txt
+          cp evidence/run-copy-upload-version.txt evidence/candidate-uploader-version.txt
+          # Positive feature probe, before starting listener. Never fallback to config-only trust.
+          LD_LIBRARY_PATH="$stage" SYSTEMD_PAGER=cat "$stage/systemd-journal-remote" --trust=/run/r98-synthetic-capability-probe-ca.pem --help > evidence/candidate-trust-help.txt
+          jq -n '{fixed_upstream_source:true,gnutls_enabled:true,microhttpd_enabled:true,libcurl_enabled:true,native_transport_targets_built:true,native_trust_option_accepted:true,known_good_control_checks:12,candidate_loader_checks:24,candidate_verify_traces:6,exact_public_build_outputs_retained:true,downstream_reproducibility_verified:false,production_clearance:false}' > evidence/build-result.json
+      - name: Verify native authenticated receiver and independent rejection cases in disconnected namespace
+        run: |
+          set -euo pipefail
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gnutlscollector
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98gnutlssender
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"; stage=/run/r98-journal-gnutls-candidate; root="$(mktemp -d /run/r98-pki.XXXXXXXX)"
+          server=
+          cleanup(){
+            rc=$?
+            if test -n "$server"; then
+              kill "$server" 2>/dev/null || true
+              for i in $(seq 1 30); do if ! kill -0 "$server" 2>/dev/null; then break; fi; sleep .1; done
+              if kill -0 "$server" 2>/dev/null; then kill -KILL "$server" 2>/dev/null || true; fi
+              wait "$server" 2>/dev/null || true
+            fi
+            for kind in receiver accepted no-cert wrong-cert native-upload accepted.preflight no-cert.preflight wrong-cert.preflight native-upload.preflight; do
+              if test -f "$root/$kind.private"; then
+                sed "s|$root|<fixture>|g" "$root/$kind.private" | grep -Ei 'certificate|authorized|error|failed|listen|TLS|SSL|connection|^[0-9]{3}$|finishing|writing' > "$out/$kind.diagnostic.txt" || true
+              fi
+            done
+            rm -rf "$root"
+          }
+          trap cleanup EXIT
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          chmod 0711 "$root"
+          mkdir "$root/pki" "$root/collector" "$root/sender"
+          cd "$root/pki"
+          # Adapt exact existing upstream full PKI test and previous synthetic fixture.
+          openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 -subj '/CN=R98 synthetic CA' -addext 'basicConstraints=critical,CA:TRUE' -keyout ca.key -out ca.crt >/dev/null 2>&1
+          for role in server client; do
+            if test "$role" = server; then subject=localhost; else subject='R98 synthetic sender'; fi
+            openssl req -nodes -newkey rsa:2048 -sha256 -subj "/CN=$subject" -keyout "$role.key" -out "$role.csr" >/dev/null 2>&1
+            openssl x509 -req -days 1 -in "$role.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -out "$role.crt" >/dev/null 2>&1
+          done
+          openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 1 -subj '/CN=Untrusted synthetic sender' -keyout wrong.key -out wrong.crt >/dev/null 2>&1
+          install -m 0444 ca.crt "$root/collector/ca.crt"
+          install -m 0400 server.key "$root/collector/server.key"
+          install -m 0444 server.crt "$root/collector/server.crt"
+          install -m 0444 ca.crt "$root/sender/ca.crt"
+          install -m 0400 client.key wrong.key "$root/sender/"
+          install -m 0444 client.crt wrong.crt "$root/sender/"
+          # Native importer and journal-file source require timestamps and
+          # a nonempty boot ID. Use one fresh synthetic boot ID, not host logs.
+          boot="$(systemd-id128 new)"
+          monotonic=1000000
+          for kind in accepted no-cert wrong-cert native-upload; do
+            monotonic=$((monotonic+1000))
+            printf '__REALTIME_TIMESTAMP=%s\n__MONOTONIC_TIMESTAMP=%s\n_BOOT_ID=%s\nMESSAGE=R98 synthetic %s\nSYSLOG_IDENTIFIER=r98-mtls-fixture\n_UID=999\n\n' "$(date +%s%6N)" "$monotonic" "$boot" "$kind" > "$root/sender/$kind.export"
+          done
+          chown -R r98gnutlscollector:r98gnutlscollector "$root/collector"
+          chown -R r98gnutlssender:r98gnutlssender "$root/sender"
+          cu="$(id -u r98gnutlscollector)"; cg="$(id -g r98gnutlscollector)"
+          su="$(id -u r98gnutlssender)"; sg="$(id -g r98gnutlssender)"
+          test "$cu" != "$su"
+          openssl verify -CAfile "$root/collector/ca.crt" -purpose sslserver -verify_hostname localhost "$root/collector/server.crt"
+          openssl verify -CAfile "$root/sender/ca.crt" -purpose sslclient "$root/sender/client.crt"
+          # Preflight the same native binary's journal importer with synthetic
+          # file input and verify each event before any network transport.
+          cd /
+          for kind in accepted no-cert wrong-cert native-upload; do
+            setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-remote" --split-mode=none --seal=no --output="$root/sender/$kind.journal" "$root/sender/$kind.export" > "$root/$kind.preflight.private" 2>&1
+            journalctl --file="$root/sender/$kind.journal" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -se --arg m "R98 synthetic $kind" 'length==1 and .[0].MESSAGE==$m'
+            journalctl --file="$root/sender/$kind.journal" --no-pager -o export SYSLOG_IDENTIFIER=r98-mtls-fixture > "$root/sender/$kind.native-export"
+            grep -q '^__REALTIME_TIMESTAMP=' "$root/sender/$kind.native-export"
+            grep -q '^__MONOTONIC_TIMESTAMP=' "$root/sender/$kind.native-export"
+            grep -q '^_BOOT_ID=' "$root/sender/$kind.native-export"
+            chown "$su:$sg" "$root/sender/$kind.native-export"
+            chmod 0400 "$root/sender/$kind.native-export"
+            printf '%s\t%s\n' "$kind" 1 >> "$out/native-source-event-counts.tsv"
+          done
+          # Use a readable cwd and an actual trust option. Never trust all.
+          receiver(){ setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 SYSTEMD_PAGER=cat "$stage/systemd-journal-remote" "$@"; }
+          receiver --trust="$root/collector/ca.crt" --help > "$out/receiver-unprivileged-trust-help.txt"
+          # exec ensures the recorded PID belongs to the receiver, not a tracing wrapper.
+          (exec setpriv --reuid "$cu" --regid "$cg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-remote" --listen-https=127.0.0.1:19532 --key="$root/collector/server.key" --cert="$root/collector/server.crt" --trust="$root/collector/ca.crt" --split-mode=host --seal=no --output="$root/collector/") > "$root/receiver.private" 2>&1 &
+          server=$!
+          for i in $(seq 1 50); do
+            kill -0 "$server"
+            if ss -ltn | grep -q ':19532 '; then break; fi
+            sleep .1
+          done
+          ss -ltn | grep ':19532 ' > "$out/receiver-listener.txt"
+          upload(){
+            local kind="$1"; shift
+            setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all /usr/bin/curl --noproxy '*' --resolve localhost:19532:127.0.0.1 --connect-timeout 4 --max-time 10 --silent --show-error --fail-with-body --cacert "$root/sender/ca.crt" --header 'Content-Type: application/vnd.fdo.journal' --data-binary "@$root/sender/$kind.native-export" --write-out '\n%{http_code}\n' "$@" https://localhost:19532/upload
+          }
+          # Positive control first. Retain each exit and HTTP response immediately.
+          rc=0
+          upload accepted --key "$root/sender/client.key" --cert "$root/sender/client.crt" > "$root/accepted.private" 2>&1 || rc=$?
+          printf '%s\n' "$rc" > "$out/accepted-exit.txt"
+          test "$rc" = 0
+          grep -Fx 202 "$root/accepted.private" > "$out/accepted-http-status.txt"
+          for kind in no-cert wrong-cert; do
+            rc=0
+            if test "$kind" = no-cert; then upload "$kind" > "$root/$kind.private" 2>&1 || rc=$?
+            else upload "$kind" --key "$root/sender/wrong.key" --cert "$root/sender/wrong.crt" > "$root/$kind.private" 2>&1 || rc=$?; fi
+            printf '%s\n' "$rc" > "$out/$kind-exit.txt"
+            test "$rc" -ne 0
+            test "$rc" -ne 28
+            grep -Ei '401|403|not authorized|certificate|TLS|SSL' "$root/$kind.private" > "$out/$kind-refusal.txt"
+            kill -0 "$server"
+          done
+          # Independently verify the accepted curl event is actually written,
+          # and neither rejected event is present, before native uploader test.
+          mapfile -t current_journals < <(find "$root/collector" -maxdepth 1 -type f -name '*.journal' -print)
+          test "${#current_journals[@]}" = 1
+          journalctl --file="${current_journals[0]}" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -sc 'map({MESSAGE,SYSLOG_IDENTIFIER,_UID})' > "$out/received-after-curl.json"
+          jq -e 'length==1 and .[0].MESSAGE=="R98 synthetic accepted"' "$out/received-after-curl.json"
+          # Reuse the historical native uploader --file/--follow=no contract.
+          # The uploader sees only its synthetic file, never the host journal.
+          rc=0
+          timeout -k 2 15 setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all env LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-upload" --url=https://localhost:19532 --trust="$root/sender/ca.crt" --key="$root/sender/client.key" --cert="$root/sender/client.crt" --file="$root/sender/native-upload.journal" --follow=no > "$root/native-upload.private" 2>&1 || rc=$?
+          printf '%s\n' "$rc" > "$out/native-upload-exit.txt"
+          # Stop the receiver and inspect all received records even if native
+          # upload exits nonzero. A later gate requires actual uploader success.
+          kill "$server"
+          for i in $(seq 1 30); do if ! kill -0 "$server" 2>/dev/null; then break; fi; sleep .1; done
+          ! kill -0 "$server" 2>/dev/null
+          wait "$server"; server=
+          mapfile -t received < <(find "$root/collector" -maxdepth 1 -type f -name '*.journal' -print)
+          test "${#received[@]}" = 1
+          journal="${received[0]}"
+          journalctl --file="$journal" --no-pager -o json SYSLOG_IDENTIFIER=r98-mtls-fixture | jq -sc 'map({MESSAGE,SYSLOG_IDENTIFIER,_UID})' > "$out/received-events.json"
+          jq -e 'length==2 and ([.[].MESSAGE]|sort)==["R98 synthetic accepted","R98 synthetic native-upload"]' "$out/received-events.json"
+          test "$(cat "$out/native-upload-exit.txt")" = 0
+          journalctl --file="$journal" --verify > "$out/verify.txt" 2>&1
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all cat "$journal" >/dev/null 2>&1; then exit 1; fi
+          if setpriv --reuid "$su" --regid "$sg" --clear-groups --no-new-privs --bounding-set=-all sh -c 'printf x >> "$1"' sh "$journal" >/dev/null 2>&1; then exit 1; fi
+          jq -n --argjson collector "$cu" --argjson sender "$su" '{gnutls_enabled:true,native_trust_option_verified:true,native_tls_trusted_sender_accepted:true,missing_client_certificate_rejected:true,untrusted_client_certificate_rejected:true,exactly_two_expected_events_received:true,native_source_journal_preflight:4,collector_uid:$collector,sender_uid:$sender,sender_direct_read_and_append_denied:true,native_structural_verification:true,network_loopback_only:true,explicit_export_http_client:true,prior_native_uploader_failure_repaired_in_synthetic_candidate:true,per_event_certificate_identity_verified:false,remote_independent_machine_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          OUTER
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          cat evidence/result.json
+      - name: Seal original nonsecret evidence and remove candidate runtime files
+        if: always()
+        run: |
+          set -euo pipefail
+          sudo rm -rf /run/r98-journal-gnutls-candidate
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-loader-location-controls
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
