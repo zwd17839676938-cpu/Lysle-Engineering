@@ -1,0 +1,63 @@
+name: R98 signed source coverage for transitive journal libraries
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-journal-transitive-source-set.yml'
+      - 'scripts/r98-journal-transitive-source-set.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        group: [authentication, platform, transport, text]
+    env:
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover signed source indexes and the measured publisher set
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-journal-transitive-source-set"
+          mkdir -m 0700 "$work"
+          # Adapt the immutable input recovery from the direct source workflow.
+          for fixture in publisher source-index; do
+            case "$fixture" in
+              publisher) id=18096976502; sha=25ad41860596f1d9f8755cb7605b3d2cf078d3d38739c93561039ef9a09cb17c ;;
+              source-index) id=17914779810; sha=bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0 ;;
+            esac
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$fixture.zip" 2> "$work/download-error" ||
+              { echo "Required public input $id unavailable"; exit 1; }
+            printf '%s  %s\n' "$sha" "$work/$fixture.zip" | sha256sum --strict -c
+            unzip -tq "$work/$fixture.zip"
+            unzip -q "$work/$fixture.zip" -d "$work/$fixture"
+            (cd "$work/$fixture"; sha256sum --strict -c SHA256SUMS)
+          done
+      - name: Verify publisher source versions and retain the license notices
+        run: bash scripts/r98-journal-transitive-source-set.sh "$RUNNER_TEMP/r98-journal-transitive-source-set" "$PWD/evidence" "$GROUP"
+      - name: Seal publisher source originals and verification receipts
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-transitive-source-set-${{ matrix.group }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
