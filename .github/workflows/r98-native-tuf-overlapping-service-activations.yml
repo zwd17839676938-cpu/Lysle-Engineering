@@ -1,0 +1,745 @@
+name: R98 overlapping TUF service activations with separate caches
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-tuf-overlapping-service-activations.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Recover exact public source tree and all retained selected graph module originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          out="$PWD/evidence"
+          work="$RUNNER_TEMP/r98-tuf-opa-live"
+          mkdir -m 0700 "$work" "$work/toolchain" "$work/source" "$work/proxy" "$work/modcache" "$work/gocache" "$work/tmp"
+          # Reuse prior exact source and public module archives, not private Library data.
+          # Original source and test workflow 3775aa7af9e901703f6963fbf634f28e652c9eba.
+          # Native local proxy approach from 2852568926ff05cfb964f4e5299b1a866f86d69d.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17944326706/zip" > "$work/tuf.zip"
+          echo 'a074243c5171323d796daf73377ecefee02c35b70b1679d33963a6f2c74cf314  '"$work/tuf.zip" | sha256sum --strict -c
+          unzip -q "$work/tuf.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          tar -xzf "$work/original/upstream-exact-tree.tar.gz" -C "$work/source"
+          cd "$work/source"
+          sha256sum --strict -c "$work/original/upstream-files.sha256"
+          cp "$work/original/upstream-files.sha256" "$out/"
+          cp "$work/original/dependency-versions.txt" "$out/recorded-graph.txt"
+          # Exact previously retained module files, native Go proxy escape syntax.
+          cat > "$work/assets.tsv" <<'ASSETS'
+          17951989290 7cb8bbd65bbb88e763af18433f4f390b32ec87889bd4b6027bf93f78b675ebd4
+          17952142089 94aac3f9324752f840656859cabd0adb3c21b5a7bd31e78ef75ff36751970b6e
+          17952561758 d4c73d831ba05f64c0803617926758be1accc2b99156202235bba96758d4f616
+          17952276695 26161dfe7a6080a90131f6912ccf5669316c44d1418ba696d7a04c0c44f4f367
+          ASSETS
+          : > "$out/recovered-module-identities.tsv"
+          stage_module(){
+            local dir="$1" n="$2" module="$3" version="$4" sum="$5" modsum="$6"
+            local escaped ev loc
+            escaped="$(printf '%s' "$module" | sed -E 's/([A-Z])/!\L\1/g')"
+            ev="$(printf '%s' "$version" | sed -E 's/([A-Z])/!\L\1/g')"
+            loc="$work/proxy/$escaped/@v"
+            mkdir -p "$loc"
+            for ext in zip mod info; do
+              test ! -e "$loc/$ev.$ext"
+              cp "$dir/modules/$n/source.$ext" "$loc/$ev.$ext"
+            done
+            printf '%s\t%s\t%s\t%s\n' "$module" "$version" "$sum" "$modsum" >> "$out/recovered-module-identities.tsv"
+          }
+          mkdir "$work/archives"
+          while read -r id hash; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$id.zip"
+            printf '%s  %s\n' "$hash" "$work/$id.zip" | sha256sum --strict -c
+            dest="$work/archives/$id"
+            unzip -q "$work/$id.zip" -d "$dest"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            while IFS=$'\t' read -r n p v sum modsum rest; do stage_module "$dest" "$n" "$p" "$v" "$sum" "$modsum"; done < "$dest/module-review.tsv"
+          done < "$work/assets.tsv"
+          test "$(wc -l < "$out/recovered-module-identities.tsv")" = 64
+          cp "$work/archives/17951989290/reused-module-receipts.tsv" "$work/reuse.tsv"
+          for id in 17952142089 17952561758 17952276695; do cmp "$work/reuse.tsv" "$work/archives/$id/reused-module-receipts.tsv"; done
+          cat > "$work/old-assets.tsv" <<'ASSETS'
+          17939411938 cf3212aa0f11bc749053d0d7469a13ed693e0cfd64dcb941321d55409a635153
+          17940320209 01e4251d4f070bca5c5bf46193b50c7266419e13ee4a067e7602546b2ce2cfbd
+          17939616431 d8335ba104f605de2a0f94ca6cf0ff37b22ddbc913d4caa390d73b7a9382c9ea
+          17939802732 c719dad44597ad64ef312e57dc81cec5ae3ff76e893727f9346ef72a6721fe76
+          17938994448 3a92e6875656cb7884cce33264c33dbe6d73f62df740abd921542744f5c6426a
+          ASSETS
+          while read -r id hash; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$id.zip"
+            printf '%s  %s\n' "$hash" "$work/$id.zip" | sha256sum --strict -c
+            dest="$work/archives/$id"
+            unzip -q "$work/$id.zip" -d "$dest"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            while IFS=$'\t' read -r p v sum modsum ref n; do
+              if test "$ref" = "$id"; then
+                grep -Fx "$(printf '%s\t%s\t%s\t%s\t%s' "$n" "$p" "$v" "$sum" "$modsum")" "$dest/module-review.tsv"
+                stage_module "$dest" "$n" "$p" "$v" "$sum" "$modsum"
+              fi
+            done < "$work/reuse.tsv"
+          done < "$work/old-assets.tsv"
+          test "$(wc -l < "$out/recovered-module-identities.tsv")" = 72
+          test "$(find "$work/proxy" -name '*.zip' | wc -l)" = 72
+          diff -u <(tail -n +2 "$out/recorded-graph.txt" | awk '{print $1"\t"$2}' | sort) <(cut -f1,2 "$out/recovered-module-identities.tsv" | sort)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17941305727/zip" > "$work/go.zip"
+          echo 'eacc4c172805e1ca84484b983c4ff6eee841e42a3b07ffbedbc8cbe0cca33d80  '"$work/go.zip" | sha256sum --strict -c
+          unzip -p "$work/go.zip" go1.27.4.linux-amd64.tar.gz > "$work/go.tar.gz"
+          echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  '"$work/go.tar.gz" | sha256sum --strict -c
+          tar -xzf "$work/go.tar.gz" --no-same-owner -C "$work/toolchain"
+          echo 'de0ae3e082ce7599eae4fb69fa2ef1e43b8f31ffd3fce62cdf81930aa9005050  '"$work/toolchain/go/bin/go" | sha256sum --strict -c
+          # Original public upstream CLI and test fixture generator; verify
+          # actual bytes independently before compiling, not an original signer.
+          cat > "$out/cli-source-files.sha256" <<'SUMS'
+          c7bd9b206bbd181cda1062eb4085d037668b192af9f48a387da169cf1291af15  internal/testutils/fixtures/fixtures.go
+          ad33dc27644b810d055f93cedbc4f4dc14c5b0824a7557cc14ffed6dcb474390  internal/testutils/fixtures/cmd/main.go
+          ec0de409a229e7d46bd6069e1852ff0fe5a931f636a888bde2adaba3693cc010  examples/cli/tuf-client/cmd/init.go
+          18f8c3d485f9658e5977f1dbe03c04bdf5eb866559cd01ae66c1403bcfe79cce  examples/cli/tuf-client/cmd/get.go
+          5ba27e62a1c7eb069e712ed8f6e28aa5f7f21cd029fa45ad412fe54de08aff9e  examples/cli/tuf-client/cmd/root.go
+          971767055a7da507ee67a09c166379879e37657cfecf3c84f416027f93f0a855  examples/cli/tuf-client/main.go
+          SUMS
+          cd "$work/source"
+          sha256sum --strict -c "$out/cli-source-files.sha256"
+          # Fixed OPA publisher binary, exact historical image and binary hash.
+          docker pull openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          test "$(docker image inspect openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc --format '{{.Id}} {{.Os}}/{{.Architecture}}')" = 'sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb linux/amd64'
+          cid="$(docker create --network none openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc)"
+          docker cp "$cid:/opa" "$work/opa"
+          docker rm "$cid" >/dev/null
+          echo '436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495  '"$work/opa" | sha256sum --strict -c
+          chmod 0555 "$work/opa"
+          chmod -R a-w "$work/source" "$work/proxy" "$work/toolchain"
+      - name: Native TUF signed target acquisition for new TPM digest handoff
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-tuf-opa-live"
+          out="$PWD/evidence"
+          # Native Go download from file proxy, compare both h1 values against
+          # verified prior receipts. No new external payload or checksum retrieval.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$work" "$out" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";work="$3";out="$4"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH="$work/toolchain/go/bin:/usr/bin:/bin" HOME="$work" GOENV=off GOTOOLCHAIN=local GOPROXY="file://$work/proxy" GOSUMDB=off GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" GOTMPDIR="$work/tmp" GOMAXPROCS=2 /bin/bash -s -- "$work" "$out" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2"
+          cd "$work"
+          go version > "$out/toolchain-version.txt"
+          : > "$out/offline-module-checks.tsv"
+          while IFS=$'\t' read -r p v sum modsum; do
+            go mod download -json "$p@$v" > "$work/download.json"
+            jq -e --arg p "$p" --arg v "$v" --arg s "$sum" --arg ms "$modsum" '(.Error|not) and .Path==$p and .Version==$v and .Sum==$s and .GoModSum==$ms' "$work/download.json" >/dev/null
+            printf '%s\t%s\t%s\t%s\n' "$p" "$v" "$sum" "$modsum" >> "$out/offline-module-checks.tsv"
+          done < "$out/recovered-module-identities.tsv"
+          cmp "$out/recovered-module-identities.tsv" "$out/offline-module-checks.tsv"
+          export GOPROXY=off
+          cd "$work/source"
+          # Existing upstream experimental CLI and static test-repository
+          # generator. Public TEST-ONLY upstream fixture keys, never use
+          # for production; only repository/ (not keystore/) is served.
+          go build -mod=readonly -o "$work/tuf-client" ./examples/cli/tuf-client
+          go build -mod=readonly -o "$work/fixture-tool" ./internal/testutils/fixtures/cmd
+          sha256sum "$work/tuf-client" "$work/fixture-tool" "$work/opa" > "$out/native-binaries.sha256"
+          cp -a "$work/source/internal/testutils/repository_data" "$work/fixture"
+          chmod -R u+w "$work/fixture"
+          mkdir "$work/web" "$work/client" "$work/v1" "$work/v2"
+          # Use original fixture generator's documented inputs: versions,
+          # existing target path, hashes, expiry. No crypto or updater change.
+          # The existing target file is replaced with nonsecret fixture JSON.
+          printf '%s\n' '{"device_admission":{"fixture-a":true,"fixture-b":true}}' > "$work/fixture/repository/targets/file1.txt"
+          "$work/fixture-tool" -dir "$work/fixture" > "$out/fixture-v1.log"
+          "$work/fixture-tool" -dir "$work/fixture" -check >> "$out/fixture-v1.log"
+          # Publish copies using native consistent snapshot naming. Never
+          # serve test keystore. Original root is explicitly provisioned.
+          publish_fixture(){
+            local dest="$1" m="$work/fixture/repository/metadata" t="$work/fixture/repository/targets" role v hash
+            mkdir -p "$dest/metadata" "$dest/targets"
+            for role in root snapshot targets role1 role2; do
+              v="$(jq -er .signed.version "$m/$role.json")"
+              cp "$m/$role.json" "$dest/metadata/$v.$role.json"
+            done
+            cp "$m/timestamp.json" "$dest/metadata/timestamp.json"
+            hash="$(sha256sum "$t/file1.txt" | cut -d' ' -f1)"
+            cp "$t/file1.txt" "$dest/targets/$hash.file1.txt"
+          }
+          publish_fixture "$work/v1"
+          cp -a "$work/v1/." "$work/web/"
+          cp "$work/v1/metadata/1.root.json" "$work/client/root.json"
+          # Reuse R98 unchanged native OPA decision policy blob
+          # b906701e8951057ab0ee3c694a31bc5941070ecc.
+          cat > "$work/policy.rego" <<'REGO'
+          package envoy.authz
+          import input.attributes.request.http as http_request
+          default allow := false
+          allow if {
+            http_request.method == "GET"
+            http_request.path == "/projects"
+            http_request.headers["x-lysle-tls-verified"] == "SUCCESS"
+            data.device_admission[http_request.headers["x-lysle-device-serial"]] == true
+          }
+          REGO
+          # Existing OPA evaluator input shape, same synthetic device names.
+          for device in fixture-a fixture-b; do
+            jq -nc --arg d "$device" '{attributes:{request:{http:{method:"GET",path:"/projects",headers:{"x-lysle-tls-verified":"SUCCESS","x-lysle-device-serial":$d}}}}}' > "$work/$device.json"
+          done
+          python3 -m http.server 18791 --bind 127.0.0.1 --directory "$work/web" > "$work/http.private" 2>&1 & server=$!
+          trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+          url=http://127.0.0.1:18791
+          for i in $(seq 1 50); do
+            kill -0 "$server"
+            if curl -fsS --noproxy '*' "$url/metadata/1.root.json" -o /dev/null; then break; fi
+            sleep .1
+          done
+          curl -fsS --noproxy '*' "$url/metadata/1.root.json" -o /dev/null
+          cd "$work/client"
+          "$work/tuf-client" init --url "$url/metadata" -f root.json > "$out/client-init.log"
+          cmp root.json tuf_metadata/root.json
+          get(){ "$work/tuf-client" get --url "$url/metadata" -t "$url/targets" file1.txt; }
+          decision(){
+            local device="$1" expected="$2"
+            # Native OPA evaluation only after a successful verified CLI get.
+            # No production startup controller, no new authorization policy.
+            "$work/opa" eval --format raw --data "$work/policy.rego" --data "$work/verified-admission.json" --input "$work/$device.json" data.envoy.authz.allow | grep -Fx "$expected"
+          }
+          # OPA loads JSON by extension; retain exact verified target bytes.
+          get > "$out/client-v1.log"
+          cmp tuf_download/file1.txt "$work/fixture/repository/targets/file1.txt"
+          cp tuf_download/file1.txt "$work/verified-admission.json"
+          cmp tuf_download/file1.txt "$work/verified-admission.json"
+          jq -e '.signed.version==1' tuf_metadata/timestamp.json
+          cp "$work/verified-admission.json" "$out/admission-v1.json"
+          # Bump fixture versions via existing native fixture inputs; the
+          # upstream generator re-signs and recomputes all target identities.
+          printf '%s\n' '{"device_admission":{"fixture-a":false,"fixture-b":true}}' > "$work/fixture/repository/targets/file1.txt"
+          for role in targets snapshot timestamp; do
+            m="$work/fixture/repository/metadata/$role.json"
+            jq '.signed.version=2' "$m" > "$m.new"
+            mv "$m.new" "$m"
+          done
+          "$work/fixture-tool" -dir "$work/fixture" > "$out/fixture-v2.log"
+          "$work/fixture-tool" -dir "$work/fixture" -check >> "$out/fixture-v2.log"
+          publish_fixture "$work/v2"
+          # Keep client cache; swap only served public test metadata/target.
+          cp -a "$work/v2/." "$work/web/"
+          get > "$out/client-v2.log"
+          cmp tuf_download/file1.txt "$work/fixture/repository/targets/file1.txt"
+          cp tuf_download/file1.txt "$work/verified-admission.json"
+          jq -e '.signed.version==2' tuf_metadata/timestamp.json
+          jq -e '.signed.version==2' tuf_metadata/snapshot.json
+          jq -e '.signed.version==2' tuf_metadata/targets.json
+          cp "$work/verified-admission.json" "$out/admission-v2.json"
+          # Original native CLI verified the current target. Retain the
+          # actual signed targets metadata hash and exact target bytes.
+          expected="$(jq -er '.signed.targets["file1.txt"].hashes.sha256' tuf_metadata/targets.json)"
+          printf '%s  %s\n' "$expected" "$work/verified-admission.json" | sha256sum --strict -c
+          printf '%s\n' "$expected" > "$out/tuf-target-digest.txt"
+          jq -n --arg hash "$expected" '{current_version:2,native_tuf_get_verified:true,signed_target_sha256:$hash,public_upstream_test_keys_only:true,production_clearance:false}' > "$out/tuf-verified.json"
+          TEST
+          BASH
+          cd "$work/source"
+          sha256sum --strict -c "$out/upstream-files.sha256"
+          sha256sum --strict -c "$out/cli-source-files.sha256"
+      - name: Recover signed snapshot sources and install public test tools on disposable hosted runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e /dev/tpm0 && test ! -e /dev/tpmrm0
+          mkdir -p evidence/source-originals evidence/notices evidence/metadata evidence/signed-index
+          work=/opt/r98-tpm-tuf-live
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$work"
+          mkdir -m 0755 "$work/lists" "$work/unpacked"
+          sudo install -d -m 0700 -o _apt -g root "$work/lists/partial"
+          out="$PWD/evidence"
+          # Reuse source archive identity and apt sandbox pattern from
+          # r98-memory-native-runtime-historical-source.yml (3f48b9d5ea156f23fc1a58bae22298d09cc70116).
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17914779810/zip" > "$work/prior.zip"
+          echo 'bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          cmp "$work/prior/signed-index/ubuntu-archive-keyring.gpg" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cp "$work/prior/signed-index/ubuntu-archive-keyring.gpg" "$out/signed-index/"
+          snapshot=20261129T120000Z
+          printf '%s\n' "$snapshot" > "$out/snapshot-id.txt"
+          cat > "$work/snapshot.sources" <<EOF
+          Types: deb
+          URIs: https://snapshot.ubuntu.com/ubuntu/$snapshot/
+          Suites: noble noble-updates noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          Snapshot: no
+          EOF
+          cp "$work/snapshot.sources" "$out/"
+          sudo -u _apt test -w "$work/lists/partial"
+          sudo -u _apt test -r "$work/snapshot.sources"
+          id _apt > "$out/apt-identity.txt"
+          opts=(-o "Dir::Etc::sourcelist=$work/snapshot.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' -o APT::Sandbox::User=_apt -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false)
+          sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > "$out/apt-update.log" 2>&1 || { cat "$out/apt-update.log"; exit 1; }
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|Sandbox user.*does not exist' "$out/apt-update.log"; then exit 31; fi
+          for pocket in noble noble-updates noble-security; do
+            prefix="snapshot.ubuntu.com_ubuntu_${snapshot}_dists_$pocket"
+            release="$work/lists/${prefix}_InRelease"
+            cmp "$release" "$work/prior/signed-index/${prefix}_InRelease"
+            cp "$release" "$out/signed-index/"
+            gpgv --status-fd 1 --keyring "$out/signed-index/ubuntu-archive-keyring.gpg" "$release" > "$out/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "$out/signed-index/$pocket.gpgv.log"
+          done
+          # Only non-production tools, no physical TPM and no package downgrade.
+          sudo apt-get "${opts[@]}" -s --no-install-recommends --no-remove install tpm2-tools swtpm libtss2-tcti-swtpm0t64 > "$out/apt-plan.txt"
+          sudo apt-get "${opts[@]}" -y --no-install-recommends --no-remove install tpm2-tools swtpm libtss2-tcti-swtpm0t64 > "$out/apt-install.log" 2>&1 || { cat "$out/apt-install.log"; exit 1; }
+          dpkg-query -W -f='${Package}\t${Version}\t${source:Package}\t${source:Version}\n' tpm2-tools swtpm libtpms0 libtss2-tcti-swtpm0t64 > "$out/runtime-package-identities.tsv"
+          sha256sum "$(command -v tpm2)" "$(command -v swtpm)" > "$out/runtime-executables.sha256"
+          # Reuse actual signed source acquisition from 52151146798;
+          # do not fetch twelve source originals again.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17993180155/zip" > "$work/retained.zip"
+          echo '5e5da70db424e79f181f6893601af7739848f2265fb16722381a1d4275b67e84  '"$work/retained.zip" | sha256sum --strict -c
+          unzip -q "$work/retained.zip" -d "$work/retained"
+          (cd "$work/retained"; sha256sum --strict -c SHA256SUMS)
+          cmp "$out/runtime-package-identities.tsv" "$work/retained/runtime-package-identities.tsv"
+          cmp "$out/runtime-executables.sha256" "$work/retained/runtime-executables.sha256"
+          cp "$work/retained/"upstream-*.sh "$out/"
+          cp "$work/retained/native-counter-excerpt.sh" "$out/"
+          cp "$work/retained/source-identities.tsv" "$out/"
+          cp "$work/retained/signed-source-index-identities.tsv" "$out/"
+          cp "$work/retained/notices/"* "$out/notices/"
+          tar -xOzf "$work/retained/source-originals/swtpm/swtpm_0.7.3.orig.tar.gz" swtpm-0.7.3/man/man8/swtpm.pod > "$out/upstream-swtpm.pod"
+          grep -F 'nt=counter|ownerread|ownerwrite' "$out/native-counter-excerpt.sh"
+          grep -F 'expected="counter: 1"' "$out/native-counter-excerpt.sh"
+          # Exact distribution profile from the previously retained Debian source.
+          tar -xOJf "$work/retained/source-originals/swtpm/swtpm_0.7.3-0ubuntu5.24.04.1.debian.tar.xz" debian/usr.bin.swtpm > "$out/upstream-apparmor-profile"
+          echo '3c743471444bd10f54775a8314e09c6034ab14dbea5fb4b6fc62f9e1b87d39fe  '"$out/upstream-apparmor-profile" | sha256sum --strict -c
+          # Exact original native PolicyNV test and command example.
+          tar -xOzf "$work/retained/source-originals/tpm2-tools/tpm2-tools_5.6.orig.tar.gz" tpm2-tools-5.6/test/integration/tests/abrmd_policynv.sh > "$out/upstream-policynv.sh"
+          tar -xOzf "$work/retained/source-originals/tpm2-tools/tpm2-tools_5.6.orig.tar.gz" tpm2-tools-5.6/man/tpm2_policynv.1.md > "$out/upstream-policynv.1.md"
+          echo 'f4f09f1a3a51487706e01d48ecd8be87a28f9d84c6c4e7b4e71655c65386282f  '"$out/upstream-policynv.sh" | sha256sum --strict -c
+          echo 'b006f5d9e7cc669e0b8870976bd96ce8687b1763a124498141ebbd29f3b68718  '"$out/upstream-policynv.1.md" | sha256sum --strict -c
+          # Native protected NVRead and command restriction examples.
+          tar -xOzf "$work/retained/source-originals/tpm2-tools/tpm2-tools_5.6.orig.tar.gz" tpm2-tools-5.6/test/integration/tests/abrmd_policycphash.sh > "$out/upstream-policycphash.sh"
+          tar -xOzf "$work/retained/source-originals/tpm2-tools/tpm2-tools_5.6.orig.tar.gz" tpm2-tools-5.6/test/integration/tests/abrmd_policycommandcode.sh > "$out/upstream-policycommandcode.sh"
+          echo '10270bf4b8d39b9f30880789fd0b8f76a3853c0d6d55cdbbc8c507ca3857e997  '"$out/upstream-policycphash.sh" | sha256sum --strict -c
+          echo '86af91f7e3117521746ab8514186601991ae89a10481718942f60dde3ce5945a  '"$out/upstream-policycommandcode.sh" | sha256sum --strict -c
+          # Exact original native PCR policy, extension and command examples.
+          for pair in 'test/integration/tests/abrmd_policypcr.sh 2dfeb1864ca720f869d3468e105c77f2d6cb91ff9e2c26ddae6e91f71c4e7648' 'test/integration/tests/pcrextend.sh 5a0e50fb7cabfd8074658a642b5d72830dc4ed9ebf2853c8733bff05f77ace01' 'man/tpm2_policypcr.1.md 495c156e17967abd82ad12e3ffcec45d082d68a5d43a46aa4e71632c75059c93' 'man/tpm2_pcrextend.1.md 411bdc55ba3f38ed08e8ea9e654793580676c24a75f8dcdb3da1c05950601497'; do
+            read -r original hash <<< "$pair"
+            file="$out/upstream-$(basename "$original")"
+            tar -xOzf "$work/retained/source-originals/tpm2-tools/tpm2-tools_5.6.orig.tar.gz" "tpm2-tools-5.6/$original" > "$file"
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --strict -c
+          done
+          cmp /etc/apparmor.d/usr.bin.swtpm "$out/upstream-apparmor-profile"
+          grep -F '/tmp/** rwk,' "$out/upstream-apparmor-profile"
+          sudo cat /sys/kernel/security/apparmor/profiles | grep -Fx 'swtpm (enforce)' > "$out/apparmor-before.txt"
+      - name: Recover exact retained original systemd dependency and namespace documentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior="$RUNNER_TEMP/r98-systemd-doc-source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18009089906/zip" > "$prior"
+          echo '45df00478fc803f3b22814fa01a4a996bc1ca1ecd6ebc914345b35050bd3c0af  '"$prior" | sha256sum --strict -c
+          unzip -p "$prior" upstream-systemd.unit.xml > evidence/upstream-systemd.unit.xml
+          unzip -p "$prior" upstream-systemd.exec.xml > evidence/upstream-systemd.exec.xml
+          test "$(git hash-object evidence/upstream-systemd.unit.xml)" = 301fe77ce9381d7977ec737d73a98026ea9a52bd
+          test "$(git hash-object evidence/upstream-systemd.exec.xml)" = a6716495dba969cf456a7f06fe45687a72596838
+          rm "$prior"
+      - name: Recover original native GetCapability and FlushContext sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior="$RUNNER_TEMP/r98-handle-source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17996435306/zip" > "$prior"
+          echo '6678a8590e08010e8e0052a9c131cdc1160a5c04131e3ec9966157ef01adcea7  '"$prior" | sha256sum --strict -c
+          for name in upstream-getcap.1.md upstream-flushcontext.sh upstream-flushcontext.1.md; do
+            unzip -p "$prior" "$name" > "evidence/$name"
+          done
+          cd evidence
+          printf '%s\n' 'b6f6b4da67c63d2747e3e58028ccc2ce7e618bf7239055bb8d03c474cbfaf704  upstream-getcap.1.md' '6b6498a6b86c64bffb9228ced194a3e90b18444b01653e46f343c4b1af94f1a9  upstream-flushcontext.sh' 'acc59063beede234b14ece8f333d44287260ad7e71a52ebce949803e3b3c7805  upstream-flushcontext.1.md' | sha256sum --strict -c
+          rm "$prior"
+      - name: Overlapping native TUF gates with separate service caches and ordered TPM reads
+        run: |
+          set -euo pipefail
+          work=/opt/r98-tpm-tuf-live
+          tw="$RUNNER_TEMP/r98-tuf-opa-live"
+          out="$PWD/evidence"
+          base=/var/lib/r98-live-start
+          sudo test ! -e "$base"
+          sudo namei -l /var/lib > "$out/protected-parent-permissions.txt"
+          for parent in / /var /var/lib; do
+            test "$(stat -c %u "$parent")" = 0
+            mode="$(stat -c %a "$parent")"
+            (( (8#$mode & 8#022) == 0 ))
+          done
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98liveeval
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98liveauth
+          auth_uid="$(id -u r98liveauth)"
+          auth_gid="$(id -g r98liveauth)"
+          test "$auth_uid" != "$(id -u)"
+          eval_uid="$(id -u r98liveeval)"
+          eval_gid="$(id -g r98liveeval)"
+          test "$eval_uid" != "$(id -u)"
+          test "$eval_gid" != "$(id -g)"
+          test "$eval_uid" != "$auth_uid"
+          test "$eval_gid" != "$auth_gid"
+          printf '%s\t%s\t%s\n' "$(id -u)" "$auth_uid" "$eval_uid" > "$out/perstart-identities.tsv"
+          state="$(mktemp -d /tmp/r98-tpm-tuf-live.XXXXXXXX)"
+          chmod 0700 "$state"
+          cleanup(){
+            for name in current-a current-b revoked; do
+              sudo systemctl stop "r98-live-$name.service" 2>/dev/null || true
+              sudo systemctl stop "r98-live-authority-$name.service" 2>/dev/null || true
+              sudo rm -f "/run/systemd/system/r98-live-$name.service" "/run/systemd/system/r98-live-authority-$name.service"
+            done
+            sudo systemctl daemon-reload || true
+            sudo rm -rf "$base"
+            rm -rf "$state"
+            sudo chown -R "$(id -u):$(id -g)" "$out"
+          }
+          trap cleanup EXIT
+          sudo install -d -o root -g root -m 0755 "$base"
+          sudo install -d -o root -g "$eval_gid" -m 0750 "$base/release" "$base/gate"
+          sudo install -d -o root -g "$auth_gid" -m 0750 "$base/authority"
+          # Separate session workspaces for distinct native authority units.
+          for name in current-a current-b revoked; do
+            sudo install -d -o "$auth_uid" -g "$auth_gid" -m 0700 "$base/authority/session-$name"
+          done
+          xxd -r -p "$out/tuf-target-digest.txt" | sudo tee "$base/authority/expected.bin" >/dev/null
+          sudo chown root:"$auth_gid" "$base/authority/expected.bin"
+          sudo chmod 0440 "$base/authority/expected.bin"
+          # Only the existing public synthetic signed repository is served.
+          sudo install -d -m 0755 "$base/origin"
+          sudo cp -a "$tw/web/." "$base/origin/"
+          sudo chmod -R a+rX "$base/origin"
+          sudo install -o root -g "$auth_gid" -m 0550 "$tw/tuf-client" "$base/authority/tuf-client"
+          sudo install -o root -g "$auth_gid" -m 0440 "$tw/verified-admission.json" "$base/authority/expected.json"
+          for name in current-a current-b revoked; do
+            sudo cp -a "$tw/client/tuf_metadata" "$tw/client/tuf_download" "$base/authority/session-$name/"
+            sudo chown -R "$auth_uid:$auth_gid" "$base/authority/session-$name"
+            sudo chmod -R u+rwX "$base/authority/session-$name"
+          done
+          jq -e '.native_tuf_get_verified and .current_version==2' "$out/tuf-verified.json"
+          expected="$(jq -er '.signed.targets["file1.txt"].hashes.sha256' "$tw/client/tuf_metadata/targets.json")"
+          cmp "$tw/client/tuf_download/file1.txt" "$tw/verified-admission.json"
+          printf '%s  %s\n' "$expected" "$tw/verified-admission.json" | sha256sum --strict -c
+          sudo install -o root -g "$eval_gid" -m 0440 "$tw/verified-admission.json" "$base/release/approved.json"
+          sudo install -o root -g "$eval_gid" -m 0440 "$tw/policy.rego" "$base/release/policy.rego"
+          for device in fixture-a fixture-b; do
+            sudo install -o root -g "$eval_gid" -m 0440 "$tw/$device.json" "$base/release/$device.json"
+          done
+          sudo install -o root -g "$eval_gid" -m 0550 "$tw/opa" "$base/release/opa"
+          echo '436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495  '"$tw/opa" | sha256sum --strict -c
+          sudo install -o root -g "$eval_gid" -m 0440 "$out/tuf-target-digest.txt" "$base/gate/expected"
+          sudo sha256sum "$base/release/opa" "$base/release/approved.json" "$base/release/policy.rego" "$base/release/fixture-a.json" "$base/release/fixture-b.json" "$base/gate/expected" > "$out/live-protected-before.sha256"
+          # Native ExecCondition and RemainAfterExit from a7860f4d8ea6073d04bef8585c04c45a541d7f72.
+          for name in current-a current-b revoked; do
+            device=fixture-b
+            if test "$name" = current-a; then device=fixture-a; fi
+            cat > "$out/$name.service" <<EOF
+          [Unit]
+          Description=R98 isolated per-start evaluation $name
+          Requires=r98-live-authority-$name.service
+          After=r98-live-authority-$name.service
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          User=r98liveeval
+          Group=r98liveeval
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+          PrivateNetwork=yes
+          PrivateTmp=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          InaccessiblePaths=$base/authority
+          MemoryMax=512M
+          MemorySwapMax=0
+          TasksMax=64
+          CPUQuota=50%
+          TimeoutStartSec=45
+          ExecStart=$base/release/opa eval --format raw --data $base/release/policy.rego --data $base/release/approved.json --input $base/release/$device.json data.envoy.authz.allow
+          EOF
+            sudo install -m 0644 "$out/$name.service" "/run/systemd/system/r98-live-$name.service"
+          done
+          # Install authority unit once its simulator namespace is known.
+          # Original unshare and setpriv fixture with root test coordinator.
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$eval_uid" "$eval_gid" "$work" "$out" "$state" "$base" "$auth_uid" "$auth_gid" <<'BASH'
+          set -euo pipefail
+          uid="$1";gid="$2";eval_uid="$3";eval_gid="$4";work="$5";out="$6";state="$7";base="$8";auth_uid="$9";auth_gid="${10}"
+          ip link set lo up
+          ip -json link show | jq -e 'length==1 and .[0].ifname=="lo"'
+          ip -json route show default | jq -e 'length==0'
+          test ! -e /dev/tpm0 && test ! -e /dev/tpmrm0
+          authority(){ setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321 "$@"; }
+          # Use an exec subshell so the observed PID is the actual swtpm process.
+          (exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$work" LC_ALL=C swtpm socket --tpm2 --server type=tcp,port=2321,bindaddr=127.0.0.1 --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 --flags not-need-init --tpmstate dir="$state",mode=0600) > "$out/live-simulator.log" 2>&1 &
+          pid=$!
+          server=
+          trap 'if test -n "$server"; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi; kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          # Reuse the native TUF loopback-origin fixture within this namespace.
+          start_origin(){
+            (exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin python3 -m http.server 18791 --bind 127.0.0.1 --directory "$base/origin") >> "$out/service-origin-access.log" 2>&1 & server=$!
+            for attempt in $(seq 1 50); do
+              kill -0 "$server"
+              if curl -fsS --noproxy '*' http://127.0.0.1:18791/metadata/1.root.json -o /dev/null; then return; fi
+              sleep .1
+            done
+            return 1
+          }
+          start_origin
+          sleep 1
+          kill -0 "$pid"
+          cat "/proc/$pid/attr/current" > "$out/live-simulator-apparmor.txt"
+          grep -Fx 'swtpm (enforce)' "$out/live-simulator-apparmor.txt"
+          grep -E '^(Uid|Gid|CapEff|NoNewPrivs|Seccomp):' "/proc/$pid/status" > "$out/live-simulator-security.txt"
+          grep -E '^CapEff:[[:space:]]+0+$' "$out/live-simulator-security.txt"
+          grep -E '^NoNewPrivs:[[:space:]]+1$' "$out/live-simulator-security.txt"
+          grep -E '^Seccomp:[[:space:]]+2$' "$out/live-simulator-security.txt"
+          authority tpm2 startup -c
+          if setpriv --reuid "$eval_uid" --regid "$eval_gid" --clear-groups --no-new-privs --bounding-set=-all ls "$state" > "$out/evaluator-state-denial.log" 2>&1; then exit 1; fi
+          grep -i 'Permission denied' "$out/evaluator-state-denial.log"
+          if setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c ': >> "$1"' _ "$base/release/approved.json" > "$out/authority-release-denial.log" 2>&1; then exit 1; fi
+          grep -i 'Permission denied' "$out/authority-release-denial.log"
+          authority /bin/bash -s -- "$work" "$out" "$state" <<'TEST'
+          set -euo pipefail
+          work="$1";out="$2";state="$3"
+          nv_test_index=0x1500018
+          source "$out/native-counter-excerpt.sh"
+          cd "$state"
+          # Native NV increment and PolicyNV example from the retained
+          # 837a60319921e7a9db74990bdbe1d9f8768fe7eb fixture.
+          # Reuse actual TUF verified target digest as the synthetic NV
+          # payload. The test operator is trusted, not a production authority.
+          tpm2 nvincrement -C o "$nv_test_index"
+          tpm2 nvread -C o "$nv_test_index" --print-yaml > "$out/joint-counter.txt"
+          grep -Fx 'counter: 2' "$out/joint-counter.txt"
+          expected="$(cat "$out/tuf-target-digest.txt")"
+          printf '%s' "$expected" | xxd -r -p > target.digest
+          test "$(stat -c %s target.digest)" = 32
+          protected_index=0x1500019
+          # Reorder native PolicyNV, PCR policy and PolicyCommandCode
+          # examples from the retained original files, preserving digests.
+          tpm2 pcrread sha256:9 -o pcr-before.bin > "$out/joint-pcr-before.txt"
+          tpm2 startauthsession -S trial.ctx
+          echo 0000000000000002 | xxd -r -p | tpm2 policynv -S trial.ctx -i- -C o "$nv_test_index" eq
+          tpm2 policypcr -S trial.ctx -l sha256:9 -f pcr-before.bin
+          tpm2 policycommandcode -S trial.ctx -L policy.data TPM2_CC_NV_Read
+          tpm2 flushcontext trial.ctx
+          tpm2 nvdefine "$protected_index" -C o -s 32 -a "ownerwrite|policyread" -L policy.data
+          tpm2 nvwrite "$protected_index" -i target.digest -C o
+          tpm2 nvreadpublic "$protected_index" > "$out/joint-index-public.txt"
+          TEST
+          install -o root -g "$auth_gid" -m 0440 "$state/pcr-before.bin" "$base/authority/pcr-before.bin"
+          # Exact native session/read command crop from the previous joint fixture.
+          cat > "$out/authority-read.sh" <<'READ'
+          set -euo pipefail
+          nv_test_index=0x1500018
+          protected_index=0x1500019
+          trap 'if test -f session.ctx; then tpm2 flushcontext session.ctx || true; fi; rm -f session.ctx read.digest' EXIT
+          rm -f session.ctx read.digest
+          tpm2 startauthsession --policy-session -S session.ctx
+          echo 0000000000000002 | xxd -r -p | tpm2 policynv -S session.ctx -i- -C o "$nv_test_index" eq
+          tpm2 policypcr -S session.ctx -l sha256:9 -f ../pcr-before.bin
+          tpm2 policycommandcode -S session.ctx TPM2_CC_NV_Read
+          tpm2 nvread "$protected_index" -C "$protected_index" -s 32 -P session:session.ctx > read.digest
+          cmp ../expected.bin read.digest
+          xxd -p -c 32 read.digest
+          tpm2 flushcontext session.ctx
+          rm -f session.ctx read.digest
+          READ
+          install -o root -g "$auth_gid" -m 0440 "$out/authority-read.sh" "$base/authority/read.sh"
+          # Existing native fixture hold pattern adapted to let the coordinator
+          # observe both live activation transactions after their TUF refresh.
+          cat > "$out/authority-refresh-hold.sh" <<'HOLD'
+          set -euo pipefail
+          echo 'R98 refreshed gate waiting for test release'
+          for attempt in $(seq 1 200); do
+            if test -f release-refresh; then exit 0; fi
+            sleep .1
+          done
+          exit 1
+          HOLD
+          install -o root -g "$auth_gid" -m 0440 "$out/authority-refresh-hold.sh" "$base/authority/refresh-hold.sh"
+          for name in current-a current-b revoked; do
+            cat > "$out/authority-$name.service" <<EOF
+          [Unit]
+          Description=R98 fresh native protected read $name
+          [Service]
+          Type=oneshot
+          User=r98liveauth
+          Group=r98liveauth
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+          NetworkNamespacePath=/proc/$pid/ns/net
+          ProtectSystem=strict
+          ProtectHome=yes
+          PrivateTmp=yes
+          WorkingDirectory=$base/authority/session-$name
+          ReadWritePaths=$base/authority/session-$name
+          Environment=TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321
+          MemoryMax=512M
+          MemorySwapMax=0
+          TasksMax=64
+          CPUQuota=50%
+          TimeoutStartSec=45
+          ExecStartPre=/usr/bin/id
+          ExecStartPre=$base/authority/tuf-client get --url http://127.0.0.1:18791/metadata -t http://127.0.0.1:18791/targets file1.txt
+          ExecStartPre=/usr/bin/cmp tuf_download/file1.txt ../expected.json
+          ExecStart=/bin/bash $base/authority/read.sh
+          EOF
+            if test "$name" != revoked; then
+              sed '/^ExecStart=\/bin\/bash/i ExecStartPre=/bin/bash '"$base"'/authority/refresh-hold.sh' "$out/authority-$name.service" > "$out/authority-$name-overlap.service"
+              install -m 0644 "$out/authority-$name-overlap.service" "/run/systemd/system/r98-live-authority-$name.service"
+            else
+              install -m 0644 "$out/authority-$name.service" "/run/systemd/system/r98-live-authority-$name.service"
+            fi
+          done
+          systemctl daemon-reload
+          if setpriv --reuid "$auth_uid" --regid "$auth_gid" --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c ': >> "$1"' _ "$base/release/approved.json" > "$out/reader-release-denial.log" 2>&1; then exit 1; fi
+          grep -i 'Permission denied' "$out/reader-release-denial.log"
+          if setpriv --reuid "$eval_uid" --regid "$eval_gid" --clear-groups --no-new-privs --bounding-set=-all cat "$base/authority/pcr-before.bin" > "$out/evaluator-authority-denial.log" 2>&1; then exit 1; fi
+          grep -i 'Permission denied' "$out/evaluator-authority-denial.log"
+          test ! -e "$base/gate/current"
+          reader=r98-live-authority-current-a.service
+          unit=r98-live-current-a.service
+          breader=r98-live-authority-current-b.service
+          bunit=r98-live-current-b.service
+          origin_count(){ grep -c 'GET /metadata/timestamp.json HTTP' "$out/service-origin-access.log" || true; }
+          count_read(){
+            journalctl -u "$1" --no-pager -o json | jq -se --arg uid "$auth_uid" --arg digest "$(cat "$out/tuf-target-digest.txt")" 'map(select(._UID==$uid and .MESSAGE==$digest))|length'
+          }
+          count_opa(){
+            journalctl -u "$1" --no-pager -o json | jq -se --arg uid "$eval_uid" --arg decision "$2" 'map(select((._COMM=="opa" or .SYSLOG_IDENTIFIER=="opa") and .MESSAGE==$decision and ._UID==$uid))|length'
+          }
+          before="$(origin_count)"
+          # Two independent units queued in one actual systemd transaction.
+          systemctl start --no-block "$unit" "$bunit"
+          ready=false
+          for attempt in $(seq 1 100); do
+            journalctl -u "$reader" --no-pager -o cat > "$out/a-refresh-ready.log"
+            journalctl -u "$breader" --no-pager -o cat > "$out/b-refresh-ready.log"
+            if grep -Fx 'R98 refreshed gate waiting for test release' "$out/a-refresh-ready.log" && grep -Fx 'R98 refreshed gate waiting for test release' "$out/b-refresh-ready.log"; then ready=true; break; fi
+            sleep .1
+          done
+          test "$ready" = true
+          after="$(origin_count)"
+          test "$((after-before))" -eq 2
+          printf '%s\t%s\n' "$before" "$after" > "$out/overlap-origin-count.tsv"
+          # Both live control processes and their pending dependent units
+          # are observed before either protected TPM read is released.
+          for u in "$reader" "$breader"; do
+            systemctl show "$u" -p ActiveState -p ControlPID -p InvocationID -p ExecStartPre -p ExecStart > "$out/$u-overlap.txt"
+            grep -Fx 'ActiveState=activating' "$out/$u-overlap.txt"
+            p="$(systemctl show "$u" -p ControlPID --value)"
+            test "$p" -gt 1
+            kill -0 "$p"
+            test "$(count_read "$u")" = 0
+          done
+          for u in "$unit" "$bunit"; do
+            systemctl show "$u" -p ActiveState -p ExecMainStartTimestampMonotonic > "$out/$u-before-release.txt"
+            grep -Fx 'ExecMainStartTimestampMonotonic=0' "$out/$u-before-release.txt"
+          done
+          # The same A start request joins its still-pending activation.
+          systemctl start --no-block "$unit"
+          test "$(origin_count)" = "$after"
+          for name in current-a current-b; do
+            cache="$base/authority/session-$name"
+            sha256sum "$cache/tuf_metadata/root.json" "$cache/tuf_metadata/timestamp.json" "$cache/tuf_metadata/snapshot.json" "$cache/tuf_metadata/targets.json" "$cache/tuf_download/file1.txt" > "$out/$name-cache.sha256"
+          done
+          cmp "$base/authority/session-current-a/tuf_download/file1.txt" "$base/authority/session-current-b/tuf_download/file1.txt"
+          # Deliberately order TPM reads to avoid claiming simultaneous
+          # native TPM command execution or a business transaction.
+          touch "$base/authority/session-current-a/release-refresh"
+          for attempt in $(seq 1 100); do
+            if test "$(systemctl show "$unit" -p ActiveState --value)" = active; then break; fi
+            sleep .1
+          done
+          test "$(systemctl show "$unit" -p ActiveState --value)" = active
+          test "$(count_read "$reader")" = 1
+          test "$(count_opa "$unit" false)" = 1
+          test "$(systemctl show "$breader" -p ActiveState --value)" = activating
+          touch "$base/authority/session-current-b/release-refresh"
+          for attempt in $(seq 1 100); do
+            if test "$(systemctl show "$bunit" -p ActiveState --value)" = active; then break; fi
+            sleep .1
+          done
+          test "$(systemctl show "$bunit" -p ActiveState --value)" = active
+          test "$(count_read "$breader")" = 1
+          test "$(count_opa "$bunit" true)" = 1
+          test "$(origin_count)" = "$after"
+          for name in current-a current-b; do
+            sha256sum --strict -c "$out/$name-cache.sha256"
+            journalctl -u "r98-live-authority-$name.service" --no-pager -o json > "$out/$name-authority.jsonl"
+            journalctl -u "r98-live-$name.service" --no-pager -o json > "$out/$name-evaluator.jsonl"
+            rm "$base/authority/session-$name/release-refresh"
+            install -m 0644 "$out/authority-$name.service" "/run/systemd/system/r98-live-authority-$name.service"
+            cmp "$out/authority-$name.service" "/run/systemd/system/r98-live-authority-$name.service"
+            systemctl stop "r98-live-$name.service"
+          done
+          systemctl daemon-reload
+          for kind in loaded saved; do
+            authority tpm2 getcap "handles-$kind-session" > "$out/handles-$kind-after-overlap.txt"
+            test ! -s "$out/handles-$kind-after-overlap.txt"
+          done
+          # Original PCR extension; no shared success receipt to clear.
+          authority tpm2 pcrextend 9:sha256=6ea40aa7267bb71251c1de1c3605a3df759b86b22fa9f62aa298d4197cd88a38
+          authority tpm2 pcrread sha256:9 > "$out/joint-pcr-after.txt"
+          kill -0 "$pid"
+          rc=0
+          systemctl start r98-live-revoked.service > "$out/revoked-start.log" 2>&1 || rc=$?
+          test "$rc" -ne 0
+          systemctl show r98-live-authority-revoked.service -p Result -p ExecMainStatus -p ExecStart > "$out/authority-revoked-state.txt"
+          grep -Fx 'Result=exit-code' "$out/authority-revoked-state.txt"
+          journalctl -u r98-live-authority-revoked.service --no-pager -o cat > "$out/authority-revoked-journal.txt"
+          journalctl -u r98-live-authority-revoked.service --no-pager -o json > "$out/authority-revoked-journal.jsonl"
+          grep -Ei '0x(00000)?1c4|ERROR:.*(PolicyPCR|policypcr)' "$out/authority-revoked-journal.txt"
+          systemctl show r98-live-revoked.service -p Result -p ExecStart -p ExecMainStartTimestampMonotonic > "$out/revoked-state.txt"
+          journalctl -u r98-live-revoked.service --no-pager -o cat > "$out/revoked-journal.txt"
+          journalctl -u r98-live-revoked.service --no-pager -o json > "$out/revoked-journal.jsonl"
+          grep -Fx 'ExecMainStartTimestampMonotonic=0' "$out/revoked-state.txt"
+          jq -se 'map(select(._COMM=="opa" or .SYSLOG_IDENTIFIER=="opa"))|length==0' "$out/revoked-journal.jsonl"
+          test ! -e "$base/gate/current"
+          for kind in loaded saved; do
+            authority tpm2 getcap "handles-$kind-session" > "$out/handles-$kind-after-rejection.txt"
+            test ! -s "$out/handles-$kind-after-rejection.txt"
+          done
+          test ! -e "$base/authority/session-revoked/session.ctx"
+          test ! -e "$base/authority/session-revoked/read.digest"
+          authority tpm2 nvundefine -C o 0x1500019
+          authority tpm2 nvundefine -C o 0x1500018
+          authority tpm2 shutdown -c
+          sha256sum --strict -c "$out/live-protected-before.sha256"
+          BASH
+          sudo cat /sys/kernel/security/apparmor/profiles | grep -Fx 'swtpm (enforce)' > "$out/apparmor-after.txt"
+          cmp "$out/apparmor-before.txt" "$out/apparmor-after.txt"
+          cmp /etc/apparmor.d/usr.bin.swtpm "$out/upstream-apparmor-profile"
+          jq -n --arg hash "$(cat "$out/tuf-target-digest.txt")" --argjson provisioner "$(id -u)" --argjson authority "$auth_uid" --argjson evaluator "$eval_uid" '{native_tuf_verified_revision:2,verified_target_sha256:$hash,provisioner_uid:$provisioner,authority_uid:$authority,evaluator_uid:$evaluator,overlapping_distinct_unit_tuf_refreshes:2,overlapping_pending_native_activation_transactions:2,same_unit_pending_request_coalesced:true,independent_authority_reads:2,independent_opa_starts:2,separate_cache_hashes_unchanged:true,ordered_tpm_reads_only:true,controlled_fixture_only:true,actual_opa_a:false,actual_opa_b:true,changed_pcr_fresh_policy_failure:true,requires_after_dependency_blocked_opa:true,shared_cached_receipt_used:false,reader_release_write_denied:true,evaluator_authority_read_denied:true,root_fixture_coordinator_trusted:true,sequential_fixture_not_atomic:true,production_mandatory_gate_verified:false,physical_tpm_used:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          cat "$out/result.json"
+      - name: Seal limited nonsecret recovery and test evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-tuf-opa-live"
+          if test -x "$work/toolchain/go/bin/go"; then GOENV=off GOTOOLCHAIN=local GOMODCACHE="$work/modcache" "$work/toolchain/go/bin/go" clean -modcache; fi
+          for p in "$work/source" "$work/proxy" "$work/toolchain"; do if test -d "$p"; then chmod -R u+w "$p"; fi; done
+          rm -rf "$work"
+          sudo rm -rf /opt/r98-tpm-tuf-live
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-tuf-overlapping-service-activations
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
