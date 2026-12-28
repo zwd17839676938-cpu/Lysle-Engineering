@@ -43,7 +43,7 @@ jobs:
           # Retain exact previously verified publisher strace package, not an
           # unpinned package download. The trace never includes buffer data.
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976452834/zip" > "$work/trace-original.zip"
-          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f2a9f0a2baf0cd4518a4c27b  '"$work/trace-original.zip" | sha256sum --strict -c
+          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f6f2a9f0a2baf0cd4518a4c27b  '"$work/trace-original.zip" | sha256sum --strict -c
           unzip -q "$work/trace-original.zip" -d "$work/trace-original"
           (cd "$work/trace-original"; sha256sum --strict -c SHA256SUMS)
           trace_deb="$(find "$work/trace-original/publisher-packages" -name 'strace_*.deb' -type f)"
