@@ -1,0 +1,129 @@
+name: R98 same UID unrestricted staging owner versus root protected retained TUF publication
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-tuf-protected-published-copy.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover actual prior public synthetic target and native systemd documents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-same-uid-source"
+          mkdir -m 0700 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18022383212/zip" > "$work/prior.zip"
+          echo '9c4b8092c67bb01b04ed0f06f5b9c0358b346c4eb2fd9b3717e6f66f29d59115  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/admission-v2.json" "$work/original/tuf-verified.json" "$work/original/upstream-systemd.exec.xml" evidence/
+          echo 'a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2  evidence/admission-v2.json' | sha256sum --strict -c
+          echo '757de50659473141ea6e1373751352a43235dd545b104a469622cda84cbe15b2  evidence/upstream-systemd.exec.xml' | sha256sum --strict -c
+          jq -e '.current_version==2 and .native_tuf_get_verified and (.production_clearance|not)' evidence/tuf-verified.json
+          for directive in ProtectSystem ReadOnlyPaths PrivateNetwork RestrictNamespaces InaccessiblePaths NoNewPrivileges CapabilityBoundingSet; do
+            grep -F "$directive" evidence/upstream-systemd.exec.xml >/dev/null
+          done
+          systemd --version > evidence/systemd-version.txt
+          sha256sum /usr/bin/systemd-run > evidence/systemd-run-sha256.txt
+          rm -rf "$work"
+      - name: Separate root-owned published target from a writable same-UID refresh copy
+        run: |
+          set -euo pipefail
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98rofixture
+          sudo bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"; base="$(mktemp -d /run/r98-published-fixture.XXXXXXXX)"
+          cleanup(){ rm -rf "$base"; chown -R "${SUDO_UID:-1001}:${SUDO_GID:-1001}" "$out"; }
+          trap cleanup EXIT
+          u="$(id -u r98rofixture)"; g="$(id -g r98rofixture)"
+          chmod 0755 "$base"
+          staging="$base/staging"; published="$base/published"
+          install -d -o "$u" -g "$g" -m 0700 "$staging"
+          install -o "$u" -g "$g" -m 0600 "$out/admission-v2.json" "$staging/file1.txt"
+          # Adapt the retained root-owned release and native copy/permission
+          # controls. Root is trusted; no new TUF implementation or policy.
+          install -d -o root -g "$g" -m 0750 "$published"
+          cmp "$out/admission-v2.json" "$staging/file1.txt"
+          install -o root -g "$g" -m 0640 "$out/admission-v2.json" "$published/file1.txt"
+          cmp "$staging/file1.txt" "$published/file1.txt"
+          test "$(stat -c '%d:%i' "$staging/file1.txt")" != "$(stat -c '%d:%i' "$published/file1.txt")"
+          stat -c '%u %g %a %d:%i %n' "$staging" "$published" "$staging/file1.txt" "$published/file1.txt" > "$out/publication-stat-before.txt"
+          sha256sum "$published/file1.txt" > "$out/published-before.sha256"
+          owner(){ setpriv --reuid "$u" --regid "$g" --clear-groups --no-new-privs --bounding-set=-all "$@"; }
+          # Both probes are direct host processes, not managed read-only
+          # sandbox processes. Staging remains writable by their own UID.
+          owner /bin/sh -c 'printf "%s\n" staging-write > "$1"' _ "$staging/probe"
+          owner /bin/sh -c 'printf x >> "$1"' _ "$staging/file1.txt"
+          if cmp "$out/admission-v2.json" "$staging/file1.txt" > "$out/staging-mismatch.txt" 2>&1; then exit 1; fi
+          owner cat "$published/file1.txt" > "$out/published-read-after-staging-change.json"
+          cmp "$out/admission-v2.json" "$out/published-read-after-staging-change.json"
+          for label in one two; do
+            owner /bin/bash -s -- "$published" "$staging" > "$out/$label-direct-probe.txt" 2>&1 <<'PROBE'
+          set -euo pipefail
+          published="$1"; staging="$2"
+          printf 'probe-uid=%s\n' "$(id -u)"
+          printf 'probe-pid=%s\n' "$$"
+          grep -E '^(CapEff|NoNewPrivs):' /proc/self/status
+          test -r "$published/file1.txt"
+          test -w "$staging/file1.txt"
+          if (printf x >> "$published/file1.txt"); then exit 1; fi
+          echo 'target-append-denied'
+          if (printf x > "$published/file1.txt"); then exit 1; fi
+          echo 'target-truncate-denied'
+          if touch "$published/forbidden"; then exit 1; fi
+          echo 'create-denied'
+          if rm "$published/file1.txt"; then exit 1; fi
+          echo 'delete-denied'
+          if chmod 0666 "$published/file1.txt"; then exit 1; fi
+          echo 'chmod-denied'
+          if cp "$staging/file1.txt" "$published/file1.txt"; then exit 1; fi
+          echo 'replace-copy-denied'
+          if mv "$staging/file1.txt" "$published/file1.txt"; then exit 1; fi
+          echo 'replace-move-denied'
+          PROBE
+            for marker in target-append-denied target-truncate-denied create-denied delete-denied chmod-denied replace-copy-denied replace-move-denied; do
+              grep -Fx "$marker" "$out/$label-direct-probe.txt"
+            done
+            grep -Fx "probe-uid=$u" "$out/$label-direct-probe.txt"
+            grep -E '^CapEff:[[:space:]]+0+$' "$out/$label-direct-probe.txt"
+            grep -E '^NoNewPrivs:[[:space:]]+1$' "$out/$label-direct-probe.txt"
+            sha256sum --strict -c "$out/published-before.sha256"
+          done
+          test "$(grep '^probe-pid=' "$out/one-direct-probe.txt")" != "$(grep '^probe-pid=' "$out/two-direct-probe.txt")"
+          test ! -e "$published/forbidden"
+          test -f "$staging/file1.txt"
+          test "$(stat -c '%u:%a' "$published/file1.txt")" = 0:640
+          cmp "$out/admission-v2.json" "$published/file1.txt"
+          # Trusted operator restores only staging from the protected source.
+          # The published file itself is never changed or replaced.
+          owner /bin/sh -c 'cat "$1" > "$2"' _ "$published/file1.txt" "$staging/file1.txt"
+          cmp "$published/file1.txt" "$staging/file1.txt"
+          sha256sum --strict -c "$out/published-before.sha256"
+          stat -c '%u %g %a %d:%i %n' "$staging" "$published" "$staging/file1.txt" "$published/file1.txt" > "$out/publication-stat-after.txt"
+          cmp "$out/publication-stat-before.txt" "$out/publication-stat-after.txt"
+          jq -n --argjson uid "$u" '{retained_prior_tuf_target_only:true,new_tuf_refresh_verified:false,root_owned_independent_published_copy:true,two_direct_same_uid_host_processes:true,managed_mount_sandbox_used:false,published_direct_write_denials:14,staging_owner_write_allowed:true,staging_modified_bytes_detected:true,published_target_digest_unchanged:true,published_inode_and_mode_unchanged:true,staging_restored_from_exact_published_bytes:true,arbitrary_same_uid_refresh_cache_writes_isolated:false,independent_business_version_verified:false,automatic_atomic_business_gate_verified:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          OUTER
+          cat evidence/result.json
+      - name: Seal original nonsecret receipts
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-tuf-protected-published-copy
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
