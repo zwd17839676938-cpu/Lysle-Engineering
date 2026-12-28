@@ -36,28 +36,65 @@ jobs:
           echo '28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001  '"$work/tool/usr/bin/strace" | sha256sum --strict -c
           cp "$work/trace/strace.stanza.txt" evidence/strace-publisher-stanza.txt
           "$work/tool/usr/bin/strace" --version > evidence/strace-version.txt
-      - name: Verify installed loader and known-good program against authenticated publisher packages
+      - name: Verify installed loader and known-good program using exact retained signed snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/r98-loader-control"
-          mkdir "$work/packages"
-          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          mkdir "$work/packages" evidence/publisher-packages evidence/signed-index
+          # Original live apt index no longer contains installed versions.
+          # Reuse signed snapshot objects from native publisher recovery.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18010675192/zip" > "$work/libc-origin.zip"
+          echo '38be33b3e393bdda54e930c73a0a339119e28ca1fe206ec0233d74a6e317fffc  '"$work/libc-origin.zip" | sha256sum --strict -c
+          unzip -q "$work/libc-origin.zip" -d "$work/libc-origin"
+          (cd "$work/libc-origin"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/libc-origin/snapshot-id.txt" evidence/
+          test "$(cat evidence/snapshot-id.txt)" = 20261129T120000Z
+          key="$work/trace/signed-index/ubuntu-archive-keyring.gpg"
+          cmp "$key" /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          for pocket in noble noble-updates noble-security; do
+            release="$work/trace/signed-index/$pocket.InRelease"
+            cmp "$release" "$work/libc-origin/signed-index/$pocket.InRelease"
+            gpgv --status-fd 1 --keyring "$key" "$release" > "evidence/signed-index/$pocket.gpgv.log" 2>&1
+            grep -F '[GNUPG:] VALIDSIG ' "evidence/signed-index/$pocket.gpgv.log"
+            entry="$(awk -v path=main/binary-amd64/Packages.xz '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3==path{print $1" "$2}' "$release")"
+            read -r hash size <<< "$entry"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            index="$work/trace/signed-index/$pocket.Packages.xz"
+            test "$(stat -c %s "$index")" = "$size"
+            printf '%s  %s\n' "$hash" "$index" | sha256sum --strict -c
+            cp "$release" "evidence/signed-index/$pocket.InRelease"
+            xz -dc "$index" > "$work/$pocket.Packages"
+          done
+          base="https://snapshot.ubuntu.com/ubuntu/20261129T120000Z"
           dpkg-query -W libc6:amd64 libc-bin coreutils binutils > evidence/current-package-identities.tsv
-          for pkg in libc6:amd64 libc-bin coreutils; do
-            version="$(dpkg-query -W -f='${Version}' "$pkg")"
-            name="${pkg%%:*}"
+          for name in libc6 libc-bin coreutils; do
+            version="$(dpkg-query -W -f='${Version}' "$name")"
             dest="$work/packages/$name"
             mkdir "$dest"
-            apt-cache show "$pkg=$version" > "$PWD/evidence/$name-publisher-stanza.txt"
-            test "$(grep -c '^SHA256: ' "evidence/$name-publisher-stanza.txt")" -ge 1
-            (cd "$dest"; apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false download "$pkg=$version")
-            mapfile -t debs < <(find "$dest" -maxdepth 1 -type f -name '*.deb')
-            test "${#debs[@]}" = 1
-            hash="$(sha256sum "${debs[0]}" | cut -d' ' -f1)"
-            grep -Fx "SHA256: $hash" "evidence/$name-publisher-stanza.txt"
-            test "$(dpkg-deb -f "${debs[0]}" Version)" = "$version"
-            printf '%s\t%s\t%s\n' "$pkg" "$version" "$hash" >> evidence/publisher-package-sha256.tsv
-            dpkg-deb -x "${debs[0]}" "$dest/extracted"
+            stanza="$PWD/evidence/$name-publisher-stanza.txt"
+            awk -v p="$name" -v v="$version" 'BEGIN{RS="";FS="\n";ORS="\n\n"}{a=b=c=0;for(i=1;i<=NF;i++){if($i=="Package: "p)a=1;if($i=="Version: "v)b=1;if($i=="Architecture: amd64")c=1}if(a&&b&&c){print;exit}}' "$work/noble-updates.Packages" "$work/noble-security.Packages" "$work/noble.Packages" > "$stanza"
+            test -s "$stanza"
+            filename="$(sed -n 's/^Filename: //p' "$stanza")"
+            hash="$(sed -n 's/^SHA256: //p' "$stanza")"
+            size="$(sed -n 's/^Size: //p' "$stanza")"
+            [[ "$filename" =~ ^pool/[A-Za-z0-9._+~/-]+\.deb$ ]]
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            deb="$PWD/evidence/publisher-packages/$(basename "$filename")"
+            if test "$name" = libc6; then
+              cmp "$stanza" "$work/libc-origin/metadata/libc6.binary-stanza.txt"
+              cp "$work/libc-origin/publisher-packages/$(basename "$filename")" "$deb"
+            else
+              curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --proto '=https' --proto-redir '=https' "$base/$filename" > "$deb"
+            fi
+            test "$(stat -c %s "$deb")" = "$size"
+            printf '%s  %s\n' "$hash" "$deb" | sha256sum --strict -c
+            test "$(dpkg-deb -f "$deb" Package)" = "$name"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            printf '%s\t%s\t%s\n' "$name" "$version" "$hash" >> evidence/publisher-package-sha256.tsv
+            dpkg-deb -x "$deb" "$dest/extracted"
           done
           interp=/lib64/ld-linux-x86-64.so.2
           for pair in 'libc6 ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2' 'libc-bin ldd /usr/bin/ldd' 'coreutils true /usr/bin/true'; do
