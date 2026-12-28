@@ -11,3 +11,9 @@
 - 候选入口为 `.github/workflows/r98-native-journal-reciprocal-receivers.yml`，执行 `scripts/r98-native-journal-reciprocal-receivers.sh`。执行时记录工具包身份、ELF 哈希及观察到的动态依赖。验收时应核对原始运行日志与 ZIP 内部摘要。此前的存在性和溯源检查不能替代本工作流的结果。
 
 此测试范围为单台 GitHub 托管运行器内的两次隔离验证。独立物理主机、独立验证器信任根、逐事件证书绑定、生产密钥托管及历史 split-by-host 故障仍需单独验证。完整 P13 和正式验收保持待完成。
+
+## 实际运行结果
+
+最终运行 [52357933846](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52357933846) 的 9 个步骤均通过。两个接收器分别接受本方叶证书两次（HTTP 202），分别拒绝对侧叶证书一次（HTTP 401）。每个输出只持久化各自接受的两个事件，正确验证密钥均退出 0，交叉验证密钥均退出 1。两个 FSS 状态目录的 inode 不同，跨目录读写合计拒绝四次。
+
+保留了两次失败。运行 [52357459678](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52357459678) 因净化后的 PATH 缺少 useradd 退出 127。运行 [52357643170](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52357643170) 的接收器验证完成，外层用普通权限读取仅 root 可读的汇总时退出 1。修复保留了汇总权限，改用受控 root 读取。三个公开产物均下载并验证内部摘要，私有归档另行读回长度和 SHA-256。完整记录见[运行回执](../manifests/r98-native-journal-reciprocal-receivers-receipts.json)。
