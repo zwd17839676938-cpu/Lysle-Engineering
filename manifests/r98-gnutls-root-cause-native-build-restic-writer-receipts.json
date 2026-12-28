@@ -1,0 +1,229 @@
+{
+  "repository": "zwd17839676938-cpu/Lysle-Engineering",
+  "prior_receipts": "27f22066de228a7af078f6c85e72b78b1659bd92",
+  "scope": "Public synthetic hosted-runner tests and retained exact public upstream objects only. No private Library payloads, production keys, real Owner data or host journal exported. All four new terminal ZIPs were independently materialized from private Library and compared byte for byte with actual downloaded originals, with CRC and internal SHA256 verified locally. No production authorization.",
+  "historical_mtls_root_cause": {
+    "previous_runs": [
+      52121667283,
+      52228158524,
+      52228539829,
+      52228736143,
+      52230920591
+    ],
+    "publisher_source_asset": 17956447493,
+    "publisher_source_zip_sha256": "82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1",
+    "publisher_source_zip_bytes": 15209996,
+    "publisher_source_zip_members": 9,
+    "publisher_source_internal_sha256": 8,
+    "publisher_debian_rules_sha256": "c925eb5df2cda7c89334176a1a6e185d21a28d70b65f03db390e2d9f8f831a51",
+    "publisher_build_setting": "-Dgnutls=disabled",
+    "upstream_source_tar_sha256": "96e75bd08c57ad401677456fb88ef54a9f05bb1695693013bc6ecce839640fd5",
+    "downstream_debian_tar_sha256": "4bfea4f297fa948369cba99a371fc104062be1f9145c822a9bc7bcc36b997e96",
+    "upstream_journal_remote_main_blob": "da0f20d3ce05ba0dee83a5fb10039fc2b7beee5a",
+    "actual_argument_prefix_result": [
+      [
+        "--listen-https",
+        0
+      ],
+      [
+        "--key",
+        0
+      ],
+      [
+        "--cert",
+        0
+      ],
+      [
+        "--trust",
+        1
+      ]
+    ],
+    "native_error": "Option --trust= is not available.",
+    "upstream_no_gnutls_branch_defaults_trust_all": true,
+    "configuration_only_http202_is_not_mtls_acceptance": true,
+    "scope": "Exact original publisher rules and fixed upstream implementation corroborate the observed trust-option rejection. Native direct-listener and socket-activation failures are consistent with missing GnuTLS capability; prior timeout path not independently replayed to establish all contributing causes. No admission of non-authenticated config-only path."
+  },
+  "records": [
+    {
+      "commit": "f0c0c1ef39812efcf77e5f402166b454624ca468",
+      "workflow_blob": "b109a4572da9d4ff6e249b4ec0abe3dd221556a6",
+      "workflow": ".github/workflows/r98-native-journal-remote-config-pki.yml",
+      "run": 52231272942,
+      "job": 161519441416,
+      "terminal": "cancelled",
+      "successful_steps": 5,
+      "cancelled_steps": 1,
+      "artifact": 18025650362,
+      "bytes": 21551,
+      "sha256": "a5a6574c04594928446f12f7c3d9fd5aa50911443499074ba977077a1a7e0500",
+      "zip_members": 28,
+      "internal_checksums": 27,
+      "first_failed_argument": "--trust",
+      "first_failed_argument_exit": 1,
+      "config_mode_http_status": 202,
+      "negative_client_checks_not_completed": true,
+      "persisted_event_not_verified": true,
+      "private_original_independently_read_back_byte_equal": true
+    },
+    {
+      "commit": "8e30bcba3f713490cb0f86f7aae740f83108aef0",
+      "workflow_blob": "9edd5e3aacaab8ffbdf6d3c72a4aaf9c3de7564b",
+      "workflow": ".github/workflows/r98-memory-restic-protected-generation-writer.yml",
+      "run": 52232590193,
+      "job": 161523575340,
+      "terminal": "failure",
+      "successful_steps": 6,
+      "failed_steps": 1,
+      "failed_step": 4,
+      "artifact": null,
+      "error": "Staging positive control failed at UPDATE on original append-only memory version schema; original source confirms update rejection triggers. Child stderr not retained in first attempt, so exact SQLite error was not independently recovered. Raw Actions job log read; no ZIP uploaded. Repair uses retained append-only INSERT and preserves triggers.",
+      "repair_commit": "667b6089e9e6aa1b023898017b203d19c955580d"
+    },
+    {
+      "commit": "667b6089e9e6aa1b023898017b203d19c955580d",
+      "workflow_blob": "790cbf142852adc49ba0291c3fb3a4e5c2a97629",
+      "workflow": ".github/workflows/r98-memory-restic-protected-generation-writer.yml",
+      "run": 52232710222,
+      "job": 161523961609,
+      "terminal": "success",
+      "successful_steps": 8,
+      "artifact": 18024332612,
+      "bytes": 1503,
+      "sha256": "44835a45515ba9885e5e9db15e04d11557032e46aed26b6f07ee265efb9f89fa",
+      "zip_members": 4,
+      "internal_checksums": 3,
+      "restic_binary_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+      "writer_uid": 999,
+      "sqlite_readonly_error_8_count": 10,
+      "staging_append_successes": 4,
+      "active_link_delete_denied": true,
+      "reader_generation1_samples": 6,
+      "reader_generation2_samples": 151,
+      "concurrent_reader_pair_mismatch_count": 0,
+      "verified_restore_selected": true,
+      "verified_rollback_selected": true,
+      "originals_and_restored_candidate_unchanged": true,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Distinct Linux writer UID has read-only access to both root-owned published synthetic databases and legitimate append-only transactions on separate staging copy. Five phase pairs rejected, active link unlink denied, real Restic restore and rollback while online readers retain consistent pairs. No arbitrary production writer fencing, power loss durability, formal memory or Owner acceptance."
+    },
+    {
+      "commit": "e00cb31872df80c8ef26a7e707e3eadd9e241ce9",
+      "workflow_blob": "9b24718eb11fd22cfedd45463ccabfff3255a861",
+      "workflow": ".github/workflows/r98-native-journal-remote-gnutls-build.yml",
+      "run": 52233239039,
+      "job": 161525622143,
+      "terminal": "failure",
+      "successful_steps": 6,
+      "failed_steps": 1,
+      "failed_step": 4,
+      "artifact": 18024159690,
+      "bytes": 87425,
+      "sha256": "4536fb7dafa5bf204eed85a4c66927c9e79233ebc3245db2cf46ba6cd17ffd86",
+      "zip_members": 42,
+      "internal_checksums": 41,
+      "ninja_actions_completed": 404,
+      "gnutls_enabled": true,
+      "microhttpd_enabled": true,
+      "libcurl_enabled": true,
+      "trust_option_help_exit": 0,
+      "candidate_binaries": {
+        "shared": "f9f37d0cd7500f32a8b36e64493aac2c07532f204297cfba1da328be8edd317c",
+        "remote": "0fa3aa7b90e0344285cd026eaf59231ed8202a5fdc65023f4c407eeb4d24db57",
+        "upload": "bcfcbdb17848d5f391442b5cf0f6177d1eb0d0c49fd1bda0608bf61f997174c7"
+      },
+      "trusted_http": 202,
+      "missing_certificate_http": 401,
+      "untrusted_certificate_http": 401,
+      "missing_and_wrong_certificate_curl_exit": 22,
+      "receiver_logged_trusted_and_untrusted_certificate_status": true,
+      "received_events_count": 0,
+      "receiver_reported_written_entries": 0,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Fixed upstream native targeted build with actual GnuTLS capability and explicit CA trust. Authentic certificate permission gate observed, but zero persisted entries; entire workflow failed. No native uploader end-to-end success. Missing timestamps/boot ID in old fixture supported by fixed upstream source; actual persisted-event repair remains unverified. Targeted upstream build is not downstream package reproduction or production build; optional host features disabled in isolated build, not a replacement systemd distribution."
+    },
+    {
+      "commit": "2a0b16c3ec003a37421d8ba406121d309b0b621b",
+      "workflow_blob": "500db6cf9f9f78449e899eb2de18d2c99deebd88",
+      "workflow": ".github/workflows/r98-native-journal-remote-gnutls-build.yml",
+      "run": 52233688334,
+      "job": 161527044830,
+      "terminal": "failure",
+      "successful_steps": 5,
+      "failed_steps": 1,
+      "skipped_steps": 1,
+      "failed_step": 3,
+      "artifact": 18025671457,
+      "bytes": 116188,
+      "sha256": "7cfbd26b9f7e707a2c1bb8d050c0c92ae8963ae369096882ee21265eb3a695de",
+      "zip_members": 26,
+      "internal_checksums": 25,
+      "ninja_actions_completed": 404,
+      "three_candidate_binary_hashes_equal_previous": true,
+      "ldd_error": "not a dynamic executable",
+      "ldd_root_cause_verified": false,
+      "runtime_test_skipped": true,
+      "private_original_independently_read_back_byte_equal": true,
+      "scope": "Candidate event payload now includes required synthetic timestamps and boot ID and native preflight/uploader checks, but new build failed at dynamic-link validation before execution. Exact three candidate digests match prior build. Do not waive dynamic linking or infer static ELF."
+    }
+  ],
+  "nonterminal": [
+    {
+      "commit": "3b34e1c3216031418790a198e76f35f79b2daf7e",
+      "workflow_blob": "87a9a10856d3e41af66e991b5433ea3d28ad7afb",
+      "workflow": ".github/workflows/r98-native-journal-remote-gnutls-build.yml",
+      "run": 52233999589,
+      "job": 161528032230,
+      "status_at_receipt": "in_progress",
+      "completed_successful_steps": 2,
+      "scope": "Additional native ELF interpreter verification/listing, candidate library resolution, original ldd diagnostics and strict PKI persistence/native uploader test. No result or artifact yet claimed."
+    }
+  ],
+  "new_private_archives": {
+    "files": 4,
+    "bytes": 226667,
+    "zip_members": 100,
+    "internal_sha256": 96,
+    "independent_readback_exact": 4
+  },
+  "inherited_private_rechecked": {
+    "files": 4,
+    "bytes": 153437,
+    "zip_members": 44,
+    "internal_sha256": 40,
+    "full_zip_sha256_matches": 4,
+    "byte_equal_to_actual_downloads": 4
+  },
+  "formal_baseline": [
+    50,
+    484,
+    150,
+    2280
+  ],
+  "candidate_baseline": [
+    51,
+    495,
+    139,
+    2278
+  ],
+  "formal_requirements": "0/78",
+  "formal_v": "0/8",
+  "formal_d": "0/7",
+  "formal_a": "0/8",
+  "formal_owner": false,
+  "production_clearance": false,
+  "p13_full_closure": false,
+  "full_five_layer_memory_acceptance": false,
+  "original_rd_runtime_authorized": false,
+  "r99": false,
+  "d04": {
+    "private_build_transport_unprovisioned": true,
+    "full_build_repeated": false
+  },
+  "remaining": [
+    "Query 52233999589 actual terminal status and raw artifact; verify native loader and persisted authenticated events and native uploader; independent remote per-event identity and production key custody remain open",
+    "TPM command-channel isolation and arbitrary failure/durable recovery",
+    "TUF arbitrary same-UID host process containment, independent business version/atomic commit, continuous revocation",
+    "Restic production writers and automatic failure durability",
+    "P13 complete source, licensing, downstream exact build and dependency provenance; D04 private staged build; all formal core/center/memory/system acceptance"
+  ]
+}
