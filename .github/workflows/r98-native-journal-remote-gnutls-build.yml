@@ -86,10 +86,33 @@ jobs:
           test "${#libs[@]}" = 1
           sudo install -o root -g root -m 0444 "${libs[0]}" "$stage/"
           sha256sum "$stage/"* > evidence/candidate-binary-sha256.txt
-          LD_LIBRARY_PATH="$stage" ldd "$stage/systemd-journal-remote" > evidence/receiver-ldd.txt
-          LD_LIBRARY_PATH="$stage" ldd "$stage/systemd-journal-upload" > evidence/uploader-ldd.txt
-          ! grep -F 'not found' evidence/receiver-ldd.txt evidence/uploader-ldd.txt
-          grep -F "$stage/libsystemd-shared-r98-gnutls-255.4.so" evidence/receiver-ldd.txt
+          # Earlier run linked all native targets and matched all three prior
+          # candidate hashes, but host ldd failed. Do not waive dynamic linking:
+          # inspect each actual ELF and use its native interpreter to verify
+          # loadability and resolve every dependency before executing it.
+          dpkg-query -W binutils libc-bin libc6 > evidence/loader-package-identities.tsv
+          sha256sum /usr/bin/ldd /usr/bin/readelf > evidence/loader-tool-sha256.txt
+          for kind in remote upload; do
+            exe="$stage/systemd-journal-$kind"
+            readelf -h -l -d "$exe" > "evidence/$kind-elf.txt"
+            grep -F 'ELF64' "evidence/$kind-elf.txt"
+            interp="$(readelf -l "$exe" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"
+            test "$interp" = /lib64/ld-linux-x86-64.so.2
+            test -x "$interp"
+            sha256sum "$(readlink -f "$interp")" > "evidence/$kind-interpreter-sha256.txt"
+            rc=0
+            LD_LIBRARY_PATH="$stage" ldd "$exe" > "evidence/$kind-ldd.txt" 2>&1 || rc=$?
+            printf '%s\n' "$rc" > "evidence/$kind-ldd-exit.txt"
+            "$interp" --verify "$exe"
+            "$interp" --library-path "$stage" --list "$exe" > "evidence/$kind-loader-list.txt" 2>&1
+            ! grep -F 'not found' "evidence/$kind-loader-list.txt"
+            grep -F "$stage/libsystemd-shared-r98-gnutls-255.4.so" "evidence/$kind-loader-list.txt"
+            if test "$rc" = 0; then
+              ! grep -F 'not found' "evidence/$kind-ldd.txt"
+              grep -F "$stage/libsystemd-shared-r98-gnutls-255.4.so" "evidence/$kind-ldd.txt"
+            fi
+          done
+          grep -F 'libgnutls.so.30' evidence/remote-loader-list.txt
           LD_LIBRARY_PATH="$stage" "$stage/systemd-journal-remote" --version > evidence/candidate-receiver-version.txt
           LD_LIBRARY_PATH="$stage" "$stage/systemd-journal-upload" --version > evidence/candidate-uploader-version.txt
           # Positive feature probe, before starting listener. Never fallback to config-only trust.
