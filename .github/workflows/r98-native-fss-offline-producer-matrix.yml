@@ -1,0 +1,239 @@
+name: R98 native offline FSS producer single and multiple epoch controls
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-fss-offline-producer-matrix.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Recover exact retained public upstream candidate binaries without recompiling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-retained-journal"
+          mkdir -m 0755 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18028966066/zip" > "$work/original.zip"
+          echo 'f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/"{root-cause.json,required-native-feature-flags.txt,build-package-identities.tsv,upstream-journal-remote-main.c,upstream-journal-importer.c,upstream-journal-file.c,upstream-journal-authenticate.c,upstream-testsuite-04.fss.sh,upstream-LICENSE.LGPL2.1,publisher-debian-rules} evidence/
+          cp "$work/original/sealed-header.txt" evidence/prior-sealed-header.txt
+          cp "$work/original/received-events.json" evidence/prior-received-events.json
+          cp "$work/original/receiver.diagnostic.txt" evidence/prior-receiver-diagnostic.txt
+          cp "$work/original/build-result.json" evidence/prior-build-result.json
+          grep -Fx '#define HAVE_GNUTLS 1' evidence/required-native-feature-flags.txt
+          grep -Fx '#define HAVE_GCRYPT 1' evidence/required-native-feature-flags.txt
+          grep -w SEALED evidence/prior-sealed-header.txt
+          grep -Fx 'Tag objects: 3' evidence/prior-sealed-header.txt
+          test "$(git hash-object evidence/upstream-journal-remote-main.c)" = da0f20d3ce05ba0dee83a5fb10039fc2b7beee5a
+          cat > evidence/retained-binary-sha256.txt <<'HASHES'
+          5ae3412bd6cb489d6ac551800e95ec71cb390178691c7dfc69e8fe569411272a  libsystemd-shared-r98-joint-255.4.so
+          356a1b9cd6e8d9b7b4b8d442eff0137451a3a913498c2bd00243b43f50178477  systemd-journal-remote
+          a3d262112660d41915ff1f2166bfa03c405aeed293f651ae70c2e103bcf6d62e  systemd-journal-upload
+          HASHES
+          cmp evidence/retained-binary-sha256.txt "$work/original/retained-binary-sha256.txt"
+          (cd "$work/original/public-upstream-build"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18026610306/zip" > "$work/control.zip"
+          echo '5503908ff7066562194b011bc9d62aac25ffc2c70e71e60499f71d3168b7b61d  '"$work/control.zip" | sha256sum --strict -c
+          unzip -q "$work/control.zip" -d "$work/control"
+          (cd "$work/control"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/control/installed-byte-comparisons.tsv" evidence/prior-installed-byte-comparisons.tsv
+      - name: Verify root-owned executable candidate location and actual runtime dependency gate
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-retained-journal"
+          stage=/opt/r98-journal-joint-runtime
+          # Never remount /run or change its noexec policy. This is a separate
+          # root-owned executable application directory on the hosted runner.
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-before.txt
+          test ! -e "$stage"
+          sudo install -d -o root -g root -m 0755 "$stage"
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$stage" > evidence/runtime-stage-mount.txt
+          if grep -E '(^|,)noexec(,|$)' evidence/runtime-stage-mount.txt; then exit 1; fi
+          for name in systemd-journal-remote systemd-journal-upload; do
+            sudo install -o root -g root -m 0555 "$work/original/public-upstream-build/$name" "$stage/$name"
+            cmp "$work/original/public-upstream-build/$name" "$stage/$name"
+          done
+          lib=libsystemd-shared-r98-joint-255.4.so
+          sudo install -o root -g root -m 0444 "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          cmp "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          (cd "$stage"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+          stat -c '%u %g %a %n' "$stage" "$stage/"* > evidence/runtime-stage-ownership.tsv
+          # Only runtime dependencies; no compiler or full build.
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          sudo apt-get -y --no-install-recommends --no-remove -o APT::Get::AllowUnauthenticated=false install libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1 libgcrypt20 libgpg-error0
+          dpkg-query -W libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1 libgcrypt20 libgpg-error0 libc6 libc-bin > evidence/runtime-package-identities.tsv
+          while IFS=$'\t' read -r pkg file hash; do
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --strict -c
+          done < evidence/prior-installed-byte-comparisons.tsv
+          interp=/lib64/ld-linux-x86-64.so.2
+          sudo install -o root -g root -m 0555 /usr/bin/true "$stage/control-true"
+          cmp /usr/bin/true "$stage/control-true"
+          "$stage/control-true"
+          "$interp" --verify "$stage/control-true"
+          "$interp" --list "$stage/control-true" > evidence/control-loader-list.txt
+          /usr/bin/ldd "$stage/control-true" > evidence/control-ldd.txt
+          for kind in remote upload; do
+            exe="$stage/systemd-journal-$kind"
+            readelf -h -l -d "$exe" > "evidence/$kind-elf.txt"
+            grep -F 'Requesting program interpreter: /lib64/ld-linux-x86-64.so.2' "evidence/$kind-elf.txt"
+            "$interp" --verify "$exe"
+            "$interp" --library-path "$stage" --list "$exe" > "evidence/$kind-loader-list.txt"
+            LD_LIBRARY_PATH="$stage" /usr/bin/ldd "$exe" > "evidence/$kind-ldd.txt"
+            ! grep -F 'not found' "evidence/$kind-loader-list.txt" "evidence/$kind-ldd.txt"
+            grep -F "$stage/$lib" "evidence/$kind-loader-list.txt"
+            grep -F "$stage/$lib" "evidence/$kind-ldd.txt"
+            LD_LIBRARY_PATH="$stage" "$exe" --version > "evidence/$kind-version.txt"
+          done
+          grep -F 'libgnutls.so.30' evidence/remote-loader-list.txt
+          grep -F 'libgcrypt.so.20' evidence/remote-loader-list.txt
+          grep -F '+GNUTLS' evidence/remote-version.txt
+          grep -F '+GCRYPT' evidence/remote-version.txt
+          LD_LIBRARY_PATH="$stage" SYSTEMD_PAGER=cat "$stage/systemd-journal-remote" --trust=/run/r98-synthetic-capability-probe-ca.pem --help > evidence/candidate-trust-help.txt
+          # Record the observed dynamic dependencies and exact current file
+          # digests; this is not full build/runtime source closure.
+          awk '$2=="=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' evidence/remote-loader-list.txt evidence/upload-loader-list.txt | sort -u > evidence/observed-runtime-paths.txt
+          while read -r file; do sha256sum "$file"; done < evidence/observed-runtime-paths.txt > evidence/observed-runtime-sha256.txt
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-after.txt
+          cmp evidence/current-run-mount-before.txt evidence/current-run-mount-after.txt
+          jq -n '{exact_retained_candidate_binaries:3,actual_rebuild:false,known_good_native_loader_checks:4,candidate_loader_checks:8,mandatory_gnutls_feature_verified:true,mandatory_gcrypt_feature_verified:true,run_mount_policy_unchanged:true,native_trust_option_accepted:true,complete_runtime_source_closure:false,production_clearance:false}' > evidence/runtime-gate.json
+      - name: Recover fixed verification source and exact publisher FSS positive control
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-retained-journal"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/source.zip"
+          echo '82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  '"$work/source.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/source"
+          (cd "$work/source"; sha256sum --strict -c SHA256SUMS)
+          tar -xOzf "$work/source/source-originals/systemd_255.4.orig.tar.gz" systemd-stable-255.4/src/libsystemd/sd-journal/journal-verify.c > evidence/upstream-journal-verify.c
+          test "$(git hash-object evidence/upstream-journal-verify.c)" = bdaa01d66faa5b162d81a36324dae1c22e11950e
+          grep -F 'memcmp(o->tag.tag, gcry_md_read(f->hmac, 0), TAG_LENGTH)' evidence/upstream-journal-verify.c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976291423/zip" > "$work/fss.zip"
+          echo '705dad599dbabf93f023dfc916fb49e1494d97c4cf78411f158c244db261f36f  '"$work/fss.zip" | sha256sum --strict -c
+          unzip -q "$work/fss.zip" -d "$work/fss"
+          (cd "$work/fss"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/fss/executable-sha256.txt" evidence/publisher-executable-sha256.txt
+          if ! test -x /usr/lib/systemd/systemd-journal-remote; then
+            sudo apt-get -y --no-install-recommends --no-remove -o APT::Get::AllowUnauthenticated=false install systemd-journal-remote=255.4-1ubuntu8.19
+          fi
+          sha256sum --strict -c evidence/publisher-executable-sha256.txt
+          journalctl --version > evidence/publisher-verifier-version.txt
+          grep -F +GCRYPT evidence/publisher-verifier-version.txt
+      - name: Exercise six isolated offline native producer controls with separate fresh key stores
+        run: |
+          set -euo pipefail
+          sudo unshare --mount --net --propagation private -- env -i PATH=/usr/bin:/bin HOME=/root bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"; stage=/opt/r98-journal-joint-runtime; root="$(mktemp -d /tmp/r98-fss-offline.XXXXXXXX)"
+          cleanup(){ rm -rf "$root"; chown -R "${SUDO_UID:-1001}:${SUDO_GID:-1001}" "$out"; }
+          trap cleanup EXIT
+          mkdir -m 0700 "$root/store"
+          mount --bind "$root/store" /var/log/journal
+          test "$(stat -c '%d:%i' "$root/store")" = "$(stat -c '%d:%i' /var/log/journal)"
+          machine="$(cat /etc/machine-id)"
+          mkdir -m 0700 "/var/log/journal/$machine"
+          fss="/var/log/journal/$machine/fss"
+          boot="$(systemd-id128 new)"
+          printf 'producer\tcase\tproducer_exit\tevents\ttags\tcorrect_key_exit\twrong_key_exit\tno_key_exit\tstate_changed\n' > "$out/matrix.tsv"
+          # Native getter contract from upstream testsuite-04.fss.sh.
+          # Each case uses a new isolated state file and fresh event times.
+          cat > "$root/getter.sh" <<'GETTER'
+          set -euo pipefail
+          mode="$1"; boot="$2"
+          event(){ printf '__REALTIME_TIMESTAMP=%s\n__MONOTONIC_TIMESTAMP=%s\n_BOOT_ID=%s\nMESSAGE=R98 synthetic offline event %s\nSYSLOG_IDENTIFIER=r98-fss-fixture\n\n' "$(date +%s%6N)" "$(($1*1000000))" "$boot" "$1"; }
+          event 1
+          if test "$mode" = cross; then sleep 5; fi
+          if test "$mode" != single; then event 2; fi
+          GETTER
+          chmod 0500 "$root/getter.sh"
+          diagnostic(){
+            local input="$1" output="$2"
+            sed -E "s|$root|<fixture>|g; s/([a-fA-F0-9]{6}-){3}[a-fA-F0-9]{6}\\/[a-fA-F0-9]+-[a-fA-F0-9]+/<redacted-key>/g" "$input" | grep -Ei 'PASS:|FAIL:|corrupt|invalid|failed|error|tag|seal|validat|verification|entry|offset|hash|object|not supported' > "$output" || true
+          }
+          for producer in publisher joint; do
+            for mode in single same cross; do
+              label="$producer-$mode"
+              mkdir "$out/$label"
+              rm -f "$fss"
+              journalctl --setup-keys --interval=2 > "$root/key-output.private" 2>&1
+              key="$(sed -rn '/([a-f0-9]{6}\-){3}[a-f0-9]{6}\/[a-f0-9]+\-[a-f0-9]+/p' "$root/key-output.private")"
+              [[ "$key" =~ ^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$ ]]
+              test -s "$fss"
+              cp "$fss" "$root/state-before.private"
+              journal="$root/$label.journal"
+              rc=0
+              if test "$producer" = publisher; then
+                SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 /usr/lib/systemd/systemd-journal-remote --getter="/bin/bash $root/getter.sh $mode $boot" --split-mode=none --seal=yes --output="$journal" > "$root/producer.private" 2>&1 || rc=$?
+              else
+                LD_LIBRARY_PATH="$stage" SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0 "$stage/systemd-journal-remote" --getter="/bin/bash $root/getter.sh $mode $boot" --split-mode=none --seal=yes --output="$journal" > "$root/producer.private" 2>&1 || rc=$?
+              fi
+              diagnostic "$root/producer.private" "$out/$label/producer-diagnostic.txt"
+              test "$rc" = 0
+              journalctl --file="$journal" --header | grep -E '^Compatible flags:|^Tag objects:' > "$out/$label/header.txt"
+              grep -w SEALED "$out/$label/header.txt"
+              tags="$(awk '/^Tag objects:/ {print $3}' "$out/$label/header.txt")"
+              test "$tags" -gt 0
+              journalctl --file="$journal" --no-pager -o json SYSLOG_IDENTIFIER=r98-fss-fixture | jq -sc 'map({MESSAGE,__REALTIME_TIMESTAMP,__MONOTONIC_TIMESTAMP})' > "$out/$label/events.json"
+              count="$(jq length "$out/$label/events.json")"
+              if test "$mode" = single; then test "$count" = 1; else test "$count" = 2; fi
+              right=0; wrong=0; absent=0
+              journalctl --file="$journal" --verify --verify-key="$key" > "$root/right.private" 2>&1 || right=$?
+              journalctl --file="$journal" --verify --verify-key=000000-000000-000000-000000/00000000-00000 > "$root/wrong.private" 2>&1 || wrong=$?
+              journalctl --file="$journal" --verify > "$root/absent.private" 2>&1 || absent=$?
+              for kind in right wrong absent; do diagnostic "$root/$kind.private" "$out/$label/$kind-diagnostic.txt"; done
+              changed=false
+              if ! cmp -s "$fss" "$root/state-before.private"; then changed=true; fi
+              printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$producer" "$mode" "$rc" "$count" "$tags" "$right" "$wrong" "$absent" "$changed" >> "$out/matrix.tsv"
+              cp "$journal" "$out/$label/original.journal"
+              if test "$right" = 0; then
+                grep -F PASS: "$root/right.private" >/dev/null
+                cp "$journal" "$root/altered.journal"
+                perl -pi -e 's/R98 synthetic offline event 1/R98 synthetic offline event X/g' "$root/altered.journal"
+                ! cmp -s "$journal" "$root/altered.journal"
+                altered=0
+                journalctl --file="$root/altered.journal" --verify --verify-key="$key" > "$root/altered.private" 2>&1 || altered=$?
+                printf '%s\n' "$altered" > "$out/$label/altered-exit.txt"
+                diagnostic "$root/altered.private" "$out/$label/altered-diagnostic.txt"
+                rm -f "$root/altered.journal"
+              fi
+              unset key
+              rm -f "$root/key-output.private" "$root/state-before.private" "$fss"
+            done
+          done
+          cat "$out/matrix.tsv"
+          # Diagnostic workflow succeeds only if all six controls execute,
+          # all absent/wrong keys refuse and the single-entry publisher
+          # positive control passes. Other refusals remain visible, never
+          # counted as authenticated success or production admission.
+          awk -F '\t' 'NR>1 {n++; if($3!=0 || $7==0 || $8==0) bad++; if($1=="publisher" && $2=="single" && $6==0) positive++} END{exit !(n==6 && bad==0 && positive==1)}' "$out/matrix.tsv"
+          jq -Rn '[inputs|split("\t")|{producer:.[0],case:.[1],producer_exit:(.[2]|tonumber),events:(.[3]|tonumber),tags:(.[4]|tonumber),correct_key_exit:(.[5]|tonumber),wrong_key_exit:(.[6]|tonumber),no_key_exit:(.[7]|tonumber),state_changed:(.[8]=="true")}]' < <(tail -n +2 "$out/matrix.tsv") > "$out/matrix.json"
+          jq -n --slurpfile m "$out/matrix.json" '{controls:$m[0],actual_rebuild:false,independent_fresh_fss_stores:true,all_integrated_tls_fss_admission:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          OUTER
+          cat evidence/result.json
+      - name: Seal original nonsecret evidence and remove candidate runtime files
+        if: always()
+        run: |
+          set -euo pipefail
+          sudo rm -rf /opt/r98-journal-joint-runtime
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-fss-offline-producer-matrix
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
