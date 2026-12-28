@@ -135,7 +135,7 @@ jobs:
         run: |
           set -euo pipefail
           dpkg-query -W bash coreutils curl grep iproute2 jq openssl passwd sed systemd util-linux > evidence/reciprocal-tool-packages.tsv
-          sudo env -i PATH=/usr/bin:/bin HOME=/root bash scripts/r98-native-journal-reciprocal-receivers.sh "$PWD/evidence"
+          sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root bash scripts/r98-native-journal-reciprocal-receivers.sh "$PWD/evidence"
           cat evidence/reciprocal-scope-result.tsv
       - name: Seal nonsecret evidence and remove the staged binaries
         if: always()
