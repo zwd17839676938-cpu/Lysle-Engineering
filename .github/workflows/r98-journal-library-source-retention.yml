@@ -1,0 +1,129 @@
+name: R98 exact Ubuntu source and notices for retained journal libraries
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths: ['.github/workflows/r98-journal-library-source-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: gnutls28
+            version: 3.8.3-1.1ubuntu3.6
+            directory: pool/main/g/gnutls28
+            dev: libgnutls28-dev
+            runtime: libgnutls30t64
+          - package: libgcrypt20
+            version: 1.10.3-2ubuntu0.2
+            directory: pool/main/libg/libgcrypt20
+            dev: libgcrypt20-dev
+            runtime: libgcrypt20
+    steps:
+      - name: Verify the exact recorded package versions and signed Ubuntu source index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ matrix.package }}
+          VERSION: ${{ matrix.version }}
+          DIRECTORY: ${{ matrix.directory }}
+          DEV: ${{ matrix.dev }}
+          RUNTIME: ${{ matrix.runtime }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-library-source"
+          mkdir -m 0700 "$work"
+          # Adapt the exact Ubuntu source recovery workflow blob
+          # e765f4f507f47e12cb4196aa499073294179ab93 and retained
+          # journal input checks from workflow blob 96fef614046d63b3c40fa812f9d9a51014ca1a14.
+          for fixture in index build runtime; do
+            case "$fixture" in
+              index) id=17914779810; expected=bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0 ;;
+              build) id=18028966066; expected=f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf ;;
+              runtime) id=18077415293; expected=dbecaee3031473c180af1448bb832d7ac4816957dbe0241a53b1c11908412980 ;;
+            esac
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$fixture.zip" 2> "$work/download-error" ||
+              { echo "Required public input $id unavailable"; exit 1; }
+            printf '%s  %s\n' "$expected" "$work/$fixture.zip" | sha256sum --strict -c
+            unzip -tq "$work/$fixture.zip"
+            unzip -q "$work/$fixture.zip" -d "$work/$fixture"
+            (cd "$work/$fixture"; sha256sum --strict -c SHA256SUMS)
+          done
+          awk -F '\t' -v p="$DEV" -v v="$VERSION" '
+            {name=$1; sub(/:amd64$/, "", name); if (name==p && $2==v) {print; matches++}}
+            END {exit !(matches==1)}
+          ' "$work/build/build-package-identities.tsv" > evidence/historical-build-package.tsv
+          awk -F '\t' -v p="$RUNTIME" -v v="$VERSION" '
+            {name=$1; sub(/:amd64$/, "", name); if (name==p && $2==v) {print; matches++}}
+            END {exit !(matches==1)}
+          ' "$work/runtime/runtime-package-identities.tsv" > evidence/historical-runtime-package.tsv
+          snapshot=20261129T120000Z
+          test "$(cat "$work/index/snapshot-id.txt")" = "$snapshot"
+          index="$work/index/signed-index/snapshot.ubuntu.com_ubuntu_${snapshot}_dists_noble-security"
+          keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          cmp "$work/index/signed-index/ubuntu-archive-keyring.gpg" "$keyring"
+          gpgv --status-fd 1 --keyring "$keyring" "${index}_InRelease" > evidence/archive-gpgv.txt 2>&1
+          grep -F '[GNUPG:] VALIDSIG ' evidence/archive-gpgv.txt
+          hash=$(awk '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0} insha && $3=="main/source/Sources"{print $1}' "${index}_InRelease")
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$hash" "${index}_Sources" | sha256sum --strict -c
+          printf '%s\n' "$hash" > evidence/signed-source-index.sha256
+          awk -v p="$PACKAGE" -v v="$VERSION" '
+            BEGIN {RS=""; FS="\n"; ORS="\n\n"}
+            {a=b=0; for(i=1;i<=NF;i++){if($i=="Package: "p)a=1; if($i=="Version: "v)b=1}
+             if(a&&b){print; matches++}}
+            END {exit !(matches==1)}
+          ' "${index}_Sources" > evidence/signed-stanza.txt
+          test "$(sed -n 's/^Directory: //p' evidence/signed-stanza.txt)" = "$DIRECTORY"
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0}
+               insha && NF==3 {print $1"\t"$2"\t"$3}' evidence/signed-stanza.txt > evidence/publisher-source-files.tsv
+          test "$(wc -l < evidence/publisher-source-files.tsv)" = 4
+      - name: Verify publisher payloads and recover source copyright without executing source
+        env:
+          PACKAGE: ${{ matrix.package }}
+          VERSION: ${{ matrix.version }}
+          DIRECTORY: ${{ matrix.directory }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-library-source"
+          mkdir -p evidence/source-originals evidence/notices
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$ ]]
+            url="https://snapshot.ubuntu.com/ubuntu/20261129T120000Z/$DIRECTORY/$name"
+            curl --fail --location --retry 2 --connect-timeout 15 --max-time 100 --proto '=https' --proto-redir '=https' \
+              --output "$work/$name" "$url"
+            test "$(stat -c %s "$work/$name")" = "$size"
+            printf '%s  %s\n' "$hash" "$work/$name" | sha256sum --strict -c
+            cp "$work/$name" "evidence/source-originals/$name"
+          done < evidence/publisher-source-files.tsv
+          test "$(find evidence/source-originals -maxdepth 1 -type f | wc -l)" = 4
+          dpkg-source -x "evidence/source-originals/${PACKAGE}_${VERSION}.dsc" "$work/unpacked" > evidence/source-extract.log 2>&1
+          cp "$work/unpacked/debian/copyright" evidence/notices/debian-copyright
+          test -s evidence/notices/debian-copyright
+          find "$work/unpacked" -maxdepth 1 -type f \( -name 'COPYING*' -o -name 'LICENSE*' \) \
+            -exec cp -- {} evidence/notices/ \;
+          test -s evidence/notices/COPYING
+          dpkg-query -W curl dpkg-dev gpgv ubuntu-keyring > evidence/verification-tool-packages.tsv
+          jq -n --arg package "$PACKAGE" --arg version "$VERSION" '{package:$package,version:$version,signed_source_payloads:4,historical_build_and_runtime_version_matched:true,publisher_notice_extracted:true,detached_upstream_signature_verified:false,maintainer_dsc_signature_independently_verified:false,binary_rebuilt:false,full_licensing_review_complete:false,p13_full_closure:false}' > evidence/result.json
+          cat evidence/result.json
+      - name: Seal nonsecret publisher originals and verification receipts
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-library-source-${{ matrix.package }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
