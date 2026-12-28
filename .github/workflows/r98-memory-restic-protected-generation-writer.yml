@@ -131,7 +131,13 @@ jobs:
               try:
                   c=sqlite3.connect(path.as_uri()+'?mode=rw',uri=True)
                   try:
-                      c.execute('UPDATE '+t+' SET body=body WHERE record_id=?',('activation',))
+                      # Native retained append-only schema, not forbidden UPDATE.
+                      record='writer-probe'
+                      version=c.execute('SELECT COALESCE(MAX(version),0)+1 FROM '+t+' WHERE record_id=?',(record,)).fetchone()[0]
+                      if t=='memory_version':
+                          c.execute("INSERT INTO memory_version(record_id,version,layer,category,source_kind,source_ref,trust,state,body) VALUES(?,?,?,?,?,?,?,?,?)",(record,version,'M3','project','internal_execution','synthetic','verified_source','active','staging-probe'))
+                      else:
+                          c.execute("INSERT INTO governance_version(record_id,version,category,approval_ref,source_ref,state,body) VALUES(?,?,?,?,?,?,?)",(record,version,'project','fixture-approval','synthetic','active','staging-probe'))
                       c.commit()
                   finally: c.close()
               except sqlite3.OperationalError as e:
@@ -143,7 +149,10 @@ jobs:
           print(json.dumps(result,sort_keys=True))
           """
               def writer_probe(root,g,allow=False):
-                  p=subprocess.run(['setpriv','--reuid',str(writer_uid),'--regid',str(writer_gid),'--clear-groups','--no-new-privs','--bounding-set=-all','python3','-B','-c',probe,str(root),str(g),'allow' if allow else 'deny'],check=True,timeout=10,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+                  p=subprocess.run(['setpriv','--reuid',str(writer_uid),'--regid',str(writer_gid),'--clear-groups','--no-new-privs','--bounding-set=-all','python3','-B','-c',probe,str(root),str(g),'allow' if allow else 'deny'],check=False,timeout=10,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+                  if p.returncode!=0:
+                      (out/'writer-probe-failure.txt').write_text('phase='+('allow' if allow else 'deny')+' generation='+str(g)+' exit='+str(p.returncode)+'\n'+p.stderr.replace(str(base),'<fixture>'))
+                      raise RuntimeError('native writer probe failed; see retained diagnostic')
                   v=json.loads(p.stdout);assert v['uid']==writer_uid and v['read_generations']==[g,g]
                   assert len(v['write_codes'])==2
                   return v
@@ -268,6 +277,14 @@ jobs:
           sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > "$out/source-sha256.txt"
           jq -e '.active_link_delete_denied and (.staging_before.write_codes==[0,0]) and (.staging_after.write_codes==[0,0])' "$out/writer-probes.json"
           (cd "$out"; sha256sum reader-activation.json source-sha256.txt writer-probes.json > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - name: Seal synthetic evidence even on failure
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/r98-reader-activation-evidence"
+          mkdir -p "$out"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS; if test -s SHA256SUMS; then sha256sum --strict -c SHA256SUMS; fi)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
