@@ -340,14 +340,19 @@ jobs:
           cmp /etc/apparmor.d/usr.bin.swtpm "$out/upstream-apparmor-profile"
           grep -F '/tmp/** rwk,' "$out/upstream-apparmor-profile"
           sudo cat /sys/kernel/security/apparmor/profiles | grep -Fx 'swtpm (enforce)' > "$out/apparmor-before.txt"
-      - name: Retain original systemd dependency and namespace documentation
+      - name: Recover exact retained original systemd dependency and namespace documentation
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          rev=387a14a7b67b8b76adaed4175e14bb7e39b2f738
-          curl -fsSL --max-time 40 "https://raw.githubusercontent.com/systemd/systemd/$rev/man/systemd.unit.xml" > evidence/upstream-systemd.unit.xml
-          curl -fsSL --max-time 40 "https://raw.githubusercontent.com/systemd/systemd/$rev/man/systemd.exec.xml" > evidence/upstream-systemd.exec.xml
+          prior="$RUNNER_TEMP/r98-systemd-doc-source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18009089906/zip" > "$prior"
+          echo '45df00478fc803f3b22814fa01a4a996bc1ca1ecd6ebc914345b35050bd3c0af  '"$prior" | sha256sum --strict -c
+          unzip -p "$prior" upstream-systemd.unit.xml > evidence/upstream-systemd.unit.xml
+          unzip -p "$prior" upstream-systemd.exec.xml > evidence/upstream-systemd.exec.xml
           test "$(git hash-object evidence/upstream-systemd.unit.xml)" = 301fe77ce9381d7977ec737d73a98026ea9a52bd
           test "$(git hash-object evidence/upstream-systemd.exec.xml)" = a6716495dba969cf456a7f06fe45687a72596838
+          rm "$prior"
       - name: Recover original native GetCapability and FlushContext sources
         env:
           GH_TOKEN: ${{ github.token }}
