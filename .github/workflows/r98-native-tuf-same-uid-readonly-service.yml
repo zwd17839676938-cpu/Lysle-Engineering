@@ -1,0 +1,135 @@
+name: R98 same UID read-only service boundary on retained TUF target
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-tuf-same-uid-readonly-service.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Recover actual prior public synthetic target and native systemd documents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-same-uid-source"
+          mkdir -m 0700 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18022383212/zip" > "$work/prior.zip"
+          echo '9c4b8092c67bb01b04ed0f06f5b9c0358b346c4eb2fd9b3717e6f66f29d59115  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/admission-v2.json" "$work/original/tuf-verified.json" "$work/original/upstream-systemd.exec.xml" evidence/
+          echo 'a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2  evidence/admission-v2.json' | sha256sum --strict -c
+          echo '757de50659473141ea6e1373751352a43235dd545b104a469622cda84cbe15b2  evidence/upstream-systemd.exec.xml' | sha256sum --strict -c
+          jq -e '.current_version==2 and .native_tuf_get_verified and (.production_clearance|not)' evidence/tuf-verified.json
+          for directive in ProtectSystem ReadOnlyPaths PrivateNetwork RestrictNamespaces InaccessiblePaths NoNewPrivileges CapabilityBoundingSet; do
+            grep -F "$directive" evidence/upstream-systemd.exec.xml >/dev/null
+          done
+          systemd --version > evidence/systemd-version.txt
+          sha256sum /usr/bin/systemd-run > evidence/systemd-run-sha256.txt
+          rm -rf "$work"
+      - name: Test native mount sandbox with same UID positive control and denied writes
+        run: |
+          set -euo pipefail
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98rofixture
+          sudo bash -s -- "$PWD/evidence" <<'OUTER'
+          set -euo pipefail
+          umask 077
+          out="$1"; base="$(mktemp -d /var/tmp/r98-ro-fixture.XXXXXXXX)"
+          unit=r98-same-uid-ro-fixture.service
+          cleanup(){ systemctl stop "$unit" >/dev/null 2>&1 || true; rm -f "/run/systemd/system/$unit"; systemctl daemon-reload || true; rm -rf "$base"; chown -R "${SUDO_UID:-1001}:${SUDO_GID:-1001}" "$out"; }
+          trap cleanup EXIT
+          u="$(id -u r98rofixture)"; g="$(id -g r98rofixture)"
+          chmod 0755 "$base"
+          cache="$base/cache"
+          install -d -o "$u" -g "$g" -m 0700 "$cache"
+          install -o "$u" -g "$g" -m 0600 "$out/admission-v2.json" "$cache/file1.txt"
+          # The same UID is a normal owner outside the managed mount sandbox.
+          setpriv --reuid "$u" --regid "$g" --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c 'printf "%s\n" outside-writable > "$1"' _ "$cache/probe"
+          test "$(cat "$cache/probe")" = outside-writable
+          sha256sum "$cache/file1.txt" "$cache/probe" > "$out/cache-before.sha256"
+          # Adapt the retained actual systemd read-only directory controls and
+          # direct-write denial probes. No new authorization logic.
+          cat > "$base/probe.sh" <<'PROBE'
+          set -euo pipefail
+          cache="$1"
+          printf 'probe-uid=%s\n' "$(id -u)"
+          test -r "$cache/file1.txt"
+          test "$(cat "$cache/probe")" = outside-writable
+          echo 'read-allowed'
+          if (printf x >> "$cache/file1.txt"); then exit 1; fi
+          echo 'target-append-denied'
+          if (printf x >> "$cache/probe"); then exit 1; fi
+          echo 'owner-probe-append-denied'
+          if touch "$cache/forbidden"; then exit 1; fi
+          echo 'create-denied'
+          if rm "$cache/probe"; then exit 1; fi
+          echo 'delete-denied'
+          if chmod 0666 "$cache/file1.txt"; then exit 1; fi
+          echo 'chmod-denied'
+          test ! -r /proc/self/mountinfo
+          echo 'proc-path-inaccessible'
+          PROBE
+          chmod 0555 "$base/probe.sh"
+          cat > "$out/probe.service" <<EOF
+          [Unit]
+          Description=R98 synthetic same UID native read-only service
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          User=r98rofixture
+          Group=r98rofixture
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+          ProtectSystem=strict
+          ReadOnlyPaths=$cache
+          ProtectHome=yes
+          PrivateNetwork=yes
+          PrivateTmp=yes
+          RestrictNamespaces=yes
+          InaccessiblePaths=/proc
+          ExecStart=/bin/bash $base/probe.sh $cache
+          EOF
+          install -m 0644 "$out/probe.service" "/run/systemd/system/$unit"
+          systemctl daemon-reload
+          systemctl start "$unit"
+          systemctl show "$unit" -p User -p Group -p ExecMainStatus -p Result -p ActiveState -p NoNewPrivileges -p ProtectSystem -p ReadOnlyPaths -p RestrictNamespaces -p InaccessiblePaths -p PrivateNetwork > "$out/probe-state.txt"
+          grep -Fx 'ExecMainStatus=0' "$out/probe-state.txt"
+          grep -Fx 'ProtectSystem=strict' "$out/probe-state.txt"
+          journalctl -u "$unit" --no-pager -o json | jq -sc --arg uid "$u" 'map(select(._UID==$uid)|{MESSAGE,_UID,_SYSTEMD_INVOCATION_ID})' > "$out/probe-events.json"
+          for marker in "probe-uid=$u" read-allowed target-append-denied owner-probe-append-denied create-denied delete-denied chmod-denied proc-path-inaccessible; do
+            jq -e --arg marker "$marker" 'map(select(.MESSAGE==$marker))|length==1' "$out/probe-events.json"
+          done
+          jq -e '[.[]|._SYSTEMD_INVOCATION_ID]|unique|length==1' "$out/probe-events.json"
+          test ! -e "$cache/forbidden"
+          sha256sum --strict -c "$out/cache-before.sha256"
+          test "$(stat -c %a "$cache/file1.txt")" = 600
+          systemctl stop "$unit"
+          # After stopping the sandbox, the normal owner can still write
+          # the disposable control file. Protected target stays identical.
+          setpriv --reuid "$u" --regid "$g" --clear-groups --no-new-privs --bounding-set=-all /bin/sh -c 'printf "%s\n" outside-writable-after > "$1"' _ "$cache/probe"
+          test "$(cat "$cache/probe")" = outside-writable-after
+          echo 'a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2  '"$cache/file1.txt" | sha256sum --strict -c
+          jq -n --argjson uid "$u" '{actual_same_uid:$uid,normal_owner_writable_before_and_after:true,managed_read_only_service_denials:5,managed_read_allowed:true,target_hash_unchanged:true,proc_path_inaccessible:true,retained_prior_tuf_target_only:true,new_tuf_refresh_verified:false,arbitrary_same_uid_host_process_isolated:false,production_clearance:false,p13_full_closure:false}' > "$out/result.json"
+          OUTER
+          cat evidence/result.json
+      - name: Seal original nonsecret receipts
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-tuf-same-uid-readonly-service
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
