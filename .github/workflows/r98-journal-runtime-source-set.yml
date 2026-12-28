@@ -1,6 +1,12 @@
 name: R98 signed source coverage for remaining direct journal libraries
 on:
   workflow_dispatch:
+    inputs:
+      group:
+        description: Runtime source group
+        type: choice
+        options: [libraries, platform]
+        default: libraries
   push:
     branches: [r98/codex-continuation]
     paths:
@@ -13,13 +19,9 @@ jobs:
   verify-sources:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        group: [libraries, platform]
     env:
-      GROUP: ${{ matrix.group }}
+      # Push-based correction retries only the source group that failed.
+      GROUP: ${{ inputs.group || 'libraries' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -46,6 +48,7 @@ jobs:
           recover noon 18079447342 201191ca5b53d03d82d38518b18fcb9443e51d1cbf8f8f68fc410214154aaef8
           if test "$GROUP" = libraries; then
             recover historical 17914779810 bf29c81fdf0f1f44ba29d688e3f62e62645fadc2f79a838cba57dc99e20591f0
+            recover retry 18094194957 4714accf2a60a7f5ae854b40bfcf102ff2bbd5399da31606aa1f8ba86b6c33be
           else
             recover util-linux 17955953722 0aa895cc2256f281e5a53e505d1098d5ed968ad241eaa8aa298f93534e9db95d
           fi
@@ -60,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: r98-journal-runtime-source-set-${{ matrix.group }}
+          name: r98-journal-runtime-source-set-${{ env.GROUP }}
           path: evidence/
           if-no-files-found: error
           retention-days: 30

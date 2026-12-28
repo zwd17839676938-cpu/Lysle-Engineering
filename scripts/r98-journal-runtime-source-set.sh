@@ -65,6 +65,9 @@ while read -r selected binary package version snapshot index; do
         if test "$package" = util-linux && test "$name" = util-linux_2.39.3.orig.tar.xz; then
             cp "$work/util-linux/source-originals/$name" "$path"
             acquisition=retained-17955953722
+        elif test -f "$work/retry/$package/source-originals/$name"; then
+            cp "$work/retry/$package/source-originals/$name" "$path"
+            acquisition=retained-18094194957
         else
             curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 100 \
                 --proto '=https' --proto-redir '=https' --output "$path" \
@@ -77,7 +80,15 @@ while read -r selected binary package version snapshot index; do
     test "$(find "$evidence/source-originals" -maxdepth 1 -type f | wc -l)" = "$count"
     unpacked="$work/unpacked-$package"
     dpkg-source -x "$evidence/source-originals/${package}_${version#*:}.dsc" "$unpacked" > "$evidence/source-extract.log" 2>&1
-    cp "$unpacked/debian/copyright" "$evidence/notices/debian-copyright"
+    if test "$package" = libxcrypt; then
+        # The published Debian package creates this notice at install-docs.
+        grep -Fx $'\tcat debian/copyright.in LICENSING > debian/copyright' "$unpacked/debian/rules"
+        cat "$unpacked/debian/copyright.in" "$unpacked/LICENSING" > "$evidence/notices/debian-copyright"
+        cmp "$evidence/notices/debian-copyright" "$work/runtime/notices/libcrypt1-copyright"
+        cp "$unpacked/debian/copyright.in" "$unpacked/LICENSING" "$evidence/notices/"
+    else
+        cp "$unpacked/debian/copyright" "$evidence/notices/debian-copyright"
+    fi
     test -s "$evidence/notices/debian-copyright"
     find "$unpacked" -maxdepth 1 -type f \( -name 'COPYING*' -o -name 'LICENSE*' -o -name 'NOTICE*' \) \
         -exec cp -- {} "$evidence/notices/" \;
