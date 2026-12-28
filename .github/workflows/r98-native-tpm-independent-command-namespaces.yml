@@ -171,8 +171,11 @@ jobs:
           # Reuse exact original native counter excerpt for both instances.
           # The same numeric index and TCP port exist in distinct TPMs.
           # No hardware TPM, no production identity, no new policy logic.
+          install -o root -g root -m 0444 "$out/native-counter-excerpt.sh" "$base/native-counter-excerpt.sh"
+          cmp "$out/native-counter-excerpt.sh" "$base/native-counter-excerpt.sh"
           for cmd in a_cmd b_cmd; do
-            "$cmd" /bin/bash -s -- "$out/native-counter-excerpt.sh" <<'COUNTER'
+            "$cmd" test -r "$base/native-counter-excerpt.sh"
+            "$cmd" /bin/bash -s -- "$base/native-counter-excerpt.sh" <<'COUNTER'
           set -euo pipefail
           nv_test_index=0x1500018
           source "$1"
