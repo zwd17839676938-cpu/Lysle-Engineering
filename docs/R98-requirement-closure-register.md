@@ -11,7 +11,7 @@
 * R30 仅阻塞依赖该模型的运行和候选51正式晋级，不阻塞原生项目、工作流、进化候选审查、源码清查、权限和部署配置。正式50/484/150/2280；候选51/495/139/2278。
 * P13 每项功能、脚本、策略、测试和适配必须有可追溯上游仓库、固定提交、路径、原始/适配摘要、许可及差异；未证明者不可晋级。不得用已存在的项目原创测试编排证明上游合规。
 * 禁止重复已验局部故障；新增工程必须绑定原要求、实际端到端功能或明确未闭合条件。区分测试终态、正式门禁及生产发布。
-* 真实Owner/设备/生产环境和外部可信锚点需要实际设备、独立控制面及授权；不使用合成证书代替。外部扫描支持请求依然未发，官方 security@huggingface.co。无需购买资源。
+* 真实Owner/设备/生产环境和外部可信锚点需要实际设备、独立控制面及授权；不使用合成证书代替。外部扫描支持请求已发送，当前未观察到回复。公开 API 已返回文件级状态，但扫描覆盖尚未满足准入要求。见本台账的候选分支回读记录。无需购买资源。
 * 保留旧稳定源和273份既有档案，新增成果另行归档；最终源码包不得混入运行数据/凭证/历史台账。
 
 ## 逐项证据与剩余验收条件
@@ -109,7 +109,7 @@
 
 | 工作线 | 当前处置 | 关闭条件 |
 |---|---|---|
-| A R30/第51项 | 官方恢复请求独立待发送及回应，禁止重复无变化全链运行 | 固定修订完整文件级扫描、原28文件历史身份门禁、严格联合与独立正式51验收 |
+| A R30/第51项 | 官方恢复请求已发送，等待回应和完整文件级扫描。禁止重复无变化全链运行 | 固定修订完整文件级扫描、原28文件历史身份门禁、严格联合与独立正式51验收 |
 | B P13/资产 | 先对实际交付路径做原件与差异台账，不扩大来源不明的测试适配 | 每项功能及所有交付文件闭合来源/许可/构建依赖；原53许可义务、60凭证记录、43缺失历史ZIP、ELF0/2逐项处理 |
 | C 项目/任务/进化 | 50648831780 实际私有Gitea project/issue/commit/tag/重启；只审查、非批准 | 同一业务链内原生工作流受控执行、成果/状态关联、候选审批及回滚；R09-01、R09-04、R10-02、R07-02/05 |
 | D 智能/记忆 | 历史49902670768真实聊天/恢复，现有M1-M5专项证据 | 当前合格模型准入，实际模型入口、会话与记忆/项目统一，R06-01/03、R08-01/02/03/06 |
@@ -137,3 +137,10 @@ Actual run50702558308 10/10: 84/84 exact previously observed Go module source ZI
 
 ## Native protected candidate review and OPA/Go source original retention (no formal status changes)
 Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, protected stable branch write and policy-change denial403, merge denial405 before and after synthetic review caused by required status absence; source/review and stable commit persistent. Related R09-01/R09-04/R07-02/R07-05/R05-05. Actual run50710028475 7/7: fixed OPA and Go source snapshots,23756 native blobs matched and privately retained, inherits84 exact module originals; related R03-03/R07-03/R15-01/R15-03 and D04. Original78 requirement rows unchanged. Real Owner, independent status producer authority, actual workflow chain, complete build equivalence, licensing/P13 and final delivery remain open. No R99.
+
+## R98 候选分支接续证据
+
+[可校验回执](../manifests/r98-codex-continuation-receipts.json) 记录固定提交、原始工作流、运行、作业、公开产物和独立校验。归档库经单独读取验证文件长度及 SHA-256，公开 Actions 原件另做下载及内部校验。私有副本尚未完成本地逐字节比对。
+
+- **P13 / 原生审计。** 候选溯源门禁运行 52355679131，7 步成功。10 个构建输入与固定 systemd-stable v255.4 源码树及留存构建副本逐项一致，4 处发布者记录一致，3 个留存 ELF 的字节身份及 GnuTLS、GCRYPT 动态依赖得到核验。证据涵盖指定源码、许可证和历史包版本，尚缺完整依赖源码、许可义务与独立可重现构建。运行时隔离和历史 split-by-host 正确密钥拒绝仍待单独处理。
+- **R30。** 运行 52356124513 复查两个固定修订，4 个公开响应均为 HTTP 200，独立请求的 4 个原始响应摘要一致。12 个 ONNX 文件均返回状态字段，jFrog 均为 `unscanned`，Protect AI 有 4 个 `unscanned`，两个仓库状态均为 `scansDone=false`。邮件线程回读确认请求已发送，未发现回复。严格准入仍阻塞，未执行完整 R30 验收。
