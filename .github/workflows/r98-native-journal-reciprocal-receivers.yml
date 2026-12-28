@@ -131,12 +131,12 @@ jobs:
           findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-after.txt
           cmp evidence/current-run-mount-before.txt evidence/current-run-mount-after.txt
           jq -n '{exact_retained_candidate_binaries:3,actual_rebuild:false,known_good_native_loader_checks:4,candidate_loader_checks:8,mandatory_gnutls_feature_verified:true,mandatory_gcrypt_feature_verified:true,run_mount_policy_unchanged:true,native_trust_option_accepted:true,complete_runtime_source_closure:false,production_clearance:false}' > evidence/runtime-gate.json
-      - name: Exercise two native receivers and verify reciprocal isolation
+      - name: Exercise reciprocal receivers and isolated native verifiers
         run: |
           set -euo pipefail
           dpkg-query -W bash coreutils curl grep iproute2 jq openssl passwd sed systemd util-linux > evidence/reciprocal-tool-packages.tsv
           sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root bash scripts/r98-native-journal-reciprocal-receivers.sh "$PWD/evidence"
-          sudo cat evidence/reciprocal-scope-result.tsv
+          sudo cat evidence/reciprocal-scope-result.tsv evidence/independent-verifier-exits.tsv
       - name: Seal nonsecret evidence and remove the staged binaries
         if: always()
         run: |

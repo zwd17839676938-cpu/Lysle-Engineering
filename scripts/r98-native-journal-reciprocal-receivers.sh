@@ -20,8 +20,16 @@ require_difference() {
     test "$rc" = 1
 }
 
+verify_snapshot() {
+    local anchor=$1 snapshot=$2 key
+    IFS= read -r key < "$anchor"
+    [[ "$key" =~ ^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$ ]]
+    exec journalctl --file="$snapshot" --verify --verify-key="$key"
+}
+
 run_receiver() {
     local output=$1 scope=$2 home=$3 collector=$4 sender=$5 good=$6 other=$7
+    local verification_home=$8 verifier_gid=$9
     local pid= rc key machine state label target boot
     local collector_uid sender_uid collector_gid sender_gid
     cleanup_receiver() {
@@ -56,6 +64,11 @@ run_receiver() {
     journalctl --setup-keys --interval=2 > "$home/key-output" 2>&1
     key=$(sed -rn '/([a-f0-9]{6}-){3}[a-f0-9]{6}\/[a-f0-9]+-[a-f0-9]+/p' "$home/key-output")
     [[ "$key" =~ ^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$ ]]
+    # Provision the verifier from the trusted setup output before the
+    # collector starts and without handing the key file to the collector.
+    printf '%s\n' "$key" > "$verification_home/anchor"
+    chgrp "$verifier_gid" "$verification_home/anchor"
+    chmod 0440 "$verification_home/anchor"
     test -s "$state"
     chmod 0711 /var/log/journal
     chown "$collector_uid:$collector_gid" "/var/log/journal/$machine" "$state"
@@ -128,11 +141,10 @@ run_receiver() {
     trap - EXIT
 }
 
-if test "${1:-}" = --receiver; then
-    shift
-    run_receiver "$@"
-    exit
-fi
+case "${1:-}" in
+    --receiver) shift; run_receiver "$@"; exit ;;
+    --verify-snapshot) shift; verify_snapshot "$@" ;;
+esac
 
 output=$1
 self=$(realpath "$0")
@@ -163,8 +175,11 @@ for scope in a b; do
     home="$root/$scope"
     collector="r98collector-$scope"
     sender="r98sender-$scope"
+    verifier="r98verifier-$scope"
     useradd --system --no-create-home --shell /usr/sbin/nologin "$collector"
     useradd --system --no-create-home --shell /usr/sbin/nologin "$sender"
+    useradd --system --no-create-home --shell /usr/sbin/nologin "$verifier"
+    install -d -o root -g "$verifier" -m 0750 "$root/verifier-$scope"
     install -d -m 0711 "$home"
     install -d -m 0700 -o "$collector" -g "$collector" "$home/collector"
     install -d -m 0700 -o "$sender" -g "$sender" "$home/sender"
@@ -181,7 +196,8 @@ for pair in 'a b' 'b a'; do
     read -r scope other <<< "$pair"
     timeout -k 5 90 unshare --net --mount --propagation private -- \
         bash "$self" --receiver "$output" "$scope" "$root/$scope" \
-        "r98collector-$scope" "r98sender-$scope" "client-$scope" "client-$other"
+        "r98collector-$scope" "r98sender-$scope" "client-$scope" "client-$other" \
+        "$root/verifier-$scope" "$(id -g "r98verifier-$scope")"
 done
 # Namespaces may be recycled after the first process exits. Each unshare
 # command is independently required to succeed; persistent stores must differ.
@@ -204,3 +220,59 @@ for pair in 'a b' 'b a'; do
     test "$rc" = 1
 done
 printf 'distinct_collectors\t2\nindependent_state_stores\t2\ncross_state_access_denials\t4\n' > "$output/verified-boundaries.tsv"
+
+printf 'scope\tinput\tverifier_uid\texit\n' > "$output/independent-verifier-exits.tsv"
+printf 'scope\tactor\trejected_operation\n' > "$output/verifier-permission-denials.tsv"
+for pair in 'a b' 'b a'; do
+    read -r scope other <<< "$pair"
+    verifier="r98verifier-$scope"
+    uid=$(id -u "$verifier")
+    gid=$(id -g "$verifier")
+    verification_home="$root/verifier-$scope"
+    anchor="$verification_home/anchor"
+    test "$(stat -c '%u:%g:%a' "$anchor")" = "0:$gid:440"
+    test "$uid" -ne 0
+    test "$(id -u r98collector-a)" -ne "$uid"
+    test "$(id -u r98collector-b)" -ne "$uid"
+    test "$(id -u "r98verifier-$other")" -ne "$uid"
+    for label in own opposite; do
+        origin=$scope
+        if test "$label" = opposite; then origin=$other; fi
+        input="$root/$origin/collector/received.journal"
+        snapshot="$verification_home/$label.journal"
+        install -o root -g "$gid" -m 0440 "$input" "$snapshot"
+        cmp "$input" "$snapshot"
+    done
+    for actor in "r98collector-$scope" "r98sender-$scope" "r98verifier-$other"; do
+        actor_uid=$(id -u "$actor")
+        actor_gid=$(id -g "$actor")
+        test "$actor_uid" -ne "$uid"
+        as_actor=(setpriv --reuid "$actor_uid" --regid "$actor_gid" --clear-groups --no-new-privs --bounding-set=-all)
+        require_refusal "${as_actor[@]}" cat "$anchor" >/dev/null 2>&1
+        printf '%s\t%s\tanchor-read\n' "$scope" "$actor" >> "$output/verifier-permission-denials.tsv"
+        require_refusal "${as_actor[@]}" sh -c ': >> "$1"' sh "$verification_home/own.journal" 2>/dev/null
+        printf '%s\t%s\tsnapshot-write\n' "$scope" "$actor" >> "$output/verifier-permission-denials.tsv"
+    done
+    as_verifier=(setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs --bounding-set=-all)
+    require_refusal "${as_verifier[@]}" sh -c ': >> "$1"' sh "$anchor" 2>/dev/null
+    printf '%s\t%s\tanchor-write\n' "$scope" "$verifier" >> "$output/verifier-permission-denials.tsv"
+    require_refusal "${as_verifier[@]}" sh -c ': >> "$1"' sh "$verification_home/own.journal" 2>/dev/null
+    printf '%s\t%s\tsnapshot-write\n' "$scope" "$verifier" >> "$output/verifier-permission-denials.tsv"
+    require_refusal "${as_verifier[@]}" test -r "$root/$scope/state/$machine/fss"
+    printf '%s\t%s\tproducer-state-read\n' "$scope" "$verifier" >> "$output/verifier-permission-denials.tsv"
+    for label in own opposite; do
+        rc=0
+        timeout -k 5 20 unshare --net --mount --propagation private --pid --fork --mount-proc --kill-child -- \
+            "${as_verifier[@]}" bash -s -- --verify-snapshot "$anchor" "$verification_home/$label.journal" \
+            < "$self" > "$verification_home/$label.verify.log" 2>&1 || rc=$?
+        printf '%s\t%s\t%s\t%s\n' "$scope" "$label" "$uid" "$rc" >> "$output/independent-verifier-exits.tsv"
+        if test "$label" = own; then
+            test "$rc" = 0
+            grep -q '^PASS:' "$verification_home/$label.verify.log"
+        else
+            test "$rc" = 1
+            grep -q '^FAIL:' "$verification_home/$label.verify.log"
+        fi
+    done
+    cmp "$root/$scope/collector/received.journal" "$verification_home/own.journal"
+done
