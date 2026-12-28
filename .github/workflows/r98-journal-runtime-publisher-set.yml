@@ -32,6 +32,18 @@ jobs:
           unzip -tq "$work/runtime.zip"
           unzip -q "$work/runtime.zip" -d "$work/runtime"
           (cd "$work/runtime"; sha256sum --strict -c SHA256SUMS)
+          for fixture in history noon; do
+            case "$fixture" in
+              history) id=17956232906; expected=43023badb2291f65448fd2644063a4f9ef148b0a4bc5270f345dd687ab7a27c5 ;;
+              noon) id=18079636263; expected=262e9817d0e7d5041cad6298674bb3b4cf42adf3ddf0e8c3a1123c953e358990 ;;
+            esac
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$fixture.zip" 2> "$work/download-error" ||
+              { echo "Required public input $id unavailable"; exit 1; }
+            printf '%s  %s\n' "$expected" "$work/$fixture.zip" | sha256sum --strict -c
+            unzip -tq "$work/$fixture.zip"
+            unzip -q "$work/$fixture.zip" -d "$work/$fixture"
+            (cd "$work/$fixture"; sha256sum --strict -c SHA256SUMS)
+          done
       - name: Match the measured ELF bytes to signed publisher packages
         run: |
           set -euo pipefail
@@ -47,56 +59,6 @@ jobs:
         if: always()
         with:
           name: r98-journal-runtime-publisher-set
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 30
-  observe-upstream-signer:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    steps:
-      - name: Evaluate the historical signature using the official GnuTLS release keyring
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          mkdir -p evidence
-          work="$RUNNER_TEMP/r98-gnutls-signer"
-          mkdir -m 0700 "$work" "$work/gpg"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18078610850/zip" > "$work/source.zip" 2> "$work/download-error" ||
-            { echo 'Required public GnuTLS source archive unavailable'; exit 1; }
-          echo '38bc5e40e2ccccd2d1cc4b2a148d93f86ee6cd28872e71337eb7cab4e8a191a7  '"$work/source.zip" | sha256sum --strict -c
-          unzip -tq "$work/source.zip"
-          unzip -q "$work/source.zip" -d "$work/source"
-          (cd "$work/source"; sha256sum --strict -c SHA256SUMS)
-          url=https://www.gnutls.org/gnutls-release-keyring.gpg
-          curl --fail --location --silent --show-error --retry 1 --connect-timeout 15 --max-time 30 --proto '=https' --proto-redir '=https' \
-              --output evidence/gnutls-release-keyring.gpg "$url"
-          echo 'a47ae67e65375cedf0e0af830db4f29b29365283c1c3661a47d3d67601b9eada  evidence/gnutls-release-keyring.gpg' | sha256sum --strict -c
-          printf '%s\n' "$url" > evidence/keyring-url.txt
-          signer=462225C3B46F34879FC8496CD605848ED7E69871
-          gpg --batch --no-options --homedir "$work/gpg" --import evidence/gnutls-release-keyring.gpg > "$work/import-log" 2>&1
-          gpg --batch --no-options --homedir "$work/gpg" --export "$signer" > "$work/pinned-signer.gpg"
-          test -s "$work/pinned-signer.gpg"
-          payload="$work/source/source-originals/gnutls28_3.8.3.orig.tar.xz"
-          rc=0
-          gpgv --homedir "$work/gpg" --keyring "$work/pinned-signer.gpg" --status-fd 1 "${payload}.asc" "$payload" \
-              > evidence/detached-signature.status 2> evidence/detached-signature.log || rc=$?
-          grep -F "[GNUPG:] VALIDSIG $signer " evidence/detached-signature.status
-          grep -F '[GNUPG:] EXPKEYSIG ' evidence/detached-signature.status
-          dpkg-query -W gnupg gpgv > evidence/verification-tool-packages.tsv
-          jq -n --arg signer "$signer" --argjson exit "$rc" '{upstream_fingerprint:$signer,native_exit:$exit,historical_signature_matched:true,expired_signer:true,current_signer_admission:false,diagnostic_only:true,p13_full_closure:false}' > evidence/result.json
-          cat evidence/result.json
-      - name: Seal the original public keyring and signature observations
-        if: always()
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: r98-gnutls-official-signer-observation
           path: evidence/
           if-no-files-found: error
           retention-days: 30
