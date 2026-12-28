@@ -1,0 +1,133 @@
+name: R98 native loader publisher integrity and known-good ELF controls
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-native-loader-publisher-control.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Recover actual prior loader failure and exact retained diagnostic tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-loader-control"
+          mkdir -m 0755 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18025995981/zip" > "$work/prior.zip"
+          echo '2487303eeaf41167448d2e83eb22ebf4176f7a023c474ba18fc3774eb913c6c1  '"$work/prior.zip" | sha256sum --strict -c
+          unzip -q "$work/prior.zip" -d "$work/prior"
+          (cd "$work/prior"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/prior/"{remote-elf.txt,remote-ldd.txt,remote-ldd-exit.txt,remote-interpreter-sha256.txt,candidate-binary-sha256.txt,loader-package-identities.tsv} evidence/
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17976452834/zip" > "$work/trace.zip"
+          echo 'd7df299bf993ed863527ddfbd0ef5f843cd6d6f6f2a9f0a2baf0cd4518a4c27b  '"$work/trace.zip" | sha256sum --strict -c
+          unzip -q "$work/trace.zip" -d "$work/trace"
+          (cd "$work/trace"; sha256sum --strict -c SHA256SUMS)
+          trace_deb="$(find "$work/trace/publisher-packages" -name 'strace_*.deb' -type f)"
+          echo 'd588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b  '"$trace_deb" | sha256sum --strict -c
+          dpkg-deb -x "$trace_deb" "$work/tool"
+          echo '28f957c227012de0b18d1bd7fff2d396cb693ea60ed8013be68de071e84b5001  '"$work/tool/usr/bin/strace" | sha256sum --strict -c
+          cp "$work/trace/strace.stanza.txt" evidence/strace-publisher-stanza.txt
+          "$work/tool/usr/bin/strace" --version > evidence/strace-version.txt
+      - name: Verify installed loader and known-good program against authenticated publisher packages
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-loader-control"
+          mkdir "$work/packages"
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          dpkg-query -W libc6:amd64 libc-bin coreutils binutils > evidence/current-package-identities.tsv
+          for pkg in libc6:amd64 libc-bin coreutils; do
+            version="$(dpkg-query -W -f='${Version}' "$pkg")"
+            name="${pkg%%:*}"
+            dest="$work/packages/$name"
+            mkdir "$dest"
+            apt-cache show "$pkg=$version" > "$PWD/evidence/$name-publisher-stanza.txt"
+            test "$(grep -c '^SHA256: ' "evidence/$name-publisher-stanza.txt")" -ge 1
+            (cd "$dest"; apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false download "$pkg=$version")
+            mapfile -t debs < <(find "$dest" -maxdepth 1 -type f -name '*.deb')
+            test "${#debs[@]}" = 1
+            hash="$(sha256sum "${debs[0]}" | cut -d' ' -f1)"
+            grep -Fx "SHA256: $hash" "evidence/$name-publisher-stanza.txt"
+            test "$(dpkg-deb -f "${debs[0]}" Version)" = "$version"
+            printf '%s\t%s\t%s\n' "$pkg" "$version" "$hash" >> evidence/publisher-package-sha256.tsv
+            dpkg-deb -x "${debs[0]}" "$dest/extracted"
+          done
+          interp=/lib64/ld-linux-x86-64.so.2
+          for pair in 'libc6 ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2' 'libc-bin ldd /usr/bin/ldd' 'coreutils true /usr/bin/true'; do
+            read -r pkg leaf installed <<< "$pair"
+            mapfile -t originals < <(find "$work/packages/$pkg/extracted" -type f -name "$leaf")
+            test "${#originals[@]}" = 1
+            cmp "${originals[0]}" "$installed"
+            printf '%s\t%s\t%s\n' "$pkg" "$installed" "$(sha256sum "$installed" | cut -d' ' -f1)" >> evidence/installed-byte-comparisons.tsv
+          done
+          readelf -h -l -d /usr/bin/true > evidence/known-good-elf.txt
+          "$interp" --version > evidence/loader-version.txt
+          sha256sum /usr/bin/readelf /usr/bin/ldd "$interp" /usr/bin/true > evidence/current-tool-sha256.txt
+          dpkg-query -W -f='${Version}\n' libc6:amd64 > evidence/current-libc-version.txt
+          grep -F 'Requesting program interpreter: /lib64/ld-linux-x86-64.so.2' evidence/known-good-elf.txt
+      - name: Compare original ELF and identical executable copies across staging mount locations
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-loader-control"
+          interp=/lib64/ld-linux-x86-64.so.2
+          stage="$(sudo mktemp -d /run/r98-loader-control.XXXXXXXX)"
+          trap 'sudo rm -rf "$stage"' EXIT
+          sudo chmod 0755 "$stage"
+          sudo install -o root -g root -m 0555 /usr/bin/true "$stage/true"
+          sudo install -o root -g root -m 0555 /usr/bin/true "$work/true"
+          cmp /usr/bin/true "$stage/true"
+          cmp /usr/bin/true "$work/true"
+          sha256sum /usr/bin/true "$stage/true" "$work/true" > evidence/control-copies.sha256
+          : > evidence/control-exits.tsv
+          for label in original run-copy temp-copy; do
+            case "$label" in original) exe=/usr/bin/true;; run-copy) exe="$stage/true";; temp-copy) exe="$work/true";; esac
+            findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$exe" > "evidence/$label-mount.txt"
+            for mode in direct verify list ldd; do
+              rc=0
+              case "$mode" in
+                direct) timeout 5 "$exe" > "evidence/$label-$mode.txt" 2>&1 || rc=$?;;
+                verify) timeout 5 "$interp" --verify "$exe" > "evidence/$label-$mode.txt" 2>&1 || rc=$?;;
+                list) timeout 5 "$interp" --list "$exe" > "evidence/$label-$mode.txt" 2>&1 || rc=$?;;
+                ldd) timeout 5 /usr/bin/ldd "$exe" > "evidence/$label-$mode.txt" 2>&1 || rc=$?;;
+              esac
+              printf '%s\t%s\t%s\n' "$label" "$mode" "$rc" >> evidence/control-exits.tsv
+            done
+            # Metadata-only trace using the exact retained publisher tool.
+            rc=0
+            timeout 8 "$work/tool/usr/bin/strace" -f -s 256 -e trace=execve,openat,newfstatat,mmap,mprotect,exit_group -o "evidence/$label-verify.trace" "$interp" --verify "$exe" || rc=$?
+            printf '%s\t%s\n' "$label" "$rc" >> evidence/trace-exits.tsv
+          done
+          cat evidence/control-exits.tsv
+          cat evidence/trace-exits.tsv
+          # Original publisher control and runner-temp control must pass all
+          # checks. /run may reveal a mount-specific failure; preserve it.
+          awk -F '\t' '$1=="original" || $1=="temp-copy" {n++; if($3!=0) bad++} END {exit !(n==8 && bad==0)}' evidence/control-exits.tsv
+          awk -F '\t' '$1=="original" || $1=="temp-copy" {n++; if($2!=0) bad++} END {exit !(n==2 && bad==0)}' evidence/trace-exits.tsv
+          for label in original temp-copy; do
+            grep -F 'libc.so.6' "evidence/$label-list.txt"
+            ! grep -F 'not found' "evidence/$label-list.txt"
+            ! grep -F 'not found' "evidence/$label-ldd.txt"
+          done
+          run_failures="$(awk -F '\t' '$1=="run-copy" && $3!=0 {n++} END {print n+0}' evidence/control-exits.tsv)"
+          jq -n --argjson n "$run_failures" '{publisher_package_byte_comparisons:3,known_good_original_and_temp_control_checks:8,run_copy_failed_checks:$n,actual_candidate_binary_not_rebuilt:true,actual_candidate_loader_failure_resolved:false,production_clearance:false,p13_full_closure:false}' > evidence/result.json
+          cat evidence/result.json
+      - name: Seal original nonsecret evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-loader-publisher-control
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
