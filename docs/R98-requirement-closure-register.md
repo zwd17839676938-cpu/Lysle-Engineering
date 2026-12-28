@@ -146,3 +146,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **R30。** 运行 52356124513 复查两个固定修订，4 个公开响应均为 HTTP 200，独立请求的 4 个原始响应摘要一致。12 个 ONNX 文件均返回状态字段，jFrog 均为 `unscanned`，Protect AI 有 4 个 `unscanned`，两个仓库状态均为 `scansDone=false`。邮件线程回读确认请求已发送，未发现回复。严格准入仍阻塞，未执行完整 R30 验收。
 
 - **原生审计双接收器。** 候选运行 52357933846 的 9 个步骤通过。两套 FSS 状态目录在独立权限域内工作，同签发者同 DN 的不同叶证书双向拒绝，双方各持久化两个已接受事件，正确验证密钥退出 0、交叉验证密钥退出 1。范围为单台托管运行器内的两次隔离试验。历史 split-by-host、真实跨主机传输、独立验证器及逐事件绑定仍待处理。见[双接收器结果](R98-native-journal-reciprocal-receivers.md)。
+
+- **受限核验账号和 P13 运行库来源。** 候选运行 52361448530 验证两个独立 UID 的原生核验、正确和对侧日志退出以及 18 项权限拒绝。运行 52361050753、52361448563、52361937877 保留两套 Ubuntu 发布者源码及许可证，并将两个发布者 ELF 与实际运行测量关联。真实外部信任根、逐事件签名绑定、历史 split-by-host、独立源码复建和完整许可审查仍待闭合。[本轮回执](../manifests/r98-journal-verifier-and-library-provenance-receipts.json)

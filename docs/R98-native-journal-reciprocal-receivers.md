@@ -17,3 +17,11 @@
 最终运行 [52357933846](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52357933846) 的 9 个步骤均通过。两个接收器分别接受本方叶证书两次（HTTP 202），分别拒绝对侧叶证书一次（HTTP 401）。每个输出只持久化各自接受的两个事件，正确验证密钥均退出 0，交叉验证密钥均退出 1。两个 FSS 状态目录的 inode 不同，跨目录读写合计拒绝四次。
 
 保留了两次失败。运行 [52357459678](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52357459678) 因净化后的 PATH 缺少 useradd 退出 127。运行 [52357643170](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52357643170) 的接收器验证完成，外层用普通权限读取仅 root 可读的汇总时退出 1。修复保留了汇总权限，改用受控 root 读取。三个公开产物均下载并验证内部摘要，私有归档另行读回长度和 SHA-256。完整记录见[运行回执](../manifests/r98-native-journal-reciprocal-receivers-receipts.json)。
+
+## 受限账号核验与发布者来源
+
+候选运行 [52361448530](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52361448530) 的 9 个步骤通过。可信测试配置在接收器进程启动前为两个不同 UID 分发只读验证密钥。接收完成后，各核验账号在隔离的 PID、网络及挂载命名空间内读取与原始封存日志逐字节一致的只读副本。本方输入均产生原生 `PASS` 并退出 0，对侧输入均产生 `FAIL` 并退出 1。两个作用域共验证 18 项权限拒绝，覆盖接收器、发送者及对侧核验账号的密钥读取和副本写入，以及核验账号自身的写入和生产者状态读取。密钥和原生日志私有输出留在一次性运行器内。此前运行 [52360840891](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52360840891) 的第一个本方验证退出 0，测试因缺少所需原生状态标记而失败。复验显式启用了控制台日志，仍要求正确的退出码和标记同时成立。
+
+Ubuntu 受签名索引确认的 GnuTLS `3.8.3-1.1ubuntu3.6` 和 Libgcrypt `1.10.3-2ubuntu0.2` 源码各保留四份原件及实际许可证。首次 GnuTLS 作业已核对四份源码，但通知路径断言失败。修复后复用其原件并验证 `LICENSE`、`doc/COPYING`、`doc/COPYING.LESSER` 和 `doc/fdl-1.3.texi`。本地附加签名观察发现 GnuTLS 随 Ubuntu 包提供的签名密钥现已过期，其历史签名有效性标记不用于关闭当前签名者信任；Libgcrypt 的两枚签名均产生有效性标记。Ubuntu 索引签名链、原始归档和本次证据各自登记。
+
+候选运行 [52361937877](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52361937877) 提取两个经签名索引核准的 Ubuntu 发布者二进制包。两份 ELF 的 SHA-256 分别与审计运行实际所测 `libgnutls.so.30`、`libgcrypt.so.20` 完全一致。完整记录见[本轮回执](../manifests/r98-journal-verifier-and-library-provenance-receipts.json)。
