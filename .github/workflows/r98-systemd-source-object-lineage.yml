@@ -1,0 +1,72 @@
+name: R98 systemd exact source object and license lineage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r98-systemd-source-object-lineage.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Recover actual local workflow blob and fixed upstream objects
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p evidence
+          cd evidence
+          # Actual historical workflow object, NOT an upstream commit.
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/a7860f4d8ea6073d04bef8585c04c45a541d7f72" --jq .content | base64 -d > historical-workflow.yml
+          test "$(git hash-object historical-workflow.yml)" = a7860f4d8ea6073d04bef8585c04c45a541d7f72
+          grep -F 'rev=387a14a7b67b8b76adaed4175e14bb7e39b2f738' historical-workflow.yml
+          rev=387a14a7b67b8b76adaed4175e14bb7e39b2f738
+          gh api "repos/systemd/systemd/commits/$rev" --jq '{sha:.sha,tree:.commit.tree.sha}' > upstream-commit.json
+          jq -e --arg rev "$rev" '.sha==$rev' upstream-commit.json
+          # Preserve original object identity, source path, and SPDX license.
+          cat > source-objects.tsv <<'OBJECTS'
+          man/systemd.service.xml a5f6179ec3d7f4a10b2f210673869292712b51da
+          man/systemd.unit.xml 301fe77ce9381d7977ec737d73a98026ea9a52bd
+          man/systemd.exec.xml a6716495dba969cf456a7f06fe45687a72596838
+          LICENSE.LGPL2.1 4362b49151d7b34ef83b3067a8f9c9f877d72a0e
+          LICENSES/README.md e4c9fd6c34a5fb954b1931758efef00546550b1d
+          OBJECTS
+          mkdir -p upstream/man upstream/LICENSES
+          while read -r path expected; do
+            gh api "repos/systemd/systemd/contents/$path?ref=$rev" --jq .content | base64 -d > "upstream/$path"
+            test "$(git hash-object "upstream/$path")" = "$expected"
+          done < source-objects.tsv
+          for name in service unit exec; do
+            grep -F 'SPDX-License-Identifier: LGPL-2.1-or-later' "upstream/man/systemd.$name.xml"
+          done
+          grep -F 'GNU LESSER GENERAL PUBLIC LICENSE' upstream/LICENSE.LGPL2.1
+          grep -F 'Version 2.1, February 1999' upstream/LICENSE.LGPL2.1
+          # Compare the actual retained public document files, not private copies.
+          prior="$RUNNER_TEMP/r98-systemd-doc-source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18009089906/zip" > "$prior"
+          echo '45df00478fc803f3b22814fa01a4a996bc1ca1ecd6ebc914345b35050bd3c0af  '"$prior" | sha256sum --strict -c
+          for name in unit exec; do
+            unzip -p "$prior" "upstream-systemd.$name.xml" | cmp - "upstream/man/systemd.$name.xml"
+          done
+          rm "$prior"
+          jq -n --arg rev "$rev" '{historical_reference_is_local_workflow_blob:true,fixed_upstream_commit:$rev,original_upstream_objects:5,spdx_document_checks:3,retained_document_byte_comparisons:2,p13_full_closure:false,production_clearance:false}' > result.json
+          cat result.json
+      - name: Seal original public source evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-systemd-source-object-lineage
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
