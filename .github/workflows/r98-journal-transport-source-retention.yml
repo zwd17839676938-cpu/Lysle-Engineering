@@ -1,0 +1,158 @@
+name: R98 exact Ubuntu build and runtime HTTP transport sources
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths: ['.github/workflows/r98-journal-transport-source-retention.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - scope: curl-build
+            package: curl
+            version: 8.5.0-2ubuntu10.17
+            snapshot: 20261228T120000Z
+            suite: noble-updates
+            component: main
+            directory: pool/main/c/curl
+            dev: libcurl4-openssl-dev
+            runtime: ''
+          - scope: curl-runtime
+            package: curl
+            version: 8.5.0-2ubuntu10.18
+            snapshot: 20261228T190000Z
+            suite: noble-updates
+            component: main
+            directory: pool/main/c/curl
+            dev: ''
+            runtime: libcurl4t64
+          - scope: microhttpd
+            package: libmicrohttpd
+            version: 1.0.0-2.1ubuntu2
+            snapshot: 20261228T120000Z
+            suite: noble
+            component: universe
+            directory: pool/universe/libm/libmicrohttpd
+            dev: libmicrohttpd-dev
+            runtime: libmicrohttpd12t64
+    env:
+      PACKAGE: ${{ matrix.package }}
+      VERSION: ${{ matrix.version }}
+      SNAPSHOT: ${{ matrix.snapshot }}
+      SUITE: ${{ matrix.suite }}
+      COMPONENT: ${{ matrix.component }}
+      DIRECTORY: ${{ matrix.directory }}
+      DEV: ${{ matrix.dev }}
+      RUNTIME: ${{ matrix.runtime }}
+    steps:
+      - name: Pin the exact build or runtime package identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          work="$RUNNER_TEMP/r98-http-transport-source"
+          mkdir -m 0700 "$work"
+          # Adapt measured package and signed publisher source verification from
+          # .github/workflows/r98-journal-library-source-retention.yml at b85f1cb.
+          recover() {
+            local label=$1 id=$2 sha=$3 pkg=$4 file=$5
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/$label.zip" 2> "$work/download-error" ||
+              { echo "Required public input $id unavailable"; exit 1; }
+            printf '%s  %s\n' "$sha" "$work/$label.zip" | sha256sum --strict -c
+            unzip -tq "$work/$label.zip"
+            unzip -q "$work/$label.zip" -d "$work/$label"
+            (cd "$work/$label"; sha256sum --strict -c SHA256SUMS)
+            awk -F '\t' -v p="$pkg" -v v="$VERSION" '
+              {name=$1; sub(/:amd64$/, "", name); if (name==p && $2==v) {print; matches++}}
+              END {exit !(matches==1)}
+            ' "$work/$label/$file" > "evidence/$label-package.tsv"
+          }
+          if test -n "$DEV"; then
+            recover build 18028966066 f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf "$DEV" build-package-identities.tsv
+          fi
+          if test -n "$RUNTIME"; then
+            recover runtime 18077093669 e1879fe410416e152b80b51a991b5c8cc48cb2b31a934c939e2f1a2ea9116dd5 "$RUNTIME" runtime-package-identities.tsv
+          fi
+          test -s evidence/build-package.tsv || test -s evidence/runtime-package.tsv
+      - name: Verify the signed source index and extract publisher notices
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-http-transport-source"
+          mkdir -p evidence/source-originals evidence/notices evidence/signed-index
+          origin="https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT"
+          index="$COMPONENT/source/Sources.xz"
+          release=evidence/signed-index/InRelease
+          compressed=evidence/signed-index/Sources.xz
+          keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          fetch() {
+            curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 100 \
+                --proto '=https' --proto-redir '=https' --output "$2" "$1"
+          }
+          printf '%s\t%s\t%s\n' "$SNAPSHOT" "$SUITE" "$COMPONENT" > evidence/snapshot.tsv
+          printf '80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31  %s\n' "$keyring" | sha256sum --strict -c
+          fetch "$origin/dists/$SUITE/InRelease" "$release"
+          gpgv --status-fd 1 --keyring "$keyring" "$release" > evidence/archive-gpgv.txt 2>&1
+          grep -F '[GNUPG:] VALIDSIG ' evidence/archive-gpgv.txt
+          entry=$(awk -v path="$index" '/^SHA256:/{insha=1;next} insha && /^[^ ]/{insha=0}
+            insha && $3==path{print $1" "$2}' "$release")
+          read -r hash size <<< "$entry"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          fetch "$origin/dists/$SUITE/$index" "$compressed"
+          test "$size" = "$(stat -c %s "$compressed")"
+          printf '%s  %s\n' "$hash" "$compressed" | sha256sum --strict -c
+          xz -dc "$compressed" > "$work/Sources"
+          awk -v p="$PACKAGE" -v v="$VERSION" '
+            BEGIN {RS=""; FS="\n"; ORS="\n\n"}
+            {a=b=0; for(i=1;i<=NF;i++){if($i=="Package: "p)a=1; if($i=="Version: "v)b=1}
+             if(a&&b){print; matches++}}
+            END {exit !(matches==1)}
+          ' "$work/Sources" > evidence/signed-stanza.txt || {
+            printf 'Pinned source missing: %s %s\n' "$PACKAGE" "$VERSION" >&2
+            exit 1
+          }
+          test "$(sed -n 's/^Directory: //p' evidence/signed-stanza.txt)" = "$DIRECTORY"
+          awk '/^Checksums-Sha256:/{insha=1;next} insha && /^[^ ]/{insha=0}
+               insha && NF==3 {print $1"\t"$2"\t"$3}' evidence/signed-stanza.txt > evidence/publisher-source-files.tsv
+          count=$(wc -l < evidence/publisher-source-files.tsv)
+          test "$count" -ge 3
+          while IFS=$'\t' read -r hash size name; do
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9.+_~:-]*$ ]]
+            path="evidence/source-originals/$name"
+            fetch "$origin/$DIRECTORY/$name" "$path"
+            test "$(stat -c %s "$path")" = "$size"
+            printf '%s  %s\n' "$hash" "$path" | sha256sum --strict -c
+          done < evidence/publisher-source-files.tsv
+          test "$(find evidence/source-originals -maxdepth 1 -type f | wc -l)" = "$count"
+          dpkg-source -x "evidence/source-originals/${PACKAGE}_${VERSION}.dsc" "$work/unpacked" > evidence/source-extract.log 2>&1
+          cp "$work/unpacked/debian/copyright" evidence/notices/debian-copyright
+          cp "$work/unpacked/COPYING" evidence/notices/upstream-COPYING
+          test -s evidence/notices/debian-copyright
+          test -s evidence/notices/upstream-COPYING
+          dpkg-query -W curl dpkg-dev gpgv ubuntu-keyring > evidence/verification-tool-packages.tsv
+          jq -n --arg package "$PACKAGE" --arg version "$VERSION" --arg dev "$DEV" --arg runtime "$RUNTIME" --argjson count "$count" \
+            '{package:$package,version:$version,recorded_build_package:$dev,recorded_runtime_package:$runtime,signed_source_payloads:$count,publisher_notices_retained:true,detached_upstream_signature_verified:false,maintainer_dsc_signature_independently_verified:false,binary_rebuilt:false,p13_full_closure:false}' > evidence/result.json
+          cat evidence/result.json
+      - name: Seal original HTTP transport sources and verification receipts
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-transport-source-${{ matrix.scope }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
