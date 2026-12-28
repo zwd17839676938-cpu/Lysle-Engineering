@@ -25,3 +25,11 @@
 Ubuntu 受签名索引确认的 GnuTLS `3.8.3-1.1ubuntu3.6` 和 Libgcrypt `1.10.3-2ubuntu0.2` 源码各保留四份原件及实际许可证。首次 GnuTLS 作业已核对四份源码，但通知路径断言失败。修复后复用其原件并验证 `LICENSE`、`doc/COPYING`、`doc/COPYING.LESSER` 和 `doc/fdl-1.3.texi`。本地附加签名观察发现 GnuTLS 随 Ubuntu 包提供的签名密钥现已过期，其历史签名有效性标记不用于关闭当前签名者信任；Libgcrypt 的两枚签名均产生有效性标记。Ubuntu 索引签名链、原始归档和本次证据各自登记。
 
 候选运行 [52361937877](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52361937877) 提取两个经签名索引核准的 Ubuntu 发布者二进制包。两份 ELF 的 SHA-256 分别与审计运行实际所测 `libgnutls.so.30`、`libgcrypt.so.20` 完全一致。完整记录见[本轮回执](../manifests/r98-journal-verifier-and-library-provenance-receipts.json)。
+
+## 运行依赖覆盖与 HTTP 传输源码
+
+[运行 52365837527](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52365837527) 的 8 步通过。首次 [运行 52365320615](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52365320615) 的三个索引签名通过，运行记录中的 `libc6 2.39-0ubuntu8.12` 缺失于所选单一快照。复验复用原始索引归档，并为 libc、curl 和 libmicrohttpd 选择实际含有精确版本的已签名索引。新增 11 个 Ubuntu 发布者包的 15 个 ELF 与运行测得摘要一致，11 份包内许可证已保留。合并上轮 GnuTLS 和 Libgcrypt 的证据后，实际记录的 44 个系统 ELF 中已有 17 个取得发布者字节比对证据。
+
+[运行 52366701309](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52366701309) 三个作业均通过，分别验证 curl 构建版 `8.5.0-2ubuntu10.17`、运行版 `8.5.0-2ubuntu10.18` 以及 libmicrohttpd `1.0.0-2.1ubuntu2`。各保留 3 份签名索引覆盖的源码原件及实际版权和许可证。测试调用原生包提取工具，复用历史构建，未执行新的源码构建。
+
+GnuTLS 官方发布密钥环的独立观察仍返回历史签名有效性标记与密钥过期标记。当前签名者准入继续阻塞。该观察已拆为独立工作流，后续包索引修复无需重复跑签名观察。三轮 Actions 的 6 个原始 ZIP 经本地外层与内部摘要校验，并完成私有归档的独立流式长度及服务端 SHA-256 回读。见[本轮回执](../manifests/r98-journal-runtime-publisher-set-receipts.json)。
