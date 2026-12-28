@@ -33,3 +33,11 @@ Ubuntu 受签名索引确认的 GnuTLS `3.8.3-1.1ubuntu3.6` 和 Libgcrypt `1.10.
 [运行 52366701309](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52366701309) 三个作业均通过，分别验证 curl 构建版 `8.5.0-2ubuntu10.17`、运行版 `8.5.0-2ubuntu10.18` 以及 libmicrohttpd `1.0.0-2.1ubuntu2`。各保留 3 份签名索引覆盖的源码原件及实际版权和许可证。测试调用原生包提取工具，复用历史构建，未执行新的源码构建。
 
 GnuTLS 官方发布密钥环的独立观察仍返回历史签名有效性标记与密钥过期标记。当前签名者准入继续阻塞。该观察已拆为独立工作流，后续包索引修复无需重复跑签名观察。三轮 Actions 的 6 个原始 ZIP 经本地外层与内部摘要校验，并完成私有归档的独立流式长度及服务端 SHA-256 回读。见[本轮回执](../manifests/r98-journal-runtime-publisher-set-receipts.json)。
+
+## 传递运行库与直属运行包源码
+
+运行 [52406089423](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52406089423) 从新托管运行器确认 26 项包归属及相同的实测摘要。新运行器的 libblkid1 为 `2.39.3-9ubuntu6.6`，与原始测量不同，严格盘点如实失败。首轮独立发布者包验证已从签名索引核对 `.7` 包，但原生提取的父目录缺失。修复后沿用该原件，在 [52407016597](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52407016597) 验证全部 27 个传递 ELF，覆盖 25 个发布者包及各自版权声明。`.7` 包的 ELF 与历史 libblkid 摘要一致。结合前轮 17 项，本次归档测量所列的 44 个系统 ELF 均与 Ubuntu 发布者字节摘要匹配。
+
+[平台源码作业](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52406873041/job/162108937182) 与[库源码复验](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52407171534) 从 Ubuntu 签名索引验证 libcap2、libxcrypt、libgpg-error、lz4、xz-utils、util-linux、OpenSSL 的 7 个精确版本及共 22 份原件，执行原生源码提取并留存许可证。libxcrypt 的首轮源码原件验证通过，后续版权读取失败。其发布者实际使用 `debian/copyright.in` 与 `LICENSING` 生成版权文件。复验执行原始打包规则，并与已验证二进制包内的版权逐字节核对。已有 glibc、libzstd、curl、libmicrohttpd、GnuTLS 和 Libgcrypt 的来源记录继续复用。
+
+本轮六份 Actions 原始归档均已重新读取，核验外层及内部摘要。私人副本完成独立流式长度与服务端 SHA-256 回读。发布者字节覆盖仅适用于已测的 44 个系统 ELF。传递依赖源码、完整许可义务、整包可重现构建及正式验收继续单独追踪。见[本轮回执](../manifests/r98-journal-runtime-elf-and-direct-sources-receipts.json)。
