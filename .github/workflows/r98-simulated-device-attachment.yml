@@ -57,7 +57,8 @@ jobs:
           sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > "$out/apt-update.log" 2>&1 || { cat "$out/apt-update.log"; exit 1; }
           sudo apt-get "${opts[@]}" -y --no-install-recommends --no-remove install tpm2-tools swtpm libtss2-tcti-swtpm0t64 > "$out/apt-install.log" 2>&1 || { cat "$out/apt-install.log"; exit 1; }
           if grep -Ei 'unsandboxed|couldn.t be accessed by user|Sandbox user.*does not exist' "$out/apt-"*.log; then exit 31; fi
-          dpkg-query -W -f='${Package}\t${Version}\t${source:Package}\t${source:Version}\n' +            tpm2-tools swtpm libtpms0 libtss2-tcti-swtpm0t64 > "$out/runtime-package-identities.tsv"
+          format='${Package}\t${Version}\t${source:Package}\t${source:Version}\n'
+          dpkg-query -W -f="$format" tpm2-tools swtpm libtpms0 libtss2-tcti-swtpm0t64 > "$out/runtime-package-identities.tsv"
           cmp "$out/runtime-package-identities.tsv" "$work/retained/runtime-package-identities.tsv"
           sha256sum "$(command -v tpm2)" "$(command -v swtpm)" > "$out/runtime-executables.sha256"
           cmp "$out/runtime-executables.sha256" "$work/retained/runtime-executables.sha256"
@@ -70,7 +71,8 @@ jobs:
           sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$PWD" <<'BASH'
           set -euo pipefail
           ip link set lo up
-          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all +            bash "$3/scripts/r98-swtpm-attachment.sh" "$3/evidence/tpm"
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            bash "$3/scripts/r98-swtpm-attachment.sh" "$3/evidence/tpm"
           BASH
           cat evidence/tpm/result.json
       - name: Seal original TPM simulation evidence
@@ -110,18 +112,20 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check > evidence/android/accel-check.txt
           "$ANDROID_HOME/platform-tools/adb" version > evidence/android/adb-version.txt
           export ANDROID_AVD_HOME="$RUNNER_TEMP/r98-attachment-avd"
-          mkdir -m 0700 "$ANDROID_AVD_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/r98-attachment-android-user"
+          mkdir -m 0700 "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
           printf 'no\n' | "$avd" create avd --name r98-attachment --package 'system-images;android-33;default;x86_64'
           printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'ANDROID_USER_HOME=%s\n' "$ANDROID_USER_HOME" >> "$GITHUB_ENV"
       - name: Simulate ADB detachment and reattachment without external network access
         run: |
           set -euo pipefail
           sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
-            "$(id -u)" "$(id -g)" "$PWD" "$ANDROID_HOME" "$ANDROID_AVD_HOME" <<'BASH'
+            "$(id -u)" "$(id -g)" "$PWD" "$ANDROID_HOME" "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME" "$HOME" <<'BASH'
           set -euo pipefail
           ip link set lo up
           exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
-            env ANDROID_HOME="$4" ANDROID_AVD_HOME="$5" timeout 650s \
+            env ANDROID_HOME="$4" ANDROID_AVD_HOME="$5" ANDROID_USER_HOME="$6" HOME="$7" timeout 650s \
             bash "$3/scripts/r98-android-emulator-attachment.sh" "$3/evidence/android"
           BASH
           cat evidence/android/result.json
