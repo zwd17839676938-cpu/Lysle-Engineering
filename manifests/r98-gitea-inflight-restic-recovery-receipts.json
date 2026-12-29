@@ -1,0 +1,277 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "tested_commit": "822b62a96139517f237f36002f582dd2906ee1c8",
+  "scope": "Single synthetic Gitea project, two authenticated in-flight multipart requests, one loopback NGINX worker per configuration and one detached Restic generation.",
+  "stage_evidence": [
+    "R09-02",
+    "R09-03",
+    "R11-02",
+    "R13-02",
+    "V07"
+  ],
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-gitea-inflight-restic-recovery.yml",
+      "blob": "5ae1e29a3c7bbfc0f85d330f5ebf32845a659e47",
+      "sha256": "8f13c7379347aa78927a283c8d40a7d8882d48c470517c369ee358da448c640a"
+    },
+    {
+      "path": "scripts/r98-gitea-inflight-restic-recovery.py",
+      "blob": "3d7a3656ec2102444cc6b6219ec147980a0c342a",
+      "sha256": "4ed9a1605f83f02f6c608af0d0a2f0c79e3122a272f205937f87e4f1b8619279"
+    },
+    {
+      "path": "integrations/project/r98-test/gitea-ingress.conf",
+      "blob": "8911db770e04bcaf1eaec6e9ccb1b9ea51c50657",
+      "sha256": "66dad8497a9a079919528323af74fa60e9c3ac8fd091ca23a8787d5e3e42ac66"
+    },
+    {
+      "path": "scripts/r98-gitea-nginx-signed-origin.sh",
+      "blob": "5002cd893fe5911ad61ff5480de15d2d1debd807",
+      "sha256": "8c02b5ec306226f7a7a48bc98f92bd187526f37d2833c206a771e2b440c63c5d"
+    }
+  ],
+  "sources": {
+    "previous_implementation": [
+      {
+        "path": "scripts/r98-gitea-coherent-restic-recovery.py",
+        "blob": "775e933fe111a206dc74200d515f4fcd6618bfe1",
+        "sha256": "f25811bdcf9a7e765917ac6223b254ebd9ce4effd439d0c5461a20e1c0a3efbd"
+      },
+      {
+        "path": "scripts/r98-gitea-online-restic-recovery.py",
+        "blob": "f9808747f5efe0f16493c14c95d11e73e304414d",
+        "sha256": "0b66500cb6667f0471232c9309c3df4d32d2506808a3f1d743a0d3c8a7db96ba"
+      },
+      {
+        "path": "integrations/project/r13-test/app.ini",
+        "blob": "c84cc0cd139aadc341d5d5e3ab70bda2dedd1817",
+        "sha256": "daef57b4d53dce71d5d76e90af3ac17931348cc07999cede9f847d4ddc8ac3e5"
+      },
+      {
+        "path": ".github/workflows/r98-gitea-online-fenced-recovery.yml",
+        "blob": "ff74af8a1475522036e8e24b8243328c7017e11d",
+        "sha256": "0848f08ee845caf9770dc04b14cd16cdbfffb4c7019856d1a2e16327584389b3"
+      },
+      {
+        "path": "scripts/r98-gitea-online-fenced-recovery.py",
+        "blob": "249f5b15ebeb979e0c2ffc1416e16cafc4eff445",
+        "sha256": "1ae4391182bc212d0d7caef742c5d52fde27a3b99df0878eb804ffc50b8bf2b6"
+      },
+      {
+        "path": ".github/workflows/r98-journal-library-publisher-binaries.yml",
+        "blob": "f604b21b804bebdf4451040af058226b4724be90",
+        "sha256": "c110142fddf850e5cf4c1b2d85e4460a0fbe678597507d257302614efa63129c"
+      },
+      {
+        "path": ".github/workflows/r98-native-mfa-crl-graceful-reload.yml",
+        "blob": "262c59a141440b1f9cc1ef0a80cfdbea54011e51",
+        "sha256": "ba77606e0f366c7ff21db2142d03634ee80259b1359c78811356f6942ecef6fe"
+      },
+      {
+        "path": "scripts/r98-device-owner-opa-chain-functions.sh",
+        "blob": "79ab7eb07239f0f22fad0e79385e79aaac9a3a40",
+        "sha256": "69b635d661c868ae70827b19111697b00b6ef0dc137c4aa49aab97b53ae3fa66"
+      }
+    ],
+    "previous_coherent_offline_run": 52520340753,
+    "previous_online_sqlite_run": 52517853224,
+    "retained_binary_run": 48686050116,
+    "retained_binary_manifest": "manifests/r98-owner-r46-repaired-binary-originals.json",
+    "gitea": {
+      "artifact": 16474359402,
+      "exe_sha256": "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba",
+      "repository": "go-gitea/gitea",
+      "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+      "license": "MIT",
+      "originals_sha256": {
+        "routers/api/v1/api.go": "522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4",
+        "routers/api/v1/repo/repo.go": "30be206d492c3a8ef6529c3e8c788269e5cdc097d670cbef638250aaa6e4597b",
+        "models/repo/repo.go": "f4630daa71f97ba674d5b3c6994afc3d41454c652f1fe5f3d466930b1e3398ac",
+        "models/auth/access_token.go": "ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5",
+        "modules/setting/cron.go": "25e6f3543a90cb87df9cb41f4b09c200c9ccb9304fa14759af7d04523da0c6c7",
+        "services/cron/tasks_actions.go": "2a07576445f320de982d276e44105418d9f5d5b2b4a454d8d42779594c627654",
+        "services/cron/tasks_basic.go": "07ad1628fa8d75d2e13783a70ef66c31982e9aa987e4cfa5e72d455b1c4bca30",
+        "services/cron/tasks_extended.go": "90ffd636524566fe440e0325a098dc2e1bcfbde301d5034003c79f2490adc481",
+        "LICENSE": "ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae",
+        "routers/api/v1/repo/issue_attachment.go": "4286664592a23bb3bed9ba8f31e5f6be33bde2d941c796e9ef13bc20a5daeaa6",
+        "services/attachment/attachment.go": "b0cb94e9916bcc66a2faa4b0b3c7fa81bb1ab247517087cdf48d8f525e9dbde6",
+        "services/convert/issue.go": "7374b2409d1e908a82cb36e5c0092544eecaca8ebf1a801caa02d768ed417b81",
+        "services/convert/attachment.go": "87685cc77356307ea68ae46c5270f12d134ecc394676cd34effe6c361b2db7ee"
+      }
+    },
+    "restic": {
+      "artifact": 16474366437,
+      "exe_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+      "repository": "restic/restic",
+      "commit": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+      "license": "BSD-2-Clause",
+      "license_sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897"
+    },
+    "sqlite": {
+      "repository": "sqlite/sqlite",
+      "commit": "189e44dfecdc7868bb860dfb5d98eab371318c37",
+      "path": "src/backup.c",
+      "sha256": "ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7",
+      "license": "public-domain dedication in source"
+    },
+    "runtime_inventory": "nginx/runtime.tsv, nginx/executables.sha256, nginx/ldd.txt, Git-copyright and build/version records in both originals.",
+    "adaptation": "Reuse the prior Gitea archive, SQLite and Restic checks plus R98 NGINX loopback, limit_except and native SIGHUP recipes. Switch to unbuffered request forwarding for two live multipart uploads. Require retirement of the original worker with pidfd and verify completed attachments before the existing capture. Verify retry and rollback on a disposable restore. No changes to upstream programs.",
+    "nginx": {
+      "upstream": "nginx/nginx",
+      "tag": "release-1.24.0",
+      "commit": "84cd7217778b8b3a2e395194b641ea14050344f1",
+      "license": "BSD-2-Clause with distribution notices",
+      "ubuntu_version": "1.24.0-2ubuntu7.21",
+      "archive": "https://snapshot.ubuntu.com/ubuntu/20261201T120000Z/",
+      "indexes": "noble-updates main/binary-amd64 and main/source",
+      "archive_fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "dsc_fingerprint": "C8C0C73931B4607E54B1A8C8F294825506581F28",
+      "signed_package_sha256": {
+        "nginx_1.24.0-2ubuntu7.21_amd64.deb": "c125a2ad6bfd25b6fdf92e3534a3facbf35180e05a054dcb84f68b63fc38227e",
+        "nginx_1.24.0-2ubuntu7.21.dsc": "a5a693abdedc367ffef5a91ac84ba4e9510dd88066793dc1d457f3cc44337997",
+        "nginx_1.24.0.orig.tar.gz": "77a2541637b92a621e3ee76776c8b7b40cf6d707e69ba53a940283e30ff2f55d",
+        "nginx_1.24.0-2ubuntu7.21.debian.tar.xz": "36b476a58f2ded7485b0d437bd54032642bd8c45c3a985987147a8ee63fe2800"
+      },
+      "patched_source_and_published_binary_sha256": {
+        "extracted/usr/sbin/nginx": "6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254",
+        "extracted/usr/share/doc/nginx/copyright": "7d84aad3d51a930c81bab6278583351406647c11dddd53b9260f9a45118adc96",
+        "patched/LICENSE": "ececed0b0e7243a4766cbc62b26df4bd3513b41de3a07425da1679c836d06320",
+        "patched/src/os/unix/ngx_process_cycle.c": "12f65a244e852e0c5cd3054eeaff194e93d892401e347f03f4f9b096a0bfb70d",
+        "patched/src/http/modules/ngx_http_proxy_module.c": "879cdb4484ed20b6be9b2b8efd1e7221bb6a574d178f6f3368b22805d18ec2e0",
+        "patched/src/http/modules/ngx_http_access_module.c": "8220c58f2dfc879efb2137a1ec137d0f0caa3b9f745ff5f9fd668949ed5009a4",
+        "patched/src/http/ngx_http_request_body.c": "464549c8d2804054af4fea78955a7862da6c070e24c581f2dafc469d3d235499",
+        "patched/src/http/ngx_http_core_module.c": "e9b6df220d5ae07ad93ac954bbdfc067ccc644f7efa4936defce593f83ac677a",
+        "patched/src/http/ngx_http_upstream.c": "99b5e1db6b5895028171cd256defd850073d7528d8f008355afcffc9e821bd0a"
+      },
+      "source_to_binary_rebuild": false
+    },
+    "source_tree": "884453ec40577f15850e909e3b42444fea5b9023",
+    "diff": "git diff 884453ec40577f15850e909e3b42444fea5b9023 822b62a96139517f237f36002f582dd2906ee1c8 -- .github/workflows/r98-gitea-inflight-restic-recovery.yml integrations/project/r98-test/gitea-ingress.conf scripts/r98-gitea-inflight-restic-recovery.py scripts/r98-gitea-nginx-signed-origin.sh"
+  },
+  "actions": [
+    {
+      "run_id": 52578315285,
+      "commit": "822b62a96139517f237f36002f582dd2906ee1c8",
+      "workflow": ".github/workflows/r98-gitea-inflight-restic-recovery.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 162688278693,
+          "name": "Gitea in-flight upload recovery (primary)",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162688278693.log",
+            "bytes": 38006,
+            "sha256": "707ed00c181cddfe80e63735b7c916c04cb4832224e5229f3d9e65ca02331967"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18169761587,
+              "name": "18169761587-r98-gitea-inflight-restic-primary.zip",
+              "bytes": 3480729,
+              "sha256": "fddfdf0a0b4dbea97ccc6614c128f6bacf541bd82d1960d8d160d0f115b5c27d",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true
+            }
+          ],
+          "snapshot": "6c61b36a7de9663ea6170e0fff473dfb7af9609df864a9c63ff28937267e2e9f",
+          "socket_bytes_received": [
+            43445,
+            43445
+          ],
+          "raw_zip_members": 70,
+          "verified_internal_hashes": 69
+        },
+        {
+          "job_id": 162688279301,
+          "name": "Gitea in-flight upload recovery (clean-replay)",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162688279301.log",
+            "bytes": 38030,
+            "sha256": "d888f1c56ee87d6330b974f264d9bb5da663ec481bc51bea5147bae915a403bc"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18169432191,
+              "name": "18169432191-r98-gitea-inflight-restic-clean-replay.zip",
+              "bytes": 3480736,
+              "sha256": "efb58c75344e705a17d408a860e57b8fbb5663e77dfc5b5484a8f9c512de33c8",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true
+            }
+          ],
+          "snapshot": "5124d3a585acfe92e59e6fded6a95bbb35114e8d1f6d2d13b54336a5afce586c",
+          "socket_bytes_received": [
+            43445,
+            43445
+          ],
+          "raw_zip_members": 70,
+          "verified_internal_hashes": 69
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-gitea-inflight-original-actions-logs-52578315285.zip",
+    "bytes": 20823,
+    "sha256": "ddef6dea744768de5c6b5dbfca8c8f5dbbebed695c84dd48ceca7ef1435f1805",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true
+  },
+  "observed_in_both_jobs": {
+    "partial_file_bytes_per_socket": 43008,
+    "wait_timeout_ms": 200,
+    "staging_after_timeout": false,
+    "snapshots_after_timeout": 0,
+    "aborted_http": 400,
+    "accepted_http": 201,
+    "accepted_attachment_bytes": 43031,
+    "denied_at_ingress_http": 403,
+    "denials_without_upstream": 6,
+    "retirement_before_capture": true,
+    "archived_gitea_denials_http": 423,
+    "other_sqlite_writer_busy": 5,
+    "post_release_writes_via_gateway": 3,
+    "snapshots_after_capture": 1,
+    "restored_files": 43,
+    "restored_issues": [
+      1,
+      2
+    ],
+    "live_issues": [
+      1,
+      2,
+      3
+    ],
+    "restored_late_issue_content_and_attachment_http": 404,
+    "restored_repo_archived_then_resumed": true,
+    "restic_init_backup_snapshots_check_read_data_restore_verify_and_git_fsck_exit": 0
+  },
+  "independent_checks": "Bound each job log's upload ID and digest to GitHub metadata. Read back the three owner-only archives as separate downloads and compared all bytes, CRC and SHA-256. Reparsed both copies, checked the POST sequence across three workers, reconstructed the expected completed text attachment, checked both file digests and snapshot identity, and compared the six publisher source and index files against independent downloads.",
+  "open_gates": [
+    "No global freeze across direct Gitea, Git transports, background tasks, alternate writers or additional repositories.",
+    "No physical power-loss guarantee or production recovery-point guarantee. No device, Owner or P13 closure.",
+    "This disposable loopback-only configuration is not an externally accessible service."
+  ],
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "promotion": false,
+  "production_clearance": false,
+  "original_research_authorized": false
+}
