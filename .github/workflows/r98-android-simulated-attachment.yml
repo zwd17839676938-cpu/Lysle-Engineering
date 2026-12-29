@@ -45,9 +45,23 @@ jobs:
             "$(id -u)" "$(id -g)" "$PWD" "$ANDROID_HOME" "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME" "$HOME" <<'BASH'
           set -euo pipefail
           ip link set lo up
-          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
-            env ANDROID_HOME="$4" ANDROID_AVD_HOME="$5" ANDROID_USER_HOME="$6" HOME="$7" timeout 650s \
-            bash "$3/scripts/r98-android-emulator-attachment.sh" "$3/evidence/android"
+          runner_uid=$1
+          runner_gid=$2
+          checkout=$3
+          android_sdk=$4
+          avd_home=$5
+          android_user_home=$6
+          runner_home=$7
+          out="$checkout/evidence/android"
+          test "$runner_uid" -gt 0
+          for phase in detach reattach; do
+            # The second launcher also needs the same per-Runner ACL.
+            setfacl -m "u:$runner_uid:rw" /dev/kvm
+            getfacl -cn /dev/kvm > "$out/$phase-kvm-acl.txt"
+            setpriv --reuid "$runner_uid" --regid "$runner_gid" --clear-groups --no-new-privs --bounding-set=-all \
+              env ANDROID_HOME="$android_sdk" ANDROID_AVD_HOME="$avd_home" ANDROID_USER_HOME="$android_user_home" \
+              HOME="$runner_home" timeout 360s bash "$checkout/scripts/r98-android-emulator-attachment.sh" "$out" "$phase"
+          done
           BASH
           cat evidence/android/result.json
       - name: Seal original Android simulation evidence
