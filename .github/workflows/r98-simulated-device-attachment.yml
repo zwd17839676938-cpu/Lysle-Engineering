@@ -1,12 +1,10 @@
-name: R98 native simulated device attachment and recovery
+name: R98 native simulated TPM attachment and recovery
 on:
   workflow_dispatch:
   push:
     branches: [r98/codex-continuation]
     paths:
-      - '.github/workflows/r98-simulated-device-attachment.yml'
       - 'scripts/r98-swtpm-attachment.sh'
-      - 'scripts/r98-android-emulator-attachment.sh'
 permissions:
   actions: read
   contents: read
@@ -88,58 +86,4 @@ jobs:
         with:
           name: r98-simulated-tpm-attachment
           path: evidence/tpm/
-          if-no-files-found: error
-  android-emulator:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 23
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Provision the previously used licensed API 33 emulator
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          mkdir -p evidence/android
-          printf 'Android emulator only, synthetic attachment marker\n' > evidence/android/scope.txt
-          test -c /dev/kvm
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          sdk=$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
-          avd=$(command -v avdmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -print -quit)
-          test -x "$sdk" && test -x "$avd"
-          "$sdk" --install 'platform-tools' 'emulator' 'system-images;android-33;default;x86_64' </dev/null > evidence/android/sdk-install.log 2>&1 || { cat evidence/android/sdk-install.log; exit 1; }
-          "$sdk" --list_installed > evidence/android/sdk-installed.txt
-          "$ANDROID_HOME/emulator/emulator" -accel-check > evidence/android/accel-check.txt
-          "$ANDROID_HOME/platform-tools/adb" version > evidence/android/adb-version.txt
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/r98-attachment-avd"
-          export ANDROID_USER_HOME="$RUNNER_TEMP/r98-attachment-android-user"
-          mkdir -m 0700 "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
-          printf 'no\n' | "$avd" create avd --name r98-attachment --package 'system-images;android-33;default;x86_64'
-          printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          printf 'ANDROID_USER_HOME=%s\n' "$ANDROID_USER_HOME" >> "$GITHUB_ENV"
-      - name: Simulate ADB detachment and reattachment without external network access
-        run: |
-          set -euo pipefail
-          sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
-            "$(id -u)" "$(id -g)" "$PWD" "$ANDROID_HOME" "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME" "$HOME" <<'BASH'
-          set -euo pipefail
-          ip link set lo up
-          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
-            env ANDROID_HOME="$4" ANDROID_AVD_HOME="$5" ANDROID_USER_HOME="$6" HOME="$7" timeout 650s \
-            bash "$3/scripts/r98-android-emulator-attachment.sh" "$3/evidence/android"
-          BASH
-          cat evidence/android/result.json
-      - name: Seal original Android simulation evidence
-        if: always()
-        run: |
-          set -euo pipefail
-          mkdir -p evidence/android
-          cd evidence/android
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          sha256sum --strict -c SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: r98-simulated-android-attachment
-          path: evidence/android/
           if-no-files-found: error

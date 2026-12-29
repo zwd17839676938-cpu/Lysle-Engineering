@@ -49,11 +49,21 @@ printf 'R98 Android attachment test\n' > "$out/expected-marker.txt"
 "$adb" -s "$serial" push "$out/expected-marker.txt" "$marker"
 "$adb" -s "$serial" shell cat "$marker" > "$out/first-marker.txt"
 cmp "$out/expected-marker.txt" "$out/first-marker.txt"
+"$adb" -s "$serial" shell sync
 "$adb" -s "$serial" emu kill
 wait "$pid" || true
 pid=
-"$adb" devices -l > "$out/disconnected-devices.txt"
-test "$("$adb" devices | awk 'NR>1 && NF{print $1}')" = ""
+"$adb" devices -l > "$out/immediate-devices-after-exit.txt"
+# ADB may retain the offline transport after the emulator process has exited.
+for attempt in $(seq 1 20); do
+    "$adb" devices -l > "$out/disconnected-devices.txt"
+    devices=$(awk 'NR>1 && NF{print $1" "$2}' "$out/disconnected-devices.txt")
+    if test -z "$devices"; then break; fi
+    test "$devices" = "$serial offline"
+    "$adb" reconnect offline >> "$out/offline-transport-cleanup.log" 2>&1
+    sleep 1
+done
+test -z "$devices"
 rc=0
 timeout 8s "$adb" -s "$serial" get-state > "$out/disconnected-state.txt" 2> "$out/disconnected.log" || rc=$?
 printf '%s\n' "$rc" > "$out/disconnected-exit.txt"
