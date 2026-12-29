@@ -1135,3 +1135,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## R16-01 标准组协商与服务重启阶段测试
 
 候选 `486a55e` 的运行 `52583533313` 两个隔离作业各通过 10 步。每个作业的四次写入均返回 201，重启后的四次读取均返回 200。八个反向对照的客户端均退出 1，HTTP 输出为零字节。两个作业分别核验 Debian 索引、上游发行包和 Debian 源包签名。已逐字节回读两份结果 ZIP 及原始日志包。仅覆盖合成回环业务和标准 TLS 组互操作，保留设备认证、独立信任和正式准入门禁。[组列表和验证记录](../manifests/r98-native-gitea-tls13-interop-receipts.json)
+
+## R30 公开扫描状态与历史回读补验
+
+2026-12-29 复用固定诊断命令，四次查询均成功。通过历史 ZIP 与新归档独立下载比对，目标文件仍有三项扫描未执行。新归档为 13,887 字节，八项校验全部一致。本次没有新 Actions 作业、模型执行或正式准入。[原始响应、归档及对照](../manifests/r98-r30-official-status-readback.json)

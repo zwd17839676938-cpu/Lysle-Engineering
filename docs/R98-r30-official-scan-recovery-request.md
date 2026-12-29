@@ -70,3 +70,7 @@ The preceding unsent statements are historical. The user explicitly authorized s
 Actual diagnostic commit e09fe2524d29345db044de17f8128fcd0342727a, run 50712484912/job 156485897447 terminal success 5/5. Four public GET responses HTTP 200, exact revisions, both scansDone=false and filesWithIssues=[], all 12 ONNX records omit securityFileStatus. Independent raw JSON verification confirms these results. All four raw response digests are byte-identical to the 2026-12-20 13:12 UTC originals in the table above. New retrieval timestamps in corresponding table order: 2026-12-21T02:11:21.347017Z, 02:11:22.391700Z, 02:11:22.764575Z, 02:11:23.784110Z.
 
 Original artifact 17399899765, 10220 bytes, SHA256 264df4d4e30f34d517cfc4707ec990420ca62b7d4220a10b24bfb4c11f2853f3, independently checked CRC 6/6 and inner SHA256 5/5. Private Library original upload and separately materialized byte-identical readback repeated checks. 298+1=299 inherited original records; no full historical re-audit or perpetual retention guarantee. No full R30 gate evaluation, model execution, formal repair51 acceptance, or official file-level gate change.
+
+## 2026-12-29 UTC 官方请求与两个固定修订回查
+
+已核对原请求会话，只有既有发件，未见该会话内的答复或退信。没有再次发件。回查时间为 18:16 UTC。逐字复用 `e09fe25` 的诊断段，本地执行退出 0。四次公开查询均返回 HTTP 200。与作业 161935943661 的原件比较，两份文件树字节一致，模型信息仅下载量和点赞数有变化。两处目标文件均有状态字段，但 Protect AI、JFrog 和 Pickle 检查仍为 `unscanned`，两个修订均为 `scansDone=false`。既不认定已重扫，也不恢复准入。[原始响应、归档及对照](../manifests/r98-r30-official-status-readback.json)
