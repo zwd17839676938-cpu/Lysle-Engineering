@@ -1,0 +1,598 @@
+{
+  "scope": "Supplementary readback of the five historical receipts with incomplete independent byte comparisons. No new run, acceptance, build or substitution of original results.",
+  "as_of_utc": "2026-12-29",
+  "reference_commit": "156169642cb8b5c167e9d211179ca406add8efc9",
+  "original_receipts": [
+    {
+      "path": "manifests/r98-codex-continuation-receipts.json",
+      "blob": "68354f3ff79d424ef2ae905419c467ff95af1276",
+      "sha256": "0064ff4a35bf8c726cf0e29ad8e343e7c793a68a24d63befd9592e632f174b54"
+    },
+    {
+      "path": "manifests/r98-native-journal-reciprocal-receivers-receipts.json",
+      "blob": "a0b03a78cfd23775d04083bcf90d18c6ddc9986b",
+      "sha256": "a52f27057ae54b46519a942c92c41d616728fe10f11d8d30dd5c0c6dfbca31af"
+    },
+    {
+      "path": "manifests/r98-journal-verifier-and-library-provenance-receipts.json",
+      "blob": "01d4366eed6692c19d003a6dc64f618c9671b2a7",
+      "sha256": "72c98e4e33691509897d12c17c4bed9ad1dd14d307886f852f7b85698c0c8623"
+    },
+    {
+      "path": "manifests/r98-journal-runtime-publisher-set-receipts.json",
+      "blob": "24220ee6996b7932d2236f8dffdbcb9566f9826a",
+      "sha256": "54a368265cc63c566e899d1dfc7a905bbe74490cf20babb545955fb1368db5f3"
+    },
+    {
+      "path": "manifests/r98-journal-runtime-elf-and-direct-sources-receipts.json",
+      "blob": "89fe71856bab2496ca98d7625ecfec92cd1a8142",
+      "sha256": "4177bbeca12127a450fde89157f20332d9f3595bb848ddf4d4eb68fbaf49d8f6"
+    }
+  ],
+  "totals": {
+    "files": 24,
+    "bytes": 131124295,
+    "inner": 748,
+    "failures": 8,
+    "successes": 16,
+    "distinct_runs": 19
+  },
+  "method": [
+    "Looked up the original job and artifact in the GitHub API and matched run, job, revision, artifact, bytes and SHA-256 with the historical receipt.",
+    "Validated owner-only metadata and downloaded each exact Drive object in full. Compared bytes with the local GitHub download using cmp, rechecked SHA-256, ZIP CRC, full file membership and unique SHA256SUMS entries.",
+    "Fetched the complete unedited job log text via GitHub's decoded job-log endpoint. Each log contains both the artifact ID and published SHA-256. Checked failure markers and correlated with original diagnostics. Byte comparisons for this separate bundle refer to the saved UTF-8 connector output and its Drive readback."
+  ],
+  "original_job_logs": {
+    "name": "r98-historical-jobs-52060961885-52407171534-raw-log-readback.zip",
+    "bytes": 211483,
+    "sha256": "97dbf2c0a4bf6d7aef4b4669dc104653ad521d0c3dd48aac8fe14b80e4196d3f",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 25,
+    "internal_checksums": 24
+  },
+  "artifacts": [
+    {
+      "commit": "55efe669a3548b2066a2f2822d459ea07369ebf4",
+      "run_id": 52355679131,
+      "job_id": 161934405678,
+      "job_conclusion": "success",
+      "artifact_id": 18075402687,
+      "github_name": "r98-journal-provenance-gate",
+      "name": "18075402687-r98-journal-provenance-gate.zip",
+      "bytes": 27248,
+      "sha256": "9b6e786c12f32b6bebabf990e9a0673923608a993a826f4dcf290247177510df",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 18,
+      "internal_checksums": 17,
+      "log": {
+        "name": "actions-job-161934405678.log",
+        "bytes": 21972,
+        "sha256": "9f6a29ce0ab57d0209181821472a6fa34a8a3f3484f433b532c2412c97d9a355"
+      }
+    },
+    {
+      "commit": "55efe669a3548b2066a2f2822d459ea07369ebf4",
+      "run_id": 52356124513,
+      "job_id": 161935943661,
+      "job_conclusion": "success",
+      "artifact_id": 18076136401,
+      "github_name": "r98-r30-current-public-metadata-probe",
+      "name": "18076136401-r98-r30-current-public-metadata-probe.zip",
+      "bytes": 12023,
+      "sha256": "f7e547833182a35a190417d943842d3327f91f4ae572bb9636ec6abf1a8c71ad",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 6,
+      "internal_checksums": 5,
+      "log": {
+        "name": "actions-job-161935943661.log",
+        "bytes": 11535,
+        "sha256": "005e3aec223aba6dd5a665a6c5d1da31c4b446778e9dbf11b58b50986c7a601e"
+      }
+    },
+    {
+      "commit": "a86b112111fdeafaeda8ce3fcb8237de9d8f143a",
+      "run_id": 52060961885,
+      "job_id": 160973643936,
+      "job_conclusion": "success",
+      "artifact_id": 17956447493,
+      "github_name": "r98-native-journal-tool-systemd-source",
+      "name": "17956447493-r98-native-journal-tool-systemd-source.zip",
+      "bytes": 15209996,
+      "sha256": "82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 9,
+      "internal_checksums": 8,
+      "log": {
+        "name": "actions-job-160973643936.log",
+        "bytes": 20362,
+        "sha256": "bfc38dcc0dac86d02db8fda828e3b58528ffd076820a5fb0bc904e609bfac86b"
+      }
+    },
+    {
+      "commit": "745f41030ced8dd4df15f712d1ef513b904ed23d",
+      "run_id": 52357459678,
+      "job_id": 161940530452,
+      "job_conclusion": "failure",
+      "artifact_id": 18074578858,
+      "github_name": "r98-native-journal-reciprocal-receivers",
+      "name": "18074578858-r98-native-journal-reciprocal-fixture-path-failure.zip",
+      "bytes": 95396,
+      "sha256": "22f210e695658ece061e26330dbd3cd351bcd6de681a93a8d86bc8270cf9ca96",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 47,
+      "internal_checksums": 46,
+      "log": {
+        "name": "actions-job-161940530452.log",
+        "bytes": 76113,
+        "sha256": "27c770a67430372bfdc2b0b6dd87dc4e77900547f0b1616d2e7279c65ee12adf"
+      }
+    },
+    {
+      "commit": "4f453bf04a2c186bac2e8f9abf0667b0b0fde684",
+      "run_id": 52357643170,
+      "job_id": 161941155543,
+      "job_conclusion": "failure",
+      "artifact_id": 18075417881,
+      "github_name": "r98-native-journal-reciprocal-receivers",
+      "name": "18075417881-r98-native-journal-reciprocal-fixture-summary-failure.zip",
+      "bytes": 98251,
+      "sha256": "375a9ed6a5636f49e921ed79674a1be2dfcc3363f6d2c244f7bb673d49661326",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 62,
+      "internal_checksums": 61,
+      "log": {
+        "name": "actions-job-161941155543.log",
+        "bytes": 78351,
+        "sha256": "0d0cdef51fda25baa082bf56058a7e48c83d774568f35b137c6228a6733d9c8a"
+      }
+    },
+    {
+      "commit": "65120422c05cec366b2724700473d43efc03f219",
+      "run_id": 52357933846,
+      "job_id": 161942143597,
+      "job_conclusion": "success",
+      "artifact_id": 18077415293,
+      "github_name": "r98-native-journal-reciprocal-receivers",
+      "name": "18077415293-r98-native-journal-reciprocal-receivers.zip",
+      "bytes": 98235,
+      "sha256": "dbecaee3031473c180af1448bb832d7ac4816957dbe0241a53b1c11908412980",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 62,
+      "internal_checksums": 61,
+      "log": {
+        "name": "actions-job-161942143597.log",
+        "bytes": 78242,
+        "sha256": "cf0b6768f92435ddcea8221142eff63df98ca803bc71e9e9cb04731da15e75c2"
+      }
+    },
+    {
+      "commit": "0c09f04cee7be86194b53d8dbbd424a973bdb5b1",
+      "run_id": 52360840891,
+      "job_id": 161952105002,
+      "job_conclusion": "failure",
+      "artifact_id": 18076368162,
+      "github_name": "r98-native-journal-reciprocal-receivers",
+      "name": "18076368162-r98-native-journal-verifier-first-failure.zip",
+      "bytes": 98785,
+      "sha256": "b3645c19d0bf888e22b1b44a48bf67ceac943c5e907d7ce65678c8ad52218a23",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 64,
+      "internal_checksums": 63,
+      "log": {
+        "name": "actions-job-161952105002.log",
+        "bytes": 78439,
+        "sha256": "6eca4bcd1ec7ace4618d96fc540bb3badc6f05a0d34ad85d042eb684cca81196"
+      }
+    },
+    {
+      "commit": "b85f1cbb0c0fe8030849636b8e74eafc5d49845c",
+      "run_id": 52361448530,
+      "job_id": 161954164554,
+      "job_conclusion": "success",
+      "artifact_id": 18077093669,
+      "github_name": "r98-native-journal-reciprocal-receivers",
+      "name": "18077093669-r98-native-journal-independent-verifier.zip",
+      "bytes": 99115,
+      "sha256": "e1879fe410416e152b80b51a991b5c8cc48cb2b31a934c939e2f1a2ea9116dd5",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 65,
+      "internal_checksums": 64,
+      "log": {
+        "name": "actions-job-161954164554.log",
+        "bytes": 79017,
+        "sha256": "0159dea0ad8929b396d16406ca3938e1bddf61741fd00c67ee553b6bc061e701"
+      }
+    },
+    {
+      "commit": "17c8b4955e2341344841586c8c766913538f89aa",
+      "run_id": 52361050753,
+      "job_id": 161952823854,
+      "job_conclusion": "success",
+      "artifact_id": 18076858696,
+      "github_name": "r98-journal-library-source-libgcrypt20",
+      "name": "18076858696-r98-journal-library-source-libgcrypt20.zip",
+      "bytes": 3886948,
+      "sha256": "ad9fd48934a250c6cb8d50fd40f282247a5c30dbadcbd9c25e2f45857d6caea3",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 18,
+      "internal_checksums": 17,
+      "log": {
+        "name": "actions-job-161952823854.log",
+        "bytes": 29304,
+        "sha256": "13e7b9dd7a7dd6259641e75165fd28c5685a228fd46945ab073a153ec010214f"
+      }
+    },
+    {
+      "commit": "17c8b4955e2341344841586c8c766913538f89aa",
+      "run_id": 52361050753,
+      "job_id": 161952824305,
+      "job_conclusion": "failure",
+      "artifact_id": 18076592892,
+      "github_name": "r98-journal-library-source-gnutls28",
+      "name": "18076592892-r98-journal-library-source-gnutls28-notice-failure.zip",
+      "bytes": 6615009,
+      "sha256": "235003727d65869c3970d2cb176aa6ac6d759725355faf9b3f65bea96d8b7438",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 14,
+      "internal_checksums": 13,
+      "log": {
+        "name": "actions-job-161952824305.log",
+        "bytes": 28361,
+        "sha256": "576751258e763d4282ff867206382ca8ac0e33750127ccfd4eb0f43a9dc747c5"
+      }
+    },
+    {
+      "commit": "b85f1cbb0c0fe8030849636b8e74eafc5d49845c",
+      "run_id": 52361448563,
+      "job_id": 161954164697,
+      "job_conclusion": "success",
+      "artifact_id": 18078610850,
+      "github_name": "r98-journal-library-source-gnutls28",
+      "name": "18078610850-r98-journal-library-source-gnutls28.zip",
+      "bytes": 6645744,
+      "sha256": "38bc5e40e2ccccd2d1cc4b2a148d93f86ee6cd28872e71337eb7cab4e8a191a7",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 19,
+      "internal_checksums": 18,
+      "log": {
+        "name": "actions-job-161954164697.log",
+        "bytes": 30984,
+        "sha256": "9df0007bc8d954300402e64d58ea9962d5a68b9a474ce3e998bfd7a4c90724b5"
+      }
+    },
+    {
+      "commit": "dfc0c1e0fb4b8d08beb2adbb5c02c880ddcec3ec",
+      "run_id": 52361937877,
+      "job_id": 161955857163,
+      "job_conclusion": "success",
+      "artifact_id": 18076344405,
+      "github_name": "r98-journal-library-publisher-binaries",
+      "name": "18076344405-r98-journal-library-publisher-binaries.zip",
+      "bytes": 1569804,
+      "sha256": "a6446ea01ac4c15601e38025a0ca5653fc76e51a714247091d6341a390cda27c",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 15,
+      "internal_checksums": 14,
+      "log": {
+        "name": "actions-job-161955857163.log",
+        "bytes": 21656,
+        "sha256": "61a06e5207fda5182a6839e1197d2fb54320fefe15728210dd143ce4a5a64e0b"
+      }
+    },
+    {
+      "commit": "792939d214b995fa83c713ec74f3cbbe8fc44a62",
+      "run_id": 52365320615,
+      "job_id": 161967389953,
+      "job_conclusion": "failure",
+      "artifact_id": 18079636263,
+      "github_name": "r98-journal-runtime-publisher-set",
+      "name": "18079636263-r98-runtime-publisher-snapshot-selection-failure.zip",
+      "bytes": 4473643,
+      "sha256": "262e9817d0e7d5041cad6298674bb3b4cf42adf3ddf0e8c3a1123c953e358990",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 16,
+      "internal_checksums": 15,
+      "log": {
+        "name": "actions-job-161967389953.log",
+        "bytes": 20889,
+        "sha256": "8cc7edb31715ecc43fc1955c8e9282b373140c462bed940fafab9f4b05d5df35"
+      }
+    },
+    {
+      "commit": "2f84bae61e50a24a43603e23ec5f2841345a02bc",
+      "run_id": 52365837527,
+      "job_id": 161969144186,
+      "job_conclusion": "success",
+      "artifact_id": 18079407154,
+      "github_name": "r98-journal-runtime-publisher-set",
+      "name": "18079407154-r98-journal-runtime-publisher-set.zip",
+      "bytes": 27932111,
+      "sha256": "fdd02d13055576968791f41e2f42249bd616954db418ade0a04c177f051ea723",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 69,
+      "internal_checksums": 68,
+      "log": {
+        "name": "actions-job-161969144186.log",
+        "bytes": 34747,
+        "sha256": "f8f9aef583143041275a89d8e1bef2da522f9ec65c473aed67e7c99243685485"
+      }
+    },
+    {
+      "commit": "792939d214b995fa83c713ec74f3cbbe8fc44a62",
+      "run_id": 52365320615,
+      "job_id": 161967389433,
+      "job_conclusion": "success",
+      "artifact_id": 18079946546,
+      "github_name": "r98-gnutls-official-signer-observation",
+      "name": "18079946546-r98-gnutls-official-signer-observation.zip",
+      "bytes": 12666,
+      "sha256": "39e40f736f63ee2cc774d801e2a9e6e5aa9f7299647ed8a8bef69a7d26927af2",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 7,
+      "internal_checksums": 6,
+      "log": {
+        "name": "actions-job-161967389433.log",
+        "bytes": 10961,
+        "sha256": "ff35f22e2e487cac251a9f321640a8e0c601e64da5201286264a419f99b03317"
+      }
+    },
+    {
+      "commit": "f0869cb309e172a5150d1802fe3ec2e741138cd3",
+      "run_id": 52366701309,
+      "job_id": 161972094170,
+      "job_conclusion": "success",
+      "artifact_id": 18080990291,
+      "github_name": "r98-journal-transport-source-microhttpd",
+      "name": "18080990291-r98-http-transport-source-microhttpd.zip",
+      "bytes": 21298775,
+      "sha256": "f3b8f2dd9e9306b814ff5e191da7637bf1d472395ec7d3a6250bb9861fd67df2",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 17,
+      "internal_checksums": 16,
+      "log": {
+        "name": "actions-job-161972094170.log",
+        "bytes": 26466,
+        "sha256": "0eb1ec3aecf4ee19632b1427d19c572b4617011b642adfd705fc9654e5b80078"
+      }
+    },
+    {
+      "commit": "f0869cb309e172a5150d1802fe3ec2e741138cd3",
+      "run_id": 52366701309,
+      "job_id": 161972094680,
+      "job_conclusion": "success",
+      "artifact_id": 18079447342,
+      "github_name": "r98-journal-transport-source-curl-build",
+      "name": "18079447342-r98-http-transport-source-curl-build.zip",
+      "bytes": 5138529,
+      "sha256": "201191ca5b53d03d82d38518b18fcb9443e51d1cbf8f8f68fc410214154aaef8",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 16,
+      "internal_checksums": 15,
+      "log": {
+        "name": "actions-job-161972094680.log",
+        "bytes": 22203,
+        "sha256": "fe90e2b5bf1243b15b6ec95a2863fc407759302390159c9ff27be329717f50fd"
+      }
+    },
+    {
+      "commit": "f0869cb309e172a5150d1802fe3ec2e741138cd3",
+      "run_id": 52366701309,
+      "job_id": 161972094970,
+      "job_conclusion": "success",
+      "artifact_id": 18078793659,
+      "github_name": "r98-journal-transport-source-curl-runtime",
+      "name": "18078793659-r98-http-transport-source-curl-runtime.zip",
+      "bytes": 5138774,
+      "sha256": "e1558f72e0c58d91e38ec301ff941a7484197a251d579ea7f5f1b1f3406fc23b",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 16,
+      "internal_checksums": 15,
+      "log": {
+        "name": "actions-job-161972094970.log",
+        "bytes": 21327,
+        "sha256": "07795747f3c35451af207fa22cb304c366f1ac5a685b4f1200655e3fc7257a86"
+      }
+    },
+    {
+      "commit": "2b99c1822e5135588fa5d533d274b6aa2f5ec125",
+      "run_id": 52406089423,
+      "job_id": 162106288330,
+      "job_conclusion": "failure",
+      "artifact_id": 18097240238,
+      "github_name": "r98-journal-runtime-transitive-inventory",
+      "name": "18097240238-r98-transitive-runtime-inventory-drift.zip",
+      "bytes": 5321,
+      "sha256": "506e4f050b7d60dad7320014f15b4223d2f315506f10a5d3f6b120538e6d84cc",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 8,
+      "internal_checksums": 7,
+      "log": {
+        "name": "actions-job-162106288330.log",
+        "bytes": 26598,
+        "sha256": "c68b43ae0d48cb3865d44daaccbbea5746c7aff334d83be15db32d8c32777816"
+      }
+    },
+    {
+      "commit": "1cc9b6e4ecb8693bf91c81cb5a2fd43fde2cf120",
+      "run_id": 52406592391,
+      "job_id": 162107988953,
+      "job_conclusion": "failure",
+      "artifact_id": 18094674253,
+      "github_name": "r98-journal-transitive-publisher-set",
+      "name": "18094674253-r98-transitive-publisher-extraction-parent-failure.zip",
+      "bytes": 131304,
+      "sha256": "435ba6bba07cb2b1c1701a52ca430a8528436aa24675c6745cc1b83074c25ffc",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 12,
+      "internal_checksums": 11,
+      "log": {
+        "name": "actions-job-162107988953.log",
+        "bytes": 23982,
+        "sha256": "7b09e432baa8d9bc6592be70a004631fc7644c6cf243deab248195c6173759bc"
+      }
+    },
+    {
+      "commit": "fc699184d0cfcbb6aa3971fdc21b8288af7c04f9",
+      "run_id": 52407016597,
+      "job_id": 162109423778,
+      "job_conclusion": "success",
+      "artifact_id": 18096976502,
+      "github_name": "r98-journal-transitive-publisher-set",
+      "name": "18096976502-r98-journal-transitive-publisher-set.zip",
+      "bytes": 3862175,
+      "sha256": "25ad41860596f1d9f8755cb7605b3d2cf078d3d38739c93561039ef9a09cb17c",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 113,
+      "internal_checksums": 112,
+      "log": {
+        "name": "actions-job-162109423778.log",
+        "bytes": 38145,
+        "sha256": "ebf42d9bf91056df7490e80fbb55d12a204d933f2246b18b44f67675d8b21386"
+      }
+    },
+    {
+      "commit": "d8251a716b29aad7123132c70378700c817b06ee",
+      "run_id": 52406873041,
+      "job_id": 162108936874,
+      "job_conclusion": "failure",
+      "artifact_id": 18094194957,
+      "github_name": "r98-journal-runtime-source-set-libraries",
+      "name": "18094194957-r98-runtime-source-library-notice-failure.zip",
+      "bytes": 621193,
+      "sha256": "4714accf2a60a7f5ae854b40bfcf102ff2bbd5399da31606aa1f8ba86b6c33be",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 20,
+      "internal_checksums": 19,
+      "log": {
+        "name": "actions-job-162108936874.log",
+        "bytes": 28214,
+        "sha256": "e4908bb159cf3fe417dc034320ff1fe61f888ec94bbcc0965d33a6c9842499d4"
+      }
+    },
+    {
+      "commit": "d8251a716b29aad7123132c70378700c817b06ee",
+      "run_id": 52406873041,
+      "job_id": 162108937182,
+      "job_conclusion": "success",
+      "artifact_id": 18095463311,
+      "github_name": "r98-journal-runtime-source-set-platform",
+      "name": "18095463311-r98-runtime-source-platform-success.zip",
+      "bytes": 24230063,
+      "sha256": "d46464325d13c378544e9996f06ae346d236e950f167d2dddfb187fe13968bfa",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 24,
+      "internal_checksums": 23,
+      "log": {
+        "name": "actions-job-162108937182.log",
+        "bytes": 26378,
+        "sha256": "68cb4658f45bec96be9e73259c69561225195250befdfcb0f66a5ed01aa0891e"
+      }
+    },
+    {
+      "commit": "45ab1123a98b8435ce08a308267defc27f91daf7",
+      "run_id": 52407171534,
+      "job_id": 162109958034,
+      "job_conclusion": "success",
+      "artifact_id": 18097530776,
+      "github_name": "r98-journal-runtime-source-set-libraries",
+      "name": "18097530776-r98-runtime-source-libraries-success.zip",
+      "bytes": 3823187,
+      "sha256": "684112ea9fe5f78ec5cdbdc59953961e837519da02e8debc2fe9789303259a5c",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 55,
+      "internal_checksums": 54,
+      "log": {
+        "name": "actions-job-162109958034.log",
+        "bytes": 34535,
+        "sha256": "4d0a16ede91d8c474da5611bd43d46f995dc8bc65a05d2006d5122bf73a4bfb1"
+      }
+    }
+  ],
+  "failed_job_followup": [
+    {
+      "failed": [
+        18074578858,
+        18075417881
+      ],
+      "evidence": 18077415293,
+      "condition": "useradd on fixture PATH, status summary readable by the runner"
+    },
+    {
+      "failed": [
+        18076368162
+      ],
+      "evidence": 18077093669,
+      "condition": "confined verifier explicitly emits PASS with the native positive exit"
+    },
+    {
+      "failed": [
+        18076592892
+      ],
+      "evidence": 18078610850,
+      "condition": "GnuTLS upstream LICENSE and documentation notices"
+    },
+    {
+      "failed": [
+        18079636263
+      ],
+      "evidence": 18079407154,
+      "condition": "selected signed snapshot containing the measured libc packages"
+    },
+    {
+      "failed": [
+        18097240238,
+        18094674253
+      ],
+      "evidence": 18096976502,
+      "condition": "runtime inventory drift remains recorded. Separate publisher comparison used the historical .7 build of libblkid1 and created the extraction parent. A .6 installation is not the retained .7 binary."
+    },
+    {
+      "failed": [
+        18094194957
+      ],
+      "evidence": 18097530776,
+      "condition": "libxcrypt generated copyright compared with publisher output"
+    }
+  ],
+  "exclusions": [
+    "The old false fields describe observations at the time. This addendum covers only the listed archives, not all historical Library assets.",
+    "No repair of a failed original by relabeling it. No whole dependency chain or runtime promotion."
+  ],
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false
+}

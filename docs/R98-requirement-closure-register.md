@@ -178,3 +178,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **R16-01 标准 TLS 1.3 互操作。** 保留历史 N 行。运行 52583533313 的两个独立作业均用原生 OpenSSL 3.5.10 和 Gitea 的 Go 1.27.4 完成三个混合组和一个 ML-KEM 组的实际握手。各创建 4 条私有测试任务，重启后按原组全部读回。错误签发者、主机名、不允许的组和 TLS 1.2 均在 HTTP 前被拒绝。服务端使用临时 RSA 证书，后量子签名、独立终端和生产验收仍待验。[来源和原件](../manifests/r98-native-gitea-tls13-interop-receipts.json)
 
 - **R30 官方状态补验。** 2026-12-29 两个固定修订及文件树均可读，目标文件的三项扫描仍未执行，官方请求未获已确认的处理结果。本地诊断与历史作业分列，保留严格准入门禁。[原始响应、归档及对照](../manifests/r98-r30-official-status-readback.json)
+
+- **历史归档回读补验。** 五份旧回执中待做独立字节比较的 24 个 ZIP 均已逐一下载并与 GitHub 原件比较，共 131,124,295 字节、748 项校验。19 次运行涉及 16 个成功和 8 个失败作业，均沿用原结论。保留失败与后续证据对应关系。补验范围限于清单所列原件。[回读与日志索引](../manifests/r98-historical-archive-reconciliation.json)

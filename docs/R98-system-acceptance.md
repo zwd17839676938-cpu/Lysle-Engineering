@@ -1139,3 +1139,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## R30 公开扫描状态与历史回读补验
 
 2026-12-29 复用固定诊断命令，四次查询均成功。通过历史 ZIP 与新归档独立下载比对，目标文件仍有三项扫描未执行。新归档为 13,887 字节，八项校验全部一致。本次没有新 Actions 作业、模型执行或正式准入。[原始响应、归档及对照](../manifests/r98-r30-official-status-readback.json)
+
+## 既有 24 份归档的独立回读
+
+截至 2026-12-29，已补齐五份回执中 24 个 ZIP 的逐字节比较。所有原件的 GitHub 摘要、Drive 元数据、下载字节、ZIP CRC 及包内 748 项校验均匹配。独立保存并回读 24 份 GitHub 作业日志文本，每份均包含对应资产编号和摘要。八个历史失败保持原状，包括运行器与历史 libblkid1 版本不同的记录。无新构建或验收晋级。[逐项凭证](../manifests/r98-historical-archive-reconciliation.json)
