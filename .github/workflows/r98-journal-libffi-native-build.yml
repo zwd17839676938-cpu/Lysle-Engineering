@@ -10,7 +10,7 @@ permissions:
 jobs:
   rebuild:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 27
     env:
       BUILD_ROOT: /opt/r98-journal-libffi
       BASE_IMAGE: ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
@@ -63,7 +63,7 @@ jobs:
           cp /etc/ssl/certs/ca-certificates.crt input/bootstrap-ca.crt
           chmod 0444 input/bootstrap-ca.crt
           cat > input/official.sources <<'EOF'
-          Types: deb deb-src
+          Types: deb
           URIs: https://snapshot.ubuntu.com/ubuntu/20261228T120000Z
           Suites: noble noble-updates noble-security
           Components: main universe
@@ -76,10 +76,15 @@ jobs:
           opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=-
             -o APT::Sandbox::User=_apt -o Acquire::https::CaInfo=/input/bootstrap-ca.crt
             -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false
+            -o Acquire::Languages=none -o Acquire::CompressionTypes::Order::=xz
             -o Acquire::Retries=2 -o Acquire::https::Timeout=25)
+          # The exact authenticated .dsc already declares the build dependencies.
+          # Use one native solver transaction with the binary indexes.
+          build_deps=$(sed -n 's/^Build-Depends: //p' "/input/source/libffi_$1.dsc")
+          test -n "$build_deps"
+          printf '%s\n' "$build_deps" > /tmp/build-depends.txt
           apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
-          apt-get "${opts[@]}" -y --no-install-recommends install build-essential dpkg-dev fakeroot
-          apt-get "${opts[@]}" -y --no-install-recommends build-dep "libffi=$1"
+          apt-get "${opts[@]}" -y --no-install-recommends satisfy "build-essential, dpkg-dev, fakeroot, $build_deps"
           dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > /tmp/build-tools.tsv
           sha256sum /var/lib/apt/lists/*InRelease > /tmp/inrelease.sha256
           SH
@@ -89,11 +94,12 @@ jobs:
             --cpus 2 --pids-limit 256 --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
             "$BASE_IMAGE" /bin/bash /input/deps.sh "$PACKAGE_VERSION" > evidence/deps-container.txt
           rc=0
-          timeout 480s docker start -a "$c" > evidence/deps.log 2>&1 || rc=$?
+          timeout 840s docker start -a "$c" > evidence/deps.log 2>&1 || rc=$?
           printf '%s\n' "$rc" > evidence/deps-exit.txt
           tail -60 evidence/deps.log
           test "$rc" = 0
           if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/deps.log; then exit 1; fi
+          docker cp "$c:/tmp/build-depends.txt" evidence/
           docker cp "$c:/tmp/build-tools.tsv" evidence/
           docker cp "$c:/tmp/inrelease.sha256" evidence/
           docker commit "$c" "r98-libffi:run-$GITHUB_RUN_ID" > evidence/build-image-id.txt
