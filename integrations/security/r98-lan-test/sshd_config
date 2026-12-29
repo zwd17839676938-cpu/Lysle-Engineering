@@ -1,0 +1,31 @@
+# OpenSSH portable V_10_0_P1 regress/cert-userkey.sh and regress/forcecommand.sh
+# Synthetic point-to-point guest. The read-only application is git-upload-pack.
+Port 2222
+AddressFamily inet
+PidFile /run/sshd.pid
+HostKey /etc/ssh/host
+HostCertificate /etc/ssh/host-cert.pub
+TrustedUserCAKeys /etc/ssh/user-ca.pub
+AuthorizedPrincipalsFile /etc/ssh/peer
+RevokedKeys /etc/ssh/revoked
+AuthorizedKeysFile none
+PermitRootLogin no
+Ciphers aes256-gcm@openssh.com
+AllowUsers syncpeer
+StrictModes yes
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PubkeyAcceptedAlgorithms ssh-ed25519-cert-v01@openssh.com
+AllowAgentForwarding no
+DisableForwarding yes
+PermitUserEnvironment no
+PermitUserRC no
+PermitTTY no
+X11Forwarding no
+LoginGraceTime 20
+MaxSessions 1
+LogLevel VERBOSE
+ForceCommand /usr/bin/git-upload-pack --strict /home/syncpeer/book/.git

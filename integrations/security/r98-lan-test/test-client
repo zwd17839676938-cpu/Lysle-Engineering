@@ -1,0 +1,171 @@
+#!/bin/sh
+# Git v2.47.3 t/t5510-fetch.sh, t/t7611-merge-abort.sh, t/t6403-merge-file.sh.
+# Use a line-oriented synthetic file. Union is asserted only for this fixture.
+set -eu
+role=$1
+peer=$2
+step=$3
+test "$(id -u)" = 1000
+cd /home/syncpeer
+export HOME=/home/syncpeer GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+export GIT_AUTHOR_NAME="synthetic-$role" GIT_AUTHOR_EMAIL="peer-$role@example.invalid"
+export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+export GIT_SSH_VARIANT=ssh
+remote="ssh://syncpeer@$peer:2222/home/syncpeer/book/.git"
+identity() {
+    export GIT_SSH_COMMAND="/usr/bin/ssh -F /etc/ssh/ssh_config -i /home/syncpeer/.ssh/$1"
+}
+wait_ref() {
+    n=0
+    until git ls-remote --exit-code --refs "$remote" "refs/tags/$1" > "$HOME/seen" 2>"$HOME/wait.err"; do
+        n=$((n+1))
+        if test "$n" -ge 40; then cat "$HOME/wait.err"; echo "WAIT FAILED $role $1"; return 1; fi
+        sleep 1
+    done
+    test -s "$HOME/seen"
+}
+deny() {
+    rc=0
+    git ls-remote "$remote" > "$HOME/refused" 2>"$HOME/refused.err" || rc=$?
+    test "$rc" = 128
+    test ! -s "$HOME/refused"
+    grep -Fq "$2" "$HOME/refused.err" || { cat "$HOME/refused.err"; return 1; }
+    echo "DENIED $role $1 exit=$rc bytes=0"
+}
+check_identities() {
+    identity other
+    deny unlisted 'Permission denied (publickey)'
+    identity first
+    export GIT_SSH_COMMAND="$GIT_SSH_COMMAND -o HostKeyAlias=incorrect.invalid"
+    deny host 'Certificate invalid: name is not a listed principal'
+    grep -Fq 'host key ssh-ed25519 not permitted by HostkeyAlgorithms' "$HOME/refused.err"
+    echo "CERTIFICATE $role wrong-name no-plain-key-fallback"
+    identity first
+}
+check_retired() {
+    identity first
+    deny revoked 'Permission denied (publickey)'
+    identity next
+    export GIT_SSH_COMMAND="$GIT_SSH_COMMAND -v -E $HOME/negotiated"
+    git ls-remote --exit-code --refs "$remote" refs/heads/main > "$HOME/allowed"
+    for direction in 'client->server' 'server->client'; do
+        grep -Fq "kex: $direction cipher: aes256-gcm@openssh.com " "$HOME/negotiated"
+        echo "TRANSPORT $role $direction aes256-gcm@openssh.com"
+    done
+    identity next
+    test "$(wc -l < "$HOME/allowed")" = 1
+    test "$(cut -f2 "$HOME/allowed")" = refs/heads/main
+    echo "PEER $role $(cut -f1 "$HOME/allowed")"
+    echo "RECOVERED $role replacement"
+}
+case "$role/$step" in
+a/exchange)
+    git init -q --template= --initial-branch=main book
+    cd book
+    echo base > notes
+    git add notes
+    git commit -q -m base
+    git tag base
+    identity first
+    wait_ref changed-b
+    check_identities
+    git fetch -q --no-tags "$remote" refs/heads/main:refs/remotes/b/main
+    echo "READ a first"
+    git tag both-read
+    echo from-a >> notes
+    git commit -qam "peer a"
+    before=$(git rev-parse HEAD)
+    rc=0
+    git merge --ff-only refs/remotes/b/main >"$HOME/ff" 2>&1 || rc=$?
+    test "$rc" = 128
+    grep -Fq 'Not possible to fast-forward' "$HOME/ff"
+    test "$(git rev-parse HEAD)" = "$before"
+    echo "DIVERGED a ff-only=$rc"
+    for attempt in abort resolve; do
+        rc=0
+        git merge --no-edit refs/remotes/b/main >"$HOME/conflict" 2>&1 || rc=$?
+        test "$rc" = 1
+        grep -Fq 'CONFLICT (content)' "$HOME/conflict"
+        test "$(git ls-files -u -- notes | wc -l)" = 3
+        git rev-parse --verify 'AUTO_MERGE^{tree}' >> "$HOME/auto-trees"
+        echo "CONFLICT a $attempt exit=$rc stages=3"
+        if test "$attempt" = abort; then
+            git merge --abort
+            test "$(git rev-parse HEAD)" = "$before"
+            test -z "$(git status --porcelain)"
+            test ! -f .git/MERGE_HEAD
+            printf 'base\nfrom-a\n' | cmp - notes
+            echo "ABORT a original-head clean-tree"
+        else
+            git show :1:notes > "$HOME/base"
+            git show :2:notes > "$HOME/a"
+            git show :3:notes > "$HOME/b"
+            git merge-file --union -p "$HOME/a" "$HOME/base" "$HOME/b" > notes
+            printf 'base\nfrom-a\nfrom-b\n' | cmp - notes
+            git add notes
+            git commit -q -m "preserve both synthetic edits"
+            test "$(git rev-parse HEAD^1)" = "$before"
+            test "$(git rev-parse HEAD^2)" = "$(git rev-parse refs/remotes/b/main)"
+        fi
+    done
+    ;;
+b/exchange)
+    identity first
+    wait_ref base
+    check_identities
+    git clone -q --template= --no-tags "$remote" book
+    cd book
+    test "$(cat notes)" = base
+    echo "READ b first"
+    echo from-b >> notes
+    git commit -qam "peer b"
+    git tag changed-b
+    identity next
+    wait_ref both-read
+    ;;
+a/verify)
+    cd book
+    git tag combined
+    identity next
+    wait_ref acknowledged
+    check_retired
+    test "$(cut -f1 "$HOME/allowed")" = "$(git rev-parse HEAD)"
+    echo "MATCH a peer-main"
+    git ls-remote "$remote" HEAD > "$HOME/head-match"
+    printf 'HEAD\nrefs/remotes/origin/HEAD\n' > "$HOME/expected-refs"
+    cut -f2 "$HOME/head-match" | sort | cmp - "$HOME/expected-refs"
+    echo "HEAD-PATTERN a $(wc -l < "$HOME/head-match")"
+    # This last reference releases the peer, so publish only after the final remote read.
+    git tag checked
+    ;;
+b/verify)
+    cd book
+    identity next
+    wait_ref combined
+    check_retired
+    git fetch -q --no-tags origin
+    git merge --ff-only -q refs/remotes/origin/main
+    git tag acknowledged
+    wait_ref checked
+    ;;
+*/finish)
+    cd book
+    test -z "$(git status --porcelain)"
+    printf 'base\nfrom-a\nfrom-b\n' | cmp - notes
+    test "$(git rev-list --count HEAD)" = 4
+    test "$(git rev-parse HEAD^1^)" = "$(git rev-parse HEAD^2^)"
+    git fsck --strict --full --no-progress > "$HOME/fsck" 2>&1 || { cat "$HOME/fsck"; exit 1; }
+    if test "$role" = a; then
+        test "$(wc -l < "$HOME/auto-trees")" = 2
+        sort -u "$HOME/auto-trees" | sed 's/^/dangling tree /' > "$HOME/expected"
+        sort "$HOME/fsck" | cmp - "$HOME/expected"
+        echo "AUTO-MERGE a $(sort -u "$HOME/auto-trees" | tr '\n' ' ')"
+    else
+        test ! -s "$HOME/fsck"
+    fi
+    cat "$HOME/fsck"
+    echo "FSCK $role strict exit=0"
+    echo "FINAL $role $(git rev-parse HEAD) $(sha256sum notes | cut -d' ' -f1) $(git rev-parse HEAD^1) $(git rev-parse HEAD^2)"
+    ;;
+*) exit 1 ;;
+esac

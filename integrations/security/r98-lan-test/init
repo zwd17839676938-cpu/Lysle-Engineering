@@ -1,0 +1,68 @@
+#!/bin/busybox sh
+# Linux 6.12.117 initramfs / BusyBox 1.37.0. Temporary guests only.
+set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+exec </dev/null >/dev/console 2>&1
+trap 'echo "GUEST FAIL"; grep -iE "refused|denied|principal|revoked|error" /run/sshd.log 2>/dev/null | tail -n 8 || true; poweroff -f' EXIT
+read -r role local_ip remote_ip serial < /etc/side
+hostname "peer-$role"
+echo "BOOT $role $(uname -r) $(cat /proc/sys/kernel/random/boot_id)"
+for driver in failover net_failover virtio_net virtio-rng; do insmod "/modules/$driver.ko"; done
+ip link set lo up
+ip addr add "$local_ip/30" dev eth0
+ip link set eth0 up
+ip route show > /run/routes
+cat /run/routes
+test "$(wc -l < /run/routes)" = 1
+grep -Eq "^192[.]0[.]2[.]0/30 dev eth0 scope link +src $local_ip *$" /run/routes
+echo "ISOLATED $role one-route"
+test "$(ls /sys/class/net | wc -l)" = 2
+test ! -e /etc/ssh/user-ca
+test ! -e /etc/ssh/host-ca
+chown -R 1000:1000 /home/syncpeer
+chmod 700 /home/syncpeer /home/syncpeer/.ssh
+chmod 755 /run/sshd /etc/ssh
+chmod 644 /etc/ssh/peer /etc/ssh/*.pub /etc/ssh/known_hosts
+chmod 1777 /tmp
+# V_10_0_P1 regress/krl.sh uses per-CA serial specifications.
+ssh-keygen -q -k -f /etc/ssh/revoked -s /etc/ssh/user-ca.pub /etc/ssh/no-serials
+ssh-keygen -Q -f /etc/ssh/revoked /etc/ssh/peer-first.pub >/dev/null
+/usr/sbin/sshd -t -f /etc/ssh/sshd_config
+/usr/sbin/sshd -f /etc/ssh/sshd_config -E /run/sshd.log
+echo "LISTEN $role $local_ip"
+# Run client and repository operations under the unprivileged account.
+as_peer() {
+    su -s /bin/sh syncpeer -c "/bin/sh /test-client $role $remote_ip $1"
+}
+as_peer exchange
+# Replace the guest's empty KRL only after an authenticated exchange.
+grep -q "Accepted publickey for syncpeer from $remote_ip " /run/sshd.log
+echo "serial: $serial" > /run/retire.spec
+ssh-keygen -q -k -f /etc/ssh/next -s /etc/ssh/user-ca.pub /run/retire.spec
+ssh-keygen -Q -f /etc/ssh/next /etc/ssh/peer-next.pub >/dev/null
+rc=0
+ssh-keygen -Q -f /etc/ssh/next /etc/ssh/peer-first.pub > /run/retired.log 2>&1 || rc=$?
+test "$rc" = 1
+grep -q REVOKED /run/retired.log
+mv /etc/ssh/next /etc/ssh/revoked
+echo "REVOKED $role serial=$serial"
+as_peer verify
+grep -Fq 'revoked by file /etc/ssh/revoked' /run/sshd.log
+grep -Fq 'Certificate does not contain an authorized principal' /run/sshd.log
+echo "SERVER $role refused-revoked refused-unlisted"
+as_peer finish
+if test "$role" = a; then
+    n=0
+    while ping -c 1 -W 1 "$remote_ip" >/dev/null 2>&1; do
+        n=$((n+1))
+        test "$n" -lt 60
+        sleep 1
+    done
+fi
+echo "GUEST PASS $role"
+trap - EXIT
+poweroff -f

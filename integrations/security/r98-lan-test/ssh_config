@@ -1,0 +1,24 @@
+# OpenSSH portable V_10_0_P1 regress/cert-hostkey.sh
+Host *
+    User syncpeer
+    Port 2222
+    BatchMode yes
+    IdentitiesOnly yes
+    IdentityAgent none
+    PreferredAuthentications publickey
+    HostKeyAlgorithms ssh-ed25519-cert-v01@openssh.com
+    Ciphers aes256-gcm@openssh.com
+    GlobalKnownHostsFile /dev/null
+    UserKnownHostsFile /etc/ssh/known_hosts
+    StrictHostKeyChecking yes
+    UpdateHostKeys no
+    ConnectTimeout 10
+    ConnectionAttempts 1
+    ServerAliveInterval 5
+    ServerAliveCountMax 3
+    ControlMaster no
+    ControlPath none
+    ClearAllForwardings yes
+    ForwardAgent no
+    RequestTTY no
+    LogLevel ERROR

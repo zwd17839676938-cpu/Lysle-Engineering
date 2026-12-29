@@ -1,0 +1,286 @@
+{
+  "stage": "R98 test fixtures for R13-04 and R13-03, unprivileged software emulation only",
+  "project_parent": "cd3f1e4aea2960dd2da447c5b00218b0a9f0d10d",
+  "adapted_from": [
+    {
+      "path": "scripts/r98-signed-openssl-client.sh",
+      "blob": "14778085cecdad067681d2d87596b56000c0d59b",
+      "sha256": "a6e7640a363cb48749c7f3a18f2f73f285fd9a20e0be233d1d866792fae5daae"
+    },
+    {
+      "path": "scripts/r98-journal-runtime-source-set.sh",
+      "blob": "c5f03b5ceba5f471dc447771b15d20b93a3d9d18",
+      "sha256": "04d5c56e240789240c1d018d573a1a9acb4baba08391ddc02107008d2cc9fba2"
+    },
+    {
+      "path": "scripts/r98-gitea-nginx-signed-origin.sh",
+      "blob": "5002cd893fe5911ad61ff5480de15d2d1debd807",
+      "sha256": "8c02b5ec306226f7a7a48bc98f92bd187526f37d2833c206a771e2b440c63c5d"
+    },
+    {
+      "path": ".github/workflows/r98-native-gitea-tls13-interop.yml",
+      "blob": "1b1c5097619f0ec6b0fcc0054e6755391c2fc441",
+      "sha256": "80f12d075151cebef3fb27149f7f161fce168962cf86061bb184c06604f248a0"
+    }
+  ],
+  "project_diff": "git diff cd3f1e4aea2960dd2da447c5b00218b0a9f0d10d <tested_commit> -- .github/workflows/r98-peer-lan-sync.yml scripts/r98-debian-guest-runtime.sh scripts/r98-lan-simulated-devices.sh integrations/security/r98-lan-test/init integrations/security/r98-lan-test/originals.sha256 integrations/security/r98-lan-test/packages.tsv integrations/security/r98-lan-test/sources.tsv integrations/security/r98-lan-test/ssh_config integrations/security/r98-lan-test/sshd_config integrations/security/r98-lan-test/test-client",
+  "adaptations": [
+    {
+      "path": ".github/workflows/r98-peer-lan-sync.yml",
+      "blob": "3c1d600ef5cd9b7a8dd5833bb1e59970619a3e1b",
+      "sha256": "281577bb9b3159ade344ee3d87fd8d07d00665c6e101e34a0828eaed8d19e7a8"
+    },
+    {
+      "path": "scripts/r98-debian-guest-runtime.sh",
+      "blob": "cc8f69a797e3569995688dd8f6d0ba8294f24afb",
+      "sha256": "4b9abdd61ab4bde0b652e0a1773566f228b97db50779a996f5a6eb82a72ee5b6"
+    },
+    {
+      "path": "scripts/r98-lan-simulated-devices.sh",
+      "blob": "1439864a9a4bc0a838e8fb47e3f36bc7601f8c53",
+      "sha256": "1e3d45924562d515fe493a287940a2847b482bc912fc711ef8f0c711844862c0"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/init",
+      "blob": "0da8380d28210509a460b23459a049e4514aa061",
+      "sha256": "bb946ba241b0bc0ebcc8c18814e7a391ab1971c98c656fb446d4799f0ce0a299"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/originals.sha256",
+      "blob": "397b4708c29d395af772d718eb5a29f125cf32f1",
+      "sha256": "f2c93ca3b8143d938a05f6fb29f8cf37e25d0159569d72171945c93e4c662bbb"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/packages.tsv",
+      "blob": "2b6c9bd00225630aa240756bbeee9c8863047a20",
+      "sha256": "f62b447ce1ac8d268b0a99f1fa7531ffbd64ceab314341fceb67149f7582f472"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/sources.tsv",
+      "blob": "5ad14480af741c4fc4f4cbaa94875b67ecbf2f2a",
+      "sha256": "b00d8e846f64e2f67712e7fc340e735bb1d7dc6070687adbb25622e444d744fa"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/ssh_config",
+      "blob": "0a8c65985c84ba3dd429d0d00139b018f7227fba",
+      "sha256": "abf2ee5dc2c6a9f742dea10cdda40be45dd5a548cefa017606163a9ce3261f27"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/sshd_config",
+      "blob": "8616200ae2e2f498d12d2c02c2c21aa0a7ccc24c",
+      "sha256": "71b8d92f5d0f6e05aaaa43be2e9db85b0953626ec5993415fe4c7613d995612f"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/test-client",
+      "blob": "ac7c8842fcade067304dbf8928e922cbf6e39628",
+      "sha256": "086fabb61cecc4a6b35ff62d76fad5fe0543b1db86b9d91fc793736a4e2ca189"
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "openssh/openssh-portable",
+      "ref": "V_10_0_P2",
+      "commit": "2593769fb291fe6c542173927698c69e9f9a08b9",
+      "files": {
+        "LICENCE": "5bb5b160726ef5756e4f32fe95b35249c294962419650f48d05134b486d27ccb",
+        "regress/cert-hostkey.sh": "12a62fbd9a60cafd0add12e6e2d8057d12333c22ba1410d58a0f72bd5381ea31",
+        "regress/cert-userkey.sh": "8a489a46daabf9977be731269b7220918d243d875b0442961f0e3ff299ede9a6",
+        "regress/krl.sh": "c6350c2a0f8813454044746e23c97fd192ac5afd4d244c9e0830cce984d4c973",
+        "regress/keygen-change.sh": "4bb0da64beaea07a4ce74bd47cdc55cad57f5ee8070d08034f1553514684d54c",
+        "regress/forcecommand.sh": "423c29874a9e96b4f9002b961114e414183a9ea3505b77c6fe7413098f1fd867",
+        "regress/ssh-com-keygen.sh": "2aae0610b13e33e9797ffe02d4361962e72710b20cf1e103f097bf29cdd0660f",
+        "regress/test-exec.sh": "9d85830652ff4ac704358b5c3813a5f84d4ea0453b8b84edc43ad851ceade951",
+        "sshd_config.5": "9f499c39e00e92f05621c0b259f4d0b05d1cedf34b376fde31fa2787a0d1978c",
+        "ssh_config.5": "5b196bcd9b4f49f94ee903fede196e02035521fb21f9060a51030d1fd2d4eb34",
+        "ssh-keygen.1": "d4053a38a1616d22eb6ea875696029c0ea1351b4d9218b94c48830c3eb206bf7",
+        "sshd.c": "30981b4bd16597fb2197ba50c10cd038c601bdacbe74bf67caa3331c0f8b1699",
+        "auth2-pubkey.c": "59e421ff954d0cae2a1522092dd53c6a337db8848a3d28a695bee61cd740f652",
+        "version.h": "e7e3efb08e623becdd96a18bb991483ceda32cdda30df41516060392acff3444"
+      },
+      "license": "OpenSSH LICENCE (BSD-style, ISC and component notices)"
+    },
+    {
+      "repository": "git/git",
+      "ref": "v2.47.3",
+      "commit": "a52a24e03c8c711f1d5e252fba78f9276908129b",
+      "files": {
+        "COPYING": "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e",
+        "t/t7600-merge.sh": "bc2e82bc3094388b7a68c105bea16ba6f297814cfdec88be297f393733040f4b",
+        "t/t7611-merge-abort.sh": "e786b61cda836002bb657222959cf8022ad05d97c4c6ddc2c13230d4456d910e",
+        "t/t5510-fetch.sh": "e639c21a3fa6b8a55a8f18fe17b7abdce4b2304d1096bbdc61b53a099ad25807",
+        "t/t6403-merge-file.sh": "de21f659bfc93676da895375048a61784723ddafae1c4af7a43701539e0bb901",
+        "t/t5703-upload-pack-ref-in-want.sh": "3d48c7ca8c24ebda15f864f85f52631797958a226a314623838dceee05c99de0",
+        "t/t5601-clone.sh": "b84015b5c801a6387402e2a9301198f6e1450ab73fd9d726feec2efe463a317c",
+        "Documentation/git-merge-file.txt": "4afa7d015cf64b8d72701abae55cddb634b0058955f2aea9731f69d16d8f7fc4",
+        "Documentation/git-upload-pack.txt": "fbeb5e3e1f3e2ce8a570fde2b0e907eaf83e530885dc11b040056caa79623c30",
+        "Documentation/git-fsck.txt": "8463ee7aa6067eb3301f28eb5b7684ba967d3e13dbe8ba1edfa64a3203a4b4d6",
+        "Documentation/git-bundle.txt": "f4adc2bd1829fe0a8411770c263eee4a633cf7c3cb2d3944a481f47acc01679c",
+        "Documentation/git-merge.txt": "be6840c6c81da984d86b4b9e5e27a96db443ab352fa69f44d3ad534e6271e748",
+        "Documentation/git-fetch.txt": "1b433a822e9ff2ab69a6b05474912948711c2ea0a3859c5ae55a493970add7fc",
+        "Documentation/git-config.txt": "f954cfa937f32969cdd6926be559c8dedf5adea4a721af78f1f6e173e7c0f3d4"
+      },
+      "license": "GPL-2.0-only and individual notices"
+    },
+    {
+      "repository": "qemu/qemu",
+      "ref": "v10.0.13",
+      "commit": "98f88efe8f07067667b8d9b1a5ce9551d34036c1",
+      "files": {
+        "COPYING": "6f04ae8364d0079a192b14635f4b1da294ce18724c034c39a6a41d1b09df6100",
+        "LICENSE": "139c64b7a9ae62858ff969aae622ecfcf4f1519655bd92d2e70a1a2fb615690e",
+        "docs/system/linuxboot.rst": "2829e7ba949e24a8f0c6334e1ec7f04f1acfc3bdb9efcc80280553c9f6ff35f7",
+        "docs/system/invocation.rst": "4461e092eba8d4625be59371d20812d3293d5bc319690d2b3cf08b5a5c3040f3",
+        "docs/system/devices/net.rst": "aac7529c9bee1cc4003263c529f57e60710cb523bc0fee014bd7be6bc91d6afe",
+        "qemu-options.hx": "961e4429e7b05af09cd97000aa8ba100bc91dedeeb4ee915ed948d2ecbc6b8f9",
+        "net/stream.c": "3933eba0793ce2c4edc5b662fbdcda36ec1d2a36c577ef57324cf592d3f0dbfd",
+        "tests/qtest/netdev-socket.c": "2b4036b5ca77d4815e3daf58dfec4bd5187b3a00be6c04db36e05e9fc776bd17"
+      },
+      "license": "GPL-2.0 and individual firmware licenses"
+    },
+    {
+      "repository": "gregkh/linux",
+      "ref": "v6.12.117",
+      "commit": "d3417611a3b40b7f04a29e558cebac2bf69889d7",
+      "files": {
+        "COPYING": "fb5a425bd3b3cd6071a3a9aff9909a859e7c1158d54d32e07658398cd67eb6a0",
+        "LICENSES/preferred/GPL-2.0": "f6b78c087c3ebdf0f3c13415070dd480a3f35d8fc76f3d02180a407c1c812f79",
+        "Documentation/filesystems/ramfs-rootfs-initramfs.rst": "6ed1c6762ad644aa5ecaf06376c2cee143308a68ded7265e3ec35e133f5a3525",
+        "Documentation/admin-guide/initrd.rst": "feadda3e28738632ddfb7ab2204cea7a825acdc6f96bbb403589f2ff49e77133",
+        "Documentation/admin-guide/serial-console.rst": "0373246d6b30688d4045daba5b20b3a241d501c467abb3f75de1755250c3778f",
+        "drivers/net/virtio_net.c": "e7bb8f1a3626169dcbd92dc9c1c2dd1c718bd47ead3fc3c1ac55157e8605b994",
+        "usr/gen_initramfs.sh": "a3cf8ccffd72d8087904aece0cde4883c13912a6f4eb958c185fa9eda65bedf0"
+      },
+      "license": "GPL-2.0 with Linux-syscall-note, see component notices"
+    }
+  ],
+  "distribution": {
+    "snapshot": "https://snapshot.debian.org/archive/debian/20261227T000000Z",
+    "mirror": "https://deb.debian.org/debian",
+    "codename": "trixie",
+    "suite_version": "13.8",
+    "inrelease_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+    "packages_sha256": "be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412",
+    "sources_sha256": "b449439c113900c8607c1005f7a1ec0704d0f3b7376ba312b2150c79e4e4e06c",
+    "binary_lock": "integrations/security/r98-lan-test/packages.tsv",
+    "binary_columns": [
+      "name",
+      "version",
+      "architecture",
+      "sha256",
+      "bytes",
+      "publisher_path",
+      "source",
+      "source_version",
+      "copyright_sha256"
+    ],
+    "source_lock": "integrations/security/r98-lan-test/sources.tsv",
+    "source_columns": [
+      "name",
+      "version",
+      "sha256",
+      "bytes",
+      "publisher_path"
+    ],
+    "upstream_member_digests": "integrations/security/r98-lan-test/originals.sha256",
+    "additional_sources": [
+      [
+        "busybox",
+        "1:1.37.0-6",
+        "GPL-2.0-only",
+        "LICENSE, init/init.c, loginutils/su.c, networking/ip.c, networking/libiproute/iproute.c, modutils/insmod.c, util-linux/mount.c"
+      ],
+      [
+        "cpio",
+        "2.15+dfsg-2",
+        "GPL-3.0-or-later with individual notices",
+        "COPYING, tests/inout.at, src/main.c, src/copyout.c"
+      ],
+      [
+        "seabios",
+        "1.16.3-2",
+        "LGPL-3.0 and file-specific licenses",
+        "COPYING, COPYING.LESSER, src/fw/paravirt.c"
+      ],
+      [
+        "linux-signed-amd64",
+        "6.12.117+1",
+        "Debian packaging and kernel notices",
+        "Built-Using linux 6.12.117-1"
+      ]
+    ],
+    "openssh_identity": "The Debian orig filename says 10.0p1. Its version.h and the executable say 10.0p2. Both portable tags resolve to 2593769fb291fe6c542173927698c69e9f9a08b9. Compared the 14 listed portable files directly with the Debian orig archive.",
+    "receipts": "Three pinned public archive signatures, SHA-256 and length for each signed index entry. Packages.tsv links all 70 unpacked binary packages to exact notices and 58 distinct source names/versions (including linux). The 24 source files selected for download cover eight primary packages. Licenses and publisher stanzas are captured in the diagnostic output."
+  },
+  "reuse": [
+    {
+      "targets": [
+        "scripts/r98-debian-guest-runtime.sh",
+        ".github/workflows/r98-peer-lan-sync.yml"
+      ],
+      "changes": "Adapt signed index verification, awk stanza selection and staged dpkg-deb extraction to read the fixed Debian binary and source indices. Compare exact names and versions, source checksums, native library resolution, notices and selected upstream members. No host package installation."
+    },
+    {
+      "targets": [
+        "scripts/r98-lan-simulated-devices.sh",
+        "integrations/security/r98-lan-test/init"
+      ],
+      "changes": "Compose direct kernel boot, cpio -H newc, a private QEMU netdev stream pair, kernel virtio modules and BusyBox init commands. Repeat cert-userkey, cert-hostkey and krl regress commands in separate disposable guests. Each CA private key stays outside both guest images."
+    },
+    {
+      "targets": [
+        "integrations/security/r98-lan-test/ssh_config",
+        "integrations/security/r98-lan-test/sshd_config"
+      ],
+      "changes": "Apply portable regress certificate authorities, principals, strict host certificates, native revocation files and forced git-upload-pack to one read-only fixture per guest. The host has no inbound socket or route to the guest LAN."
+    },
+    {
+      "targets": [
+        "integrations/security/r98-lan-test/test-client"
+      ],
+      "changes": "Use t5510, t5601, t7611 and t6403 native fetch, merge, abort and union operations with separate peers and synthetic data. Reject conflicting fast-forward and incorrect SSH credentials. Prove AUTO_MERGE object identity before allowing a dangling tree. Use only the explicit branch ref. No generic conflict-resolution or credential service."
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "open": [
+    "Two virtual machines share one test host and centrally generated disposable credentials. There is no user identity, physical secure element or independent hardware trust.",
+    "No production use. Only new SSH sessions are checked after revocation. No claim of terminating a live authenticated session, synchronizing all asset types or delivering general conflict resolution.",
+    "The signed Debian source index and license linkage do not reproduce the complete dependency chain. Remaining transitive sources, individual uploader signatures, builds, linkage and deployment checks still require separate evidence."
+  ],
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false
+}

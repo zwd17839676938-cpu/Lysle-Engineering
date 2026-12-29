@@ -1,0 +1,63 @@
+name: R98 encrypted LAN sync on disposable Linux guests
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-peer-lan-sync.yml'
+      - 'scripts/r98-debian-guest-runtime.sh'
+      - 'scripts/r98-lan-simulated-devices.sh'
+      - 'integrations/security/r98-lan-test/**'
+permissions:
+  contents: read
+jobs:
+  direct:
+    name: Two Linux kernels, OpenSSH identities and Git conflicts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record inputs for an unprivileged software-only guest test
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" -ne 0
+          mkdir -m 0700 "$RUNNER_TEMP/devices" "$RUNNER_TEMP/lan-results"
+          dest="$RUNNER_TEMP/lan-results"
+          git rev-parse HEAD > "$dest/revision"
+          sha256sum .github/workflows/r98-peer-lan-sync.yml scripts/r98-debian-guest-runtime.sh \
+            scripts/r98-lan-simulated-devices.sh integrations/security/r98-lan-test/* > "$dest/adaptations.sha256"
+          dpkg-query -W coreutils curl dpkg gpg gzip tar bash xz-utils > "$dest/host-packages.tsv"
+          bash -n scripts/r98-debian-guest-runtime.sh
+          bash -n scripts/r98-lan-simulated-devices.sh
+          dash -n integrations/security/r98-lan-test/init
+          dash -n integrations/security/r98-lan-test/test-client
+      - name: Verify release signatures, publisher packages, test sources and notices
+        run: |
+          set -euo pipefail
+          timeout -k 15s 620s bash scripts/r98-debian-guest-runtime.sh \
+            "$RUNNER_TEMP/devices" "$RUNNER_TEMP/lan-results"
+      - name: Boot a private two-guest LAN and test both directions, conflicts and revocations
+        run: |
+          set -euo pipefail
+          timeout -k 15s 310s bash scripts/r98-lan-simulated-devices.sh \
+            "$RUNNER_TEMP/devices/runtime" "$RUNNER_TEMP/lan-results"
+      - name: Retain diagnostic evidence without guest images or test credentials
+        id: seal
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/lan-results"
+          test -z "$(find . -type l -print -quit)"
+          if grep -rEl -- 'BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY' .; then exit 1; fi
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-two-kernel-lan
+          path: ${{ runner.temp }}/lan-results/
+          if-no-files-found: error
+          retention-days: 30
