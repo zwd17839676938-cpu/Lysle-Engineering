@@ -47,3 +47,11 @@ GnuTLS 官方发布密钥环的独立观察仍返回历史签名有效性标记�
 候选运行 52410774319 的 4 个作业均通过。使用固定的 Ubuntu 归档密钥环验证两个发布者索引，保留 18 个精确版本的 61 份源码原件，并用原生 Debian 工具提取。22 个发布者二进制包的版权文件与源码版权文件逐字节一致。复核并复用已有 util-linux、GMP、zlib 证据后，实测传递依赖覆盖 21 个源码版本和 25 个二进制包版权文件。[Actions 原始运行](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52410774319)
 
 4 份原始 ZIP 的外层与内部摘要已单独校验。私人归档均复核了访问范围、服务端 SHA-256 和流式字节数，传输组 ZIP 另从私人归档获取完整内容并独立计算 SHA-256。适用范围为留存测量中的 Ubuntu 传递依赖。维护者独立签名、完整许可义务和可重现构建继续追踪。[传递源码回执](../manifests/r98-journal-transitive-sources-receipts.json)
+
+## libffi 原生构建与发布包复现
+
+首轮 Actions 运行 52412170124 在下载签名快照的构建依赖时达到 480 秒上限。复验从已核验的 `.dsc` 读取依赖，以二进制索引和单次 APT 求解安装。运行 52413889531 的 8 步通过，原生上游测试通过 2,426 项。42 个导出符号名称及类型和版权文件与发布包一致。该快照工具链生成的 ELF 和 DEB 摘要仍有差异。[复验原始运行](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52413889531)
+
+以 Ubuntu 发布者的 amd64 构建 28037639 为依据，从经过签名校验的历史索引恢复 167 个精确构建依赖和 9 个额外打包工具原件。离线安装预检发现当前容器自带的两个非必要包冲突，核对移除范围后仅在一次性容器内调整。独立验证了 libffi 维护者的 `.dsc` 签名，并按发布者记录的构建路径、选项和时间戳执行本地离线原生构建。[Ubuntu 发布者构建](https://launchpad.net/ubuntu/+source/libffi/3.4.6-1build1/+build/28037639)
+
+本地原生测试通过 2,426 项。首次打包达到时限后，续跑前校验了原测试摘要。第一次续跑的调试包只有 `Installed-Size` 差异。保留被中断打包遗留的临时目录后，使用原生打包重新生成数据和元数据。最终 `libffi8`、`libffi-dev`、`libffi8-dbgsym` 及 `libffi.so.8` 均与对应 Ubuntu 发布原件逐字节一致。适用范围为该 Noble amd64 版本的三个二进制包和实测运行 ELF。完整项目 P13、正式验收和生产准入仍待完成。[构建与归档回执](../manifests/r98-journal-libffi-native-package-receipts.json)
