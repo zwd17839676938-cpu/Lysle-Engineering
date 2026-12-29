@@ -1,0 +1,205 @@
+name: R98 scoped native libmicrohttpd package build and test
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths: ['.github/workflows/r98-journal-libmicrohttpd-native-build.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    env:
+      BUILD_ROOT: /opt/r98-journal-libmicrohttpd
+      BASE_IMAGE: ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+      PACKAGE_VERSION: 1.0.0-2.1ubuntu2
+      PUBLISHER_ELF_SHA256: 97c71977f04e157192ab765859b00401c32679ba03933b154fb2fffcca15927d
+    steps:
+      - name: Recover the authenticated source and publisher package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo install -d -o "$(id -u)" -g "$(id -g)" "$BUILD_ROOT"
+          cd "$BUILD_ROOT"
+          mkdir -p input/source work evidence
+          for fixture in source publisher; do
+            case "$fixture" in
+              source) id=18080990291; sha=f3b8f2dd9e9306b814ff5e191da7637bf1d472395ec7d3a6250bb9861fd67df2 ;;
+              publisher) id=18079407154; sha=fdd02d13055576968791f41e2f42249bd616954db418ade0a04c177f051ea723 ;;
+            esac
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$fixture.zip"
+            printf '%s  %s\n' "$sha" "$fixture.zip" | sha256sum --strict -c
+            printf '%s\t%s\t%s\n' "$fixture" "$id" "$sha" >> evidence/inherited-artifacts.tsv
+            unzip -tq "$fixture.zip"
+            unzip -q "$fixture.zip" -d "$fixture"
+            (cd "$fixture"; sha256sum --strict -c SHA256SUMS)
+          done
+          test "$(cut -f2 source/runtime-package.tsv)" = "$PACKAGE_VERSION"
+          cp source/publisher-source-files.tsv evidence/source-files.tsv
+          test "$(wc -l < evidence/source-files.tsv)" = 3
+          while IFS=$'\t' read -r hash size file; do
+            original="source/source-originals/$file"
+            test "$(stat -c %s "$original")" = "$size"
+            printf '%s  %s\n' "$hash" "$original" | sha256sum --strict -c
+            cp "$original" input/source/
+          done < evidence/source-files.tsv
+          cp "publisher/packages/libmicrohttpd12t64_${PACKAGE_VERSION}_amd64.deb" publisher.deb
+          printf '%s  publisher.deb\n' 4996c7f73860c9cdd3caf419ada425cf49133becf8ee52b0b08c1ee443e8272c | sha256sum --strict -c
+          dpkg-deb -x publisher.deb published
+          cp publisher/publisher-elf-identities.tsv evidence/publisher-elf-identities.tsv
+          sudo chown 65534:65534 work
+      - name: Provision dependencies from the signed Ubuntu snapshot
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT"
+          # Reuse the pinned container and signed binary-only APT setup from
+          # r98-journal-libffi-native-build.yml at 5de9eb5.
+          docker pull "$BASE_IMAGE" > evidence/base-pull.log 2>&1
+          docker image inspect "$BASE_IMAGE" --format '{{.Id}} {{json .RepoDigests}}' > evidence/base-image.txt
+          cp /etc/ssl/certs/ca-certificates.crt input/bootstrap-ca.crt
+          chmod 0444 input/bootstrap-ca.crt
+          cat > input/official.sources <<'EOF'
+          Types: deb
+          URIs: https://snapshot.ubuntu.com/ubuntu/20261228T120000Z
+          Suites: noble noble-updates noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          cp input/official.sources evidence/
+          cat > input/deps.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+          opts=(-o Dir::Etc::sourcelist=/input/official.sources -o Dir::Etc::sourceparts=-
+            -o APT::Sandbox::User=_apt -o Acquire::https::CaInfo=/input/bootstrap-ca.crt
+            -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false
+            -o Acquire::Languages=none -o Acquire::CompressionTypes::Order::=xz
+            -o Acquire::Retries=2 -o Acquire::https::Timeout=25)
+          # The exact authenticated .dsc already declares the build dependencies.
+          # Use one native solver transaction with the binary indexes.
+          build_deps=$(sed -n 's/^Build-Depends: //p' "/input/source/libmicrohttpd_$1.dsc")
+          test -n "$build_deps"
+          printf '%s\n' "$build_deps" > /tmp/build-depends.txt
+          apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update
+          apt-get "${opts[@]}" -y --no-install-recommends satisfy "build-essential, dpkg-dev, fakeroot, $build_deps"
+          dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > /tmp/build-tools.tsv
+          sha256sum /var/lib/apt/lists/*InRelease > /tmp/inrelease.sha256
+          SH
+          c="r98-libmicrohttpd-deps-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$c" >/dev/null 2>&1 || true' EXIT
+          docker create --name "$c" --security-opt no-new-privileges --memory 3g --memory-swap 3g \
+            --cpus 2 --pids-limit 256 --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            "$BASE_IMAGE" /bin/bash /input/deps.sh "$PACKAGE_VERSION" > evidence/deps-container.txt
+          rc=0
+          timeout 840s docker start -a "$c" > evidence/deps.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/deps-exit.txt
+          tail -60 evidence/deps.log
+          test "$rc" = 0
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|unauthenticated' evidence/deps.log; then exit 1; fi
+          docker cp "$c:/tmp/build-depends.txt" evidence/
+          docker cp "$c:/tmp/build-tools.tsv" evidence/
+          docker cp "$c:/tmp/inrelease.sha256" evidence/
+          docker commit "$c" "r98-libmicrohttpd:run-$GITHUB_RUN_ID" > evidence/build-image-id.txt
+      - name: Build and run the native upstream suite offline without privileges
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT"
+          cat > input/build.sh <<'SH'
+          set -euo pipefail
+          export LC_ALL=C.UTF-8 HOME=/work DEB_BUILD_OPTIONS=parallel=2
+          test "$(id -u)" = 65534
+          grep -E '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+          cd /work
+          dpkg-source -x /input/source/libmicrohttpd_*.dsc source
+          cd source
+          dpkg-checkbuilddeps
+          dpkg-buildpackage -B -us -uc -j2
+          SH
+          c="r98-libmicrohttpd-build-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$c" >/dev/null 2>&1 || true' EXIT
+          docker create --name "$c" --network none --user 65534:65534 --cap-drop ALL \
+            --security-opt no-new-privileges --memory 3g --memory-swap 3g --cpus 2 --pids-limit 256 \
+            --mount "type=bind,src=$PWD/input,dst=/input,readonly" \
+            --mount "type=bind,src=$PWD/work,dst=/work" "r98-libmicrohttpd:run-$GITHUB_RUN_ID" \
+            /bin/bash /input/build.sh > evidence/build-container.txt
+          docker inspect "$c" --format '{{json .HostConfig}} {{.Config.User}}' > evidence/build-hostconfig.txt
+          rc=0
+          timeout 420s docker start -a "$c" > evidence/build.log 2>&1 || rc=$?
+          printf '%s\n' "$rc" > evidence/build-exit.txt
+          docker inspect "$c" --format '{{json .State}}' > evidence/build-state.json
+          tail -80 evidence/build.log
+          # Preserve the three native Automake reports using their original paths.
+          find work/source -type f -name test-suite.log -exec cp --parents -t evidence -- {} +
+          test "$rc" = 0
+          : > evidence/test-results.tsv
+          while IFS= read -r -d '' suite; do
+            passes=$(awk '/^# TOTAL:[[:space:]]/{total=$NF;k++}
+                          /^# PASS:[[:space:]]/{pass=$NF;p++}
+                          /^# (SKIP|FAIL|XFAIL|XPASS|ERROR):[[:space:]]/{if ($NF != 0) bad=1}
+                          END {if(k!=1 || p!=1 || total!=pass || total<1 || bad) exit 1; print total}' "$suite")
+            printf '%s\t%s\n' "$suite" "$passes" >> evidence/test-results.tsv
+          done < <(find evidence/work/source -type f -name test-suite.log -print0 | sort -z)
+          # Use the exact native suite counts in Launchpad build 27981224.
+          printf '13\n48\n112\n' > evidence/publisher-suite-counts.txt
+          cut -f2 evidence/test-results.tsv | sort -n > evidence/rebuilt-suite-counts.txt
+          cmp evidence/publisher-suite-counts.txt evidence/rebuilt-suite-counts.txt
+          mkdir -p evidence/packages
+          cp work/*.deb work/*.buildinfo work/*.changes evidence/packages/
+      - name: Compare rebuilt native output with the measured Ubuntu package
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT"
+          new_deb="evidence/packages/libmicrohttpd12t64_${PACKAGE_VERSION}_amd64.deb"
+          for deb in publisher.deb "$new_deb"; do
+            test "$(dpkg-deb -f "$deb" Package)" = libmicrohttpd12t64
+            test "$(dpkg-deb -f "$deb" Version)" = "$PACKAGE_VERSION"
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          done
+          dpkg-deb -x "$new_deb" rebuilt
+          sha256sum publisher.deb "$new_deb" > evidence/deb.sha256
+          pub=published/usr/lib/x86_64-linux-gnu/libmicrohttpd.so.12
+          new=rebuilt/usr/lib/x86_64-linux-gnu/libmicrohttpd.so.12
+          printf '%s  %s\n' "$PUBLISHER_ELF_SHA256" "$pub" | sha256sum --strict -c
+          sha256sum "$pub" "$new" > evidence/elf.sha256
+          byte_equal() {
+            local rc=0
+            cmp -s "$1" "$2" || rc=$?
+            case "$rc" in 0) echo true ;; 1) echo false ;; *) return "$rc" ;; esac
+          }
+          deb_equal=$(byte_equal publisher.deb "$new_deb")
+          elf_equal=$(byte_equal "$pub" "$new")
+          for mode in published rebuilt; do
+            lib="$mode/usr/lib/x86_64-linux-gnu/libmicrohttpd.so.12"
+            readelf -W -h -d -n -V "$lib" > "evidence/$mode-elf.txt"
+            grep -E '\(SONAME\)[[:space:]].*\[libmicrohttpd\.so\.12\]' "evidence/$mode-elf.txt"
+            LC_ALL=C nm -D --defined-only --format=posix "$lib" | awk '{print $1"\t"$2}' |
+              LC_ALL=C sort -u > "evidence/$mode-exports.tsv"
+            test -s "evidence/$mode-exports.tsv"
+            sha256sum "$mode/usr/share/doc/libmicrohttpd12t64/copyright" >> evidence/copyright.sha256
+          done
+          diff -u evidence/published-exports.tsv evidence/rebuilt-exports.tsv > evidence/export-diff.txt
+          cmp published/usr/share/doc/libmicrohttpd12t64/copyright rebuilt/usr/share/doc/libmicrohttpd12t64/copyright
+          passes=$(awk -F '\t' '{sum+=$2} END{print sum+0}' evidence/test-results.tsv)
+          jq -n --arg version "$PACKAGE_VERSION" --argjson passes "$passes" --argjson deb "$deb_equal" \
+            --argjson elf "$elf_equal" '{source_version:$version,architecture:"amd64",native_package_build:true,
+              upstream_expected_passes:$passes,exported_symbol_names_and_types_equal:true,notice_equal:true,
+              deb_byte_equal:$deb,elf_byte_equal:$elf,publisher_build_environment_recovered:false,p13_full_closure:false}' \
+            > evidence/result.json
+          cat evidence/result.json
+      - name: Seal original output, logs and comparison evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$BUILD_ROOT/evidence"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-journal-libmicrohttpd-native-build
+          path: /opt/r98-journal-libmicrohttpd/evidence/
+          if-no-files-found: error
+          retention-days: 30
