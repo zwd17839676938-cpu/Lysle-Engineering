@@ -41,3 +41,9 @@ GnuTLS 官方发布密钥环的独立观察仍返回历史签名有效性标记�
 [平台源码作业](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52406873041/job/162108937182) 与[库源码复验](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52407171534) 从 Ubuntu 签名索引验证 libcap2、libxcrypt、libgpg-error、lz4、xz-utils、util-linux、OpenSSL 的 7 个精确版本及共 22 份原件，执行原生源码提取并留存许可证。libxcrypt 的首轮源码原件验证通过，后续版权读取失败。其发布者实际使用 `debian/copyright.in` 与 `LICENSING` 生成版权文件。复验执行原始打包规则，并与已验证二进制包内的版权逐字节核对。已有 glibc、libzstd、curl、libmicrohttpd、GnuTLS 和 Libgcrypt 的来源记录继续复用。
 
 本轮六份 Actions 原始归档均已重新读取，核验外层及内部摘要。私人副本完成独立流式长度与服务端 SHA-256 回读。发布者字节覆盖仅适用于已测的 44 个系统 ELF。传递依赖源码、完整许可义务、整包可重现构建及正式验收继续单独追踪。见[本轮回执](../manifests/r98-journal-runtime-elf-and-direct-sources-receipts.json)。
+
+## 实测传递依赖的源码与许可原件
+
+候选运行 52410774319 的 4 个作业均通过。使用固定的 Ubuntu 归档密钥环验证两个发布者索引，保留 18 个精确版本的 61 份源码原件，并用原生 Debian 工具提取。22 个发布者二进制包的版权文件与源码版权文件逐字节一致。复核并复用已有 util-linux、GMP、zlib 证据后，实测传递依赖覆盖 21 个源码版本和 25 个二进制包版权文件。[Actions 原始运行](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52410774319)
+
+4 份原始 ZIP 的外层与内部摘要已单独校验。私人归档均复核了访问范围、服务端 SHA-256 和流式字节数，传输组 ZIP 另从私人归档获取完整内容并独立计算 SHA-256。适用范围为留存测量中的 Ubuntu 传递依赖。维护者独立签名、完整许可义务和可重现构建继续追踪。[传递源码回执](../manifests/r98-journal-transitive-sources-receipts.json)

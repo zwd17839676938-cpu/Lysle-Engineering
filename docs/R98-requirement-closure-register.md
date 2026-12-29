@@ -152,3 +152,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **P13 原生审计运行依赖。** 运行 52365837527 将新增 11 个签名索引中的 Ubuntu 发布者包与 15 个实际测量 ELF 逐项关联。运行 52366701309 分别归档 curl 构建版、运行版及 libmicrohttpd 的原始源码与许可证。GnuTLS 官方上游签名密钥仍过期，历史 split-by-host 正确密钥拒绝仍未关闭。完整依赖及可重现构建证明保留待完成。见[依赖与源码回执](../manifests/r98-journal-runtime-publisher-set-receipts.json)。
 
 - **P13 原生审计传递依赖及直属源码。** 运行 52407016597 补齐 27 个传递 ELF 的发布者字节比对。实测中的 44 个系统 ELF 均已对应精确 Ubuntu 发布者二进制。运行 52406873041 与 52407171534 补充 7 个直属运行包的精确源码和许可证。保留了盘点字节漂移、提取目录缺失及 libxcrypt 生成式版权的三份实际失败原件。传递源码及整体 P13 门禁仍待闭合。见[运行依赖回执](../manifests/r98-journal-runtime-elf-and-direct-sources-receipts.json)。
+
+- **P13 原生审计传递源码。** 运行 52410774319 验证 18 个精确源码版本和 61 份原件，22 个发布包版权文件比对一致。复用 3 个历史源码版本后，已测的 25 个传递二进制包均有版本对应的发布者源码和版权证据。相关 R03-01、R03-03 和 R07-03 补充阶段证据，完整许可义务及项目 P13 仍待验收。[传递源码回执](../manifests/r98-journal-transitive-sources-receipts.json)
