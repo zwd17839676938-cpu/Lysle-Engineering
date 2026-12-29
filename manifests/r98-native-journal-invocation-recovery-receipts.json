@@ -1,0 +1,214 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "tested_commit": "ecc01dcec6b6af2f4bc597075b7ea7bb31b0e86e",
+  "scope": "Two native systemd-journal-remote services active concurrently in separate loopback namespaces on each disposable runner, two service invocations per receiver. Isolated synthetic HTTPS, per-authorized-leaf fixed output, independent restricted verifier accounts.",
+  "stage_evidence": [
+    "R12-02",
+    "R20-03",
+    "A08"
+  ],
+  "tested_files": [
+    {
+      "path": "scripts/r98-native-journal-invocation-recovery.sh",
+      "blob": "d22bb1ddc239c706a5a106d0a48123ac7098373d",
+      "sha256": "a392015a6889c623fc88984eabe49026da41e89c3fe5a0213c33283ca913d2f8"
+    },
+    {
+      "path": "integrations/security/r98-journal-test/start-receiver.sh",
+      "blob": "a1741b2da7f59d064e738967ca1a5b6601e1bb88",
+      "sha256": "6dd8f74872d597990b2e90c2cdad480d1cfffcdad9be45cf38dfcfdd34b9ffaa"
+    },
+    {
+      "path": ".github/workflows/r98-native-journal-invocation-recovery.yml",
+      "blob": "d4ca18490791c4d2b34e0effaf508f325bed8db5",
+      "sha256": "1e98e05bfb2cdffb5ff0db59d4bc7f51c1d6707ceb38fe1e3848cd62320f7d5b"
+    }
+  ],
+  "sources": {
+    "project_parent": "182dc53ccbdd2a82c675e9f7e992de518623ddb6",
+    "adapted_from": [
+      {
+        "path": ".github/workflows/r98-native-journal-reciprocal-receivers.yml",
+        "blob": "deee4e1031031997c62529f979afc261ef3b6bdc",
+        "sha256": "4967e2f6aa206ac4c3c7088f15685176279932e32353ba8419b5004a5c1cf698"
+      },
+      {
+        "path": "scripts/r98-native-journal-reciprocal-receivers.sh",
+        "blob": "ef0ac8f5453e3b40425bdf500042b01527873ff1",
+        "sha256": "a4bc0a99ea21284f42fb34cb25ed87d8bc63beff4247c78c6663591a6f055c6e"
+      },
+      {
+        "path": "scripts/r98-trusted-device-revocation-test.sh",
+        "blob": "9642fbd8eb2b41b8a65e07078ea36e8f104f0d0e",
+        "sha256": "c6bccd184a029185bb25e7d04c60a252de579cd794848203739d923d68af2fae"
+      }
+    ],
+    "upstream": "systemd/systemd-stable",
+    "tag": "v255.4",
+    "commit": "387a14a7b67b8b76adaed4175e14bb7e39b2f738",
+    "license": "LGPL-2.1-or-later (receiver and tests)",
+    "source_archive_artifact": 17956447493,
+    "tar_sha256": "96e75bd08c57ad401677456fb88ef54a9f05bb1695693013bc6ecce839640fd5",
+    "paths_sha256": {
+      "LICENSE.LGPL2.1": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+      "units/systemd-journal-remote.service.in": "b67a28b44edcd7566e48d3de0248d56c8561702a2d8eb277daec735394a211c0",
+      "man/systemd.exec.xml": "757de50659473141ea6e1373751352a43235dd545b104a469622cda84cbe15b2",
+      "man/systemd-run.xml": "a8fcbe161d2543ccbd56b35dc790ea8cca03df6cb05f7ac6d794406c23b0d7ee",
+      "man/systemd-journal-remote.service.xml": "8f93afc81ed556804b608ae35755e6ad6746bb3c17982fed331c1893ea72c19c",
+      "test/units/testsuite-07.private-network.sh": "a93563b5c85636c3003a9c6dd752710ed7d899734a5340f6a24cdc90c0aed2af",
+      "test/units/testsuite-04.journal-remote.sh": "228aac52020a855548b3c10a37cbe3295aecdec71477399286d197c0a1ef80ef",
+      "test/units/testsuite-04.fss.sh": "047bd74ad7e03dade6ca590c3b8a34d3c3b32812c7a56cea347016610589d942",
+      "src/journal-remote/journal-remote-parse.c": "167ace4d71222d7db8a20b24f32bdc30fd840c37568886c91310dda4babd7446",
+      "src/journal-remote/journal-remote-main.c": "99a4dda6fccb39a679412a07e1c65f5fb0b49e2cfea65eb6ffc3535500f3a91b",
+      "src/journal-remote/journal-remote.c": "84347d7605b33cee830ff42b972c5ea0b8681ff8faedac2b88532c62c5a57c44",
+      "src/journal-remote/journal-remote-write.c": "e6a892e36db38edafb398f7a7be51a288936ff9f68b1943e2b0e78bb35841a08"
+    },
+    "retained_build": {
+      "run": 52242029816,
+      "commit": "70eb765e4dd86437b83139e409d36a0774b49db3",
+      "artifact": 18028966066,
+      "zip_sha256": "f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf",
+      "executables_sha256": {
+        "libsystemd-shared-r98-joint-255.4.so": "5ae3412bd6cb489d6ac551800e95ec71cb390178691c7dfc69e8fe569411272a",
+        "systemd-journal-remote": "356a1b9cd6e8d9b7b4b8d442eff0137451a3a913498c2bd00243b43f50178477",
+        "systemd-journal-upload": "a3d262112660d41915ff1f2166bfa03c405aeed293f651ae70c2e103bcf6d62e"
+      },
+      "rebuilt": false
+    },
+    "dependencies": "The original archives contain the signed runtime gate, retained binaries' build and runtime package versions, actual loader and dependency hashes, systemd-run version and tool identity records. Existing controls 18026610306 and 18029806767 were verified by both jobs.",
+    "adaptation": "Retain exact-leaf filtering, setup, isolated key state and the restricted verifier command. Use systemd-run private networks and systemd's native INVOCATION_ID expansion for a fresh fixed file on each service restart. Count actual open/close operations and retain protected independent copies. No custom sealing or verification mechanism.",
+    "diff": "git diff 182dc53ccbdd2a82c675e9f7e992de518623ddb6 ecc01dcec6b6af2f4bc597075b7ea7bb31b0e86e -- scripts/r98-native-journal-invocation-recovery.sh integrations/security/r98-journal-test/start-receiver.sh .github/workflows/r98-native-journal-invocation-recovery.yml"
+  },
+  "historical_failure": {
+    "run": 52242797063,
+    "job": 161555917839,
+    "artifact": 18029086770,
+    "zip_sha256": "947deeec5a2c59fc040b952044fb60f6380bf35b802c4cf8ba74ac96cea8a637",
+    "zip_internal_checksums_verified": 68,
+    "correct_key_exit": 1,
+    "admitted": false,
+    "diagnosis": "Source v255.4 request_meta_free calls source_free, which releases the writer. In host mode the last source may close its output between requests. Fixed mode holds a server reference. The historical filtered log retains request cleanup events, not enough to prove the sole cause. The old configuration stays disabled."
+  },
+  "actions": [
+    {
+      "run_id": 52580140789,
+      "commit": "ecc01dcec6b6af2f4bc597075b7ea7bb31b0e86e",
+      "workflow": ".github/workflows/r98-native-journal-invocation-recovery.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 162694632046,
+          "name": "Native audit segment restart (clean-replay)",
+          "conclusion": "success",
+          "steps_passed": 9,
+          "steps_total": 9,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162694632046.log",
+            "bytes": 86082,
+            "sha256": "41ac67547280b69b05cd25c98affd196125e7eb4a06a781b4acfac0f1d1bb69b"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18169731657,
+              "name": "18169731657-r98-native-journal-invocation-recovery-clean-replay.zip",
+              "bytes": 180326,
+              "sha256": "56d3837656926628c3254486ce195d405598de84ec79dd1722dd6c9810377588",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true
+            }
+          ],
+          "member_count": 88,
+          "internal_checksums_verified": 87,
+          "verified_segment_sha256": [
+            "6c9825cfdae697a6084eb475e4cce2f28afb8c2a5b58b92d3aff6972155f1996",
+            "f1d66afc9dc4b8941d7c933b26033554cd7cb8d6699f0503602bef96f295be7f",
+            "3e3eaea8a223a87ecbca4ff19bb20f3830100b677c5de9f5d4431945602c1346",
+            "ba084a7e4453a80ace286f368eea810e589c44679a81ff2825f70cd0e3f83347"
+          ]
+        },
+        {
+          "job_id": 162694632671,
+          "name": "Native audit segment restart (primary)",
+          "conclusion": "success",
+          "steps_passed": 9,
+          "steps_total": 9,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162694632671.log",
+            "bytes": 85891,
+            "sha256": "11a990ccf7094b8277ca85a43e337e4be240f63983d4748e5d0d4684c9bf8536"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18170076410,
+              "name": "18170076410-r98-native-journal-invocation-recovery-primary.zip",
+              "bytes": 180350,
+              "sha256": "93148ab74ba0a2879ccc009fd6728bfc830a1e9a4475498d2f9644f7d28f8a97",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true
+            }
+          ],
+          "member_count": 88,
+          "internal_checksums_verified": 87,
+          "verified_segment_sha256": [
+            "914b8617c25ad15606f626ba50cf03ac8f91fc7ecc3260885ad5dabd99d8ebf2",
+            "c406466e409333c230784663584adbb51ac8b8746213375263b2dcf4e3d1655d",
+            "2acd3fecc14dcf2895b5b7ef058a4be0a842e5efa3c76f560fcfe59c15561858",
+            "44104f848ea50604cd1931cd8b409407ac4a5dd24f30f4c73acfa8cb016cbc08"
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-journal-invocation-original-actions-logs-52580140789.zip",
+    "bytes": 38767,
+    "sha256": "ed1b58f3c4d96bb83e3acff366a7ed1a9877802dce0375b22f92ac7c67887ffc",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true
+  },
+  "observed_per_job": {
+    "simultaneous_services": 2,
+    "native_restarts": 2,
+    "independent_fss_stores": 2,
+    "distinct_invocation_ids": 4,
+    "sealed_segments": 4,
+    "opens_and_closes_per_segment": [
+      1,
+      1
+    ],
+    "accepted_http_202": 8,
+    "reciprocal_http_401": 4,
+    "verified_events": 8,
+    "session_labels_with_same_reported_hostname": true,
+    "independent_verifiers": 2,
+    "own_exit_zero_pass": 4,
+    "opposite_exit_one_fail": 4,
+    "actor_anchor_read_denials": 16,
+    "actor_snapshot_write_denials": 16,
+    "all_service_capabilities_empty": true,
+    "initial_snapshot_unchanged_after_restart": true,
+    "protected_keys_and_raw_journals_in_public_artifact": false
+  },
+  "run_warning": "Both jobs warn that the runner executes the pinned Node.js 20 actions using Node.js 24. All nine steps completed.",
+  "independent_checks": "Matched original job log IDs and digests to hosting metadata. Fresh Drive downloads matched both original ZIPs and raw job-log archive by SHA-256, length, byte comparison and CRC. Verified source files, both 87-entry manifests, transport, permissions, event lists, native writer sequence and restricted verifier exits from the returned bytes.",
+  "open_gates": [
+    "No admission for the historical split-mode=host failure, no repair claim for already failed files.",
+    "Logical identity is confined by provisioned leaf and receiver. No per-event cryptographic identity claim, separately controlled external verifier root, independent physical hosts, hardware-backed trust or reboot/power-loss coverage.",
+    "No complete dependency reproducibility or production admission."
+  ],
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "promotion": false,
+  "production_clearance": false,
+  "original_research_authorized": false
+}
