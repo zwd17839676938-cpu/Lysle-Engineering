@@ -1,0 +1,147 @@
+{
+  "scope": "V1.9.0 R98, R13-04 synthetic LAN synchronization and a scoped incremental transfer under R13-03",
+  "tested_commit": "2343c2d11fe41c895a5a9684d5f61b26d4af1959",
+  "provenance": {
+    "path": "manifests/r98-two-kernel-lan-provenance.json",
+    "blob": "6a5c796197660a3b274720aa9307e96a1e048047",
+    "sha256": "dcb3c07b1a62f28070c5fa5e6447e9b452669beacb3a2142dae9414615748dee"
+  },
+  "actions": [
+    {
+      "run_id": 52634788615,
+      "commit": "2343c2d11fe41c895a5a9684d5f61b26d4af1959",
+      "workflow": ".github/workflows/r98-peer-lan-sync.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 162881760405,
+          "name": "Two Linux kernels, OpenSSH identities and Git conflicts",
+          "conclusion": "success",
+          "steps_passed": 9,
+          "steps_total": 9,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162881760405.log",
+            "bytes": 51069,
+            "sha256": "3adb348f3236386a578e14767959a73df7057c8dbd38201d9f2511748ecbb790"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18191788161,
+              "name": "18191788161-r98-two-kernel-lan.zip",
+              "bytes": 487691,
+              "sha256": "03cc219b1cb310aaa9654691b33f70f8b2bf9462b7256852833839b18d9fd91c",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 97,
+              "internal_checksums": 96
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-two-kernel-lan-original-actions-logs-52634788615.zip",
+    "bytes": 11163,
+    "sha256": "b6d9bdb91d765c6b0e546b42341cbe56c168a94c7ddf3562d474a314082ac5ac",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "local": {
+    "name": "r98-two-kernel-lan-local-2343c2d.zip",
+    "bytes": 530188,
+    "sha256": "6bb4f240b10c217d936af2bf32742f0afecb741a52365f8d2930ec61c09a10a6",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 172,
+    "internal_checksums": 171,
+    "actions_run_id": null,
+    "job_id": null,
+    "artifact_id": null,
+    "final_trial": 9,
+    "final_exit": 0,
+    "assembly_exit": 0,
+    "commands": [
+      "bash scripts/r98-debian-guest-runtime.sh <empty-work> <empty-output> <verified-cache>",
+      "timeout -k 10s 310s bash scripts/r98-lan-simulated-devices.sh <verified-runtime> <empty-output>"
+    ],
+    "scope": "Local development preceded the commit. The final trial used the committed guest files and runtime. Earlier drafts only provide diagnostics. They are not GitHub runs and do not claim to represent the final commit.",
+    "diagnostics": [
+      "A first draft had invalid shell argument slicing. The second expected the package filename version instead of the executable's OpenSSH 10.0p2 version. The pinned orig version.h confirms the executable version.",
+      "The third trial showed BusyBox ip did not filter default routes. The fixture now requires exactly one connected /30 route.",
+      "The fourth trial required a generic host rejection message. Native OpenSSH refused the certificate principal and blocked plain-key fallback. Both messages are now required. Guest A reached timeout 124 after its peer exited.",
+      "The fifth trial treated the HEAD pattern as an exact ref. The sixth used refs/heads/main. The seventh proved HEAD also selected refs/remotes/origin/HEAD and identified the conflict tree. During the fourth and fifth draft runs an in-place wrapper edit also produced a stray shell command on exit. Those runs remain failures and are excluded from the evidence for passing tests.",
+      "The first clean package selection hit multiple historical source versions. Matching the exact package and version recovered all 58 selected source stanzas.",
+      "The eighth trial saw B shut down before the last A query returned. A hit timeout 124. The final fixture publishes the completion tag after that read and bounds SSH liveness. The ninth local run and independent Actions run both passed. No key-bearing guest images retained."
+    ]
+  },
+  "checks": {
+    "actions_test_repo_head": "e53d600e20ca5ce5e28ead21931e20a6e0171861",
+    "local_test_repo_head": "b3aafcb7ab6b21f90347a6ec770a1008892fa0a4",
+    "content_sha256": "0b30bb924b93f04e99f7d2cd10fcc6a12ed07f05c192fa3566b9d1b67b1aa922",
+    "conflict_trees": [
+      "0bfbda3079b95b5d94eacfc03c819eac71534f74"
+    ],
+    "unique_boot_ids": 4,
+    "loaded_files": 78,
+    "upstream_members": 71,
+    "publisher_notices": 70
+  },
+  "per_execution": {
+    "distinct_kernels": 2,
+    "private_ipv4_subnet": "192.0.2.0/30",
+    "guest_inbound_command": "git-upload-pack --strict /home/syncpeer/book/.git",
+    "accepted_first_identities": 2,
+    "denials_with_zero_ref_bytes": {
+      "unlisted_principal": 2,
+      "wrong_host": 2,
+      "revoked_original": 2
+    },
+    "fresh_replacements_read": 2,
+    "negotiated_each_direction": "aes256-gcm@openssh.com",
+    "non_fast_forward_exit": 128,
+    "conflicting_merge_exits": [
+      1,
+      1
+    ],
+    "unmerged_index_stages": 3,
+    "abort_returned_to_clean_original_head": true,
+    "final_history_commits": 4,
+    "matching_heads_parents_and_content": true,
+    "git_fsck_strict_exits": [
+      0,
+      0
+    ],
+    "qemu_exits": [
+      0,
+      0
+    ]
+  },
+  "independent_checks": [
+    "Verified all original job steps, uploaded ZIP and diagnostic console results. Recomputed 10 Git input hashes and compared all 70 notices, 78 runtime file digests, 71 upstream checks and both signed-index extracts with local independently prepared files.",
+    "Compared A/B commits, parent IDs, final synthetic content and revocation results in each environment. The CI and local commit IDs differ. Payload SHA-256 and the observed AUTO_MERGE tree agree. The only unreferenced tree reported by fsck in guest A was exactly the tree observed during conflict. No cleanup of evidence or fsck errors.",
+    "Downloaded the three private originals independently and compared every byte, SHA-256, ZIP CRC and all 268 member checksums. The GitHub log bundle contains the unmodified text from the job-log connector."
+  ],
+  "open_gates": [
+    "Virtual guests are separate Linux instances on a common host. Test CAs and machine images are controlled by the same fixture. No genuine phone, physical identity, external authority or independent Owner authentication.",
+    "Synthetic text and Git history only. The union command is restricted to the asserted two-line edit fixture. General conflicts, offline rollback, an already active session after revocation and multi-asset migration remain open.",
+    "Original R13-04 N row unchanged. No formal acceptance, original R&D, deployment or baseline change."
+  ],
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false
+}

@@ -1143,3 +1143,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## 既有 24 份归档的独立回读
 
 截至 2026-12-29，已补齐五份回执中 24 个 ZIP 的逐字节比较。所有原件的 GitHub 摘要、Drive 元数据、下载字节、ZIP CRC 及包内 748 项校验均匹配。独立保存并回读 24 份 GitHub 作业日志文本，每份均包含对应资产编号和摘要。八个历史失败保持原状，包括运行器与历史 libblkid1 版本不同的记录。无新构建或验收晋级。[逐项凭证](../manifests/r98-historical-archive-reconciliation.json)
+
+## R13-04 独立内核模拟实机复验
+
+`2343c2d` 的作业 162881760405 全部 9 步通过。本地与 Actions 分别使用独立的一对 QEMU 虚拟机，直连网段没有默认路由。原生协商的双向加密均为 AES-256-GCM。每轮 6 个拒绝对照均返回 128 且没有返回引用。两端各自撤销原证书并接受替换证书。非快进与冲突实际发生，回退后工作树干净，最终四个提交的历史一致。严格完整性检查均退出 0，所报未引用树与冲突时的 AUTO_MERGE 一致。两轮归档合计三份，逐字节回读通过。虚拟机共用宿主，签发根为测试夹具生成。未取得实体设备、真实 Owner 或正式系统准入。[原始日志、调试失败与来源](../manifests/r98-two-kernel-lan-receipts.json)
