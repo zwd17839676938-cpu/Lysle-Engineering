@@ -55,3 +55,9 @@ GnuTLS 官方发布密钥环的独立观察仍返回历史签名有效性标记�
 以 Ubuntu 发布者的 amd64 构建 28037639 为依据，从经过签名校验的历史索引恢复 167 个精确构建依赖和 9 个额外打包工具原件。离线安装预检发现当前容器自带的两个非必要包冲突，核对移除范围后仅在一次性容器内调整。独立验证了 libffi 维护者的 `.dsc` 签名，并按发布者记录的构建路径、选项和时间戳执行本地离线原生构建。[Ubuntu 发布者构建](https://launchpad.net/ubuntu/+source/libffi/3.4.6-1build1/+build/28037639)
 
 本地原生测试通过 2,426 项。首次打包达到时限后，续跑前校验了原测试摘要。第一次续跑的调试包只有 `Installed-Size` 差异。保留被中断打包遗留的临时目录后，使用原生打包重新生成数据和元数据。最终 `libffi8`、`libffi-dev`、`libffi8-dbgsym` 及 `libffi.so.8` 均与对应 Ubuntu 发布原件逐字节一致。适用范围为该 Noble amd64 版本的三个二进制包和实测运行 ELF。完整项目 P13、正式验收和生产准入仍待完成。[构建与归档回执](../manifests/r98-journal-libffi-native-package-receipts.json)
+
+## libmicrohttpd 原生构建与精确复现
+
+候选运行 52451738627 从留存源码构建 `libmicrohttpd 1.0.0-2.1ubuntu2`，上游三个测试套件共通过 173 项。81 个导出符号的名称及类型和发布包版权文件一致。使用近期 Ubuntu 快照的候选 CI 生成了摘要不同的 ELF 和 DEB。 [候选 Actions](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/52451738627)
+
+对照 Ubuntu Launchpad 构建 27981224，在本地受限离线容器内恢复 203 个精确依赖版本与 9 个原始辅助打包工具。203 个依赖中复用 125 个已核验原件。第一次历史执行有 172 项通过及 1 项失败。SNI 用例使用的回环服务名被继承的代理环境干扰，在保持断网和原生测试用例的前提下，用清洁进程环境复验并通过全部 173 项。最终 `libmicrohttpd12t64` 运行包、开发包、调试符号包和 `libmicrohttpd.so.12` 均与 Ubuntu 发布原件逐字节一致。 [Ubuntu 发布者构建](https://launchpad.net/ubuntu/+source/libmicrohttpd/1.0.0-2.1ubuntu2/+build/27981224) · [源码到二进制回执](../manifests/r98-journal-libmicrohttpd-native-package-receipts.json)

@@ -1,0 +1,158 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "scope": "Project device attachment simulation only, isolated from any production service or real Owner account.",
+  "sources": [
+    {
+      "path": ".github/workflows/r98-simulated-device-attachment.yml",
+      "commit": "5af913f90c2d8f685b4776417cf4f10d882e70bb",
+      "blob": "ed8928c66bfe1910c80ed7513443b3bdb05a454a",
+      "sha256": "b436f8d00af3833aef6145d44f4738ee6f9af11bb9aae62ac6be949db0771771"
+    },
+    {
+      "path": ".github/workflows/r98-android-simulated-attachment.yml",
+      "commit": "5af913f90c2d8f685b4776417cf4f10d882e70bb",
+      "blob": "2bd74095ff16e6d25745f8ca546d3707e3b0c4fa",
+      "sha256": "a090c15e320718b022939038e932efcb203bcf167d028261327ecbf42772055a"
+    },
+    {
+      "path": "scripts/r98-swtpm-attachment.sh",
+      "commit": "5af913f90c2d8f685b4776417cf4f10d882e70bb",
+      "blob": "d81d32aa73e209032c487acfe26199bc9fca852b",
+      "sha256": "45bbe832d89fce9c2b337c68e737e58adb7e135a9ae4d5f493ff2114f62aa208"
+    },
+    {
+      "path": "scripts/r98-android-emulator-attachment.sh",
+      "commit": "5af913f90c2d8f685b4776417cf4f10d882e70bb",
+      "blob": "5d3eccd902c46e30e85cd4456c6f4094fe7ab97a",
+      "sha256": "4323303c59f0eda3a4282690b8ccfabc3f90fe6d84f2bae4fe1dc251284e2779"
+    }
+  ],
+  "reused_sources": {
+    "tpm": {
+      "workflow": ".github/workflows/r98-native-tpm-pcr-command-revalidation.yml",
+      "commit": "a20f23e7ea5c6b749389ccae9e09a0ae74142c5f",
+      "blob": "589fe72469062e551013b2f206e135480f452490",
+      "retained_toolchain_source_artifact": 17993180155
+    },
+    "android": {
+      "workflow": ".github/workflows/r31-android-archive-runtime.yml",
+      "commit": "f4369f37a1249fabdd6bc6a9c9a0ddb0408db6b1",
+      "blob": "e3a5120a07e34b0ebf9fe202473a3cdc0f4ff708",
+      "sdk_scope": "already licensed API 33 x86_64 SDK and native ADB"
+    }
+  },
+  "attempts": [
+    {
+      "case": "software-tpm",
+      "run": 52452584462,
+      "job": 162262046107,
+      "commit": "df9258151a8a4b89e451c1c9986ccefbdbb932eb",
+      "conclusion": "failure",
+      "observed": "APT identity command received a stray plus token before the simulation started.",
+      "artifact": 18116855248,
+      "zip_members": 11,
+      "internal_checksums": 10,
+      "archive_name": "18116855248-r98-simulated-tpm-attachment.zip",
+      "bytes": 14730,
+      "sha256": "1579894627224a9b24a3fff646de82a99fbe43abd85874925e003250595f5ce2",
+      "private_full_download_sha256_matches": true
+    },
+    {
+      "case": "android-emulator",
+      "run": 52452584462,
+      "job": 162262045748,
+      "commit": "df9258151a8a4b89e451c1c9986ccefbdbb932eb",
+      "conclusion": "failure",
+      "observed": "The unprivileged ADB process inherited root's home and could not create its state directory.",
+      "artifact": 18116107255,
+      "zip_members": 6,
+      "internal_checksums": 5,
+      "archive_name": "18116107255-r98-simulated-android-attachment.zip",
+      "bytes": 3288,
+      "sha256": "57119a76e2307f6ac8588396959966ad42b0f0a52e4ab8b7bedc4c6e33946d7e",
+      "private_full_download_sha256_matches": true
+    },
+    {
+      "case": "software-tpm",
+      "run": 52452985459,
+      "job": 162263360761,
+      "commit": "39f924ea77eea48d0ead0f38651001d7c1c6a11d",
+      "conclusion": "success",
+      "observed": "Exact tested Ubuntu package and executable identities passed; two isolated TPM states remained distinct through fixture detachment and resume.",
+      "artifact": 18116526452,
+      "zip_members": 34,
+      "internal_checksums": 33,
+      "archive_name": "18116526452-r98-simulated-tpm-attachment.zip",
+      "bytes": 19598,
+      "sha256": "414b90e5253aeea3fd4978fcc7d07d8bbe8dbbd3da5d329a2117a9a750026991",
+      "private_full_download_sha256_matches": true
+    },
+    {
+      "case": "android-emulator",
+      "run": 52452985459,
+      "job": 162263361122,
+      "commit": "39f924ea77eea48d0ead0f38651001d7c1c6a11d",
+      "conclusion": "failure",
+      "observed": "The device booted and accepted the marker. ADB temporarily retained the stopped emulator as an offline transport.",
+      "artifact": 18115497744,
+      "zip_members": 11,
+      "internal_checksums": 10,
+      "archive_name": "18115497744-r98-simulated-android-attachment.zip",
+      "bytes": 8568,
+      "sha256": "9021a2fc08586dfe3065358efd111b7cabb00fbdab6b1a9b5fb503da5fe5259a",
+      "private_full_download_sha256_matches": true
+    },
+    {
+      "case": "android-emulator",
+      "run": 52453448452,
+      "job": 162264850266,
+      "commit": "6964d865de5eda9c6cb5203b4f1984c129b028ad",
+      "conclusion": "failure",
+      "observed": "Detached ADB access was rejected. The second emulator launcher reported KVM access denied and the reconnect wait exited 124.",
+      "artifact": 18115777692,
+      "zip_members": 15,
+      "internal_checksums": 14,
+      "archive_name": "18115777692-r98-simulated-android-attachment.zip",
+      "bytes": 11114,
+      "sha256": "bb95648e3d685b7321ca27d263a65d46a55c466abb0935f8d85370990926dcd5",
+      "private_full_download_sha256_matches": true
+    },
+    {
+      "case": "android-emulator",
+      "run": 52454205820,
+      "job": 162267344068,
+      "commit": "5af913f90c2d8f685b4776417cf4f10d882e70bb",
+      "conclusion": "success",
+      "observed": "The same disposable Runner UID received its narrow KVM ACL before each launch. API 33 detached and reattached, and the synthetic marker persisted.",
+      "artifact": 18117456170,
+      "zip_members": 22,
+      "internal_checksums": 21,
+      "archive_name": "18117456170-r98-simulated-android-attachment.zip",
+      "bytes": 14938,
+      "sha256": "f86833794df5bc2216b730e21e886fa32bb558dc2245e639b95e0e166636c9e6",
+      "private_full_download_sha256_matches": true
+    }
+  ],
+  "independently_verified": {
+    "tpm_native_state_separation": true,
+    "tpm_detach_exit": 1,
+    "tpm_second_device_available_while_first_detached": true,
+    "tpm_same_state_after_reattach": true,
+    "android_api": 33,
+    "adb_detach_exit": 1,
+    "adb_device_reattached": true,
+    "android_marker_equal_before_and_after": true,
+    "action_archives_crc_and_internal_sha256_checks": 6,
+    "private_archives_full_sha256_readback": 6
+  },
+  "gates": {
+    "physical_tpm_verified": false,
+    "physical_android_verified": false,
+    "real_owner_verified": false,
+    "production_admission": false,
+    "formal_requirements": "0/78",
+    "formal_v": "0/8",
+    "formal_d": "0/7",
+    "formal_a": "0/8"
+  }
+}

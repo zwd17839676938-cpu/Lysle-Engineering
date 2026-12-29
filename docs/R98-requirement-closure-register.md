@@ -156,3 +156,7 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **P13 原生审计传递源码。** 运行 52410774319 验证 18 个精确源码版本和 61 份原件，22 个发布包版权文件比对一致。复用 3 个历史源码版本后，已测的 25 个传递二进制包均有版本对应的发布者源码和版权证据。相关 R03-01、R03-03 和 R07-03 补充阶段证据，完整许可义务及项目 P13 仍待验收。[传递源码回执](../manifests/r98-journal-transitive-sources-receipts.json)
 
 - **P13 libffi 源码到二进制。** 复验运行 52413889531 修复依赖准备超时并通过 2,426 项上游测试。在独立离线历史工具链中，另完成 2,426 项上游测试并逐字节复现 Ubuntu amd64 构建 28037639 的三个二进制包和实测运行 ELF。保留了首次超时、离线依赖求解拒绝和调试包打包差异的原始证据。R03-01、R03-03、R07-03 补充该精确版本的可复验结果，项目级 P13、系统验收和生产准入仍开放。[构建与归档回执](../manifests/r98-journal-libffi-native-package-receipts.json)
+
+- **P13 libmicrohttpd。** 候选 Actions 通过 173 项上游测试。恢复 203 个精确依赖和 9 个原始打包工具后，本地隔离复建再次通过全部 173 项，运行包、开发包、调试包与运行 ELF 均与固定 Ubuntu 发布原件逐字节一致。证据涵盖指定版本的 R03-01、R03-03 和 R07-03，整体交付路径来源、许可义务与正式验收仍需逐项完成。 [原始构建与归档回执](../manifests/r98-journal-libmicrohttpd-native-package-receipts.json)
+
+- **模拟设备接入。** 运行 52452985459 的软件 TPM 作业验证独立状态、断开拒绝及重连恢复。运行 52454205820 的 Android API 33 作业验证 ADB 断开拒绝、重新接入和合成标记回读。R02、R12、R14、R20 增加接入阶段证据，物理 TPM、实体手机、真实 Owner 与系统正式验收继续按各自门禁追踪。 [模拟接入原始回执](../manifests/r98-simulated-device-attachment-receipts.json)
