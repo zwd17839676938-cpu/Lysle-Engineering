@@ -1,0 +1,219 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "scope": "Native Gitea issue writes while online SQLite backup and Restic streaming are in progress. Disposable application instances and synthetic tasks.",
+  "stage_evidence": [
+    "R09-02",
+    "R11-02",
+    "R13-02",
+    "V07"
+  ],
+  "tested_commit": "8d1a1059f699c628b15a943fb0ea8a61e07ccfa3",
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-gitea-online-restic-recovery.yml",
+      "blob": "77b732e08117aad443c7d566ccdd02cd1e5a74f0",
+      "sha256": "f2bd1cfc96895a12e624bff9783e63269a3f452347cdba8d39177dd390aa5f69"
+    },
+    {
+      "path": "scripts/r98-gitea-online-restic-recovery.py",
+      "blob": "f9808747f5efe0f16493c14c95d11e73e304414d",
+      "sha256": "0b66500cb6667f0471232c9309c3df4d32d2506808a3f1d743a0d3c8a7db96ba"
+    }
+  ],
+  "reused_sources": {
+    "native_project_run": 50648831780,
+    "native_project_workflow": {
+      "path": ".github/workflows/r98-project-evolution-version-lifecycle.yml",
+      "blob": "a6929c80f5bff05aca031e1f5de5dff02a7b9fa1",
+      "sha256": "7bba9a97c7276032ce3a674f1bfa62e654f7be784859e0e388e9d529d2ec026b"
+    },
+    "project_configuration": {
+      "path": "integrations/project/r13-test/app.ini",
+      "blob": "c84cc0cd139aadc341d5d5e3ab70bda2dedd1817",
+      "sha256": "daef57b4d53dce71d5d76e90af3ac17931348cc07999cede9f847d4ddc8ac3e5"
+    },
+    "existing_stream_producer": {
+      "run": 52456356995,
+      "path": "scripts/r98-memory-restic-stream-recovery.py",
+      "blob": "626f166b906ff81fcf4464c3387b83410d567bb6",
+      "sha256": "84b5c5ab017b1a822ea2b46c56894bc27537c6fd18b30f9e7a6a09568fd7933f"
+    },
+    "prior_application_offline_recovery": 48188676635,
+    "prior_synthetic_paired_online_recovery": 51955174861,
+    "binary_originals_manifest": "manifests/r98-owner-r46-repaired-binary-originals.json",
+    "retained_gitea_artifact": 16474359402,
+    "retained_restic_artifact": 16474366437,
+    "gitea_executable_sha256": "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba",
+    "restic_executable_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+    "gitea": {
+      "repository": "go-gitea/gitea",
+      "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+      "license": "MIT",
+      "originals": {
+        "custom/conf/app.example.ini": "19bbec97ebdc1fed893d7aa537a6a519f87d1a53f180b90de2369648c01a08",
+        "routers/api/v1/repo/issue.go": "e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07",
+        "LICENSE": "ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae"
+      }
+    },
+    "sqlite": {
+      "repository": "sqlite/sqlite",
+      "commit": "189e44dfecdc7868bb860dfb5d98eab371318c37",
+      "path": "src/backup.c",
+      "sha256": "ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7",
+      "license": "public-domain dedication in source"
+    },
+    "restic": {
+      "repository": "restic/restic",
+      "commit": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+      "license": "BSD-2-Clause",
+      "license_sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897"
+    },
+    "adaptation": "Reuse loopback native Gitea CLI/API configuration, existing stream producer, SQLite backup API and native Restic commands. Script coordinates synthetic writes, interruption timing and restored application reads."
+  },
+  "initial_failure": {
+    "commit": "6a94dd3b3c4aaabbd6b02562ac0b31c97e570be7",
+    "run": 52517597652,
+    "error": "Restic reported unknown shorthand flag 'I' in -IB on both runners. The fixture omitted the delimiter before the producer command.",
+    "actual_online_sqlite_copy_completed_before_failure": true,
+    "correction": "Pass -- before the producer arguments, disconnect child stdin and record its exit for each launch attempt."
+  },
+  "actions": [
+    {
+      "run": 52517597652,
+      "job": 162478630925,
+      "role": "primary",
+      "conclusion": "failure",
+      "artifact": 18143042916,
+      "archive_name": "18143042916-r98-gitea-online-restic-failed.zip",
+      "bytes": 76312,
+      "sha256": "d24cdb22920b968752fc9949fff9df01d6388a4a07e8792a198863736cc8789f",
+      "zip_members": 30,
+      "internal_checksums_verified": 29,
+      "private_owner_only": true,
+      "private_download_byte_equal": true
+    },
+    {
+      "run": 52517597652,
+      "job": 162478631357,
+      "role": "clean-replay",
+      "conclusion": "failure",
+      "artifact": 18143560930,
+      "archive_name": "18143560930-r98-gitea-online-restic-failed.zip",
+      "bytes": 76324,
+      "sha256": "c87af30ae67e5948f54807a5c4b12885ef910d7d9db93e58e90ecc23c0f8a506",
+      "zip_members": 30,
+      "internal_checksums_verified": 29,
+      "private_owner_only": true,
+      "private_download_byte_equal": true
+    },
+    {
+      "run": 52517853224,
+      "job": 162479490087,
+      "role": "primary",
+      "conclusion": "success",
+      "artifact": 18144105430,
+      "archive_name": "18144105430-r98-gitea-online-restic-passed.zip",
+      "bytes": 82671,
+      "sha256": "e73eccbd802f20481105097b9d50f6a3273605927279fe071ee545218929b800",
+      "zip_members": 56,
+      "internal_checksums_verified": 55,
+      "private_owner_only": true,
+      "private_download_byte_equal": true,
+      "successful_steps": 9
+    },
+    {
+      "run": 52517853224,
+      "job": 162479489153,
+      "role": "clean-replay",
+      "conclusion": "success",
+      "artifact": 18143980700,
+      "archive_name": "18143980700-r98-gitea-online-restic-passed.zip",
+      "bytes": 82666,
+      "sha256": "87c8befa05dafad59d28950d45c7787522d8eff84e60be5f45886be48341ae70",
+      "zip_members": 56,
+      "internal_checksums_verified": 55,
+      "private_owner_only": true,
+      "private_download_byte_equal": true,
+      "successful_steps": 9
+    }
+  ],
+  "job_log_archive": {
+    "archive_name": "r98-gitea-online-restic-original-actions-logs-52517597652-52517853224.zip",
+    "bytes": 30979,
+    "sha256": "207442a76a20204fd6caf7a0c40037e07666ddd36637db8d7319f2d28e81a48c",
+    "zip_members": 5,
+    "internal_checksums_verified": 4,
+    "job_logs": [
+      {
+        "job": 162478630925,
+        "name": "actions-job-162478630925.log",
+        "bytes": 26277,
+        "sha256": "14fa0702e1e5fd6f44988598c38ca84c2a73bc63cd1a8229ba5fe8255f46dda7"
+      },
+      {
+        "job": 162478631357,
+        "name": "actions-job-162478631357.log",
+        "bytes": 26302,
+        "sha256": "a5b78238950065651c5f0c9241fc6a652386cb9e4eb5da4bfe26c8e3437e7e5f"
+      },
+      {
+        "job": 162479489153,
+        "name": "actions-job-162479489153.log",
+        "bytes": 30245,
+        "sha256": "9ae51d9de608144586f05026b764c6fbd24af87b507733e6af536451c869473a"
+      },
+      {
+        "job": 162479490087,
+        "name": "actions-job-162479490087.log",
+        "bytes": 30220,
+        "sha256": "46b467917bc9c6e8f4956123808a34763baba6ec91cf5b4128699f74e7ac2248"
+      }
+    ],
+    "private_owner_only": true,
+    "private_download_byte_equal": true
+  },
+  "observed_in_both_successful_jobs": {
+    "execution": "Separate Ubuntu 24.04 hosted runners. Tests used a loopback-only namespace and ran without privileges or capabilities.",
+    "sqlite_version": "3.45.1",
+    "sqlite_first_step_status_remaining_total": [
+      0,
+      544,
+      552
+    ],
+    "issue_numbers_at_baseline": [
+      1
+    ],
+    "issue_numbers_in_recovered_retry": [
+      1,
+      2
+    ],
+    "issue_numbers_in_running_original": [
+      1,
+      2,
+      3
+    ],
+    "issue_3_returned_http_404_in_both_recovered_instances": true,
+    "restic_stream_prefix_bytes": 131072,
+    "interrupted_exit": -9,
+    "snapshot_counts": [
+      1,
+      1,
+      2
+    ],
+    "original_snapshot_id_preserved_through_interruption": true,
+    "repository_read_data_checks": 2,
+    "restored_database_bytes_equal": true,
+    "sqlite_integrity_and_foreign_keys_verified": true
+  },
+  "open_gates": {
+    "full_gitea_instance_recovery_verified": false,
+    "git_object_and_attachment_consistent_backup_verified": false,
+    "live_m3_m5_integration_verified": false,
+    "physical_power_loss_verified": false,
+    "formal_acceptance": false,
+    "production_admission": false,
+    "formal_main": "c40e0e3da7ca5eedeb2551fc8d755984343e72f4",
+    "formal_baseline": "50/484/150/2280",
+    "candidate_baseline": "51/495/139/2278"
+  }
+}

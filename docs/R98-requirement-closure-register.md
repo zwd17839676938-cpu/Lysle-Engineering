@@ -162,3 +162,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **模拟设备接入。** 运行 52452985459 的软件 TPM 作业验证独立状态、断开拒绝及重连恢复。运行 52454205820 的 Android API 33 作业验证 ADB 断开拒绝、重新接入和合成标记回读。R02、R12、R14、R20 增加接入阶段证据，物理 TPM、实体手机、真实 Owner 与系统正式验收继续按各自门禁追踪。 [模拟接入原始回执](../manifests/r98-simulated-device-attachment-receipts.json)
 
 - **Restic 流式备份中断恢复。** 运行 52456356995 和独立离线复验均验证了输入程序异常退出、备份进程被终止、存活锁保留及残留锁清理。两次故障保留原快照，重试只新增一个快照，两代 M3/M5 配对库均按字节恢复并通过 SQLite 完整性及 FTS5 核验。R08-02、R08-06、R11-02、R13-02 和 V07 增加阶段证据。物理掉电持久性、生产写入隔离和正式验收仍开放。两份原件均已从私人归档完整下载并核对 SHA-256。[构建与归档回执](../manifests/r98-memory-restic-interrupted-stream-receipts.json)
+
+- **Gitea 在线任务写入与中断恢复。** 运行 52517597652 保留了 Restic 误解析生产程序参数的两个失败原件。修复后，运行 52517853224 的两台隔离运行器均验证：SQLite 在线复制期间提交的任务可从重试快照恢复，Restic 中断期间稍后提交的任务仍可从原实例读取。两份恢复库与各自快照输入逐字节一致，恢复实例分别读回 1 条和 2 条任务，原实例读回 3 条。R09-02、R11-02、R13-02 和 V07 补充阶段证据。完整 Gitea 实例、Git 对象及附件一致备份、实时 M3/M5 联动和正式验收仍待验证。四份作业产物和一份原始日志 ZIP 已从私人归档完整回读并逐字节比对。[原始证据回执](../manifests/r98-gitea-online-restic-recovery-receipts.json)
