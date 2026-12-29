@@ -1,0 +1,190 @@
+name: R98 native audit receiver restart and sealed segment recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-native-journal-invocation-recovery.yml'
+      - 'scripts/r98-native-journal-invocation-recovery.sh'
+      - 'integrations/security/r98-journal-test/start-receiver.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    name: Native audit segment restart (${{ matrix.replay }})
+    strategy:
+      fail-fast: false
+      matrix:
+        replay: [primary, clean-replay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # Preserve the signed-runtime dependency gate from the exact-leaf run.
+      - name: Recover exact retained public upstream candidate binaries without recompiling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git hash-object scripts/r98-native-journal-reciprocal-receivers.sh)" = ef0ac8f5453e3b40425bdf500042b01527873ff1
+          mkdir -p evidence
+          printf '%s\n' '${{ matrix.replay }}' > evidence/replay.txt
+          work="$RUNNER_TEMP/r98-retained-journal"
+          mkdir -m 0755 "$work"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18028966066/zip" > "$work/original.zip" 2> "$work/download-error" || { echo "Retained build archive unavailable"; exit 1; }
+          echo 'f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf  '"$work/original.zip" | sha256sum --strict -c
+          unzip -q "$work/original.zip" -d "$work/original"
+          (cd "$work/original"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/original/"{root-cause.json,required-native-feature-flags.txt,build-package-identities.tsv,upstream-journal-remote-main.c,upstream-journal-importer.c,upstream-journal-file.c,upstream-journal-authenticate.c,upstream-testsuite-04.fss.sh,upstream-LICENSE.LGPL2.1,publisher-debian-rules} evidence/
+          cp "$work/original/sealed-header.txt" evidence/prior-sealed-header.txt
+          cp "$work/original/received-events.json" evidence/prior-received-events.json
+          cp "$work/original/receiver.diagnostic.txt" evidence/prior-receiver-diagnostic.txt
+          cp "$work/original/build-result.json" evidence/prior-build-result.json
+          grep -Fx '#define HAVE_GNUTLS 1' evidence/required-native-feature-flags.txt
+          grep -Fx '#define HAVE_GCRYPT 1' evidence/required-native-feature-flags.txt
+          grep -w SEALED evidence/prior-sealed-header.txt
+          grep -Fx 'Tag objects: 3' evidence/prior-sealed-header.txt
+          test "$(git hash-object evidence/upstream-journal-remote-main.c)" = da0f20d3ce05ba0dee83a5fb10039fc2b7beee5a
+          cat > evidence/retained-binary-sha256.txt <<'HASHES'
+          5ae3412bd6cb489d6ac551800e95ec71cb390178691c7dfc69e8fe569411272a  libsystemd-shared-r98-joint-255.4.so
+          356a1b9cd6e8d9b7b4b8d442eff0137451a3a913498c2bd00243b43f50178477  systemd-journal-remote
+          a3d262112660d41915ff1f2166bfa03c405aeed293f651ae70c2e103bcf6d62e  systemd-journal-upload
+          HASHES
+          cmp evidence/retained-binary-sha256.txt "$work/original/retained-binary-sha256.txt"
+          (cd "$work/original/public-upstream-build"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18026610306/zip" > "$work/control.zip" 2> "$work/download-error" || { echo "Required public input 18026610306 unavailable"; exit 1; }
+          echo '5503908ff7066562194b011bc9d62aac25ffc2c70e71e60499f71d3168b7b61d  '"$work/control.zip" | sha256sum --strict -c
+          unzip -q "$work/control.zip" -d "$work/control"
+          (cd "$work/control"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/control/installed-byte-comparisons.tsv" evidence/prior-installed-byte-comparisons.tsv
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18029806767/zip" > "$work/offline.zip" 2> "$work/download-error" || { echo "Required public input 18029806767 unavailable"; exit 1; }
+          echo '540c52bcd7aa6fa0be1ab20e6a4b58a1ef12bb9cff90659c5439680daf0eb0ef  '"$work/offline.zip" | sha256sum --strict -c
+          unzip -q "$work/offline.zip" -d "$work/offline"
+          (cd "$work/offline"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/offline/matrix.tsv" evidence/prior-offline-matrix.tsv
+          cp "$work/offline/upstream-journal-verify.c" evidence/
+          test "$(git hash-object evidence/upstream-journal-verify.c)" = bdaa01d66faa5b162d81a36324dae1c22e11950e
+          awk -F '\t' 'NR>1 {n++; if($6!=0 || $7==0 || $8==0) bad++} END{exit !(n==6 && bad==0)}' evidence/prior-offline-matrix.tsv
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$work/source.zip" 2> "$work/download-error" || { echo "Required public input 17956447493 unavailable"; exit 1; }
+          echo '82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  '"$work/source.zip" | sha256sum --strict -c
+          unzip -q "$work/source.zip" -d "$work/source"
+          (cd "$work/source"; sha256sum --strict -c SHA256SUMS)
+          for file in journal-remote.c journal-remote-write.c; do
+            tar -xOzf "$work/source/source-originals/systemd_255.4.orig.tar.gz" "systemd-stable-255.4/src/journal-remote/$file" > "evidence/upstream-$file"
+          done
+          test "$(git hash-object evidence/upstream-journal-remote.c)" = 79010d048280fcfd8ba6518b5c66256ea99eb3b7
+          test "$(git hash-object evidence/upstream-journal-remote-write.c)" = d794277b2793b866419f406ecd684338c5fe8d93
+          grep -F 'key = "one and only";' evidence/upstream-journal-remote.c
+          grep -F 'journal_file_offline_close(w->journal);' evidence/upstream-journal-remote-write.c
+          source="$work/source/source-originals/systemd_255.4.orig.tar.gz"
+          echo "96e75bd08c57ad401677456fb88ef54a9f05bb1695693013bc6ecce839640fd5  $source" | sha256sum --strict -c
+          while read -r hash path; do
+            file="evidence/upstream-$(basename "$path")"
+            tar -xOzf "$source" "systemd-stable-255.4/$path" > "$file"
+            echo "$hash  $file" | sha256sum --strict -c
+          done <<'SOURCES'
+          dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551 LICENSE.LGPL2.1
+          b67a28b44edcd7566e48d3de0248d56c8561702a2d8eb277daec735394a211c0 units/systemd-journal-remote.service.in
+          757de50659473141ea6e1373751352a43235dd545b104a469622cda84cbe15b2 man/systemd.exec.xml
+          a8fcbe161d2543ccbd56b35dc790ea8cca03df6cb05f7ac6d794406c23b0d7ee man/systemd-run.xml
+          8f93afc81ed556804b608ae35755e6ad6746bb3c17982fed331c1893ea72c19c man/systemd-journal-remote.service.xml
+          a93563b5c85636c3003a9c6dd752710ed7d899734a5340f6a24cdc90c0aed2af test/units/testsuite-07.private-network.sh
+          228aac52020a855548b3c10a37cbe3295aecdec71477399286d197c0a1ef80ef test/units/testsuite-04.journal-remote.sh
+          047bd74ad7e03dade6ca590c3b8a34d3c3b32812c7a56cea347016610589d942 test/units/testsuite-04.fss.sh
+          167ace4d71222d7db8a20b24f32bdc30fd840c37568886c91310dda4babd7446 src/journal-remote/journal-remote-parse.c
+          SOURCES
+          grep -F 'writer_unref(source->writer);' evidence/upstream-journal-remote-parse.c
+          grep -F 'journal_remote_get_writer(s, NULL, &s->_single_writer)' evidence/upstream-journal-remote-main.c
+          grep -F 'PrivateNetwork=yes' evidence/upstream-systemd-journal-remote.service.in
+          grep -F '${INVOCATION_ID}' evidence/upstream-systemd-run.xml
+      - name: Verify root-owned executable candidate location and actual runtime dependency gate
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-retained-journal"
+          stage=/opt/r98-journal-joint-runtime
+          # Never remount /run or change its noexec policy. This is a separate
+          # root-owned executable application directory on the hosted runner.
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-before.txt
+          test ! -e "$stage"
+          sudo install -d -o root -g root -m 0755 "$stage"
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$stage" > evidence/runtime-stage-mount.txt
+          if grep -E '(^|,)noexec(,|$)' evidence/runtime-stage-mount.txt; then exit 1; fi
+          for name in systemd-journal-remote systemd-journal-upload; do
+            sudo install -o root -g root -m 0555 "$work/original/public-upstream-build/$name" "$stage/$name"
+            cmp "$work/original/public-upstream-build/$name" "$stage/$name"
+          done
+          lib=libsystemd-shared-r98-joint-255.4.so
+          sudo install -o root -g root -m 0444 "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          cmp "$work/original/public-upstream-build/$lib" "$stage/$lib"
+          (cd "$stage"; sha256sum --strict -c "$GITHUB_WORKSPACE/evidence/retained-binary-sha256.txt")
+          stat -c '%u %g %a %n' "$stage" "$stage/"* > evidence/runtime-stage-ownership.tsv
+          # Only runtime dependencies; no compiler or full build.
+          sudo apt-get -o Acquire::AllowInsecureRepositories=false -o APT::Update::Error-Mode=any update
+          sudo apt-get -y --no-install-recommends --no-remove -o APT::Get::AllowUnauthenticated=false install libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1 libgcrypt20 libgpg-error0
+          dpkg-query -W libmicrohttpd12t64 libgnutls30t64 libcurl4t64 libcap2 libcrypt1 liblz4-1 libmount1 libssl3t64 liblzma5 libzstd1 libgcrypt20 libgpg-error0 libc6 libc-bin > evidence/runtime-package-identities.tsv
+          while IFS=$'\t' read -r pkg file hash; do
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --strict -c
+          done < evidence/prior-installed-byte-comparisons.tsv
+          interp=/lib64/ld-linux-x86-64.so.2
+          sudo install -o root -g root -m 0555 /usr/bin/true "$stage/control-true"
+          cmp /usr/bin/true "$stage/control-true"
+          "$stage/control-true"
+          "$interp" --verify "$stage/control-true"
+          "$interp" --list "$stage/control-true" > evidence/control-loader-list.txt
+          /usr/bin/ldd "$stage/control-true" > evidence/control-ldd.txt
+          for kind in remote upload; do
+            exe="$stage/systemd-journal-$kind"
+            readelf -h -l -d "$exe" > "evidence/$kind-elf.txt"
+            grep -F 'Requesting program interpreter: /lib64/ld-linux-x86-64.so.2' "evidence/$kind-elf.txt"
+            "$interp" --verify "$exe"
+            "$interp" --library-path "$stage" --list "$exe" > "evidence/$kind-loader-list.txt"
+            LD_LIBRARY_PATH="$stage" /usr/bin/ldd "$exe" > "evidence/$kind-ldd.txt"
+            if grep -F 'not found' "evidence/$kind-loader-list.txt" "evidence/$kind-ldd.txt"; then exit 1; fi
+            grep -F "$stage/$lib" "evidence/$kind-loader-list.txt"
+            grep -F "$stage/$lib" "evidence/$kind-ldd.txt"
+            LD_LIBRARY_PATH="$stage" "$exe" --version > "evidence/$kind-version.txt"
+          done
+          grep -F 'libgnutls.so.30' evidence/remote-loader-list.txt
+          grep -F 'libgcrypt.so.20' evidence/remote-loader-list.txt
+          grep -F '+GNUTLS' evidence/remote-version.txt
+          grep -F '+GCRYPT' evidence/remote-version.txt
+          LD_LIBRARY_PATH="$stage" SYSTEMD_PAGER=cat "$stage/systemd-journal-remote" --trust=/run/r98-synthetic-capability-probe-ca.pem --help > evidence/candidate-trust-help.txt
+          # Record the observed dynamic dependencies and exact current file
+          # digests; this is not full build/runtime source closure.
+          awk '$2=="=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' evidence/remote-loader-list.txt evidence/upload-loader-list.txt | sort -u > evidence/observed-runtime-paths.txt
+          while read -r file; do sha256sum "$file"; done < evidence/observed-runtime-paths.txt > evidence/observed-runtime-sha256.txt
+          findmnt -n -o TARGET,FSTYPE,OPTIONS -T /run > evidence/current-run-mount-after.txt
+          cmp evidence/current-run-mount-before.txt evidence/current-run-mount-after.txt
+          jq -n '{exact_retained_candidate_binaries:3,actual_rebuild:false,known_good_native_loader_checks:4,candidate_loader_checks:8,mandatory_gnutls_feature_verified:true,mandatory_gcrypt_feature_verified:true,run_mount_policy_unchanged:true,native_trust_option_accepted:true,complete_runtime_source_closure:false,production_clearance:false}' > evidence/runtime-gate.json
+      - name: Restart both scoped receivers and verify four original sealed segments
+        run: |
+          set -euo pipefail
+          dpkg-query -W bash coreutils curl grep iproute2 jq openssl passwd sed systemd util-linux > evidence/reciprocal-tool-packages.tsv
+          systemd-run --version > evidence/systemd-run.txt
+          sudo timeout -k 10 180 env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root bash scripts/r98-native-journal-invocation-recovery.sh "$PWD/evidence"
+          sudo cat evidence/transport.tsv evidence/verifier.tsv
+          sudo awk -F '\t' 'NR>1 {if($3=="opposite" && $4==22 && $5==401) denied++; else if($3!="opposite" && $4==0 && $5==202) accepted++}
+            END {exit !(NR==13 && accepted==8 && denied==4)}' evidence/transport.tsv
+          sudo awk -F '\t' '{if($3=="own" && $5==0) own++; if($3=="opposite" && $5==1) other++}
+            END {exit !(NR==8 && own==4 && other==4)}' evidence/verifier.tsv
+          test "$(sudo wc -l evidence/permission-checks.tsv | awk '{print $1}')" = 16
+          test "$(sudo cut -f5 evidence/verified-segments.tsv | sort -u | wc -l)" = 4
+      - name: Seal nonsecret evidence and remove the staged binaries
+        if: always()
+        run: |
+          set -euo pipefail
+          sudo rm -rf /opt/r98-journal-joint-runtime
+          mkdir -p evidence
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-native-journal-invocation-recovery-${{ matrix.replay }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
