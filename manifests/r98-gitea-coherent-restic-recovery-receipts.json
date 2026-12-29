@@ -1,0 +1,177 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "tested_commit": "3ef89a10e636e0904ed592b71de1eeee990f1d7e",
+  "scope": "Two orderly stopped Gitea generations. Preserve the SQLite database, bare Git repository and local issue attachments in the same native Restic snapshot, then boot recovered applications.",
+  "stage_evidence": [
+    "R09-02",
+    "R11-02",
+    "R13-02",
+    "V07"
+  ],
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-gitea-coherent-restic-recovery.yml",
+      "blob": "c15e9ad60dd38b76d9fc7bac983cb10473965cb3",
+      "sha256": "0efdd2cbea8d17822caf1812a3a7004371abe2ac5ff76733b62341ac1268274f"
+    },
+    {
+      "path": "scripts/r98-gitea-coherent-restic-recovery.py",
+      "blob": "775e933fe111a206dc74200d515f4fcd6618bfe1",
+      "sha256": "f25811bdcf9a7e765917ac6223b254ebd9ce4effd439d0c5461a20e1c0a3efbd"
+    }
+  ],
+  "sources": {
+    "previous_implementation": [
+      {
+        "path": "scripts/r98-gitea-online-restic-recovery.py",
+        "blob": "f9808747f5efe0f16493c14c95d11e73e304414d",
+        "sha256": "0b66500cb6667f0471232c9309c3df4d32d2506808a3f1d743a0d3c8a7db96ba"
+      },
+      {
+        "path": "integrations/project/r13-test/app.ini",
+        "blob": "c84cc0cd139aadc341d5d5e3ab70bda2dedd1817",
+        "sha256": "daef57b4d53dce71d5d76e90af3ac17931348cc07999cede9f847d4ddc8ac3e5"
+      }
+    ],
+    "previous_live_sqlite_recovery_run": 52517853224,
+    "previous_offline_project_recovery_run": 48188676635,
+    "retained_binary_run": 48686050116,
+    "retained_binary_manifest": "manifests/r98-owner-r46-repaired-binary-originals.json",
+    "gitea": {
+      "artifact": 16474359402,
+      "exe_sha256": "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba",
+      "repository": "go-gitea/gitea",
+      "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+      "license": "MIT",
+      "originals_sha256": {
+        "routers/api/v1/repo/file.go": "e47ab393b8f4945d792dd8b629308e60c4f2a7c80157057b478f67bcc231fd7b",
+        "routers/api/v1/repo/issue_attachment.go": "4286664592a23bb3bed9ba8f31e5f6be33bde2d941c796e9ef13bc20a5daeaa6",
+        "routers/web/repo/attachment.go": "ae284c965ed06d0620ed7d16794e2c0873bc071bde890b1478c022231dd17999",
+        "models/repo/attachment.go": "ae8544f2ec9bbb1d605605531555f7434e9b63bee44bb93acaead07cac27b021",
+        "services/attachment/attachment.go": "b0cb94e9916bcc66a2faa4b0b3c7fa81bb1ab247517087cdf48d8f525e9dbde6",
+        "services/auth/oauth2.go": "4c37c3fa7c9ddb4d33b6e207a680c1e23292d4bcd53721c6067136cc07af84a0",
+        "custom/conf/app.example.ini": "19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08",
+        "LICENSE": "ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae"
+      }
+    },
+    "restic": {
+      "artifact": 16474366437,
+      "exe_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+      "repository": "restic/restic",
+      "commit": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+      "license": "BSD-2-Clause",
+      "license_sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897"
+    },
+    "sqlite": {
+      "repository": "sqlite/sqlite",
+      "commit": "189e44dfecdc7868bb860dfb5d98eab371318c37",
+      "path": "src/backup.c",
+      "sha256": "ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7",
+      "license": "public-domain dedication in source"
+    },
+    "runtime_inventory": "test-runtime-packages.tsv and Git-copyright in both Actions artifacts.",
+    "adaptation": "Reuse loopback native Gitea CLI/API configuration, existing SQLite snapshot function, native Git checks, and native Restic backup/check/restore. Capture only after successful native service stop, then compare the restored directories before boot."
+  },
+  "actions": {
+    "run": 52520340753,
+    "conclusion": "success",
+    "jobs": [
+      {
+        "job": 162487901629,
+        "role": "clean-replay",
+        "conclusion": "success",
+        "successful_steps": 9,
+        "artifact": 18143709441,
+        "zip_members": 49,
+        "internal_checksums": 48,
+        "bytes": 100192,
+        "sha256": "fe178ed8c6232b801e4e663d988867a9b6547c0e3502d31cdb20ac26cc1fa018",
+        "archive_name": "18143709441-r98-gitea-coherent-restic.zip",
+        "private_owner_only": true,
+        "private_download_byte_equal": true,
+        "restored_snapshot_ids": [
+          "ca0242c46805428dd4b81919b71039ca423b9585810e4a8a9d580e055df449d7",
+          "b20ea984df9b4b35e1edec6992f7e90f04640bddacd652870828ca506fbc8c93"
+        ]
+      },
+      {
+        "job": 162487902044,
+        "role": "primary",
+        "conclusion": "success",
+        "successful_steps": 9,
+        "artifact": 18142579974,
+        "zip_members": 49,
+        "internal_checksums": 48,
+        "bytes": 100201,
+        "sha256": "a0c6c791c41899efb2091ec4daee50dcc249154555ee4a2d36c6b42d5f6007e3",
+        "archive_name": "18142579974-r98-gitea-coherent-restic.zip",
+        "private_owner_only": true,
+        "private_download_byte_equal": true,
+        "restored_snapshot_ids": [
+          "099471abdcbd246c68ed6ec1145931e590f768ca11eec3aa57de41bab5dbb1a9",
+          "d2ca6b89e428611350e1f0cf6c44a0d336e92485e62e0c99cc4fcaeb8a0a1aa9"
+        ]
+      }
+    ]
+  },
+  "original_job_logs": {
+    "archive_name": "r98-gitea-coherent-restic-original-actions-logs-52520340753.zip",
+    "bytes": 16473,
+    "sha256": "81ac6ab7aad629aeb9b622eb06a7940237d8d48018e256a5c482166621968ead",
+    "zip_members": 3,
+    "internal_checksums": 2,
+    "job_logs": [
+      {
+        "job": 162487901629,
+        "name": "actions-job-162487901629.log",
+        "bytes": 29605,
+        "sha256": "0affc6b5166c272069e5b573e1faf5cbcd0a15b436d9e1e1c796338e7a2a435a"
+      },
+      {
+        "job": 162487902044,
+        "name": "actions-job-162487902044.log",
+        "bytes": 29579,
+        "sha256": "a54904cc463939ef10a49047ee38fb6452a3a0c6d69f85f8d171f66f8f1c7bbb"
+      }
+    ],
+    "private_owner_only": true,
+    "private_download_byte_equal": true
+  },
+  "observed_in_both_jobs": {
+    "execution": "Separate Ubuntu 24.04 hosted runners. Native test ran unprivileged in a loopback-only namespace.",
+    "graceful_source_stop_before_each_capture": true,
+    "restored_roots": [
+      "attachments",
+      "gitea-repositories",
+      "gitea.db"
+    ],
+    "restored_file_counts": [
+      39,
+      43
+    ],
+    "restored_issue_counts": [
+      1,
+      2
+    ],
+    "restored_inventory_and_file_digests_equal": true,
+    "native_restic_repository_read_data_and_restore_verify": true,
+    "native_sqlite_integrity_and_foreign_keys": true,
+    "native_git_fsck_and_commit_ancestry": true,
+    "native_api_git_content_and_attachment_bytes": true,
+    "old_generation_later_issue_git_file_and_attachment_http": 404,
+    "mixed_generation_attachment_metadata_http": 200,
+    "mixed_generation_prior_blob_http": 200,
+    "mixed_generation_missing_latest_blob_http": 500,
+    "untouched_verified_snapshots_remained_byte_equal": true
+  },
+  "open_gates": {
+    "live_cross_store_atomic_backup_verified": false,
+    "full_gitea_instance_recovery_verified": false,
+    "live_m3_m5_integration_verified": false,
+    "formal_acceptance": false,
+    "production_admission": false,
+    "formal_main": "c40e0e3da7ca5eedeb2551fc8d755984343e72f4",
+    "formal_baseline": "50/484/150/2280",
+    "candidate_baseline": "51/495/139/2278"
+  }
+}
