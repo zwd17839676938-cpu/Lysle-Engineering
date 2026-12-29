@@ -1,0 +1,113 @@
+name: R98 native Gitea coherent database, Git and attachment recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-gitea-coherent-restic-recovery.yml'
+      - 'scripts/r98-gitea-coherent-restic-recovery.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    name: Gitea coherent recovery (${{ matrix.replay }})
+    strategy:
+      fail-fast: false
+      matrix:
+        replay: [primary, clean-replay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover immutable native R46 binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git hash-object integrations/project/r13-test/app.ini)" = c84cc0cd139aadc341d5d5e3ab70bda2dedd1817
+          test "$(git hash-object scripts/r98-gitea-online-restic-recovery.py)" = f9808747f5efe0f16493c14c95d11e73e304414d
+          mkdir -p evidence
+          base="$RUNNER_TEMP/r98-gitea-coherent"
+          mkdir -m 0700 "$base"
+          for binary in gitea restic; do
+            row=$(jq -ce --arg binary "$binary" '.assets[] | select(.binary==$binary)' manifests/r98-owner-r46-repaired-binary-originals.json)
+            id=$(jq -r .id <<< "$row")
+            zip="$base/$binary.zip"
+            dest="$base/$binary"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$zip"
+            test "$(stat -c %s "$zip")" = "$(jq -r .bytes <<< "$row")"
+            printf '%s  %s\n' "$(jq -r .sha256 <<< "$row")" "$zip" | sha256sum --strict -c
+            unzip -tq "$zip"
+            unzip -q "$zip" -d "$dest"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            printf '%s  %s\n' "$(jq -r .binary_sha256 <<< "$row")" "$dest/$binary" | sha256sum --strict -c
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+            chmod 0700 "$dest/$binary"
+            cp "$dest/actual-go-build-info.txt" "evidence/$binary-build-info.txt"
+            cp "$dest/net-LICENSE" "evidence/$binary-net-LICENSE"
+          done
+          "$base/gitea/gitea" --version > evidence/gitea-version.txt
+          "$base/restic/restic" version > evidence/restic-version.txt
+      - name: Pin upstream Gitea storage and content paths, SQLite backup and notices
+        run: |
+          set -euo pipefail
+          gitea=https://raw.githubusercontent.com/go-gitea/gitea/2e315998d3ea05cdb674568ec7eb96871a1c709e
+          sqlite=https://raw.githubusercontent.com/sqlite/sqlite/189e44dfecdc7868bb860dfb5d98eab371318c37
+          while read -r sha name path; do
+            curl -fsS --proto '=https' --max-time 25 "$gitea/$path" -o "evidence/$name"
+            printf '%s  %s\n' "$sha" "evidence/$name" | sha256sum --strict -c
+          done <<'ORIGINS'
+          e47ab393b8f4945d792dd8b629308e60c4f2a7c80157057b478f67bcc231fd7b upstream-gitea-file.go routers/api/v1/repo/file.go
+          4286664592a23bb3bed9ba8f31e5f6be33bde2d941c796e9ef13bc20a5daeaa6 upstream-gitea-issue-attachment.go routers/api/v1/repo/issue_attachment.go
+          ae284c965ed06d0620ed7d16794e2c0873bc071bde890b1478c022231dd17999 upstream-gitea-download.go routers/web/repo/attachment.go
+          ae8544f2ec9bbb1d605605531555f7434e9b63bee44bb93acaead07cac27b021 upstream-gitea-storage-path.go models/repo/attachment.go
+          b0cb94e9916bcc66a2faa4b0b3c7fa81bb1ab247517087cdf48d8f525e9dbde6 upstream-gitea-attachment-service.go services/attachment/attachment.go
+          4c37c3fa7c9ddb4d33b6e207a680c1e23292d4bcd53721c6067136cc07af84a0 upstream-gitea-oauth2.go services/auth/oauth2.go
+          19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08 upstream-gitea-app.ini custom/conf/app.example.ini
+          ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae Gitea-LICENSE LICENSE
+          ORIGINS
+          curl -fsS --proto '=https' --max-time 25 "$sqlite/src/backup.c" -o evidence/upstream-sqlite-backup.c
+          cp upstream/restic/LICENSE evidence/Restic-LICENSE
+          cp /usr/share/doc/git/copyright evidence/Git-copyright
+          sha256sum --strict -c <<'HASHES'
+          ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7  evidence/upstream-sqlite-backup.c
+          6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897  evidence/Restic-LICENSE
+          HASHES
+          dpkg-query -W python3.12 libsqlite3-0 git iproute2 util-linux > evidence/test-runtime-packages.tsv
+          printf '%s\n' '${{ matrix.replay }}' > evidence/replay.txt
+      - name: Capture two quiesced generations and verify native restored data
+        run: |
+          set -euo pipefail
+          timeout 300s sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
+            "$(id -u)" "$(id -g)" "$PWD" "$RUNNER_TEMP/r98-gitea-coherent" <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LC_ALL=C python3 -IB "$3/scripts/r98-gitea-coherent-restic-recovery.py" \
+            "$4/gitea/gitea" "$4/restic/restic" "$3/integrations/project/r13-test/app.ini" "$3/evidence"
+          BASH
+          jq -e '.graceful_source_stops_before_capture==2 and .restored_issue_counts==[1,2]
+            and .restore_verified_bytes and .native_sqlite_integrity_and_foreign_keys
+            and .native_git_fsck_and_commit_ancestry and .native_api_git_content_and_attachment_bytes
+            and .old_generation_missing_later_data_http==404 and .mixed_generation_prior_blob_http==200
+            and .mixed_generation_missing_blob_http==500 and (.formal_acceptance|not)' evidence/result.json
+          cat evidence/result.json
+      - name: Seal original execution output and result
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-gitea-coherent-restic-${{ matrix.replay }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
