@@ -1,0 +1,108 @@
+name: R98 native Gitea online backup and Restic interruption recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-gitea-online-restic-recovery.yml'
+      - 'scripts/r98-gitea-online-restic-recovery.py'
+      - 'scripts/r98-memory-restic-stream-recovery.py'
+      - 'integrations/project/r13-test/app.ini'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    name: Gitea online recovery (${{ matrix.replay }})
+    strategy:
+      fail-fast: false
+      matrix:
+        replay: [primary, clean-replay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover immutable native R46 binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git hash-object integrations/project/r13-test/app.ini)" = c84cc0cd139aadc341d5d5e3ab70bda2dedd1817
+          test "$(git hash-object .github/workflows/r98-project-evolution-version-lifecycle.yml)" = a6929c80f5bff05aca031e1f5de5dff02a7b9fa1
+          test "$(git hash-object scripts/r98-memory-restic-stream-recovery.py)" = 626f166b906ff81fcf4464c3387b83410d567bb6
+          mkdir -p evidence
+          base="$RUNNER_TEMP/r98-gitea-online"
+          mkdir -m 0700 "$base"
+          for binary in gitea restic; do
+            row=$(jq -ce --arg binary "$binary" '.assets[] | select(.binary==$binary)' manifests/r98-owner-r46-repaired-binary-originals.json)
+            id=$(jq -r .id <<< "$row")
+            zip="$base/$binary.zip"
+            dest="$base/$binary"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$zip"
+            test "$(stat -c %s "$zip")" = "$(jq -r .bytes <<< "$row")"
+            printf '%s  %s\n' "$(jq -r .sha256 <<< "$row")" "$zip" | sha256sum --strict -c
+            unzip -tq "$zip"
+            unzip -q "$zip" -d "$dest"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            printf '%s  %s\n' "$(jq -r .binary_sha256 <<< "$row")" "$dest/$binary" | sha256sum --strict -c
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+            chmod 0700 "$dest/$binary"
+            cp "$dest/actual-go-build-info.txt" "evidence/$binary-build-info.txt"
+            cp "$dest/net-LICENSE" "evidence/$binary-net-LICENSE"
+          done
+          "$base/gitea/gitea" --version > evidence/gitea-version.txt
+          "$base/restic/restic" version > evidence/restic-version.txt
+      - name: Pin upstream Gitea API, SQLite backup, notices and runtime packages
+        run: |
+          set -euo pipefail
+          gitea=https://raw.githubusercontent.com/go-gitea/gitea/2e315998d3ea05cdb674568ec7eb96871a1c709e
+          sqlite=https://raw.githubusercontent.com/sqlite/sqlite/189e44dfecdc7868bb860dfb5d98eab371318c37
+          curl -fsS --proto '=https' --max-time 25 "$gitea/routers/api/v1/repo/issue.go" -o evidence/upstream-gitea-issue.go
+          curl -fsS --proto '=https' --max-time 25 "$gitea/custom/conf/app.example.ini" -o evidence/upstream-gitea-app.ini
+          curl -fsS --proto '=https' --max-time 25 "$gitea/LICENSE" -o evidence/Gitea-LICENSE
+          curl -fsS --proto '=https' --max-time 25 "$sqlite/src/backup.c" -o evidence/upstream-sqlite-backup.c
+          cp upstream/restic/LICENSE evidence/Restic-LICENSE
+          sha256sum --strict -c <<'HASHES'
+          e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07  evidence/upstream-gitea-issue.go
+          19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08  evidence/upstream-gitea-app.ini
+          ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae  evidence/Gitea-LICENSE
+          ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7  evidence/upstream-sqlite-backup.c
+          6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897  evidence/Restic-LICENSE
+          HASHES
+          dpkg-query -W python3.12 libsqlite3-0 git iproute2 util-linux > evidence/test-runtime-packages.tsv
+          printf '%s\n' '${{ matrix.replay }}' > evidence/replay.txt
+      - name: Write native issues during online backup and interruption, then verify both restorations
+        run: |
+          set -euo pipefail
+          timeout 240s sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
+            "$(id -u)" "$(id -g)" "$PWD" "$RUNNER_TEMP/r98-gitea-online" <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LC_ALL=C python3 -IB "$3/scripts/r98-gitea-online-restic-recovery.py" \
+            "$4/gitea/gitea" "$4/restic/restic" "$3/integrations/project/r13-test/app.ini" \
+            "$3/scripts/r98-memory-restic-stream-recovery.py" "$3/evidence"
+          BASH
+          jq -e '.snapshot_counts==[1,1,2] and .interrupted_exit==-9 and .repository_read_data_checks==2
+            and .restored_database_bytes_equal and .sqlite_integrity_and_foreign_keys_verified
+            and (.recovered_api_issues|map(length))==[1,2] and (.live_api_issues|length)==3
+            and (.formal_acceptance|not)' evidence/result.json
+          cat evidence/result.json
+      - name: Seal original execution output and result
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-gitea-online-restic-${{ matrix.replay }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
