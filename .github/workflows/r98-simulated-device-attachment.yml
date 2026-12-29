@@ -1,0 +1,141 @@
+name: R98 native simulated device attachment and recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-simulated-device-attachment.yml'
+      - 'scripts/r98-swtpm-attachment.sh'
+      - 'scripts/r98-android-emulator-attachment.sh'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  software-tpm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover source receipts and install the exact retained Ubuntu TPM tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence/tpm/notices
+          out="$PWD/evidence/tpm"
+          work=/opt/r98-simulated-tpm
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" "$work"
+          mkdir -m 0755 "$work/lists"
+          sudo install -d -m 0700 -o _apt -g root "$work/lists/partial"
+          # Reuse the established signed Ubuntu snapshot and exact source receipt.
+          printf 'software TPM only\n' > "$out/scope.txt"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17993180155/zip" > "$work/retained.zip"
+          printf '5e5da70db424e79f181f6893601af7739848f2265fb16722381a1d4275b67e84  %s\n' "$work/retained.zip" | sha256sum --strict -c
+          unzip -q "$work/retained.zip" -d "$work/retained"
+          (cd "$work/retained"; sha256sum --strict -c SHA256SUMS)
+          cp "$work/retained/source-identities.tsv" "$out/"
+          cp "$work/retained/notices/"* "$out/notices/"
+          cat > "$work/snapshot.sources" <<'EOF'
+          Types: deb
+          URIs: https://snapshot.ubuntu.com/ubuntu/20261129T120000Z/
+          Suites: noble noble-updates noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          Snapshot: no
+          EOF
+          printf '80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31  /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' | sha256sum --strict -c
+          cp "$work/snapshot.sources" "$out/"
+          opts=(-o "Dir::Etc::sourcelist=$work/snapshot.sources" -o Dir::Etc::sourceparts=-
+            -o "Dir::State::lists=$work/lists" -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache='
+            -o APT::Sandbox::User=_apt -o Acquire::Languages=none -o Acquire::AllowInsecureRepositories=false
+            -o APT::Get::AllowUnauthenticated=false)
+          sudo -u _apt test -w "$work/lists/partial"
+          sudo -u _apt test -r "$work/snapshot.sources"
+          sudo apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update > "$out/apt-update.log" 2>&1 || { cat "$out/apt-update.log"; exit 1; }
+          sudo apt-get "${opts[@]}" -y --no-install-recommends --no-remove install tpm2-tools swtpm libtss2-tcti-swtpm0t64 > "$out/apt-install.log" 2>&1 || { cat "$out/apt-install.log"; exit 1; }
+          if grep -Ei 'unsandboxed|couldn.t be accessed by user|Sandbox user.*does not exist' "$out/apt-"*.log; then exit 31; fi
+          dpkg-query -W -f='${Package}\t${Version}\t${source:Package}\t${source:Version}\n' +            tpm2-tools swtpm libtpms0 libtss2-tcti-swtpm0t64 > "$out/runtime-package-identities.tsv"
+          cmp "$out/runtime-package-identities.tsv" "$work/retained/runtime-package-identities.tsv"
+          sha256sum "$(command -v tpm2)" "$(command -v swtpm)" > "$out/runtime-executables.sha256"
+          cmp "$out/runtime-executables.sha256" "$work/retained/runtime-executables.sha256"
+          tar -xOJf "$work/retained/source-originals/swtpm/swtpm_0.7.3-0ubuntu5.24.04.1.debian.tar.xz" debian/usr.bin.swtpm > "$out/ubuntu-apparmor-profile"
+          cmp /etc/apparmor.d/usr.bin.swtpm "$out/ubuntu-apparmor-profile"
+          sudo cat /sys/kernel/security/apparmor/profiles | grep -Fx 'swtpm (enforce)'
+      - name: Simulate detachment and restoration on the same isolated TPM state
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- "$(id -u)" "$(id -g)" "$PWD" <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all +            bash "$3/scripts/r98-swtpm-attachment.sh" "$3/evidence/tpm"
+          BASH
+          cat evidence/tpm/result.json
+      - name: Seal original TPM simulation evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/tpm
+          cd evidence/tpm
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-simulated-tpm-attachment
+          path: evidence/tpm/
+          if-no-files-found: error
+  android-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Provision the previously used licensed API 33 emulator
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence/android
+          printf 'Android emulator only, synthetic attachment marker\n' > evidence/android/scope.txt
+          test -c /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdk=$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
+          avd=$(command -v avdmanager || find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -print -quit)
+          test -x "$sdk" && test -x "$avd"
+          "$sdk" --install 'platform-tools' 'emulator' 'system-images;android-33;default;x86_64' </dev/null > evidence/android/sdk-install.log 2>&1 || { cat evidence/android/sdk-install.log; exit 1; }
+          "$sdk" --list_installed > evidence/android/sdk-installed.txt
+          "$ANDROID_HOME/emulator/emulator" -accel-check > evidence/android/accel-check.txt
+          "$ANDROID_HOME/platform-tools/adb" version > evidence/android/adb-version.txt
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/r98-attachment-avd"
+          mkdir -m 0700 "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$avd" create avd --name r98-attachment --package 'system-images;android-33;default;x86_64'
+          printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+      - name: Simulate ADB detachment and reattachment without external network access
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
+            "$(id -u)" "$(id -g)" "$PWD" "$ANDROID_HOME" "$ANDROID_AVD_HOME" <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            env ANDROID_HOME="$4" ANDROID_AVD_HOME="$5" timeout 650s \
+            bash "$3/scripts/r98-android-emulator-attachment.sh" "$3/evidence/android"
+          BASH
+          cat evidence/android/result.json
+      - name: Seal original Android simulation evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/android
+          cd evidence/android
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-simulated-android-attachment
+          path: evidence/android/
+          if-no-files-found: error
