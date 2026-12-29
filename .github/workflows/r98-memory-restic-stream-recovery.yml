@@ -1,0 +1,91 @@
+name: R98 native Restic interruption and paired memory stream recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-memory-restic-stream-recovery.yml'
+      - 'scripts/r98-memory-restic-stream-recovery.py'
+      - 'integrations/memory/r98-operational-memory.sql'
+      - 'integrations/memory/r98-governance-memory.sql'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recover the exact retained R46 Restic binary and upstream procedure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          dest="$RUNNER_TEMP/r98-restic-stream-native"
+          mkdir -m 0700 "$dest"
+          # Reuse the immutable binary acquisition from candidate commit 4007395.
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' manifests/r98-owner-r46-repaired-binary-originals.json)
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          printf '3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  %s\n' "$dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              assert len(archive.infolist()) == len(set(archive.namelist())) == 29
+              assert archive.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          printf '2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  %s\n' "$dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          origin=f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          curl --fail --silent --show-error --proto '=https' --max-time 40 \
+            "https://raw.githubusercontent.com/restic/restic/$origin/doc/040_backup.rst" -o evidence/upstream-backup.rst
+          printf '75be32fac94b905d58e9b6eb3b5d44558bed65b3ef8cd89e90c7e4e6188fe7d5  evidence/upstream-backup.rst\n' | sha256sum --strict -c
+          printf 'restic/restic\t%s\tdoc/040_backup.rst\n' "$origin" > evidence/upstream-origin.tsv
+          cp upstream/restic/LICENSE evidence/Restic-LICENSE
+          printf '6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897  evidence/Restic-LICENSE\n' | sha256sum --strict -c
+          "$dest/restic" backup --help > evidence/native-backup-help.txt
+          "$dest/restic" unlock --help > evidence/native-unlock-help.txt
+          dpkg-query -W python3.12 libsqlite3-0 iproute2 util-linux > evidence/test-runtime-packages.tsv
+          sha256sum integrations/memory/r98-operational-memory.sql integrations/memory/r98-governance-memory.sql > evidence/source-schemas.sha256
+      - name: Run native backup failure, interruption and pair recovery without external networking
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
+            "$(id -u)" "$(id -g)" "$PWD" "$RUNNER_TEMP/r98-restic-stream-native/restic" <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LC_ALL=C python3 -IB "$3/scripts/r98-memory-restic-stream-recovery.py" \
+            "$4" "$3/evidence" "$3/integrations/memory"
+          BASH
+          jq -e '.active_lock_retained and .stale_lock_cleared_by_native_unlock
+            and .restored_sqlite_bytes_equal and .native_integrity_and_fts_verified
+            and .snapshot_counts==[1,1,1,2] and .restored_paired_generation_versions==[1,2]
+            and .restic_sigkill_exit==-9 and .producer_exit==23 and .restic_producer_failure_exit==1' evidence/result.json
+          cat evidence/result.json
+      - name: Seal original execution output and result
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r98-memory-restic-interrupted-stream
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
