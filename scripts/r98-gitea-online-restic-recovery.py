@@ -201,10 +201,12 @@ def exercise(gitea, restic, template, producer, out, work):
         assert read_issues(port, read_token) == included
 
         marker = work / "partial"
-        interrupted = [*native, *backup, "--stdin-from-command",
+        interrupted = [*native, *backup, "--stdin-from-command", "--",
                        sys.executable, "-IB", str(producer), "--produce", str(candidate), str(marker), "wait"]
         with (out / "interrupted.stdout").open("wb") as stdout, (out / "interrupted.stderr").open("wb") as stderr:
-            process = subprocess.Popen(interrupted, stdout=stdout, stderr=stderr, start_new_session=True, env=env)
+            process = subprocess.Popen(
+                interrupted, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, start_new_session=True, env=env,
+            )
             try:
                 for _ in range(120):
                     assert process.poll() is None, ("Restic exited before stream marker", process.returncode)
@@ -218,8 +220,8 @@ def exercise(gitea, restic, template, producer, out, work):
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGKILL)
                 fault_exit = process.wait(timeout=10)
+                (out / "interrupted.exit").write_text(f"{fault_exit}\n")
         assert fault_exit == -signal.SIGKILL
-        (out / "interrupted.exit").write_text(f"{fault_exit}\n")
         assert snapshot_ids("interrupted-snapshots") == before
         assert read_issues(port, read_token) == [*included, later]
 
