@@ -1,0 +1,193 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "tested_commit": "6e2a5374a68fbb599a6812dc05f56157ffd54c79",
+  "scope": "Online single-repository capture for a private synthetic Gitea project. Native archive and a separate SQLite write transaction protect the observed capture; Restic packages a detached generation after the fences are lifted.",
+  "stage_evidence": [
+    "R09-02",
+    "R11-02",
+    "R13-02",
+    "V07"
+  ],
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-gitea-online-fenced-recovery.yml",
+      "blob": "ff74af8a1475522036e8e24b8243328c7017e11d",
+      "sha256": "0848f08ee845caf9770dc04b14cd16cdbfffb4c7019856d1a2e16327584389b3"
+    },
+    {
+      "path": "scripts/r98-gitea-online-fenced-recovery.py",
+      "blob": "249f5b15ebeb979e0c2ffc1416e16cafc4eff445",
+      "sha256": "1ae4391182bc212d0d7caef742c5d52fde27a3b99df0878eb804ffc50b8bf2b6"
+    }
+  ],
+  "sources": {
+    "previous_implementation": [
+      {
+        "path": "scripts/r98-gitea-coherent-restic-recovery.py",
+        "blob": "775e933fe111a206dc74200d515f4fcd6618bfe1",
+        "sha256": "f25811bdcf9a7e765917ac6223b254ebd9ce4effd439d0c5461a20e1c0a3efbd"
+      },
+      {
+        "path": "scripts/r98-gitea-online-restic-recovery.py",
+        "blob": "f9808747f5efe0f16493c14c95d11e73e304414d",
+        "sha256": "0b66500cb6667f0471232c9309c3df4d32d2506808a3f1d743a0d3c8a7db96ba"
+      },
+      {
+        "path": "integrations/project/r13-test/app.ini",
+        "blob": "c84cc0cd139aadc341d5d5e3ab70bda2dedd1817",
+        "sha256": "daef57b4d53dce71d5d76e90af3ac17931348cc07999cede9f847d4ddc8ac3e5"
+      }
+    ],
+    "previous_coherent_offline_run": 52520340753,
+    "previous_online_sqlite_run": 52517853224,
+    "retained_binary_run": 48686050116,
+    "retained_binary_manifest": "manifests/r98-owner-r46-repaired-binary-originals.json",
+    "gitea": {
+      "artifact": 16474359402,
+      "exe_sha256": "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba",
+      "repository": "go-gitea/gitea",
+      "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+      "license": "MIT",
+      "originals_sha256": {
+        "routers/api/v1/api.go": "522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4",
+        "routers/api/v1/repo/repo.go": "30be206d492c3a8ef6529c3e8c788269e5cdc097d670cbef638250aaa6e4597b",
+        "models/repo/repo.go": "f4630daa71f97ba674d5b3c6994afc3d41454c652f1fe5f3d466930b1e3398ac",
+        "models/auth/access_token.go": "ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5",
+        "modules/setting/cron.go": "25e6f3543a90cb87df9cb41f4b09c200c9ccb9304fa14759af7d04523da0c6c7",
+        "services/cron/tasks_actions.go": "2a07576445f320de982d276e44105418d9f5d5b2b4a454d8d42779594c627654",
+        "services/cron/tasks_basic.go": "07ad1628fa8d75d2e13783a70ef66c31982e9aa987e4cfa5e72d455b1c4bca30",
+        "services/cron/tasks_extended.go": "90ffd636524566fe440e0325a098dc2e1bcfbde301d5034003c79f2490adc481",
+        "LICENSE": "ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae"
+      }
+    },
+    "restic": {
+      "artifact": 16474366437,
+      "exe_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+      "repository": "restic/restic",
+      "commit": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+      "license": "BSD-2-Clause",
+      "license_sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897"
+    },
+    "sqlite": {
+      "repository": "sqlite/sqlite",
+      "commit": "189e44dfecdc7868bb860dfb5d98eab371318c37",
+      "path": "src/backup.c",
+      "sha256": "ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7",
+      "license": "public-domain dedication in source"
+    },
+    "runtime_inventory": "test-runtime-packages.tsv and Git-copyright in both Actions artifacts.",
+    "adaptation": "Run the existing native Gitea fixtures with task-specific cron settings, the native repository archive API, an independent SQLite BEGIN IMMEDIATE and the existing SQLite backup and Restic restore functions. Use authorized fixture clients and a loopback-only process."
+  },
+  "trigger_correction": {
+    "initial_commit": "248c4e0ecd340600daaf9f936853d4f9a989a748",
+    "observed_run_count_at_initial_commit": 0,
+    "reason": "The push path filters named files that were absent.",
+    "correction": "Match the filters to the committed workflow and harness paths."
+  },
+  "actions": {
+    "run": 52543944202,
+    "conclusion": "success",
+    "jobs": [
+      {
+        "job": 162568630818,
+        "role": "clean-replay",
+        "conclusion": "success",
+        "successful_steps": 9,
+        "artifact": 18154128240,
+        "zip_members": 46,
+        "internal_checksums": 45,
+        "bytes": 81807,
+        "sha256": "c430367bc4060a5c876e55b278eb8aa3b64925ef4c1d28ee8c98af4d7d3f6466",
+        "archive_name": "18154128240-r98-gitea-online-fenced-restic.zip",
+        "private_owner_only": true,
+        "private_download_byte_equal": true,
+        "restored_snapshot_id": "bf26a92ce77c3b891f2c5a4d43c3f61af299066ce87ff0932096748e88fca0ac"
+      },
+      {
+        "job": 162568631366,
+        "role": "primary",
+        "conclusion": "success",
+        "successful_steps": 9,
+        "artifact": 18153659271,
+        "zip_members": 46,
+        "internal_checksums": 45,
+        "bytes": 81811,
+        "sha256": "4b36bb003c80d3d91d827eb5ca9fe3ad96c54ce0c4651acb12f7dd58bdca25eb",
+        "archive_name": "18153659271-r98-gitea-online-fenced-restic.zip",
+        "private_owner_only": true,
+        "private_download_byte_equal": true,
+        "restored_snapshot_id": "0fd7d2a2d5025630b3e233212c86d6ff9a94fb91f0b1219807c81d139b67ee11"
+      }
+    ],
+    "runner_annotation": "The hosted runner executed the pinned Node.js 20 actions on Node.js 24 and reported the Node.js 20 deprecation."
+  },
+  "original_job_logs": {
+    "archive_name": "r98-gitea-online-fenced-original-actions-logs-52543944202.zip",
+    "bytes": 17163,
+    "sha256": "ed2409d0c498a5bb9a96c2dad147abddf6441f0c85e6567bf13c3f9f84b5035c",
+    "zip_members": 3,
+    "internal_checksums": 2,
+    "job_logs": [
+      {
+        "job": 162568630818,
+        "name": "actions-job-162568630818.log",
+        "bytes": 30908,
+        "sha256": "ea3ac7763bbfc8c63af2ea6cb78c4212d1fead11d432ee2241097c09be1f9ea2"
+      },
+      {
+        "job": 162568631366,
+        "name": "actions-job-162568631366.log",
+        "bytes": 30883,
+        "sha256": "63a6c0b638bfc3b46c60c7f25629179e15f750e82809e61ec015f3b2d26ca65e"
+      }
+    ],
+    "private_owner_only": true,
+    "private_download_byte_equal": true
+  },
+  "observed_in_both_jobs": {
+    "cron_task_entries_configured_disabled": 30,
+    "source_process_online_throughout_capture_and_backup": true,
+    "sqlite_first_backup_step": [
+      0,
+      544,
+      552
+    ],
+    "native_sqlite_concurrent_writer_result": 5,
+    "native_http_mutation_denials": {
+      "issue": 423,
+      "git_content": 423,
+      "attachment": 423
+    },
+    "healthy_app_issue_git_and_attachment_metadata_reads_during_sqlite_backup": true,
+    "capture_failure_released_fences": true,
+    "snapshot_counts_after_failed_then_successful_capture": [
+      0,
+      1
+    ],
+    "git_and_attachment_files_unchanged_while_capturing": true,
+    "restored_file_count": 43,
+    "restored_issue_numbers": [
+      1,
+      2
+    ],
+    "live_issue_numbers_after_release": [
+      1,
+      2,
+      3
+    ],
+    "late_issue_git_content_and_attachment_http": 404,
+    "restored_file_bytes_sqlite_integrity_git_objects_and_attachment_contents_verified": true,
+    "restored_repository_archive_state_and_explicit_reopen_verified": true
+  },
+  "open_gates": {
+    "inflight_or_uncoordinated_writers_verified": false,
+    "global_write_freeze_verified": false,
+    "full_gitea_instance_recovery_verified": false,
+    "live_m3_m5_integration_verified": false,
+    "formal_acceptance": false,
+    "production_admission": false,
+    "formal_main": "c40e0e3da7ca5eedeb2551fc8d755984343e72f4",
+    "formal_baseline": "50/484/150/2280",
+    "candidate_baseline": "51/495/139/2278"
+  }
+}
