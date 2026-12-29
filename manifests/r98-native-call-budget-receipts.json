@@ -1,0 +1,276 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "tested_commit": "b7549d28016f51f0c3120ef46d0f7d40472856c2",
+  "stage_evidence": [
+    "R12-03"
+  ],
+  "scope": "One fixed nominal unit of cost per start of a single synthetic Gitea POST service, two starts within 120 seconds and an independent timeout control. No external provider, financial account, actual charge or live credential.",
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-native-call-budget.yml",
+      "blob": "d0baa16d78ba40ccc0fc4bd04d6c8cd7e63917fb",
+      "sha256": "71a963ea319c5f2d9efe87bfa00c4f8349d64af70e89bf940f3b89fbdae3627e"
+    },
+    {
+      "path": "scripts/r98-native-call-budget.sh",
+      "blob": "b262a11d08c009056ad2f1f3800c628385ea5a11",
+      "sha256": "aa0ab78133768b5fa4dd332c6e273d91cd96d7619cdf94b6d9b41bab4fe030c6"
+    },
+    {
+      "path": "scripts/r98-budget-gitea-counter.py",
+      "blob": "378202c787987bf9d9cf7dedbfba8820a1877246",
+      "sha256": "3dff9fe60f6c212ab2fc42c56e6a4b42a59e29428dcc1c454f322198fa3b6c9e"
+    },
+    {
+      "path": "integrations/security/r98-budget-test/call.sh",
+      "blob": "642f8a4fec574bcc8e0ee3ab0b0065967959eab5",
+      "sha256": "30687a2514f5575ccdfe59f4794e81c1a83e018cb23bf039f167d34c1ddc8fbf"
+    },
+    {
+      "path": "scripts/r98-gitea-retained-fixture.sh",
+      "blob": "1f45fecd3783f1b9a8cf178d1d30e2e5d72f2136",
+      "sha256": "878f66ee5f4ee400aba6b58f2e2576099e815a82f65a006fce26ae619ddc0257"
+    }
+  ],
+  "sources": {
+    "project_parent": "85150f500510f8346865dae6e636c5702f4089c0",
+    "adapted_from": [
+      {
+        "path": ".github/workflows/r98-gitea-inflight-restic-recovery.yml",
+        "blob": "5ae1e29a3c7bbfc0f85d330f5ebf32845a659e47",
+        "sha256": "8f13c7379347aa78927a283c8d40a7d8882d48c470517c369ee358da448c640a"
+      },
+      {
+        "path": "integrations/security/r98-journal-test/start-receiver.sh",
+        "blob": "a1741b2da7f59d064e738967ca1a5b6601e1bb88",
+        "sha256": "6dd8f74872d597990b2e90c2cdad480d1cfffcdad9be45cf38dfcfdd34b9ffaa"
+      },
+      {
+        "path": ".github/workflows/r98-native-journal-remote-managed-https.yml",
+        "blob": "fb40a9976550449e66c33376fc28c0c3b303d20c",
+        "sha256": "855a37bde50d66d4bd2ddd29ba145e276754f6ef08735e435584f0748f48bd6c"
+      },
+      {
+        "path": "scripts/r98-gitea-online-fenced-recovery.py",
+        "blob": "249f5b15ebeb979e0c2ffc1416e16cafc4eff445",
+        "sha256": "1ae4391182bc212d0d7caef742c5d52fde27a3b99df0878eb804ffc50b8bf2b6"
+      },
+      {
+        "path": "scripts/r98-gitea-coherent-restic-recovery.py",
+        "blob": "775e933fe111a206dc74200d515f4fcd6618bfe1",
+        "sha256": "f25811bdcf9a7e765917ac6223b254ebd9ce4effd439d0c5461a20e1c0a3efbd"
+      },
+      {
+        "path": "scripts/r98-gitea-online-restic-recovery.py",
+        "blob": "f9808747f5efe0f16493c14c95d11e73e304414d",
+        "sha256": "0b66500cb6667f0471232c9309c3df4d32d2506808a3f1d743a0d3c8a7db96ba"
+      },
+      {
+        "path": "integrations/project/r13-test/app.ini",
+        "blob": "c84cc0cd139aadc341d5d5e3ab70bda2dedd1817",
+        "sha256": "daef57b4d53dce71d5d76e90af3ac17931348cc07999cede9f847d4ddc8ac3e5"
+      }
+    ],
+    "systemd": {
+      "repository": "systemd/systemd-stable",
+      "tag": "v255.4",
+      "commit": "387a14a7b67b8b76adaed4175e14bb7e39b2f738",
+      "license": "LGPL-2.1-or-later",
+      "retained_source_zip": 17956447493,
+      "verified_paths_sha256": {
+        "LICENSE.LGPL2.1": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+        "test/units/testsuite-23.oneshot-restart.sh": "4f33bed4d5abbbadbd60b289c02ca67a267cedab123038c474dcc758e8c0e63e",
+        "test/units/testsuite-54.sh": "3342631f4de9d6bda547f19a6bb497d1cdc1636ca9e1b83d540ab1609265e597",
+        "test/units/testsuite-55.sh": "f1aa0ca807028ae5b218b8c424736e020a608b8e5a7187d895be72c73040ffa3",
+        "man/systemd.unit.xml": "7a0f5260b0fa196419d51ea390f2ed0516a7c684fc1ef58e4dea64c4b52b1d00",
+        "man/systemd.service.xml": "752e43236772e837649ae548c49a1aaa064feac3f85137f6f070dc0e52c50051",
+        "man/systemd.resource-control.xml": "5666a4f337073cc42482775831f44e07a6a0ca31f7f4db5ba98925e943ecde80",
+        "man/systemd.exec.xml": "757de50659473141ea6e1373751352a43235dd545b104a469622cda84cbe15b2",
+        "man/systemd-run.xml": "a8fcbe161d2543ccbd56b35dc790ea8cca03df6cb05f7ac6d794406c23b0d7ee",
+        "src/core/unit.c": "424d429e714bb8c79d06c9da804b81696eea6144b78b03ee36abb394e3177093",
+        "src/core/service.c": "a821610dfc3e9ff3ccdc525bb122b8767aa0865a6c173cd7932332f6f959a9d5",
+        "src/core/dbus-unit.c": "62445cc8de15136e2e7717d8cb5d497b8357d5476a0997ff9c66fc5ccce86725",
+        "src/shared/bus-unit-util.c": "10dd33c2965bd14b81aeb4a5d09f70064d4172686fc4e97e81b4c4aca5783cb1",
+        "src/run/run.c": "675238d084c864121f3ea84dd11c6cc251577a4dbe9b9365d7fdbce33cb7beb4"
+      }
+    },
+    "gitea": {
+      "artifact": 16474359402,
+      "exe_sha256": "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba",
+      "repository": "go-gitea/gitea",
+      "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+      "license": "MIT",
+      "originals_sha256": {
+        "routers/api/v1/api.go": "522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4",
+        "models/auth/access_token.go": "ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5",
+        "LICENSE": "ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae",
+        "routers/api/v1/repo/issue.go": "e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07",
+        "custom/conf/app.example.ini": "19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08"
+      },
+      "retained_binary_run": 48686050116
+    },
+    "curl": {
+      "repository": "curl/curl",
+      "ref": "curl-8_5_0",
+      "commit": "7161cb17c01dcff1dc5bf89a18437d9d729f1ecd",
+      "files": {
+        "COPYING": "b1d7feb949ea5023552029fbe0bf5db4f23c2f85e9b8e51e18536f0ecbf9c524",
+        "src/tool_operate.c": "7f05ea59f5eeaf2dcd789b9df985b186762e21cf2df222270d179ef3282305c2",
+        "docs/cmdline-opts/header.d": "2a9e9e1f928325792ce3edb6d854f3fc8af97266547605fba3a7455732d6a1df",
+        "docs/cmdline-opts/data-binary.d": "04a210c1cbed19ab71b6939e36816ed92a5346ee3e61d414e969848ef8b11c45",
+        "docs/cmdline-opts/retry.d": "ceb245e8ffd1fd5da194552258e49e4446501d366db37aad1492e60c3e4b3b9f"
+      },
+      "license": "curl"
+    },
+    "workflow_actions": [
+      {
+        "repository": "actions/checkout",
+        "tag": "v7.0.1",
+        "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "github_verified": true,
+        "license": "MIT",
+        "source_sha256": {
+          "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+          "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+          "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+        }
+      },
+      {
+        "repository": "actions/upload-artifact",
+        "tag": "v7.0.2",
+        "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+        "github_verified": true,
+        "license": "MIT",
+        "source_sha256": {
+          "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+          "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+          "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+        }
+      }
+    ],
+    "adaptation": "Adapt native oneshot start limits and credential loading to the fixed R98 synthetic issue request. Apply CPU, memory, swap, task and deadline controls to both units. Verify externally visible effect counts with the existing read-scoped Gitea account and an application restart. Preserve explicit no-retry and network isolation.",
+    "runtime": "runtime.tsv, executables.sha256, systemd and curl package notices and Gitea build identity. Published distribution package provenance and full rebuild equivalence remain separate.",
+    "diff": "git diff 85150f500510f8346865dae6e636c5702f4089c0 b7549d28016f51f0c3120ef46d0f7d40472856c2 -- .github/workflows/r98-native-call-budget.yml scripts/r98-native-call-budget.sh scripts/r98-budget-gitea-counter.py integrations/security/r98-budget-test/call.sh scripts/r98-gitea-retained-fixture.sh"
+  },
+  "actions": [
+    {
+      "run_id": 52581876962,
+      "commit": "b7549d28016f51f0c3120ef46d0f7d40472856c2",
+      "workflow": ".github/workflows/r98-native-call-budget.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 162700601501,
+          "name": "Gitea call budget and cgroup limits (clean-replay)",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162700601501.log",
+            "bytes": 34364,
+            "sha256": "ea0aa8ca2706a7c5a4389ca6372ad5ea2376b16d2cfafd074876d2cb107629a3"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18170451948,
+              "name": "18170451948-r98-call-budget-clean-replay.zip",
+              "bytes": 412353,
+              "sha256": "7f6bab1d466bf4df88a4976b3a167be52c0366b8b0f35b65adbb7ee3f1646970",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 47,
+              "internal_checksums": 46
+            }
+          ]
+        },
+        {
+          "job_id": 162700601881,
+          "name": "Gitea call budget and cgroup limits (primary)",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162700601881.log",
+            "bytes": 34335,
+            "sha256": "0bafea0eb5aee863ad8c04a75b808f977e6b75767230cfc08180433586c6e36d"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18168749474,
+              "name": "18168749474-r98-call-budget-primary.zip",
+              "bytes": 412346,
+              "sha256": "e843190dcb956de1dd365f85f58014189f8ffd06de93e6a28b9e0e1787e88e22",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 47,
+              "internal_checksums": 46
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-call-budget-original-actions-logs-52581876962.zip",
+    "bytes": 17963,
+    "sha256": "751de88b94b4953f93ee88412c4469d4a3c252aa0a709a816588802973fab2bb",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true
+  },
+  "observed_per_job": {
+    "test_exit": 0,
+    "private_network": "lo only, no default route",
+    "direct_header_read_as_call_account": "denied",
+    "deadline_seconds": 5,
+    "deadline_result": "timeout",
+    "initial_and_after_deadline_counts": [
+      0,
+      0
+    ],
+    "start_limit_seconds": 120,
+    "burst": 2,
+    "accepted_main_status": [
+      0,
+      0
+    ],
+    "refused_systemctl_exits": [
+      1,
+      1
+    ],
+    "refusal_reason": "start-limit-hit",
+    "durable_issue_counts_after_attempt": [
+      1,
+      2,
+      2,
+      2
+    ],
+    "count_after_gitea_restart": 2,
+    "cpu_max": "25000 100000",
+    "memory_max": 67108864,
+    "memory_swap_max": 0,
+    "pids_max": 8,
+    "no_new_privileges": true,
+    "service_restart_policy": "no"
+  },
+  "independent_checks": "Both complete job logs matched the artifact IDs and SHA-256. Revalidated 46 internal entries in each ZIP, 20 locally retained public source files, resource values, timeout, distinct invocation IDs, refusals and Gitea counts after downloading the three private archives. No production tokens or client configuration archived.",
+  "open_gates": [
+    "A native service start limit counts activations, not prices, tokens or currency. The systemd interval is local to a loaded unit. A reset, collection of the unit or host restart can clear it.",
+    "No shared financial ledger, durable reservation or multi-client economic admission. No non-synthetic payment provider or external network request.",
+    "R12-03 original N row preserved. This supplemental stage result does not close the requirement."
+  ],
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "promotion": false,
+  "production_clearance": false,
+  "original_research_authorized": false
+}
