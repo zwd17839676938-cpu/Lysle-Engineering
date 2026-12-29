@@ -1,0 +1,101 @@
+name: R98 native Gitea TLS 1.3 interoperability
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-native-gitea-tls13-interop.yml'
+      - 'scripts/r98-native-gitea-tls13-interop.py'
+      - 'integrations/project/r98-test/gitea-tls13.ini'
+      - 'scripts/r98-signed-openssl-client.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  interop:
+    name: Native OpenSSL and Gitea TLS 1.3 (${{ matrix.replay }})
+    strategy:
+      fail-fast: false
+      matrix:
+        replay: [primary, clean-replay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reuse the retained R46 Gitea binary with unchanged fixture inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object scripts/r98-gitea-retained-fixture.sh)" = 1f45fecd3783f1b9a8cf178d1d30e2e5d72f2136
+          bash scripts/r98-gitea-retained-fixture.sh
+      - name: Pin public upstream test inputs and licenses
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          printf '%s\n' '${{ matrix.replay }}' > evidence/replay.txt
+          while read -r hash repo commit path; do
+            target="evidence/upstream-${repo##*/}-${path//\//-}"
+            test ! -e "$target"
+            curl --proto '=https' --max-time 25 --retry 2 --retry-max-time 50 -fsS \
+              "https://raw.githubusercontent.com/$repo/$commit/$path" -o "$target"
+            echo "$hash  $target" | sha256sum --strict -c
+          done <<'SOURCES'
+          522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e routers/api/v1/api.go
+          ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e models/auth/access_token.go
+          ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e LICENSE
+          e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e routers/api/v1/repo/issue.go
+          19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e custom/conf/app.example.ini
+          df51f6c583c28a1ebec720e4d1d4859fb791cdd052236da469183d9df10f6a90 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e modules/graceful/server.go
+          71581d1884cb2f47ea8da59b5316f1b963521620c4f183f5d7545e5c46d97c12 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e modules/graceful/server_http.go
+          5747fdb3590a355a3c447224ba23ee2bc38bf5643e92f1ce81a0c416f344ad06 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e modules/setting/server.go
+          69b29428d7c3705b55e704a3c161609a2e7dfe6e3099a6eaca1ce7270dc51427 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e cmd/web.go
+          d2bd8c4ca935a61c04a10eb1911460426d569c68c895d9024c562b9f339c6b53 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e cmd/web_https.go
+          f9cd5b572569dcc457a5244262d1a2c371bb2de311144f1ab16096b2fff05f0e go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e cmd/web_https_test.go
+          911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad golang/go 7b2881024c95a11ddb86663a616340aa3a88b67f LICENSE
+          46d49dbc2b7b100ae6434819132a5c38d8773ff9041dcd2b245c77ff0a081a54 golang/go 7b2881024c95a11ddb86663a616340aa3a88b67f src/crypto/tls/common.go
+          ac788224c9cd17b2aabadc2cbe98bb4717fdc039bf16b1bd510eff54602c93e4 golang/go 7b2881024c95a11ddb86663a616340aa3a88b67f src/crypto/tls/defaults.go
+          10c0a1fa7cc5224c949f57b7054e025bede1a6d0662fef90473d799ee95e405b golang/go 7b2881024c95a11ddb86663a616340aa3a88b67f src/net/http/server.go
+          SOURCES
+      - name: Validate Debian signatures, OpenSSL release, patched files and native client
+        run: |
+          set -euo pipefail
+          grep -F 'go1.27.4' evidence/gitea-version.txt
+          bash scripts/r98-signed-openssl-client.sh
+      - name: Write and reopen synthetic tasks using the native TLS groups
+        run: |
+          set -euo pipefail
+          dpkg-query -W python3.12 git iproute2 libc6 libzstd1 zlib1g util-linux > evidence/runtime.tsv
+          timeout -k 10s 200s sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
+            "$(id -u)" "$(id -g)" "$PWD" "$RUNNER_TEMP/r98-project" <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LC_ALL=C python3 -IB "$3/scripts/r98-native-gitea-tls13-interop.py" \
+            "$4/native/gitea" "$4/client/runtime" "$3/integrations/project/r13-test/app.ini" \
+            "$3/integrations/project/r98-test/gitea-tls13.ini" "$3/evidence"
+          BASH
+          jq -e 'length==8 and all(.[]; .exit!=0 and .http_bytes==0)' evidence/refusals.json
+          jq -e 'length==8 and all(.[]; .client_exit==0 and (.openssl|index("Verification: OK")!=null))
+            and ([.[]|select(.http==201)|.group]|unique|length)==4
+            and ([.[]|select(.http==200)|.group]|unique|length)==4' evidence/negotiations.json
+          jq -e '.native_server_restarted and .issue_writes==4 and .issue_reads_after_restart==4
+            and (.formal_acceptance|not) and (.production_clearance|not)' evidence/result.json
+          cat evidence/negotiations.json evidence/refusals.json
+      - name: Seal nonsecret evidence even on a failed control
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: r98-gitea-tls13-${{ matrix.replay }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
