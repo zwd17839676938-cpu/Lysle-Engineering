@@ -160,3 +160,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **P13 libmicrohttpd。** 候选 Actions 通过 173 项上游测试。恢复 203 个精确依赖和 9 个原始打包工具后，本地隔离复建再次通过全部 173 项，运行包、开发包、调试包与运行 ELF 均与固定 Ubuntu 发布原件逐字节一致。证据涵盖指定版本的 R03-01、R03-03 和 R07-03，整体交付路径来源、许可义务与正式验收仍需逐项完成。 [原始构建与归档回执](../manifests/r98-journal-libmicrohttpd-native-package-receipts.json)
 
 - **模拟设备接入。** 运行 52452985459 的软件 TPM 作业验证独立状态、断开拒绝及重连恢复。运行 52454205820 的 Android API 33 作业验证 ADB 断开拒绝、重新接入和合成标记回读。R02、R12、R14、R20 增加接入阶段证据，物理 TPM、实体手机、真实 Owner 与系统正式验收继续按各自门禁追踪。 [模拟接入原始回执](../manifests/r98-simulated-device-attachment-receipts.json)
+
+- **Restic 流式备份中断恢复。** 运行 52456356995 和独立离线复验均验证了输入程序异常退出、备份进程被终止、存活锁保留及残留锁清理。两次故障保留原快照，重试只新增一个快照，两代 M3/M5 配对库均按字节恢复并通过 SQLite 完整性及 FTS5 核验。R08-02、R08-06、R11-02、R13-02 和 V07 增加阶段证据。物理掉电持久性、生产写入隔离和正式验收仍开放。两份原件均已从私人归档完整下载并核对 SHA-256。[构建与归档回执](../manifests/r98-memory-restic-interrupted-stream-receipts.json)

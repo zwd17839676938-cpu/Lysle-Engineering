@@ -1,0 +1,109 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "scope": "Native Restic streaming backup interruption and synthetic M3/M5 paired recovery",
+  "requirement_stage_evidence": ["R08-02", "R08-06", "R11-02", "R13-02", "V07"],
+  "tested_commit": "213aa15a868f00024ed62858aefc9d34f5311193",
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-memory-restic-stream-recovery.yml",
+      "blob": "673c21f783d37ca8a31ae910b15517dbb82c6261",
+      "sha256": "0a0f6127fd2064bc8abc76cc13bd4fe727a3a11409667067524937b27c6c516a"
+    },
+    {
+      "path": "scripts/r98-memory-restic-stream-recovery.py",
+      "blob": "626f166b906ff81fcf4464c3387b83410d567bb6",
+      "sha256": "84b5c5ab017b1a822ea2b46c56894bc27537c6fd18b30f9e7a6a09568fd7933f"
+    },
+    {
+      "path": "integrations/memory/r98-operational-memory.sql",
+      "blob": "d49764bf744144856c175bd0c2ae76246ee76f39",
+      "sha256": "10bd8704f97d79a1d4d4845ecbf6f90380c8768b4a4dd897a1cec9f853884486"
+    },
+    {
+      "path": "integrations/memory/r98-governance-memory.sql",
+      "blob": "98337bdbd631aa9d38e2870b151194850d662e86",
+      "sha256": "a4b73c20963c303e36250fdd23bf4b962ff5a2f204e5a0a99ac64a792e76c64a"
+    }
+  ],
+  "reused_sources": {
+    "repository": "https://github.com/restic/restic",
+    "commit": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+    "stream_producer_exit_procedure": "doc/040_backup.rst",
+    "procedure_sha256": "75be32fac94b905d58e9b6eb3b5d44558bed65b3ef8cd89e90c7e4e6188fe7d5",
+    "license": "BSD-2-Clause",
+    "license_path": "LICENSE",
+    "license_sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897",
+    "retained_build_run": 48686050116,
+    "retained_build_artifact": 16474366437,
+    "retained_build_zip_bytes": 13946531,
+    "retained_build_zip_sha256": "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7",
+    "retained_build_zip_checksums_verified": 28,
+    "restic_version": "0.20.0-dev",
+    "restic_executable_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+    "prior_activation_test": {
+      "commit": "4007395025eed54412cfcbece419001c9eacb3b5",
+      "workflow": ".github/workflows/r98-memory-restic-activation-process-interruption.yml",
+      "blob": "3dbd5dea9085c394a62d2f0d38b7dfbbce2f9940",
+      "run": 52235389320
+    },
+    "candidate_adaptation": "Reuse of the pinned binary acquisition and native backup, snapshot, check, unlock and restore commands. The Python harness drives synthetic data and process lifecycles for the new pre-snapshot interruption case."
+  },
+  "actions": {
+    "run": 52456356995,
+    "job": 162274428226,
+    "conclusion": "success",
+    "successful_steps": 8,
+    "artifact": 18117966999,
+    "archive_name": "18117966999-r98-memory-restic-interrupted-stream.zip",
+    "bytes": 30770,
+    "sha256": "2cfb0201ae67e4ac3a85c09827ac9b157c6a1bb4b11b6c548fa628ef0b2a03f2",
+    "zip_members": 58,
+    "internal_checksums_verified": 57,
+    "job_log_read": true,
+    "private_owner_only": true,
+    "private_full_download_sha256_matches": true
+  },
+  "independent_replay": {
+    "environment": "Ubuntu 24.04 OCI container with Docker network none. Test process ran unprivileged with an empty capability bounding set, no supplementary groups and no_new_privs.",
+    "ubuntu_base_digest": "sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+    "apt_snapshot": "20261228T120000Z",
+    "sqlite_version": "3.45.1",
+    "exit": 0,
+    "preflight_failure_retained": "Docker's direct unprivileged launch inherited a supplemental group. The replay used setpriv to clear groups and all capability sets before executing the unchanged test.",
+    "archive_name": "r98-memory-restic-interrupted-stream-independent-replay-52456356995.zip",
+    "bytes": 27825,
+    "sha256": "75a8eb904718b2bee72560ffbaf972e33495fd99ca484d55f44d821dcecc4756",
+    "zip_members": 68,
+    "internal_checksums_verified": 67,
+    "included_actions_job_log": {
+      "member": "github-actions/actions-job-162274428226.log",
+      "bytes": 25764,
+      "sha256": "92b9847acf3df4f4efa32845b6d1d67a9503dfc3cb9557e64c3a5ea8d454ace1"
+    },
+    "private_owner_only": true,
+    "private_full_download_sha256_matches": true
+  },
+  "observed_in_both_runs": {
+    "partial_stream_bytes": 131072,
+    "producer_exit": 23,
+    "restic_producer_failure_exit": 1,
+    "restic_interruption_exit": -9,
+    "snapshot_counts": [1, 1, 1, 2],
+    "initial_snapshot_id_retained_through_both_failures": true,
+    "active_lock_retained_by_unlock": true,
+    "stale_lock_cleared_by_unlock": true,
+    "repository_read_data_checks": 2,
+    "restored_paired_generation_versions": [1, 2],
+    "restored_sqlite_bytes_equal": true,
+    "sqlite_integrity_and_fts5": true
+  },
+  "acceptance": {
+    "physical_power_loss_verified": false,
+    "production_writer_fence_verified": false,
+    "formal_acceptance": false,
+    "production_admission": false,
+    "formal_main": "c40e0e3da7ca5eedeb2551fc8d755984343e72f4",
+    "formal_baseline": "50/484/150/2280",
+    "candidate_baseline": "51/495/139/2278"
+  }
+}
