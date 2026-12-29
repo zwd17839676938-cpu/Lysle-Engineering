@@ -1,0 +1,293 @@
+{
+  "scope": "R98 supplementary native TLS 1.3 interoperability. Isolated test network and disposable private issue store.",
+  "stage_evidence": [
+    "R16-01"
+  ],
+  "tested_commit": "486a55e2fae14dfe89c1c2d7ea119550cad64c98",
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-native-gitea-tls13-interop.yml",
+      "blob": "1b1c5097619f0ec6b0fcc0054e6755391c2fc441",
+      "sha256": "80f12d075151cebef3fb27149f7f161fce168962cf86061bb184c06604f248a0"
+    },
+    {
+      "path": "integrations/project/r98-test/gitea-tls13.ini",
+      "blob": "1c6c539fd993513580ae8c45c637336fd1615ec9",
+      "sha256": "0c682b6986ff1934724005be14c59d7c28113d6c05b4201d62fcd64b1d88d7dd"
+    },
+    {
+      "path": "scripts/r98-native-gitea-tls13-interop.py",
+      "blob": "b86a8cd60a81da50997c7fcfb9868eeddaf8a938",
+      "sha256": "5079d4736a08a000351b6c23c01afd7ad82d446330385c4ff02b411cbf8a63f3"
+    },
+    {
+      "path": "scripts/r98-signed-openssl-client.sh",
+      "blob": "14778085cecdad067681d2d87596b56000c0d59b",
+      "sha256": "a6e7640a363cb48749c7f3a18f2f73f285fd9a20e0be233d1d866792fae5daae"
+    }
+  ],
+  "sources": {
+    "project_parent": "6149daa3ea370d10aa0ae5146f254c26ef62321a",
+    "adapted_from": [
+      {
+        "path": ".github/workflows/r98-native-call-budget.yml",
+        "blob": "d0baa16d78ba40ccc0fc4bd04d6c8cd7e63917fb",
+        "sha256": "71a963ea319c5f2d9efe87bfa00c4f8349d64af70e89bf940f3b89fbdae3627e"
+      },
+      {
+        "path": "scripts/r98-gitea-retained-fixture.sh",
+        "blob": "1f45fecd3783f1b9a8cf178d1d30e2e5d72f2136",
+        "sha256": "878f66ee5f4ee400aba6b58f2e2576099e815a82f65a006fce26ae619ddc0257"
+      },
+      {
+        "path": "scripts/r98-gitea-nginx-signed-origin.sh",
+        "blob": "5002cd893fe5911ad61ff5480de15d2d1debd807",
+        "sha256": "8c02b5ec306226f7a7a48bc98f92bd187526f37d2833c206a771e2b440c63c5d"
+      },
+      {
+        "path": "scripts/r98-native-journal-reciprocal-receivers.sh",
+        "blob": "ef0ac8f5453e3b40425bdf500042b01527873ff1",
+        "sha256": "a4bc0a99ea21284f42fb34cb25ed87d8bc63beff4247c78c6663591a6f055c6e"
+      },
+      {
+        "path": "scripts/r98-gitea-online-fenced-recovery.py",
+        "blob": "249f5b15ebeb979e0c2ffc1416e16cafc4eff445",
+        "sha256": "1ae4391182bc212d0d7caef742c5d52fde27a3b99df0878eb804ffc50b8bf2b6"
+      },
+      {
+        "path": "scripts/r98-gitea-coherent-restic-recovery.py",
+        "blob": "775e933fe111a206dc74200d515f4fcd6618bfe1",
+        "sha256": "f25811bdcf9a7e765917ac6223b254ebd9ce4effd439d0c5461a20e1c0a3efbd"
+      },
+      {
+        "path": "scripts/r98-gitea-online-restic-recovery.py",
+        "blob": "f9808747f5efe0f16493c14c95d11e73e304414d",
+        "sha256": "0b66500cb6667f0471232c9309c3df4d32d2506808a3f1d743a0d3c8a7db96ba"
+      },
+      {
+        "path": "integrations/project/r13-test/app.ini",
+        "blob": "c84cc0cd139aadc341d5d5e3ab70bda2dedd1817",
+        "sha256": "daef57b4d53dce71d5d76e90af3ac17931348cc07999cede9f847d4ddc8ac3e5"
+      }
+    ],
+    "diff": "git diff 6149daa3ea370d10aa0ae5146f254c26ef62321a 486a55e2fae14dfe89c1c2d7ea119550cad64c98 -- .github/workflows/r98-native-gitea-tls13-interop.yml integrations/project/r98-test/gitea-tls13.ini scripts/r98-native-gitea-tls13-interop.py scripts/r98-signed-openssl-client.sh",
+    "adaptation": "Use the previous retained Gitea fixture, service lifecycle, ephemeral certificate fixture and signed-index recipe. Use native s_client and Go TLS settings to request, observe and reject standard TLS groups and read the same private issues after restart. No change to protocol libraries.",
+    "gitea": {
+      "artifact": 16474359402,
+      "exe_sha256": "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba",
+      "repository": "go-gitea/gitea",
+      "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+      "license": "MIT",
+      "originals_sha256": {
+        "routers/api/v1/api.go": "522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4",
+        "models/auth/access_token.go": "ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5",
+        "LICENSE": "ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae",
+        "routers/api/v1/repo/issue.go": "e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07",
+        "custom/conf/app.example.ini": "19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08",
+        "modules/graceful/server.go": "df51f6c583c28a1ebec720e4d1d4859fb791cdd052236da469183d9df10f6a90",
+        "modules/graceful/server_http.go": "71581d1884cb2f47ea8da59b5316f1b963521620c4f183f5d7545e5c46d97c12",
+        "modules/setting/server.go": "5747fdb3590a355a3c447224ba23ee2bc38bf5643e92f1ce81a0c416f344ad06",
+        "cmd/web.go": "69b29428d7c3705b55e704a3c161609a2e7dfe6e3099a6eaca1ce7270dc51427",
+        "cmd/web_https.go": "d2bd8c4ca935a61c04a10eb1911460426d569c68c895d9024c562b9f339c6b53",
+        "cmd/web_https_test.go": "f9cd5b572569dcc457a5244262d1a2c371bb2de311144f1ab16096b2fff05f0e"
+      },
+      "retained_binary_run": 48686050116
+    },
+    "go": {
+      "repository": "golang/go",
+      "commit": "7b2881024c95a11ddb86663a616340aa3a88b67f",
+      "license": "BSD-3-Clause",
+      "files": {
+        "LICENSE": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+        "src/crypto/tls/common.go": "46d49dbc2b7b100ae6434819132a5c38d8773ff9041dcd2b245c77ff0a081a54",
+        "src/crypto/tls/defaults.go": "ac788224c9cd17b2aabadc2cbe98bb4717fdc039bf16b1bd510eff54602c93e4",
+        "src/net/http/server.go": "10c0a1fa7cc5224c949f57b7054e025bede1a6d0662fef90473d799ee95e405b"
+      },
+      "tag": "go1.27.4"
+    },
+    "openssl": {
+      "repository": "openssl/openssl",
+      "commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+      "tag": "openssl-3.5.10",
+      "license": "Apache-2.0",
+      "originals_sha256": {
+        "LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+        "apps/s_client.c": "808c52cf5720d7142545be25a9ae10c6d088bd8c8331fcc60c087b57af906fdf",
+        "doc/man1/openssl-s_client.pod.in": "8c54ba89a4a1fda26634bab4b72f9c86188c9618d17ec7fed8c407ac280d47ca",
+        "doc/man3/SSL_CTX_set1_curves.pod": "48d18b1997a95e56ef04e94192d46ab9051272c155668a1a5f00f21b19926798"
+      },
+      "distribution": "https://snapshot.debian.org/archive/debian-security/20261227T000000Z",
+      "suite": "trixie-security",
+      "version": "3.5.10-1~deb13u1",
+      "signed_index_and_local_inputs_sha256": {
+        "archive-key-12-security.asc": "74f81645b4e3156d1e9a88c8dd9259271b89c7099d64af89a2a6996b592faa1f",
+        "archive-key-13-security.asc": "844c07d242db37f283afab9d5531270a0550841e90f9f1a9c3bd599722b808b7",
+        "openssl-pubkeys.asc": "56e106cd1c44bdb117aec24795f6dfbecaa9bfa0a2901b85331f0059aad16d53",
+        "signed-uploader.asc": "49c18c5ba126ef431cbe37d004160a8154d2a00701cb37add792e8a89bfa8d9d",
+        "InRelease": "98595594ecee49c407783917470ca25f923a314770db2b3988712c654b3cff05",
+        "Packages.xz": "70e8236a4d58056925f50e190fe284f740c866194dc402a5af599116b80bdbdf",
+        "Sources.xz": "4b133e975c09634497b45754f68411513732acc4ac13e41408a0ab51306635c9",
+        "libssl3t64_3.5.10-1~deb13u1_amd64.deb": "0637cf06d62cb22ef7b285b2e9b43a2ad6c27efcd6cc477e4b17115ded573031",
+        "openssl_3.5.10-1~deb13u1_amd64.deb": "e525d011b6f9911b831260b9204e421c0fc1c3bf007b0070d4928ee7f7f4b890",
+        "openssl_3.5.10-1~deb13u1.dsc": "6f27da43277909bd1552ee6b8e3b004d42d49f3482366fb5a87338f354771b8f",
+        "openssl_3.5.10-1~deb13u1.debian.tar.xz": "f7070b93df6b523fedf2c54e1e4e9d7081e01d9bc1d34f8a305ba82390648d50",
+        "openssl_3.5.10.orig.tar.gz": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+        "openssl_3.5.10.orig.tar.gz.asc": "4e5d2a47208b18db1859b1c612bdb09b57a53c2941b643ace215081a0582798d",
+        "runtime/usr/bin/openssl": "f2c0a1d66c49d2c4ba6988afaa4e44a3218846152c9f2fdfe9e7680e19854a76",
+        "runtime/usr/lib/x86_64-linux-gnu/libcrypto.so.3": "95b6c56e628dbd98abd9b4a3c1b1e9784352d9209a05d29eb31e11aeb20178ab",
+        "runtime/usr/lib/x86_64-linux-gnu/libssl.so.3": "3a1d053113aa86882196c6d649222261e2e12cb5bc279a434952124cc4fcff20",
+        "runtime/usr/share/doc/openssl/copyright": "6a7da622fe0637a334d2a8fc470852d2ffb77d9a2b2f930f854e32a41ad6ef35",
+        "runtime/etc/ssl/openssl.cnf": "a65a2cb9f4ee8ffdc7ef4f0ac600c0bdafb95b7b1ab457188ac610a62f5ad6b3"
+      },
+      "patched_paths_sha256": {
+        "LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+        "apps/s_client.c": "808c52cf5720d7142545be25a9ae10c6d088bd8c8331fcc60c087b57af906fdf",
+        "apps/lib/s_cb.c": "528173f7882caad5d945aa6397b2938f798176d637e21da6254a37b8df159d57",
+        "doc/man1/openssl-s_client.pod.in": "8c54ba89a4a1fda26634bab4b72f9c86188c9618d17ec7fed8c407ac280d47ca",
+        "doc/man3/SSL_CTX_set1_curves.pod": "48d18b1997a95e56ef04e94192d46ab9051272c155668a1a5f00f21b19926798",
+        "test/recipes/20-test_app_s_client.t": "a0ea6a5df2bd802be852125696caf887a8832ce3581315bc66834db5db22b271",
+        "test/recipes/70-test_tls13groupselection.t": "6ed23c5c888fff25fff8ec30a76e4b450fe6e821ff5bf1173ea9f53f75e481da",
+        "test/recipes/25-test_req.t": "cca5d1cdfe48944e3c2f03f045a377c7196bbf290522a0295ae28b85cda198c4",
+        "test/recipes/25-test_x509.t": "ab4d7739408491192ecbe6e29378c0c814cc049425816883f1400b72694ebc05",
+        "debian/patches/series": "8cc1b989348d15b43cad826d8897bf758d0132b3f2da97cccad9bf7eb4fb94be"
+      },
+      "signatures_per_job": {
+        "inrelease": 2,
+        "upstream_tar": 1,
+        "debian_dsc": 1
+      },
+      "verification": "See scripts/r98-signed-openssl-client.sh for the source and binary lists, signer fingerprints, signed-index checks, publisher file digests and runtime paths. The .deb client and libraries were extracted, not rebuilt."
+    },
+    "workflow_actions": [
+      {
+        "repository": "actions/checkout",
+        "tag": "v7.0.1",
+        "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "github_verified": true,
+        "license": "MIT",
+        "source_sha256": {
+          "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+          "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+          "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+        }
+      },
+      {
+        "repository": "actions/upload-artifact",
+        "tag": "v7.0.2",
+        "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+        "github_verified": true,
+        "license": "MIT",
+        "source_sha256": {
+          "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+          "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+          "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+        }
+      }
+    ],
+    "runtime": "Both original ZIPs contain runtime.tsv, gitea-version.txt, openssl/client.ldd, client-version.txt and original signature output."
+  },
+  "actions": [
+    {
+      "run_id": 52583533313,
+      "commit": "486a55e2fae14dfe89c1c2d7ea119550cad64c98",
+      "workflow": ".github/workflows/r98-native-gitea-tls13-interop.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 162706359800,
+          "name": "Native OpenSSL and Gitea TLS 1.3 (primary)",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162706359800.log",
+            "bytes": 42260,
+            "sha256": "e45ecc8fb2d3fc2b827f5c5f370bafc95e6d421552a2665d1cf70089e12b137f"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18170404847,
+              "name": "18170404847-r98-gitea-tls13-primary.zip",
+              "bytes": 919889,
+              "sha256": "e15f2ea97d687fc39aabce10d5a5d3dc6f9ecba6ca1cffb51b85f897e4f26ab9",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 53,
+              "internal_checksums": 52
+            }
+          ]
+        },
+        {
+          "job_id": 162706360342,
+          "name": "Native OpenSSL and Gitea TLS 1.3 (clean-replay)",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-162706360342.log",
+            "bytes": 42290,
+            "sha256": "a09a6487a9e9f09b4b3c15dec8a28c583798ed0ec947456f862b19ddc62f3923"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18171236776,
+              "name": "18171236776-r98-gitea-tls13-clean-replay.zip",
+              "bytes": 919883,
+              "sha256": "8e70e5ec431e8e358bac210e6d9968ec29ec50543f060f01a4731262f3701d4d",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 53,
+              "internal_checksums": 52
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-gitea-tls13-original-actions-logs-52583533313.zip",
+    "bytes": 20323,
+    "sha256": "5f1900adbc6b9630411f7c8477da843f24dd1a566663d7fbe80ea130ded19e4f",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 3,
+    "internal_checksums": 2
+  },
+  "observed_per_job": {
+    "groups": [
+      "X25519MLKEM768",
+      "SecP256r1MLKEM768",
+      "SecP384r1MLKEM1024",
+      "MLKEM1024"
+    ],
+    "native_post_201": 4,
+    "native_get_after_restart_200": 4,
+    "wrong_issuer_wrong_name_unoffered_group_or_TLS12_exit_1": 8,
+    "refused_http_bytes": 0,
+    "disposable_rsa_certificates": true
+  },
+  "independent_checks": [
+    "Read original job logs. Verified GitHub artifact digests, file counts, full SHA256SUMS, ZIP CRC, all four signature status records per job, pinned libraries and original files, negotiated groups and zero HTTP output on refusal.",
+    "Rechecked both diagnostic ZIPs and the original log bundle from independent private Drive downloads. r58-recovered-r48-public-storage-probe.txt matches the inherited tracked file and is excluded from new results."
+  ],
+  "open_gates": [
+    "Loopback and synthetic identity only. No attested device, production trust or post-quantum signature evidence.",
+    "No publisher binary reproducibility, complete P13 coverage, formal R16-01 closure or release authorization. Retain the historical N row."
+  ],
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false
+}
