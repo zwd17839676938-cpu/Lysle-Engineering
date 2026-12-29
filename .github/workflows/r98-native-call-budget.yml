@@ -1,0 +1,128 @@
+name: R98 fixed cost call and resource cutoff
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-native-call-budget.yml'
+      - 'scripts/r98-native-call-budget.sh'
+      - 'scripts/r98-budget-gitea-counter.py'
+      - 'integrations/security/r98-budget-test/call.sh'
+      - 'scripts/r98-gitea-retained-fixture.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  budget:
+    name: Gitea call budget and cgroup limits (${{ matrix.replay }})
+    strategy:
+      fail-fast: false
+      matrix:
+        replay: [primary, clean-replay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reuse the retained R46 Gitea binary with unchanged fixture inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object scripts/r98-gitea-retained-fixture.sh)" = 1f45fecd3783f1b9a8cf178d1d30e2e5d72f2136
+          bash scripts/r98-gitea-retained-fixture.sh
+      - name: Verify upstream systemd tests, resource controls and notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/r98-native-systemd"
+          mkdir -m 0700 "$base"
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17956447493/zip" > "$base/source.zip"
+          echo "82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1  $base/source.zip" | sha256sum --strict -c
+          unzip -q "$base/source.zip" -d "$base/original"
+          (cd "$base/original"; sha256sum --strict -c SHA256SUMS)
+          source="$base/original/source-originals/systemd_255.4.orig.tar.gz"
+          echo "96e75bd08c57ad401677456fb88ef54a9f05bb1695693013bc6ecce839640fd5  $source" | sha256sum --strict -c
+          while read -r hash path; do
+            target="evidence/upstream-systemd-$(basename "$path")"
+            test ! -e "$target"
+            tar -xOzf "$source" "systemd-stable-255.4/$path" > "$target"
+            echo "$hash  $target" | sha256sum --strict -c
+          done <<'SOURCES'
+          dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551 LICENSE.LGPL2.1
+          4f33bed4d5abbbadbd60b289c02ca67a267cedab123038c474dcc758e8c0e63e test/units/testsuite-23.oneshot-restart.sh
+          3342631f4de9d6bda547f19a6bb497d1cdc1636ca9e1b83d540ab1609265e597 test/units/testsuite-54.sh
+          f1aa0ca807028ae5b218b8c424736e020a608b8e5a7187d895be72c73040ffa3 test/units/testsuite-55.sh
+          7a0f5260b0fa196419d51ea390f2ed0516a7c684fc1ef58e4dea64c4b52b1d00 man/systemd.unit.xml
+          752e43236772e837649ae548c49a1aaa064feac3f85137f6f070dc0e52c50051 man/systemd.service.xml
+          5666a4f337073cc42482775831f44e07a6a0ca31f7f4db5ba98925e943ecde80 man/systemd.resource-control.xml
+          757de50659473141ea6e1373751352a43235dd545b104a469622cda84cbe15b2 man/systemd.exec.xml
+          a8fcbe161d2543ccbd56b35dc790ea8cca03df6cb05f7ac6d794406c23b0d7ee man/systemd-run.xml
+          424d429e714bb8c79d06c9da804b81696eea6144b78b03ee36abb394e3177093 src/core/unit.c
+          a821610dfc3e9ff3ccdc525bb122b8767aa0865a6c173cd7932332f6f959a9d5 src/core/service.c
+          62445cc8de15136e2e7717d8cb5d497b8357d5476a0997ff9c66fc5ccce86725 src/core/dbus-unit.c
+          10dd33c2965bd14b81aeb4a5d09f70064d4172686fc4e97e81b4c4aca5783cb1 src/shared/bus-unit-util.c
+          675238d084c864121f3ea84dd11c6cc251577a4dbe9b9365d7fdbce33cb7beb4 src/run/run.c
+          SOURCES
+      - name: Pin public upstream test inputs and licenses
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          printf '%s\n' '${{ matrix.replay }}' > evidence/replay.txt
+          while read -r hash repo commit path; do
+            target="evidence/upstream-${repo##*/}-$(basename "$path")"
+            test ! -e "$target"
+            curl --proto '=https' --max-time 25 --retry 2 --retry-max-time 50 -fsS \
+              "https://raw.githubusercontent.com/$repo/$commit/$path" -o "$target"
+            echo "$hash  $target" | sha256sum --strict -c
+          done <<'SOURCES'
+          522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e routers/api/v1/api.go
+          ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e models/auth/access_token.go
+          ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e LICENSE
+          e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e routers/api/v1/repo/issue.go
+          19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08 go-gitea/gitea 2e315998d3ea05cdb674568ec7eb96871a1c709e custom/conf/app.example.ini
+          b1d7feb949ea5023552029fbe0bf5db4f23c2f85e9b8e51e18536f0ecbf9c524 curl/curl 7161cb17c01dcff1dc5bf89a18437d9d729f1ecd COPYING
+          7f05ea59f5eeaf2dcd789b9df985b186762e21cf2df222270d179ef3282305c2 curl/curl 7161cb17c01dcff1dc5bf89a18437d9d729f1ecd src/tool_operate.c
+          2a9e9e1f928325792ce3edb6d854f3fc8af97266547605fba3a7455732d6a1df curl/curl 7161cb17c01dcff1dc5bf89a18437d9d729f1ecd docs/cmdline-opts/header.d
+          04a210c1cbed19ab71b6939e36816ed92a5346ee3e61d414e969848ef8b11c45 curl/curl 7161cb17c01dcff1dc5bf89a18437d9d729f1ecd docs/cmdline-opts/data-binary.d
+          ceb245e8ffd1fd5da194552258e49e4446501d366db37aad1492e60c3e4b3b9f curl/curl 7161cb17c01dcff1dc5bf89a18437d9d729f1ecd docs/cmdline-opts/retry.d
+          SOURCES
+      - name: Apply service start and resource limits against an isolated Gitea counter
+        run: |
+          set -euo pipefail
+          dpkg-query -W systemd coreutils bash curl util-linux passwd python3.12 git iproute2 jq > evidence/runtime.tsv
+          sha256sum /usr/bin/{systemd-run,systemctl,curl,git,python3} /usr/lib/systemd/systemd > evidence/executables.sha256
+          cp /usr/share/doc/curl/copyright evidence/curl-copyright
+          cp /usr/share/doc/systemd/copyright evidence/systemd-copyright
+          base="$RUNNER_TEMP/r98-project"
+          mkdir -m 0700 "$base/counter"
+          trap 'rm -rf "$base/counter"' EXIT
+          status=0
+          timeout -k 10s 180s sudo unshare --net --mount --propagation private -- \
+            env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C \
+            bash scripts/r98-native-call-budget.sh "$(id -u)" "$(id -g)" "$base/native/gitea" "$base/counter" || status=$?
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          printf '%s\n' "$status" > evidence/fixture.exit
+          test "$status" = 0
+          cat evidence/observed-counts.tsv evidence/refusals.tsv evidence/deadline-result.txt evidence/reopened.txt
+          jq -e '.accepted_calls==2 and .refused_calls==2 and .stored_issues_after_restart==2
+            and .pre_start_timeout_prevented_call and .live_resource_limits_observed
+            and (.production_billing|not) and (.formal_acceptance|not)' evidence/result.json
+      - name: Seal nonsecret evidence even on a failed control
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: r98-call-budget-${{ matrix.replay }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
