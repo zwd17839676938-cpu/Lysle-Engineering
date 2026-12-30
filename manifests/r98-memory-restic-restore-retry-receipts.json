@@ -1,0 +1,160 @@
+{
+  "scope": "R98 isolated candidate verification of native Restic recovery into disposable paired SQLite targets",
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "requirements": [
+    "R08-02",
+    "R08-06",
+    "R11-02",
+    "R13-02",
+    "V07"
+  ],
+  "tested_commit": "44473681288756c7b77c98f855ff6c2a35f7c7d4",
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-memory-restic-restore-retry.yml",
+      "blob": "dc9c2b933f5a6d410234aa2b42acf80ce18b4535",
+      "sha256": "b759dd956b70e7a084127b88155a905539b8b9e60d12ad629083b0ddae32b570"
+    },
+    {
+      "path": "scripts/r98-memory-restic-restore-retry.py",
+      "blob": "a87593a9a44aa60ef68b5f994d2dd93f3f4fa85f",
+      "sha256": "f2f42665143b1a0b9eabf237f5a1bb6d5b85626b4681a61ad88b13cf53cc4ec7"
+    },
+    {
+      "path": "manifests/r98-memory-restic-restore-retry-origins.json",
+      "blob": "09d774ba534d718f9aa768ea8cbd48aa10a8df7f",
+      "sha256": "828896c101fd14b54f630c1d89dbfbec7f80a5ae26b053673569fcef88278d01"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 52825443328,
+      "commit": "44473681288756c7b77c98f855ff6c2a35f7c7d4",
+      "workflow": ".github/workflows/r98-memory-restic-restore-retry.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 163521520988,
+          "name": "verify",
+          "conclusion": "success",
+          "steps_passed": 9,
+          "steps_total": 9,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-163521520988.log",
+            "bytes": 34961,
+            "sha256": "b4e7a198b2143e3f4f65b59fe9694a9f7b1cbc466c203250e070315b767c2d7f"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18271907347,
+              "name": "18271907347-r98-memory-restic-restore-retry.zip",
+              "bytes": 42200,
+              "sha256": "0f0cfc5a38519307168611fc1614ef828bca978a2601757b17d8091b31cc5ed8",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 94,
+              "internal_checksums": 93
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-restore-original-actions-logs-52825443328.zip",
+    "bytes": 8616,
+    "sha256": "5432f50446c83f25a432ad39828287ba847b012e76f56fa2f2cd222324085e7d",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "independent_ci_checks": {
+    "restic_commands": 19,
+    "intentional_failure": "EFBIG",
+    "write_prefix_bytes": 131072,
+    "native_skip_files": 2,
+    "exact_mixed_rejection": true,
+    "separately_repaired": 2,
+    "snapshots_retained": 2,
+    "active_pair_checkpoints": 7,
+    "rollback_copy_matches": true,
+    "read_data": 2,
+    "runtime_versions": [
+      "iproute2\t6.1.0-1ubuntu6.4",
+      "libsqlite3-0:amd64\t3.45.1-1ubuntu2.11",
+      "python3.12\t3.12.3-1ubuntu0.17",
+      "util-linux\t2.39.3-9ubuntu6.6"
+    ]
+  },
+  "independent_local_run": {
+    "name": "R98-restic-restore-retry-local-4447368.zip",
+    "bytes": 67352,
+    "sha256": "a46ff6cd62f9c57c9bd32206d387e93b0ecf54500bff716a188c275ebe296678",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 192,
+    "internal_checksums": 191,
+    "replay": {
+      "script_sha256": "f2f42665143b1a0b9eabf237f5a1bb6d5b85626b4681a61ad88b13cf53cc4ec7",
+      "restic_commands": 19,
+      "intentional_failure": "EFBIG",
+      "write_prefix_bytes": 196608,
+      "native_skip_files": 2,
+      "exact_mixed_rejection": true,
+      "separately_repaired": 2,
+      "snapshots_retained": 2,
+      "active_pair_checkpoints": 7,
+      "rollback_copy_matches": true,
+      "read_data": 2,
+      "runtime_versions": [
+        "iproute2\t6.1.0-1ubuntu6.4",
+        "libsqlite3-0:amd64\t3.45.1-1ubuntu2.12",
+        "python3.12\t3.12.3-1ubuntu0.19",
+        "util-linux\t2.39.3-9ubuntu6.7"
+      ]
+    },
+    "redownloaded_replay_equal": true,
+    "job_id": null,
+    "run_id": null,
+    "artifact_id": null,
+    "local_only": true,
+    "container_exit": 0,
+    "wrapper_exit": 0,
+    "preflight_note": "First draft container and docker start recorded 0. Outer shell produced 1 after the test, also observed separately with an explicit zero exit under shell errexit. Original draft retained, excluded from the accepted result. Replaced that wrapper exit with an explicit status test. The committed script additionally checks each native JSON action. Second container, launcher and independent replays all returned 0."
+  },
+  "verification": {
+    "archives": 3,
+    "bytes": 118168,
+    "checksums": 285,
+    "original_and_independent_download_equal": true
+  },
+  "interpretation": [
+    "Both failure points left the second-generation governance database intact and only an exact operational prefix. Native restore stopped with exit 1. Its per-file progress output was not used as a success signal.",
+    "The documented overwrite-never mode left both existing files untouched and returned zero. Independent exact inventory rejected this stage. Individually sound databases from two snapshots failed the paired generation comparison.",
+    "Each retry used the existing second snapshot ID with --overwrite always --verify. Only the operational database was updated. The complete pair matched source bytes, owner, mode and file membership and passed SQLite integrity, foreign key and generation-aware FTS5 checks.",
+    "Seven checks on held transactions and fresh readers kept seeing generation one. A separate verified rollback copy matched generation one. No active pointer switch or rollback of production state took place.",
+    "Native check --read-data passed twice per environment. Both snapshot manifests remained byte-for-byte identical. The original CI and local archives were independently downloaded, compared and checked again from raw commands, errors and inventories."
+  ],
+  "open": [
+    "production-equivalent writer exclusion",
+    "live application restoration and authorized atomic switch",
+    "physical power-loss durability",
+    "nine-class backup coverage",
+    "formal acceptance and P13 dependency reconciliation"
+  ]
+}
