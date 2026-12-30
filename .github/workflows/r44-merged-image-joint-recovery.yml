@@ -47,7 +47,7 @@ jobs:
           path: hydrated/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
   package:
     needs: hydrate
     runs-on: ubuntu-24.04
@@ -274,7 +274,7 @@ jobs:
           path: package/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 30
+          retention-days: 90
       - name: Preserve partial new image packaging diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -285,7 +285,7 @@ jobs:
             package/*.txt
             package/*.sha256
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
   verify:
     needs: [hydrate, package]
     runs-on: ubuntu-24.04
@@ -1711,7 +1711,7 @@ jobs:
             anything-llm/docker/r26-empty-experience-control.json
             r26-source-evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Stop disposable native service
         if: always()
         run: |

@@ -65,6 +65,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
+          retention-days: 90
           name: r98-native-workspace-lifecycle
           path: evidence/
           if-no-files-found: warn

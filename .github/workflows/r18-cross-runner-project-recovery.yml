@@ -169,7 +169,7 @@ jobs:
           path: |
             r18-synthetic-transfer.tar.gz
             r18-synthetic-transfer.sha256
-          retention-days: 7
+          retention-days: 90
           if-no-files-found: error
       - name: Failure diagnostics
         if: failure()
@@ -225,7 +225,7 @@ jobs:
             transfer/recovered/expected-projects.json
             transfer/recovered/actual-projects.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
       - name: Display startup diagnostics on failure
         if: failure()
         run: tail -n 80 transfer/recovered/r18-restore.log || true

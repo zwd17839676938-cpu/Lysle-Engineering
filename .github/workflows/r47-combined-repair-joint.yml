@@ -46,7 +46,7 @@ jobs:
           path: hydrated/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
   verify:
     needs: hydrate
     runs-on: ubuntu-24.04
@@ -1625,7 +1625,7 @@ jobs:
             anything-llm/docker/r26-empty-experience-control.json
             r26-source-evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Stop disposable native service
         if: always()
         run: |

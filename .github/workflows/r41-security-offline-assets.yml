@@ -68,7 +68,7 @@ jobs:
           path: package/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 90
   verify:
     needs: package
     runs-on: ubuntu-24.04
@@ -180,4 +180,4 @@ jobs:
           name: r41-security-offline-install-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

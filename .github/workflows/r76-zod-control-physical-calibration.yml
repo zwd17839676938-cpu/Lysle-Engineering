@@ -270,7 +270,7 @@ jobs:
           name: r76-zod-calibrated-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
   scan:
     needs: audit
     runs-on: ubuntu-24.04
@@ -375,4 +375,4 @@ jobs:
           name: r76-zod-calibrated-rescan-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

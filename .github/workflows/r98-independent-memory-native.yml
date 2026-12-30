@@ -60,7 +60,7 @@ jobs:
         with:
           name: r98-sealed-${{ github.run_attempt }}
           path: sealed/
-          retention-days: 1
+          retention-days: 90
           compression-level: 0
   verify:
     if: github.ref == 'refs/heads/main'
@@ -77,7 +77,7 @@ jobs:
         with:
           name: r98-key-${{ github.run_attempt }}
           path: receiver.pem
-          retention-days: 1
+          retention-days: 90
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 02bd7d09bc8cbcca8ad553b67f1852cc6a7a2f58
@@ -897,7 +897,7 @@ jobs:
           name: r98-multer51-joint-r30-raw-provenance
           path: r98-public-recovery/model/proof/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Stage exact recovered R25 R30 payload sets and original verification evidence
         run: |-
           set -euo pipefail
@@ -4383,7 +4383,7 @@ jobs:
             r98-memory-session-*.json
             r98-independent-memory-summary.json
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 90
       - name: Verify all running application groups after recovery
         working-directory: anything-llm/docker
         run: |
@@ -4676,7 +4676,7 @@ jobs:
             anything-llm/docker/r26-empty-experience-control.json
             r26-source-evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Stop disposable native service
         if: always()
         run: |

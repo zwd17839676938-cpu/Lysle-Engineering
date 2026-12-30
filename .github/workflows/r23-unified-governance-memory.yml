@@ -824,7 +824,7 @@ jobs:
             anything-llm/docker/r21-ranking-restored.json
             ${{ runner.temp }}/r18-identity/r20-protected-project.json
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Archive Gitea compilation diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -832,7 +832,7 @@ jobs:
           name: r21-unified-gitea-diagnostics
           path: ${{ runner.temp }}/r16-gitea-build.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Stop disposable native service
         if: always()
         run: |
@@ -865,7 +865,7 @@ jobs:
             ${{ runner.temp }}/r22-llama-server-*.log
             ${{ runner.temp }}/r22-anything-llm-*.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Collect service logs before cleanup
         if: always()
         working-directory: anything-llm/docker

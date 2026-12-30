@@ -256,7 +256,7 @@ jobs:
           name: r78-auth-fixture-coordinate-evidence
           path: ${{ runner.temp }}/r78-auth-provenance-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Fail closed on new or current unclassified matches
         run: |
           jq -e '.new_range_redacted_matches==0 and .current_redacted_matches==0 and .all_unpinned_references==0' "$RUNNER_TEMP/r78-auth-provenance-results/summary.json"

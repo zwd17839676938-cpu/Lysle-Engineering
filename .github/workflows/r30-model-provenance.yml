@@ -55,7 +55,7 @@ jobs:
           name: r30-model-provenance-evidence
           path: evidence
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
   archive:
     needs: gate
     runs-on: ubuntu-24.04
@@ -96,7 +96,7 @@ jobs:
           name: r30-model-asset-candidate
           path: assets
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
           compression-level: 0
   verify:
     needs: archive

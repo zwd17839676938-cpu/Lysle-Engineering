@@ -90,7 +90,7 @@ jobs:
           name: r62-os-installed-scope
           path: scope/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
   audit:
     needs: plan
     strategy:
@@ -237,7 +237,7 @@ jobs:
             evidence/original-db-sha256.txt
             evidence/candidate-SHA256SUMS
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
   aggregate:
     needs: audit
     runs-on: ubuntu-24.04
@@ -311,4 +311,4 @@ jobs:
           name: r62-os-fifty-four-full-evidence
           path: final/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90

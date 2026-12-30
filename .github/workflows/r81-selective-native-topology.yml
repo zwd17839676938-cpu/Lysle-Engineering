@@ -512,7 +512,7 @@ jobs:
           name: r81-selective-native-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
   scan:
     needs: audit
     if: ${{ always() && !cancelled() }}
@@ -629,4 +629,4 @@ jobs:
           name: r81-selective-rescan-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

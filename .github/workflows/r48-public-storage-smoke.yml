@@ -30,7 +30,7 @@ jobs:
           name: r48-public-storage-smoke
           path: ${{ runner.temp }}/r48-probe/probe.txt
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 90
       - name: Verify artifact is visible through the Actions API
         env:
           GH_TOKEN: ${{ github.token }}

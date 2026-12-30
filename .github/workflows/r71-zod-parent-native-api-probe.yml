@@ -100,6 +100,6 @@ jobs:
           name: r71-zod-parent-native-api-probe-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Block candidate on any failed native API or schema assertion
         run: jq -e '.allProbesPassed' evidence/candidate-api.json

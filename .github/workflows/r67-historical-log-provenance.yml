@@ -136,7 +136,7 @@ jobs:
           name: r67-historical-log-provenance-evidence
           path: ${{ runner.temp }}/r67-log-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Keep original fail-closed security requirements
         run: |
           jq -e '.current_matches==0 and .r67_new_range_matches==0 and .r64_log_matches==0 and .r66_log_matches==0 and .unpinned_references==0' "$RUNNER_TEMP/r67-log-results/summary.json"

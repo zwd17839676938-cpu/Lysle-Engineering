@@ -198,7 +198,7 @@ jobs:
           name: r81-historical-log-provenance-evidence
           path: ${{ runner.temp }}/r81-log-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Keep original fail-closed security requirements
         run: |
           jq -e '.current_matches==0 and .r67_new_range_matches==0 and .r64_log_matches==0 and .r66_log_matches==0 and .r67_log_matches==0 and .r68_new_range_matches==0 and .r68_log_matches==0 and .r69_new_range_matches==0 and .r69_complete_range_matches==0 and .r69_log_matches==0 and .r70_new_range_matches==0 and .r70_complete_range_matches==0 and .r70_log_matches==0 and .r71_new_range_matches==0 and .r71_complete_range_matches==0 and .r71_log_matches==0 and .r72_new_range_matches==0 and .r72_complete_range_matches==0 and .r72_log_matches==0 and .r73_new_range_matches==0 and .r73_log_matches==0 and .r74_log_matches==0 and .r73_complete_range_matches==0 and .r74_complete_range_matches==0 and .r75_new_range_matches==0 and .r75_log_matches==0 and .r75_complete_range_matches==0 and .r76_new_range_matches==0 and .r76_log_matches==0 and .r76_complete_range_matches==0 and .r77_new_range_matches==0 and .r77_log_matches==0 and .r77_complete_range_matches==0 and .r78_new_range_matches==0 and .r78_log_matches==0 and .r78_complete_range_matches==0 and .r79_new_range_matches==0 and .r79_log_matches==0 and .r79_complete_range_matches==0 and .r80_new_range_matches==0 and .r80_log_matches==0 and .r80_complete_range_matches==0 and .r81_new_range_matches==0 and .unpinned_references==0' "$RUNNER_TEMP/r81-log-results/summary.json"

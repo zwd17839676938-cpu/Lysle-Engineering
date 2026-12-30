@@ -553,7 +553,7 @@ jobs:
           name: r82-body-resolution-native-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
   scan:
     needs: audit
     if: ${{ always() && !cancelled() }}
@@ -670,4 +670,4 @@ jobs:
           name: r82-body-resolution-rescan-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

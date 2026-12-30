@@ -99,56 +99,56 @@ jobs:
           name: r68-fresh-os-input-0
           path: shards/0/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Transfer exact fresh advisory shard 1
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r68-fresh-os-input-1
           path: shards/1/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Transfer exact fresh advisory shard 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r68-fresh-os-input-2
           path: shards/2/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Transfer exact fresh advisory shard 3
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r68-fresh-os-input-3
           path: shards/3/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Transfer exact fresh advisory shard 4
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r68-fresh-os-input-4
           path: shards/4/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Transfer exact fresh advisory shard 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r68-fresh-os-input-5
           path: shards/5/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Transfer exact fresh advisory shard 6
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r68-fresh-os-input-6
           path: shards/6/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Transfer exact fresh advisory shard 7
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r68-fresh-os-input-7
           path: shards/7/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
   audit:
     needs: plan
     strategy:
@@ -273,7 +273,7 @@ jobs:
             evidence/original-db-sha256.txt
             evidence/candidate-SHA256SUMS
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
   aggregate:
     needs: audit
     runs-on: ubuntu-24.04
@@ -321,4 +321,4 @@ jobs:
           name: r68-fresh-os-full-evidence
           path: final/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90

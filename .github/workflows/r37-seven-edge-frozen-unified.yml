@@ -46,7 +46,7 @@ jobs:
           path: hydrated/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
   verify:
     needs: hydrate
     if: github.event.workflow_run.id == 48594050358 && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
@@ -1579,7 +1579,7 @@ jobs:
             anything-llm/docker/r26-empty-experience-control.json
             r26-source-evidence/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Archive Gitea compilation diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -1587,7 +1587,7 @@ jobs:
           name: r21-unified-gitea-diagnostics
           path: ${{ runner.temp }}/r16-gitea-build.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Stop disposable native service
         if: always()
         run: |
@@ -1623,7 +1623,7 @@ jobs:
             ${{ runner.temp }}/r22-llama-server-*.log
             ${{ runner.temp }}/r22-anything-llm-*.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Collect service logs before cleanup
         if: always()
         working-directory: anything-llm/docker

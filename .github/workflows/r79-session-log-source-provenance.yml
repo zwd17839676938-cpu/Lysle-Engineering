@@ -139,7 +139,7 @@ jobs:
           name: r79-session-log-source-evidence
           path: ${{ runner.temp }}/r79-session-log-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Keep original fail-closed security requirements
         run: |
           jq -e '.full_current_matches==0 and .full_history_matches==0 and .raw_r78_log_matches==0 and .r79_historical_range_matches==0' "$RUNNER_TEMP/r79-session-log-results/summary.json"

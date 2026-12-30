@@ -609,7 +609,7 @@ jobs:
           name: r90-body-screened-qs-native-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
   scan:
     needs: audit
     if: ${{ always() && !cancelled() }}
@@ -726,4 +726,4 @@ jobs:
           name: r90-body-screened-qs-rescan-${{ matrix.label }}-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

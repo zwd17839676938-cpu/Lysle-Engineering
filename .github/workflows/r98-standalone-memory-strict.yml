@@ -219,7 +219,7 @@ jobs:
           name: r98-multer51-joint-r30-raw-provenance
           path: r98-public-recovery/model/proof/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Stage only strictly verified model assets
         run: |
           set -euo pipefail
@@ -351,7 +351,7 @@ jobs:
             anything-llm/docker/r20-memory-deleted.json
             r20-embedding-sha256.txt
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Collect logs before cleanup
         if: always()
         working-directory: anything-llm/docker

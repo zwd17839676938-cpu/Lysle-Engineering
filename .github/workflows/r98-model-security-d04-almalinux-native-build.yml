@@ -42,7 +42,7 @@ jobs:
         with:
           name: r98-d04-checkpoint-verification
           path: ${{ runner.temp }}/d04-verification
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error
   private-build-admission:
     needs: checkpoint
@@ -172,5 +172,5 @@ jobs:
         with:
           name: r98-d04-almalinux-${{ inputs.full_build && 'full-build' || 'prep-only' }}
           path: /tmp/r98-prep/evidence
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error

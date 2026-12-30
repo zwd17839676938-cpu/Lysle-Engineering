@@ -39,7 +39,7 @@ jobs:
           path: hydrated/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
   audit:
     needs: hydrate
     runs-on: ubuntu-24.04
@@ -152,4 +152,4 @@ jobs:
           name: r43-host-runtime-closure-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

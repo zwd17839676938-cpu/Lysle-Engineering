@@ -155,7 +155,7 @@ jobs:
           name: r81-r78-log-count-reconcile-evidence
           path: ${{ runner.temp }}/r81-count-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Keep original fail-closed security requirements
         run: |
           jq -e '.group_raw_matches==0 and .per_run_raw_matches==0 and .same_coordinate_multiset' "$RUNNER_TEMP/r81-count-results/summary.json"

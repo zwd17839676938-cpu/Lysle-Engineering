@@ -121,6 +121,6 @@ jobs:
           name: r73-npm12-exact-rescan-diagnostics-evidence
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Require exact coverage and positive reduction with no introduced match
         run: jq -e '.full_exact_coverage and .observed_removed_matches>0 and .observed_introduced_matches==0' evidence/summary.json

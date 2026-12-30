@@ -183,7 +183,7 @@ jobs:
             evidence/original-db-sha256.txt
             evidence/candidate-SHA256SUMS
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
   aggregate:
     needs: audit
     runs-on: ubuntu-24.04
@@ -246,4 +246,4 @@ jobs:
           name: r70-gnupg-signed-candidate-rescan-evidence
           path: final/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90

@@ -31,7 +31,7 @@ jobs:
           path: source.zip
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
   repair:
     needs: hydrate
     runs-on: ubuntu-24.04
@@ -241,4 +241,4 @@ jobs:
           name: r46-go-${{ matrix.component }}-repair-candidate
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

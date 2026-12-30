@@ -117,7 +117,7 @@ jobs:
           name: r65-lgpl-all-component-sources-evidence
           path: evidence/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Require all declared archive bytes, notices and patches before claiming source coverage
         run: |
           jq -e '.archives_retrieved_and_parsed==28 and .archives_with_notice_text==28 and .prior_archive_byte_matches==4 and .patches_retrieved==.patches_declared' evidence/summary.json

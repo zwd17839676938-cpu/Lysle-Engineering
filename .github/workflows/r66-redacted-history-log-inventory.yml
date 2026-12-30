@@ -97,7 +97,7 @@ jobs:
           name: r66-redacted-history-log-inventory-evidence
           path: ${{ runner.temp }}/r66-log-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Keep original fail-closed security requirements
         run: |
           jq -e '.current_matches==0 and .r66_new_range_matches==0 and .r65_log_matches==0 and .unpinned_references==0' "$RUNNER_TEMP/r66-log-results/summary.json"

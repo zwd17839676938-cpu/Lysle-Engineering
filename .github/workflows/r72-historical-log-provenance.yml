@@ -152,7 +152,7 @@ jobs:
           name: r72-historical-log-provenance-evidence
           path: ${{ runner.temp }}/r72-log-results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
       - name: Keep original fail-closed security requirements
         run: |
           jq -e '.current_matches==0 and .r67_new_range_matches==0 and .r64_log_matches==0 and .r66_log_matches==0 and .r67_log_matches==0 and .r68_new_range_matches==0 and .r68_log_matches==0 and .r69_new_range_matches==0 and .r69_complete_range_matches==0 and .r69_log_matches==0 and .r70_new_range_matches==0 and .r70_complete_range_matches==0 and .r70_log_matches==0 and .r71_new_range_matches==0 and .r71_complete_range_matches==0 and .r71_log_matches==0 and .r72_new_range_matches==0 and .unpinned_references==0' "$RUNNER_TEMP/r72-log-results/summary.json"

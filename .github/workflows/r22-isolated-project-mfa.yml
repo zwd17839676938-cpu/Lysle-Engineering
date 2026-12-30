@@ -362,7 +362,7 @@ jobs:
             ${{ runner.temp }}/r18-identity/nginx-version.txt
             ${{ runner.temp }}/r18-identity/r22-process-isolation.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
       - name: Collect disposable startup diagnostics
         if: failure()
         run: tail -n 100 "$RUNNER_TEMP/r18-identity/service.log" || true

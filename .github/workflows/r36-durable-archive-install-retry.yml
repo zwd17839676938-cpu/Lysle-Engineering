@@ -47,7 +47,7 @@ jobs:
           path: hydrated/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
   install:
     needs: hydrate
     permissions:
@@ -292,7 +292,7 @@ jobs:
             anything-llm/docker/r20-other-workspace.json
             anything-llm/docker/r20-memory-deleted.json
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90
       - name: Clean disposable local containers
         if: always()
         run: |

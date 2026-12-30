@@ -112,6 +112,6 @@ jobs:
           name: r66-lgpl-source-reconstruction-newline-evidence
           path: evidence/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
       - name: Require actual byte-verified extraction and patch replay
         run: jq -e '.source_archives_byte_verified_and_extracted==28 and .patches_replayed==5 and .all_source_notice_bytes_verified' evidence/summary.json

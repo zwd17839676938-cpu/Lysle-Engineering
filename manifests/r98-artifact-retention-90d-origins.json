@@ -1,0 +1,146 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R98 candidate-only GitHub Actions artifact retention. Set every upload-artifact step to 90 days. No release, run replay, scheduled renewal or deletion.",
+  "parent_branch": "r98/codex-continuation",
+  "parent_commit": "1236ad3cefdcd4d0f34a85bdf5f7108a63bef1b7",
+  "files": {
+    "path": "manifests/r98-artifact-retention-90d.tsv",
+    "blob": "b7c564c69885d02263fde3d768d3cce4f3874d8c",
+    "sha256": "e5bbaf0bb1bcd808a3600f5bf36facd159bf3cce487150b58a8e3b03a1e50f18"
+  },
+  "measured": {
+    "workflows": 943,
+    "changed": 915,
+    "unchanged": 28,
+    "steps": 1111,
+    "before": {
+      "1": 50,
+      "7": 169,
+      "14": 2,
+      "30": 882,
+      "unset": 8
+    },
+    "after": {
+      "90": 1111
+    },
+    "actions_used": {
+      "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02": 1103,
+      "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": 8
+    }
+  },
+  "upstream": [
+    {
+      "repository": "actions/upload-artifact",
+      "ref": "ea165f8d65b6e75b540449e92b4886f43607fa02",
+      "commit": "ea165f8d65b6e75b540449e92b4886f43607fa02",
+      "files": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "29b21270ff44638a165ea12abb4481796770c629e513217af7b4df1aa3821177",
+        "src/upload/input-helper.ts": "967817045a70ef97130acc41e0c99b1c78becfcca636ba22ddced1cb418a5867",
+        "README.md": "cf05549d2210a40836e71b2ff323ae9b8f2658513c41d2caffcfe54931c7ed33",
+        "package.json": "221abbd5b3bbff2d44a509a2ebd7b9e35ed772ee7ac464027e86527d928b95d1"
+      },
+      "license": "MIT",
+      "use": "Pinned upload-artifact v4.6.2 retention-days input"
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "ref": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "files": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "src/upload/input-helper.ts": "982def8793858e4976192f3f5ade26f1e843eee069922a974228648dafc1298c",
+        "README.md": "82e3d7226dabea938b107b93e015aa816150d6894fff631064aa2884c26771f7",
+        "package.json": "6006e753abafb2519b884767c8a67abff6c0c6636e6c83eae1081501fbcda56e"
+      },
+      "license": "MIT",
+      "use": "Pinned upload-artifact v7.0.2 retention-days input"
+    },
+    {
+      "repository": "yaml/pyyaml",
+      "ref": "6.0.3",
+      "commit": "49790e73684bebad1df05ef8d828fa12f685bffb",
+      "files": {
+        "LICENSE": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4",
+        "lib/yaml/__init__.py": "b19dfcc333d6a75dfd73073901164507252f271b41d3b5f7d85510033a0547a7",
+        "lib/yaml/loader.py": "5156becc8aa6905482218abf3e04869b835226db4763645fff3438fdbd5f1cdd",
+        "lib/yaml/cyaml.py": "e99ac01bd7c062f7557b614aff0d21997a06ed962ca185306a91bc0a20bbd87d",
+        "lib/yaml/composer.py": "fcaa37d16afa783594794a5ab94193dcb720f503c19ce3d59539c8311189f453",
+        "tests/legacy_tests/test_yaml.py": "33f7e37e5fd10041f0b44e306fe9ff246399ed6ec606ad97e631322b6d3b71b2",
+        "tests/legacy_tests/test_structure.py": "30b77bdf8adb8781582086cae948ee7fd563847186e1927bc7d721b9e2c22342"
+      },
+      "license": "MIT",
+      "use": "Offline YAML load and structural equality"
+    },
+    {
+      "repository": "git/git",
+      "ref": "v2.43.0",
+      "commit": "564d0252ca632e0264ed670534a51d18a689ef5d",
+      "files": {
+        "COPYING": "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e",
+        "Documentation/git-diff.txt": "d461430e3d6af1c1b325ff3640a3e430253b063ce7235195d4db88a929b5ae77",
+        "Documentation/git-ls-files.txt": "77f76d2496bee1e44d99713596525750e363fa4bf5ba75f170fd8037500b5e07",
+        "Documentation/git-cat-file.txt": "7d669cc5eab518e36621f0c287489debbbface6be8d25bdff81739d683e54d73",
+        "t/t1006-cat-file.sh": "30a32f37a1843d2509c5600c10451fe30a82b2c92db15ad114b4d8de69633fe0",
+        "Documentation/git-archive.txt": "c9e5873478335b2e648496df944a865da0976fc4c0ca39243d7e2e4a56631051"
+      },
+      "license": "GPL-2.0-only with per-file notices",
+      "use": "Git file listing and diff verification"
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "commit": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "files": {
+        "LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+        "Lib/test/test_difflib.py": "4dbf5f923ab31c41aea638bc3d85a83ce2865a59a31602b301875537ea9eb8c7",
+        "Lib/test/test_hashlib.py": "345560bc37486f30e605c5ab19985724cbd9b009f483e1900cc3e178e2b04d75",
+        "Lib/test/test_pathlib.py": "1198a722bfbd6bd8f924f2b87b38b2d617d48358bf5498190682c077f6af5b1c",
+        "Lib/test/test_subprocess.py": "d4aa691bda2539137a7dd906c77ae3efc893a7a431f735c2d3baac16901fdcf8"
+      },
+      "license": "PSF-2.0 with upstream license history",
+      "use": "Verification with the standard library"
+    }
+  ],
+  "documentation": [
+    {
+      "url": "https://docs.github.com/en/rest/actions/artifacts",
+      "sha256": "fbbd74a42e95e7c51042cd8de46715fae7d90f62872fdcff9555acf275ce207e"
+    },
+    {
+      "url": "https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository",
+      "sha256": "d2c38d3ca6f781637afa74937bb59a0ba21d0580d4a6d7ecaf0a17e8f29fe6ff"
+    },
+    {
+      "url": "https://docs.github.com/en/actions/using-workflows/storing-workflow-data-as-artifacts",
+      "sha256": "932ce36c0e2ff04303229c016756f88ce8970922de07cee2fe7a7fc699a209c6"
+    }
+  ],
+  "change": [
+    "Record both original and adapted file SHA256 for every affected workflow in the TSV. Each row lists old values in upload step order. Unset means no explicit retention-days input was present.",
+    "Replace only the retention-days scalar for 1103 uploads. Add the same input to the other 8 upload steps. Keep action revisions, permissions, triggers, paths, output names and paths, visibility, content selection and existing security gates unchanged.",
+    "Use a separate candidate worktree rooted at the latest verified continuation commit. No previous job matches the new branch. No attempt to run hundreds of historical jobs. Verify the one-purpose field change independently before a separate native test upload."
+  ],
+  "checks": [
+    "Parse all 943 before and after documents with the YAML base loader. Compare equality after setting this one input on each of the 1111 affected steps. Check for other retention fields and reject any non-retention diff.",
+    "Check repository tree, independent source and target SHA256 values and GitHub-reported lifetime of a new upload. Keep the original creation and expiration metadata for every preexisting artifact."
+  ],
+  "limits": [
+    "90 is GitHub's documented ceiling for new artifacts in public repositories. A repository or organization limit may shorten it.",
+    "The existing GitHub artifact API does not provide in-place expiration edits. This change cannot alter prior objects, Actions logs or caches. Repository-level retention settings could not be read with the present integration (HTTP 403). No permissions changed.",
+    "The stored identities for older workflow revisions still refer to their original commits. The changes do not requalify any prior engineering result."
+  ],
+  "rollback": "A separate reviewed revert of this candidate-only input change restores the prior YAML. No old archive has been overwritten."
+}

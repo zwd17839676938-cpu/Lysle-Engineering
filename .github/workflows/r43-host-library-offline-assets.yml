@@ -83,7 +83,7 @@ jobs:
           path: package/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 30
+          retention-days: 90
       - name: Preserve exact download attempts on failure without declaring partial package verified
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -91,7 +91,7 @@ jobs:
           name: r43-host-library-acquisition-diagnostics
           path: package/acquisition-*.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
   verify:
     needs: package
     runs-on: ubuntu-24.04
@@ -153,4 +153,4 @@ jobs:
           name: r43-host-library-offline-proof
           path: evidence/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

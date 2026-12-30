@@ -31,7 +31,7 @@ jobs:
           path: source.zip
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
   audit:
     needs: hydrate
     runs-on: ubuntu-24.04
@@ -178,4 +178,4 @@ jobs:
           name: r38-dependency-license-inventory-retry-evidence
           path: evidence/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
