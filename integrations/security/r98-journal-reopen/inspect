@@ -1,0 +1,110 @@
+#!/bin/sh
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Native systemd FSS checks and OpenSSL cms -verify with pinned signer.
+set -eu
+umask 077
+test "$(id -u)" = 1002
+test ! -r /client/allowed.key
+test ! -r /client/peer.key
+test ! -r /server/server.key
+test ! -r /var/log/journal/"$(cat /etc/machine-id)"/fss
+test ! -w /proof
+test ! -w /proof/first.export
+test ! -w /trust/allowed.crt
+test ! -w /anchor/expected
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+export SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=info SYSTEMD_LOG_COLOR=0 TMPDIR=/scratch
+cd /scratch
+test -w "$TMPDIR"
+fixture=$1
+group=$2
+file=$3
+test ! -w "$file"
+test -r "$file"
+test -r /anchor/expected
+test -r /anchor/other
+journal() {
+    if test "$version" = 255; then
+        journalctl --file="$file" "$@"
+    else
+        /debian/ld-linux-x86-64.so.2 --inhibit-cache --library-path /debian /debian/journalctl --file="$file" "$@"
+    fi
+}
+for version in 255 257; do
+    journal --header > header
+    grep -qw SEALED header
+    tags=$(awk '/^Tag objects:/ {print $3}' header)
+    test "$tags" -ge 2
+    for key in expected other absent; do
+        set --
+        if test "$key" != absent; then set -- "--verify-key=$(cat /anchor/"$key")"; fi
+        rc=0
+        journal --verify "$@" > log 2>&1 || rc=$?
+        echo "VERIFY $fixture $group $version $tags $key $rc"
+        case "$key" in
+            expected)
+                case "$fixture" in
+                    host-reopen|fixed-reopen)
+                        # Record the known rejected profiles as diagnostics only.
+                        # A different outcome requires a fresh review.
+                        test "$rc" = 1
+                        grep -F 'File corruption detected at /snapshot/received.journal:' log
+                        grep -F 'FAIL: /snapshot/received.journal (Bad message)' log
+                        echo "REJECTED $fixture $version correct-key-failed" ;;
+                    host-batch|fixed-held|host-fresh)
+                        test "$rc" = 0
+                        grep -Fq 'PASS:' log
+                        grep -F '=> Validated from ' log
+                        grep -Eq 'final 0s? entries not sealed[.]$' log
+                        echo "CHECKED $fixture $group $version sealed-to-end" ;;
+                    *) exit 1 ;;
+                esac ;;
+            other) test "$rc" = 1; grep -Fq 'FAIL:' log ;;
+            absent) test "$rc" = 1; grep -Fq 'sealing enabled but verification key has not been passed' log ;;
+        esac
+    done
+done
+
+verify_content() {
+    # A single preselected certificate, normal CA and chain verification.
+    /debian/ld-linux-x86-64.so.2 --inhibit-cache --library-path /debian /debian/openssl \
+        cms -verify -verify_retcode -binary -inform DER -purpose sslclient -nointern \
+        -certfile "/trust/$1.crt" -CAfile /trust/ca.crt -no-CApath -no-CAstore \
+        -in "/proof/$2.der" -content "$3" -out verified > cms.log 2>&1
+}
+case "$group" in
+    pair) labels='first later' ;;
+    first|later) labels=$group ;;
+    *) exit 1 ;;
+esac
+version=255
+: > expected-messages
+for label in $labels; do
+    message="R98 synthetic $fixture $label"
+    echo "$message" >> expected-messages
+    # Drop only journalctl's local cursor and two receiver sequence fields.
+    journal --no-pager -o export "MESSAGE=$message" > complete
+    sed -e '/^__CURSOR=/d' -e '/^__SEQNUM=/d' -e '/^__SEQNUM_ID=/d' complete > replay
+    cmp replay "/proof/$label.export"
+    verify_content allowed "allowed.$label" replay
+    cmp verified replay
+    grep -Fq 'CMS Verification successful' cms.log
+    verify_content peer "peer.$label" replay
+    cmp verified replay
+    rc=0
+    verify_content allowed "peer.$label" replay || rc=$?
+    test "$rc" != 0
+    grep -Fq 'signer certificate not found' cms.log
+    echo "CMS $fixture $label same-dn-peer-refused=$rc"
+    if test "$label" = first; then alternate=later; else alternate=first; fi
+    rc=0
+    verify_content allowed "allowed.$alternate" replay || rc=$?
+    test "$rc" != 0
+    grep -Fq 'content verify error' cms.log
+    echo "CMS $fixture $label other-event-refused=$rc"
+    echo "CMS $fixture $label permitted=0 peer-self-control=0 exact-export=1"
+done
+journal --no-pager -o cat > actual-messages
+cmp expected-messages actual-messages
+echo "READBACK $fixture $group exact-messages=$(wc -l < actual-messages)"

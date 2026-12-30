@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Native journal export fixture and OpenSSL 80-test_cms.t detached DER.
+set -eu
+umask 077
+test "$(id -u)" = 1001
+test ! -r /server/server.key
+test ! -r /anchor/expected
+test ! -r /var/log/journal/"$(cat /etc/machine-id)"/fss
+test ! -w /output
+test ! -r /output
+test ! -w /trust/allowed.crt
+test ! -w /trust/ca.crt
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+cd /proof
+fixture=$1
+action=$2
+label=$3
+case "$action" in
+    prepare)
+        boot=$(tr -d '-' < /proc/sys/kernel/random/boot_id)
+        printf '__REALTIME_TIMESTAMP=%s000000\n__MONOTONIC_TIMESTAMP=%s000000\n_BOOT_ID=%s\nMESSAGE=R98 synthetic %s %s\n\n' \
+            "$(date +%s)" "$(cut -d. -f1 /proc/uptime)" "$boot" "$fixture" "$label" > "$label.export"
+        for leaf in allowed peer; do
+            /debian/ld-linux-x86-64.so.2 --inhibit-cache --library-path /debian /debian/openssl \
+                cms -sign -binary -md sha256 -outform DER -in "$label.export" \
+                -signer "/trust/$leaf.crt" -inkey "/client/$leaf.key" -out "$leaf.$label.der"
+            test -s "$leaf.$label.der"
+        done
+        echo "SIGNED $fixture $label"
+        ;;
+    allowed|peer)
+        if test "$label" = batch; then cat first.export later.export > batch.export; fi
+        rc=0
+        # Single upload attempt. The controller has already seen the listener.
+        curl -q --noproxy '*' --connect-timeout 5 --max-time 25 --silent --show-error \
+            --cacert /trust/ca.crt --cert "/trust/$action.crt" --key "/client/$action.key" \
+            --fail-with-body --header 'Content-Type: application/vnd.fdo.journal' \
+            --data-binary "@$label.export" --output body --write-out '%{http_code}\n' \
+            https://127.0.0.1:19532/upload > status || rc=$?
+        result=$(cat status)
+        echo "HTTPS $fixture $label $action $rc $result"
+        case "$action" in
+            peer) test "$rc:$result" = 22:401 ;;
+            allowed) test "$rc:$result" = 0:202 ;;
+        esac
+        ;;
+    *) exit 1 ;;
+esac

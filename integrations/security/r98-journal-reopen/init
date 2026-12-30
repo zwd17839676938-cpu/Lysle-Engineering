@@ -1,0 +1,177 @@
+#!/bin/busybox sh
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# R98 private virtual test and native systemd testsuite-04 fixture.
+set -eu
+export PATH=/usr/bin:/bin:/sbin:/usr/sbin LC_ALL=C OPENSSL_CONF=/etc/openssl.cnf
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc -o hidepid=2 proc /proc
+mount -t sysfs sysfs /sys
+exec </dev/null >/dev/console 2>&1
+umask 077
+trap 'echo "GUEST FAIL controls"; poweroff -f' EXIT
+hostname r98-fixture
+insmod /virtio-rng.ko
+test "$(ls /sys/class/net)" = lo
+test ! -e /dev/vda
+test ! -e /ca.key
+echo "BOOT $(uname -r) $(cat /proc/sys/kernel/random/boot_id) loopback-only"
+journalctl --version | head -n 1
+journalctl --version | grep -Fq +GCRYPT
+/debian/ld-linux-x86-64.so.2 --inhibit-cache --library-path /debian /debian/journalctl --version | head -n 1
+/debian/ld-linux-x86-64.so.2 --inhibit-cache --library-path /debian /debian/journalctl --version | grep -Fq +GCRYPT
+/debian/ld-linux-x86-64.so.2 --inhibit-cache --library-path /debian /debian/openssl version
+chown -R 1000:1000 /server
+chown -R 1001:1001 /client
+mkdir -p /var/log/journal /retired /scratch
+chmod 711 /var /var/log /var/log/journal
+chown 1002:1002 /scratch
+setup_key() {
+    tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
+    machine=$(cat /etc/machine-id)
+    grep -Eq '^[0-9a-f]{32}$' /etc/machine-id
+    state=/var/log/journal/$machine
+    mkdir "$state"
+    journalctl --setup-keys --interval=2 --quiet > "/anchor/$1" 2>/run/key-setup
+    test -s "$state/fss"
+    test "$(wc -l < "/anchor/$1")" = 1
+    grep -Eq '^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$' "/anchor/$1"
+}
+send() {
+    su -s /bin/sh submit -c "exec setpriv --no-new-privs /bin/sh /submit $fixture $1 $2"
+}
+start() {
+    part=$1
+    # Only the quarantined restart reproducer may reopen an old output.
+    if test "$fixture:$part:$2" = fixed-reopen:pair:b; then
+        test -f /output/pair/fixed.journal
+        test ! -L /output/pair/fixed.journal
+    else
+        mkdir "/output/$part" || return 1
+        chown 1000:1000 "/output/$part"
+    fi
+    log="/run/$fixture-$2.log"
+    su -s /bin/sh receive -c "exec setpriv --no-new-privs /bin/sh /receive $mode $part" > "$log" 2>&1 &
+    service=$!
+    n=0
+    until grep -Fq 'Listening on 127.0.0.1:19532' "$log"; do
+        if ! kill -0 "$service" 2>/dev/null; then
+            grep -Ei 'failed|error|denied|missing' "$log" | head -n 5
+            exit 1
+        fi
+        n=$((n+1)); test "$n" -lt 55; sleep 1
+    done
+    pid=$(cat "/output/$part/pid")
+    grep -Eq '^Uid:[[:space:]]+1000[[:space:]]+1000' "/proc/$pid/status"
+    grep -Eq '^CapEff:[[:space:]]+0+$' "/proc/$pid/status"
+    grep -Eq '^NoNewPrivs:[[:space:]]+1$' "/proc/$pid/status"
+}
+finish() {
+    n=0
+    until test "$(grep -Fc 'Cleaning up connection metadata' "$log" || true)" -eq "$1"; do
+        kill -0 "$pid"
+        n=$((n+1)); test "$n" -lt 20; sleep 1
+    done
+    kill -TERM "$pid"
+    wait "$service"
+    grep -Fq "Finishing after writing $2 entr" "$log"
+    test "$(grep -Fc 'Certificate status: The certificate is trusted.' "$log")" = "$1"
+    test "$(grep -Fc 'Queueing response 401:' "$log" || true)" = "$3"
+    echo "LIFECYCLE $fixture $part requests=$1 entries=$2 rejected=$3"
+    grep -E 'Opened output file |Writer ref count |Cleaning up connection metadata|Closing journal file |Finishing after writing ' "$log" |
+        sed -E 's/metadata 0x[[:xdigit:]]+/metadata/'
+    opens=$(grep -Fc 'Opened output file ' "$log")
+    closes=$(grep -Fc 'Closing journal file ' "$log")
+    test "$opens" = "$closes"
+    if test "$mode" = host; then
+        test "$opens" = "$1"
+        test "$(grep -Fxc 'Writer ref count 1' "$log")" = "$1"
+    else
+        test "$opens" = 1
+        test "$(grep -Fxc 'Writer ref count 2' "$log")" = "$1"
+    fi
+    echo "WRITER $fixture $part opened=$opens closed=$closes"
+}
+inspect() {
+    set -- "$1" /output/"$1"/*.journal
+    test "$#" = 2
+    test -f "$2"
+    test ! -L "$2"
+    # Keep the native escaped filename out of shell argument parsing.
+    cp "$2" /snapshot/received.journal
+    cmp "$2" /snapshot/received.journal
+    chown 0:1002 /snapshot/received.journal
+    chmod 440 /snapshot/received.journal
+    echo "SNAPSHOT $fixture $1 $(sha256sum /snapshot/received.journal | cut -d' ' -f1)"
+    su -s /bin/sh inspect -c "exec setpriv --no-new-privs /bin/sh /inspect $fixture $1 /snapshot/received.journal"
+    cmp "$2" /snapshot/received.journal
+}
+for fixture in host-reopen fixed-reopen host-batch fixed-held host-fresh; do
+    case "$fixture" in host-*) mode=host ;; fixed-*) mode=none ;; *) exit 1 ;; esac
+    echo "CASE $fixture mode=$mode"
+    mkdir /output /anchor /proof /snapshot
+    chown 0:1000 /output
+    chmod 710 /output
+    chown 1001:1001 /proof
+    setup_key other
+    setup_key expected
+    rc=0
+    cmp -s /anchor/other /anchor/expected || rc=$?
+    test "$rc" = 1
+    chmod 444 /etc/machine-id
+    cp "$state/fss" /run/before
+    chown -R 1000:1000 "$state"
+    ip link set lo up
+    test -z "$(ip route show default)"
+    if test "$fixture" = host-fresh; then start first a; else start pair a; fi
+    send prepare first
+    send peer first
+    if test "$fixture" != host-batch; then send allowed first; fi
+    case "$fixture" in
+        fixed-reopen) finish 1 1 1; start pair b ;;
+        host-fresh)
+            finish 1 1 1
+            chown -R 0:0 /output/first
+            chmod 500 /output/first
+            sha256sum /output/first/*.journal > /run/prior
+            rc=0
+            start first duplicate 2>/run/duplicate || rc=$?
+            test "$rc" = 1
+            grep -Fq 'File exists' /run/duplicate
+            test ! -e /run/host-fresh-duplicate.log
+            echo 'REFUSED host-fresh duplicate-output before-start'
+            start later b ;;
+    esac
+    sleep 4
+    send prepare later
+    if test "$fixture" = host-batch; then send allowed batch; else send allowed later; fi
+    case "$fixture" in
+        fixed-reopen) finish 1 1 0 ;;
+        host-fresh)
+            finish 1 1 0
+            sha256sum -c /run/prior
+            echo 'UNCHANGED host-fresh first' ;;
+        host-batch) finish 1 2 1 ;;
+        *) finish 2 2 1 ;;
+    esac
+    ip link set lo down
+    test ! -e "/proc/$pid"
+    rc=0
+    cmp -s /run/before "$state/fss" || rc=$?
+    test "$rc" = 1
+    echo "STATE $fixture advanced"
+    chown -R 0:1002 /proof /anchor /snapshot
+    chmod 550 /proof /anchor /snapshot
+    chmod 440 /proof/* /anchor/*
+    if test "$fixture" = host-fresh; then inspect first; inspect later; else inspect pair; fi
+    # Retire writable state before another fixture starts.
+    chown -R 0:0 "$state"
+    chmod 500 "$state"
+    mkdir "/retired/$fixture"
+    mv /output /anchor /proof /snapshot "/retired/$fixture/"
+    chmod 600 /etc/machine-id
+    echo "DONE $fixture"
+done
+echo 'GUEST PASS controls'
+trap - EXIT
+poweroff -f

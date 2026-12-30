@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# systemd v255.4 testsuite-04.journal-remote.sh with R98 exact leaf trust.
+set -eu
+umask 077
+test "$(id -u)" = 1000
+test ! -r /client/allowed.key
+test ! -r /proof/allowed.first.der
+test ! -r /anchor/expected
+test ! -w /trust/allowed.crt
+if test "$2" = later; then
+    test ! -r /output/first
+    test ! -w /output/first
+    test ! -x /output/first
+fi
+test -w "/var/log/journal/$(cat /etc/machine-id)/fss"
+test -r /server/server.key
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+export SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0
+echo "$$" > "/output/$2/pid"
+case "$1" in
+    host) destination="/output/$2/" ;;
+    none) destination="/output/$2/fixed.journal" ;;
+    *) exit 1 ;;
+esac
+exec /opt/systemd-journal-remote --listen-https=127.0.0.1:19532 \
+    --cert=/trust/server.crt --key=/server/server.key --trust=/trust/allowed.crt \
+    --seal=yes --split-mode="$1" --output="$destination"
