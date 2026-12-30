@@ -1,0 +1,146 @@
+{
+  "scope": "Lysle V1.9.0 R98 / R12-02 and R20-03 native audit and offline verification on five software-only Linux guests",
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "tested_commit": "cfc6ff8fcd975cc65814fe3b5bd0d029698e24aa",
+  "provenance": "manifests/r98-audit-virtual-hosts-provenance.json",
+  "actions": [
+    {
+      "run_id": 52761742981,
+      "commit": "cfc6ff8fcd975cc65814fe3b5bd0d029698e24aa",
+      "workflow": ".github/workflows/r98-audit-virtual-hosts.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 163303963660,
+          "name": "Offline provision, exact leaf, fixed output and two offline verifiers",
+          "conclusion": "success",
+          "steps_passed": 11,
+          "steps_total": 11,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-163303963660.log",
+            "bytes": 66139,
+            "sha256": "10f777e7b0990d924a517bfb2c96f861516274b9d0ceeaee8592ebe05c33038b"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18245842576,
+              "name": "18245842576-r98-virtual-audit-verifiers.zip",
+              "bytes": 657507,
+              "sha256": "adb4909e7051ad4a9a2b3a49b6b995a61fbb2907d5b73f54f349d9f10a82ac68",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 180,
+              "internal_checksums": 179
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-audit-virtual-hosts-original-actions-logs-52761742981.zip",
+    "bytes": 14499,
+    "sha256": "33479f536faaffa2b3e8533d99b9bbacb25b2e1e35b5be5a10b5936a5cfcf9e0",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "local_originals": {
+    "name": "R98-audit-virtual-hosts-local-cfc6ff8.zip",
+    "bytes": 1267536,
+    "sha256": "84843b9959e0bb1ce1dc42ec5221525f8e86acf9f73e50511e7769799ef9b557",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 448,
+    "internal_checksums": 447
+  },
+  "commands": [
+    "bash scripts/r98-audit-guest-retained.sh WORK RESULTS PUBLIC_ZIPS [VERIFIED_LOCAL_CACHE]",
+    "bash scripts/r98-audit-guest-inputs.sh WORK RESULTS [VERIFIED_LOCAL_CACHE]",
+    "timeout -k 15s 470s bash scripts/r98-audit-guest-test.sh WORK/runtime WORK/ubuntu WORK/joint RESULTS"
+  ],
+  "actions_commands_exit": [
+    0,
+    0,
+    0
+  ],
+  "build": "Reassembled separate guest initramfs images from authenticated packages and original joint 255.4 ZIP. No native rebuild or replacement of past evidence.",
+  "local_trials": {
+    "earlier_debian_selection_exit": 1,
+    "selection_correction": "The Debian source name libgcrypt20 maps to an archive using the libgcrypt directory prefix. Select only fixed original members.",
+    "retained_assembly_exit": 0,
+    "corrected_debian_assembly_exit": 0,
+    "trial_exit_order": [
+      1,
+      1,
+      0,
+      1,
+      1,
+      0,
+      0
+    ],
+    "findings": [
+      "The initial correct-key failure reproduced in the next trial with EACCES while locating a temporary directory and a generic corruption diagnostic at offset zero. A private mode 0700 scratch directory allowed native verification.",
+      "Trial 4 set TMPDIR explicitly and failed to identify the expected negative diagnostic. Unset TMPDIR, TEMP and TMP for an exact control. Do not make the read-only input or global temporary directory writable.",
+      "Trial 5 returned curl exit 7, HTTP 000. The receiver timed out. Wait for a bounded peer reachability check. The final test retries only the first connection failure with no response. Certificate failures and HTTP errors are never retried.",
+      "Trial 6 compared both versions on one snapshot with 15 tags. Trial 7 used fully restaged dependencies and required zero unsealed tail. Both local and hosted trial 7 variants observed one initial connection failure and recovered."
+    ],
+    "final_snapshot_sha256": "27636bb9b64d407e189a935cf9161ed5651a7db96ae0f7f5c9375b6cb9ca8156",
+    "final_tag_objects": 10,
+    "final_unsealed_tail": 0,
+    "offline_verify_exits_per_version": [
+      0,
+      1,
+      1
+    ]
+  },
+  "independent_recheck": {
+    "publisher_checks_vs_separate_local_assembly": 149,
+    "unique_boot_ids": 5,
+    "local_and_CI_noncredential_guest_file_manifests_identical": 5,
+    "fresh_ci_snapshot_sha256": "51d219faa0c3e291f47a2cfb5eae3f4bc317062afe235b06288a92de04705f1f",
+    "tag_objects": 9,
+    "validated_interval": "Wed 2026-12-30 13:40:29 UTC to Wed 2026-12-30 13:40:38 UTC",
+    "unsealed_tail": 0,
+    "https": [
+      "first 0 202",
+      "other 22 401",
+      "missing 22 401",
+      "later 0 202"
+    ],
+    "first_connection_unavailable": 1,
+    "offline_verify_exits_per_version": [
+      0,
+      1,
+      1
+    ],
+    "unauthorized_messages": 0,
+    "receipt_method": "Compared ZIP size, digest, CRC, whole member set and SHA256SUMS against the GitHub original and an independently downloaded private copy. Verified each publisher input file against the local assembly, comparing valid signing fingerprints for status streams. Compared five pre-credential guest file lists, distinct certificates, boot IDs and different snapshot digests across the two environments. Checked all guest results in the original job log.",
+    "private_zip_count": 3,
+    "private_original_bytes": 1939542,
+    "inner_checksums": 627
+  },
+  "limits": [
+    "Synthetic credentials and offline provisioning on a shared QEMU host. No externally provisioned trust root or physically separate system.",
+    "Two permitted messages used the same explicitly trusted client leaf. The other leaf with identical issuer and subject and the missing certificate were denied. The event hostname is untrusted. No independent per-event certificate binding yet.",
+    "The host-split failure at 52242797063 is separate from the private scratch failure and remains blocked. No inference of success from a fixed file.",
+    "Original production, D04 and P13 obligations and every formal acceptance gate remain open."
+  ],
+  "rollback": "All five guests shut down, ephemeral test media and credentials removed by the harness. No host network bridge or release state. No release rollback attempted.",
+  "continue_with": "Preserve the fixed writer and original negatives. Check native per-event identity evidence and independent fault recovery under separate trust boundaries."
+}
