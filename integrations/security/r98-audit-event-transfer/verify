@@ -1,0 +1,131 @@
+#!/bin/sh
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# systemd 257.13 TEST-04-JOURNAL.fss.sh and R98 independent verifier controls.
+set -eu
+umask 077
+test "$(id -u)" = 1000
+test ! -r /dev/vda
+test ! -r /dev/vdb
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+file=/snapshot/received.journal
+test ! -w "$file"
+test ! -w /anchor/expected
+test ! -w /anchor/other
+test ! -w /snapshot
+test ! -w /anchor
+# The native verifier uses temporary files. Keep them off both read-only inputs.
+test ! -w /tmp
+unset TMPDIR TEMP TMP
+export SYSTEMD_LOG_COLOR=0 SYSTEMD_LOG_LEVEL=info SYSTEMD_LOG_TARGET=console
+# Reproduce the prior setup failure against the very same read-only snapshot.
+rc=0
+journalctl --file="$file" --verify --verify-key="$(cat /anchor/expected)" > /out/unwritable.log 2>&1 || rc=$?
+echo "UNAVAILABLE private scratch exit=$rc"
+test "$rc" = 1
+grep -F 'Failed to determine temporary directory: Permission denied' /out/unwritable.log
+echo 'SCRATCH verifier unavailable exit=1 EACCES'
+mkdir -m 700 /out/tmp
+export TMPDIR=/out/tmp
+test -w "$TMPDIR"
+echo 'SCRATCH verifier private writable'
+journalctl --file="$file" --header > /out/header
+grep -w SEALED /out/header
+awk '/^Tag objects:/ {n=$3} END {print "TAGS " n; exit !(n>=3)}' /out/header
+for label in expected other absent; do
+    set --
+    if test "$label" != absent; then set -- "--verify-key=$(cat /anchor/"$label")"; fi
+    rc=0
+    journalctl --file="$file" --verify "$@" > "/out/$label.log" 2>&1 || rc=$?
+    echo "VERIFY $label exit=$rc"
+    if test "$label" = expected && test "$rc" != 0; then
+        sed -E 's/([[:xdigit:]]{6}-){3}[[:xdigit:]]{6}[/][[:xdigit:]]+-[[:xdigit:]]+/[redacted]/g' /out/expected.log |
+            grep -Ei 'fail|not |error|corrupt|refused|denied|mismatch|tag |invalid|missing|out of|unable|support' | tail -n 12
+    fi
+    case "$label" in
+        expected)
+            test "$rc" = 0
+            grep -Fq 'PASS:' /out/expected.log
+            grep -F '=> Validated from ' /out/expected.log
+            grep -Eq 'final 0s? entries not sealed[.]$' /out/expected.log ;;
+        other) test "$rc" = 1; grep -Fq 'FAIL:' /out/other.log ;;
+        absent)
+            test "$rc" = 1
+            grep -Fq 'sealing enabled but verification key has not been passed' /out/absent.log ;;
+    esac
+done
+journalctl --file="$file" --no-pager -o cat > /out/messages
+printf 'R98 virtual %s\n' first sibling unsigned later | cmp - /out/messages
+journalctl --file="$file" --no-pager -o cat SYSLOG_IDENTIFIER=r98-guest _HOSTNAME=shared-fixture-name | cmp - /out/messages
+test ! -e /signing
+test ! -e /tls
+test ! -w /trust
+for cert in permitted alternate issuer; do
+    test -r "/trust/$cert.crt"
+    test ! -w "/trust/$cert.crt"
+    test ! -e "/trust/$cert.key"
+done
+export OPENSSL_CONF=/etc/openssl.cnf
+cd /out
+openssl_native() {
+    /debian/ld-linux-x86-64.so.2 --inhibit-cache --library-path /debian /debian/openssl "$@"
+}
+openssl_native version
+verify_content() {
+    # Never select the signer from the received record. The original issuer
+    # and a single end-entity certificate are in the offline guest image.
+    openssl_native cms -verify -verify_retcode -binary -inform DER -purpose smimesign \
+        -nointern -certfile "/trust/$1.crt" -CAfile /trust/issuer.crt -no-CApath -no-CAstore \
+        -in "$2.der" -content "$3.export" -out verified > cms.log 2>&1
+}
+for label in first sibling unsigned later; do
+    journalctl --file="$file" --no-pager -o export "MESSAGE=R98 virtual $label" > entry
+    test "$(grep -c '^__CURSOR=' entry)" = 1
+    # The emitter signs the export before adding the detached signature.
+    # Exclude only the local cursor/sequence metadata and that one user field.
+    sed -e '/^__CURSOR=/d' -e '/^__SEQNUM=/d' -e '/^__SEQNUM_ID=/d' -e '/^R98_CMS=/d' entry > "$label.export"
+    echo "ORDER $label $(awk -F= 'NF>1 {printf "%s ",$1}' "$label.export")"
+    sed -n 's/^R98_CMS=//p' entry > encoded
+    count=$(wc -l < encoded)
+    if test "$count" = 0; then
+        test "$label" = unsigned
+        echo "UNSIGNED $label no-signature"
+        continue
+    fi
+    test "$count" = 1
+    test "$label" != unsigned
+    tr -d '\n' < encoded > encoded.b64
+    openssl_native base64 -A -d -in encoded.b64 -out "$label.der"
+    test -s "$label.der"
+    openssl_native base64 -A -in "$label.der" -out roundtrip.b64
+    cmp encoded.b64 roundtrip.b64
+    echo "EXTRACTED $label $(sha256sum "$label.export" | cut -d' ' -f1) $(sha256sum "$label.der" | cut -d' ' -f1)"
+    rc=0
+    verify_content permitted "$label" "$label" || rc=$?
+    echo "CMS $label permitted exit=$rc"
+    case "$label" in
+        first|later)
+            test "$rc" = 0
+            grep -Fq 'CMS Verification successful' cms.log
+            cmp verified "$label.export" ;;
+        sibling)
+            test "$rc" != 0
+            grep -Fq 'signer certificate not found' cms.log
+            rc=0
+            verify_content alternate "$label" "$label" || rc=$?
+            echo "CONTROL $label alternate exit=$rc"
+            test "$rc" = 0
+            cmp verified "$label.export"
+            echo "CMS $label alternate-control exit=0" ;;
+        *) exit 1 ;;
+    esac
+done
+for label in first later; do
+    if test "$label" = first; then other=later; else other=first; fi
+    rc=0
+    verify_content permitted "$label" "$other" || rc=$?
+    test "$rc" != 0
+    grep -Fq 'content verify error' cms.log
+    echo "MISMATCH $label $other exit=$rc"
+done
+echo 'EVENTS sealed=4 signer-matched=2 different-signer=1 unsigned=1'
