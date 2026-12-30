@@ -1,0 +1,16 @@
+#!/bin/sh
+# systemd 255.4 testsuite-04.fss.sh and R98 exact-leaf fixed-output receiver.
+set -eu
+umask 077
+test "$(id -u)" = 1000
+test ! -r /dev/vda
+test ! -w /dev/vdb
+test ! -w /tls/allowed.crt
+test ! -e /tls/private/first.key
+test -r /tls/private/server.key
+test -w "/var/log/journal/$(cat /etc/machine-id)/fss"
+echo "$$" > /out/service.pid
+export SYSTEMD_LOG_TARGET=console SYSTEMD_LOG_LEVEL=debug SYSTEMD_LOG_COLOR=0
+exec /opt/systemd-journal-remote --listen-https=192.0.2.2:19532 \
+    --key=/tls/private/server.key --cert=/tls/server.crt --trust=/tls/allowed.crt \
+    --seal=yes --split-mode=none --output=/out/received.journal

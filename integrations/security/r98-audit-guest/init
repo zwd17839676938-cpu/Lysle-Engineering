@@ -1,0 +1,181 @@
+#!/bin/busybox sh
+# Linux initramfs, BusyBox and systemd TEST-04-JOURNAL.fss.sh adapters.
+set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+exec </dev/null >/dev/console 2>&1
+umask 077
+role=$(cat /role)
+trap 'echo "GUEST FAIL $role"; poweroff -f' EXIT
+hostname "r98-$role"
+echo "BOOT $role $(uname -r) $(cat /proc/sys/kernel/random/boot_id)"
+insmod /modules/virtio-rng.ko
+if test "$role" != sender; then
+    insmod /modules/virtio_blk.ko
+    test -b /dev/vda
+    test -b /dev/vdb
+    test ! -b /dev/vdc
+    echo "MEDIA $role $(cat /sys/block/vda/ro) $(cat /sys/block/vdb/ro)"
+else
+    test ! -b /dev/vda
+    test ! -b /dev/vdb
+    echo "MEDIA sender none"
+fi
+
+case "$role" in
+provision|verify|reference)
+    test "$(ls /sys/class/net)" = lo
+    test ! -e /tls
+    test ! -e /opt/systemd-journal-remote
+    echo "OFFLINE $role"
+    journalctl --version | head -n 1
+    journalctl --version | grep -qF +GCRYPT
+    ;;
+sender|receiver)
+    for driver in failover net_failover virtio_net; do insmod "/modules/$driver.ko"; done
+    if test "$role" = sender; then local_ip=192.0.2.1; else local_ip=192.0.2.2; fi
+    ip link set lo up
+    ip addr add "$local_ip/30" dev eth0
+    ip link set eth0 up
+    ip route show > /run/routes
+    test "$(wc -l < /run/routes)" = 1
+    grep -Eq "^192[.]0[.]2[.]0/30 dev eth0 scope link +src $local_ip *$" /run/routes
+    test "$(ls /sys/class/net | wc -l)" = 2
+    test ! -e /usr/bin/journalctl
+    test ! -e /anchor
+    test ! -e /tls/ca.key
+    echo "LAN $role $local_ip"
+    chown -R 1000:1000 /tls/private
+    ;;
+*) exit 1 ;;
+esac
+case "$role" in
+provision)
+    test "$(cat /sys/block/vda/ro)" = 0
+    test "$(cat /sys/block/vdb/ro)" = 0
+    mkdir -p /var/log/journal /anchor
+    for name in other expected; do
+        tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
+        machine=$(cat /etc/machine-id)
+        test "${#machine}" = 32
+        mkdir -m700 "/var/log/journal/$machine"
+        journalctl --setup-keys --interval=2 --quiet > "/anchor/$name" 2>/run/key-setup
+        test "$(wc -l < "/anchor/$name")" = 1
+        grep -Eq '^([a-f0-9]{6}-){3}[a-f0-9]{6}/[a-f0-9]+-[a-f0-9]+$' "/anchor/$name"
+        test -s "/var/log/journal/$machine/fss"
+        echo "GENERATED $name"
+    done
+    rc=0
+    cmp -s /anchor/other /anchor/expected || rc=$?
+    test "$rc" = 1
+    cp /etc/machine-id /run/machine-id
+    cp "/var/log/journal/$machine/fss" /run/fss
+    tar -cf /dev/vda -C /run machine-id fss
+    tar -cf /dev/vdb -C /anchor expected other
+    sync
+    tar -xOf /dev/vda fss | cmp - /run/fss
+    tar -xOf /dev/vdb expected | cmp - /anchor/expected
+    echo 'PROVISION separate-state-and-anchors'
+    ;;
+receiver)
+    test "$(cat /sys/block/vda/ro)" = 1
+    test "$(cat /sys/block/vdb/ro)" = 0
+    test "$(tar -tf /dev/vda | sort)" = "$(printf 'fss\nmachine-id\n')"
+    tar -xOf /dev/vda machine-id > /etc/machine-id
+    chmod 444 /etc/machine-id
+    machine=$(cat /etc/machine-id)
+    grep -Eq '^[0-9a-f]{32}$' /etc/machine-id
+    state="/var/log/journal/$machine"
+    mkdir -p "$state" /out
+    chmod 711 /var /var/log /var/log/journal
+    tar -xOf /dev/vda fss > "$state/fss"
+    test -s "$state/fss"
+    cp "$state/fss" /run/before
+    chown -R 1000:1000 "$state" /out
+    chmod 700 "$state" /out
+    su -s /bin/sh worker -c 'exec setpriv --no-new-privs /bin/sh /actor' > /run/receiver.log 2>&1 &
+    service=$!
+    n=0
+    until grep -Fq 'Listening on 192.0.2.2:19532' /run/receiver.log; do
+        if ! kill -0 "$service" 2>/dev/null; then
+            grep -E 'Failed|cannot|error|missing|denied' /run/receiver.log | head -n 6
+            exit 1
+        fi
+        n=$((n+1)); test "$n" -lt 30; sleep 1
+    done
+    pid=$(cat /out/service.pid)
+    grep -Eq '^Uid:[[:space:]]+1000[[:space:]]+1000' "/proc/$pid/status"
+    grep -Eq '^CapEff:[[:space:]]+0+$' "/proc/$pid/status"
+    grep -Eq '^NoNewPrivs:[[:space:]]+1$' "/proc/$pid/status"
+    echo 'NATIVE receiver uid=1000 capabilities=0 no-new-privileges'
+    n=0
+    until test "$(grep -Fc 'Cleaning up connection metadata' /run/receiver.log || true)" -ge 2; do
+        kill -0 "$pid"
+        n=$((n+1))
+        if test "$n" -ge 50; then
+            grep -E 'Certificate status|Queueing response|Failed|error' /run/receiver.log | tail -n 8
+            exit 1
+        fi
+        sleep 1
+    done
+    kill -TERM "$pid"
+    wait "$service"
+    grep -Fq 'Finishing after writing 2 entries' /run/receiver.log
+    test "$(grep -Fc 'Certificate status: The certificate is trusted.' /run/receiver.log)" = 2
+    grep -Fq 'The certificate is NOT trusted' /run/receiver.log
+    test "$(grep -Fc 'Queueing response 401:' /run/receiver.log)" = 2
+    test "$(grep -Fc 'Opened output file /out/received.journal' /run/receiver.log)" = 1
+    test "$(grep -Fc 'Closing journal file /out/received.journal.' /run/receiver.log)" = 1
+    rc=0
+    cmp -s /run/before "$state/fss" || rc=$?
+    test "$rc" = 1
+    echo 'SEAL receiver state-advanced accepted=2 denied=2 fixed-output=1'
+    test -f /out/received.journal
+    test ! -L /out/received.journal
+    tar -cf /dev/vdb -C /out received.journal
+    sync
+    tar -xOf /dev/vdb received.journal | cmp - /out/received.journal
+    echo "SNAPSHOT receiver $(sha256sum /out/received.journal | cut -d' ' -f1)"
+    ;;
+sender)
+    # Require the other guest's interface to answer before starting the
+    # native HTTPS command. Only connection refusal is retryable thereafter.
+    n=0
+    until ping -c 1 -W 2 192.0.2.2 >/dev/null 2>&1; do
+        n=$((n+1)); test "$n" -lt 15; sleep 1
+    done
+    echo "PEER sender reachable"
+    mkdir /out
+    chown 1000:1000 /out
+    su -s /bin/sh worker -c 'exec setpriv --no-new-privs /bin/sh /actor'
+    ;;
+verify|reference)
+    test "$(cat /sys/block/vda/ro)" = 1
+    test "$(cat /sys/block/vdb/ro)" = 1
+    test "$(tar -tf /dev/vda | sort)" = "$(printf 'expected\nother\n')"
+    test "$(tar -tf /dev/vdb)" = received.journal
+    test ! -d /var/log/journal
+    tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
+    chmod 444 /etc/machine-id
+    mkdir /anchor /snapshot /out
+    chown 1000:1000 /out
+    for name in expected other; do
+        tar -xOf /dev/vda "$name" > "/anchor/$name"
+        test -s "/anchor/$name"
+    done
+    tar -xOf /dev/vdb received.journal > /snapshot/received.journal
+    test -s /snapshot/received.journal
+    chgrp -R 1000 /anchor /snapshot
+    chmod 550 /anchor /snapshot
+    chmod 440 /anchor/* /snapshot/*
+    echo "SNAPSHOT $role $(sha256sum /snapshot/received.journal | cut -d' ' -f1)"
+    su -s /bin/sh worker -c 'exec setpriv --no-new-privs /bin/sh /actor'
+    tar -xOf /dev/vdb received.journal | cmp - /snapshot/received.journal
+    ;;
+esac
+echo "GUEST PASS $role"
+trap - EXIT
+poweroff -f

@@ -1,0 +1,470 @@
+{
+  "stage": "V1.9.0 R98 / native FSS on isolated virtual hosts, synthetic candidate only",
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "project_parent": "ce5306fe88dc06cc5a821e0aed1a8f8d99d9d4e0",
+  "adapted_from": [
+    {
+      "path": ".github/workflows/r98-peer-lan-sync.yml",
+      "blob": "3c1d600ef5cd9b7a8dd5833bb1e59970619a3e1b",
+      "sha256": "281577bb9b3159ade344ee3d87fd8d07d00665c6e101e34a0828eaed8d19e7a8"
+    },
+    {
+      "path": "scripts/r98-debian-guest-runtime.sh",
+      "blob": "cc8f69a797e3569995688dd8f6d0ba8294f24afb",
+      "sha256": "4b9abdd61ab4bde0b652e0a1773566f228b97db50779a996f5a6eb82a72ee5b6"
+    },
+    {
+      "path": "scripts/r98-lan-simulated-devices.sh",
+      "blob": "1439864a9a4bc0a838e8fb47e3f36bc7601f8c53",
+      "sha256": "1e3d45924562d515fe493a287940a2847b482bc912fc711ef8f0c711844862c0"
+    },
+    {
+      "path": "integrations/security/r98-lan-test/init",
+      "blob": "0da8380d28210509a460b23459a049e4514aa061",
+      "sha256": "bb946ba241b0bc0ebcc8c18814e7a391ab1971c98c656fb446d4799f0ce0a299"
+    },
+    {
+      "path": "manifests/r98-two-kernel-lan-provenance.json",
+      "blob": "6a5c796197660a3b274720aa9307e96a1e048047",
+      "sha256": "dcb3c07b1a62f28070c5fa5e6447e9b452669beacb3a2142dae9414615748dee"
+    },
+    {
+      "path": ".github/workflows/r98-native-journal-invocation-recovery.yml",
+      "blob": "d4ca18490791c4d2b34e0effaf508f325bed8db5",
+      "sha256": "1e98e05bfb2cdffb5ff0db59d4bc7f51c1d6707ceb38fe1e3848cd62320f7d5b"
+    },
+    {
+      "path": "scripts/r98-native-journal-invocation-recovery.sh",
+      "blob": "d22bb1ddc239c706a5a106d0a48123ac7098373d",
+      "sha256": "a392015a6889c623fc88984eabe49026da41e89c3fe5a0213c33283ca913d2f8"
+    },
+    {
+      "path": "scripts/r98-native-journal-reciprocal-receivers.sh",
+      "blob": "ef0ac8f5453e3b40425bdf500042b01527873ff1",
+      "sha256": "a4bc0a99ea21284f42fb34cb25ed87d8bc63beff4247c78c6663591a6f055c6e"
+    },
+    {
+      "path": "scripts/r98-journal-runtime-publisher-set.sh",
+      "blob": "ed0f694fad3932efa5256c50b1b41c094c308ec6",
+      "sha256": "f01fb3f323c8bffbabbb91b27d7b6cadc5858e67038a8cc761851ff9411113ac"
+    },
+    {
+      "path": "scripts/r98-journal-transitive-publisher-set.sh",
+      "blob": "1e61c92beb87f400c0adeccfe65b533742ea245c",
+      "sha256": "b1e84dba4e366e4d959981f98b7c8b3fa6e087ddd5aa608c08a2bbd8ee251081"
+    },
+    {
+      "path": "manifests/r98-native-journal-invocation-recovery-receipts.json",
+      "blob": "f6c00f2c34aeab32722d753eb7c6aaa7cef6e615",
+      "sha256": "23ec25e49abb31f5a24256ba8e7607f83d9b911636d220880dadd7ba8448d2fb"
+    },
+    {
+      "path": "manifests/r98-native-journal-reciprocal-receivers-receipts.json",
+      "blob": "a0b03a78cfd23775d04083bcf90d18c6ddc9986b",
+      "sha256": "a52f27057ae54b46519a942c92c41d616728fe10f11d8d30dd5c0c6dfbca31af"
+    }
+  ],
+  "adaptations": [
+    {
+      "path": ".github/workflows/r98-audit-virtual-hosts.yml",
+      "blob": "30fad5075f7fa00a536d6472845a9b708fbfc002",
+      "sha256": "fde6bcbf93a2dee05e8e2e8c8bc533c6e694e68c7218c4e5407f3aef5b922b86"
+    },
+    {
+      "path": "scripts/r98-audit-guest-test.sh",
+      "blob": "596fb4a404e94ec29c7b587cc6f6ef5d41549722",
+      "sha256": "38b5c54bb7eb1f8cb213c12550e0a4ab28ba8e2766c255af44fa49a034e5d721"
+    },
+    {
+      "path": "scripts/r98-audit-guest-inputs.sh",
+      "blob": "8760b53b8b9404defc314877c581b71848b2c4a9",
+      "sha256": "c05ce979d8f5ac6a4575f1ae28ce7984ceb582dc260b310bdaa3b88d8228a87f"
+    },
+    {
+      "path": "scripts/r98-audit-guest-retained.sh",
+      "blob": "a54ff85b70aa1a4db04ac413bb429f45b97f2210",
+      "sha256": "a6866f6ce99fbc1b8dc038f547e957dbc812bd694cdd5bb4102ace53d39266c0"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/init",
+      "blob": "6805ee4d0d89d23ccafe68527a689dd370566c25",
+      "sha256": "2fc16e885effed9459209581300dc73179753b39ef1e3594bf4fbda3f7ddb26a"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/originals.sha256",
+      "blob": "c76e49c0ee5d1ab411c8c0c2b0a043651eb0c505",
+      "sha256": "b93d0c1f23c7ebb590df42d5cd281cecb630dd38e845083be2b794db02ac53c9"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/packages.tsv",
+      "blob": "d8ff04c34c343fc05a35fcd0b6c2b45c623f0de5",
+      "sha256": "711ae703786e4064add2239b3a49971eaacf1cf5b1f5e0704377a19c9187ad4e"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/receiver",
+      "blob": "8ea4cb5552fe779c4269c0d5d0c504a2f12d72a2",
+      "sha256": "bd0e90f60262bddcad245ed07f16651a844e0ed5bf2724adc7fb0e79970062fa"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/retained-source.sha256",
+      "blob": "aff293b94ed31a37ab0c7d91019d6530376c2e8a",
+      "sha256": "c2e727327ac0afb64ec08afdfb85b3ae76dfa0eb62bb89de788f4ac295f1f1f6"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/retained.sha256",
+      "blob": "dde829ee5364731c664fa83e348d33a08803ed22",
+      "sha256": "a669e0e6209fa38fb9b973f0e48582315154dc99fb53c3704efce8e9254d1f5d"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/sender",
+      "blob": "0a7e64d9adb4badb7c6f84279a047bdabf592780",
+      "sha256": "ec95fd4a9c101364ba4e82afc08df30ff31b5363e1a3c22c434c2c4d5a778e63"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/sources.tsv",
+      "blob": "f7e125d614aaee7a1695a8b341f407a51a959b02",
+      "sha256": "e608fc78e1b62d683628cbcb9ae3ee58f2fcb40bc6786b006e305ea032241b04"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/ubuntu.tsv",
+      "blob": "e4a55111dea58e1175119bbfdfccd1fdc634cbeb",
+      "sha256": "c72426fda21702144cde04dc184ce47cfe9815d3fd95a1c0b3224e5a868fb2c7"
+    },
+    {
+      "path": "integrations/security/r98-audit-guest/verify",
+      "blob": "041e09bd0fce22e3fa3c90d82f2233507c4b2d0a",
+      "sha256": "f6e23945065db0e570661ef2f4ed1d91c2b4b6b403562881b57c827e7df107b0"
+    }
+  ],
+  "project_diff": "git diff ce5306fe88dc06cc5a821e0aed1a8f8d99d9d4e0 <tested-commit> -- .github/workflows/r98-audit-virtual-hosts.yml scripts/r98-audit-guest-test.sh scripts/r98-audit-guest-inputs.sh scripts/r98-audit-guest-retained.sh integrations/security/r98-audit-guest/init integrations/security/r98-audit-guest/originals.sha256 integrations/security/r98-audit-guest/packages.tsv integrations/security/r98-audit-guest/receiver integrations/security/r98-audit-guest/retained-source.sha256 integrations/security/r98-audit-guest/retained.sha256 integrations/security/r98-audit-guest/sender integrations/security/r98-audit-guest/sources.tsv integrations/security/r98-audit-guest/ubuntu.tsv integrations/security/r98-audit-guest/verify",
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "gregkh/linux",
+      "tag": "v6.12.117",
+      "commit": "d3417611a3b40b7f04a29e558cebac2bf69889d7",
+      "license": "GPL-2.0-only with Linux-syscall-note",
+      "files": {
+        "COPYING": "fb5a425bd3b3cd6071a3a9aff9909a859e7c1158d54d32e07658398cd67eb6a0",
+        "LICENSES/preferred/GPL-2.0": "f6b78c087c3ebdf0f3c13415070dd480a3f35d8fc76f3d02180a407c1c812f79",
+        "Documentation/filesystems/ramfs-rootfs-initramfs.rst": "6ed1c6762ad644aa5ecaf06376c2cee143308a68ded7265e3ec35e133f5a3525",
+        "Documentation/admin-guide/initrd.rst": "feadda3e28738632ddfb7ab2204cea7a825acdc6f96bbb403589f2ff49e77133",
+        "Documentation/admin-guide/serial-console.rst": "0373246d6b30688d4045daba5b20b3a241d501c467abb3f75de1755250c3778f",
+        "drivers/net/virtio_net.c": "e7bb8f1a3626169dcbd92dc9c1c2dd1c718bd47ead3fc3c1ac55157e8605b994",
+        "usr/gen_initramfs.sh": "a3cf8ccffd72d8087904aece0cde4883c13912a6f4eb958c185fa9eda65bedf0",
+        "Documentation/admin-guide/devices.txt": "91a4e394145e838906b98d2faa90a8f9013da8997b10b4dc42fd1b386e9584f9",
+        "drivers/block/virtio_blk.c": "899609009dd97197a74627b986c9737b9498a6348ca0074fdd46578acbf23a9d"
+      }
+    },
+    {
+      "repository": "qemu/qemu",
+      "tag": "v10.0.13",
+      "commit": "98f88efe8f07067667b8d9b1a5ce9551d34036c1",
+      "license": "GPL-2.0 with component licenses",
+      "files": {
+        "COPYING": "6f04ae8364d0079a192b14635f4b1da294ce18724c034c39a6a41d1b09df6100",
+        "LICENSE": "139c64b7a9ae62858ff969aae622ecfcf4f1519655bd92d2e70a1a2fb615690e",
+        "docs/system/linuxboot.rst": "2829e7ba949e24a8f0c6334e1ec7f04f1acfc3bdb9efcc80280553c9f6ff35f7",
+        "docs/system/invocation.rst": "4461e092eba8d4625be59371d20812d3293d5bc319690d2b3cf08b5a5c3040f3",
+        "docs/system/devices/net.rst": "aac7529c9bee1cc4003263c529f57e60710cb523bc0fee014bd7be6bc91d6afe",
+        "qemu-options.hx": "961e4429e7b05af09cd97000aa8ba100bc91dedeeb4ee915ed948d2ecbc6b8f9",
+        "net/stream.c": "3933eba0793ce2c4edc5b662fbdcda36ec1d2a36c577ef57324cf592d3f0dbfd",
+        "tests/qtest/netdev-socket.c": "2b4036b5ca77d4815e3daf58dfec4bd5187b3a00be6c04db36e05e9fc776bd17",
+        "docs/system/images.rst": "5f0ed6cd57c98ccd29ec640cbcac592820158f4e51d4998ae81272938e68cd6c",
+        "hw/block/virtio-blk.c": "1f485deddf49b6f0903231d2504dab66b638682abb62e869bf3c5366120d5430",
+        "tests/qtest/virtio-blk-test.c": "b29d87b9ae1fbade22df813e0920b16a9d02ef54a3cb4344f0dafe5b730df47d"
+      }
+    },
+    {
+      "repository": "systemd/systemd",
+      "tag": "v257.13",
+      "commit": "70b5d110be7702afc4dbce012f60d49506d513da",
+      "license": "LGPL-2.1-or-later for reused files",
+      "files": {
+        "LICENSE.LGPL2.1": "6d9bb3b7fc818a8facc4cc296060a0883fef8710d6498f86165335846e82ee9d",
+        "man/journalctl.xml": "795ae4cf4a5bbef2d35aad4edc24927ccfab3e1e9c401edcd2fb5547e032a8a1",
+        "src/basic/path-util.c": "53e720ff65fee93d0994ea43ff33f7e5dde17de6a5f2f3b3f22a3ee0d9015c7e",
+        "src/journal/journalctl-authenticate.c": "49a57b169a4916ee5eb10da49372c2d178c3ec9c92a1548a524284c3c6fdf289",
+        "src/libsystemd/sd-journal/journal-verify.c": "dd90531c3b0d0f771decfa78fd4209d5d9d12d6675d5cfd73c6ef8c256749578",
+        "test/units/TEST-04-JOURNAL.fss.sh": "148a08b84b2bc696bad2f3436c11b15e64c41505113ba282ed63ee8bd251c50d"
+      }
+    },
+    {
+      "repository": "curl/curl",
+      "ref": "curl-8_5_0",
+      "commit": "7161cb17c01dcff1dc5bf89a18437d9d729f1ecd",
+      "files": {
+        "COPYING": "b1d7feb949ea5023552029fbe0bf5db4f23c2f85e9b8e51e18536f0ecbf9c524",
+        "docs/cmdline-opts/cacert.d": "f107ebd668d9eb6b589e043dab2e51cdc91b936f17cd8aab7cd2b109882efb91",
+        "docs/cmdline-opts/cert.d": "304f01cdbae8ca599d7c6c93e056b6a30f8f7e766637cd38907a96b954ccc015",
+        "docs/cmdline-opts/key.d": "128ea9b5230006e6db01524df15595bdab53726e1a199a3ba4ef3822998d2878",
+        "docs/cmdline-opts/data-binary.d": "04a210c1cbed19ab71b6939e36816ed92a5346ee3e61d414e969848ef8b11c45",
+        "docs/cmdline-opts/fail-with-body.d": "91ed516ab37863637d84a2951b34508ffa4a0cff53bccef3a72f97106c897610",
+        "docs/cmdline-opts/write-out.d": "9b5b96db811d07df2dea654634507f09b04272c87ac3dc0e5423d843db85cece",
+        "docs/cmdline-opts/retry-connrefused.d": "a9e267a3316ed9a2f2b92eb799efaadced0aca4d50f11392cb7219cd7f4eb2b6"
+      },
+      "license": "curl license (COPYING)"
+    },
+    {
+      "repository": "systemd/systemd-stable",
+      "ref": "v255.4",
+      "commit": "387a14a7b67b8b76adaed4175e14bb7e39b2f738",
+      "files": {
+        "LICENSE.LGPL2.1": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+        "src/journal-remote/journal-remote-main.c": "99a4dda6fccb39a679412a07e1c65f5fb0b49e2cfea65eb6ffc3535500f3a91b",
+        "src/journal-remote/journal-remote-parse.c": "167ace4d71222d7db8a20b24f32bdc30fd840c37568886c91310dda4babd7446",
+        "src/journal-remote/journal-remote-write.c": "e6a892e36db38edafb398f7a7be51a288936ff9f68b1943e2b0e78bb35841a08",
+        "src/libsystemd/sd-journal/journal-verify.c": "0be416166005cbfe7fa5ba2c1ebdbc91ab027b88d21b9b6d8278142d96c1344f",
+        "src/basic/path-util.c": "c63c3a6a87e62fdc42f4233294011d27186a55a2d0a6e4578721c88afe01c506",
+        "test/units/testsuite-04.fss.sh": "047bd74ad7e03dade6ca590c3b8a34d3c3b32812c7a56cea347016610589d942",
+        "test/units/testsuite-04.journal-remote.sh": "228aac52020a855548b3c10a37cbe3295aecdec71477399286d197c0a1ef80ef",
+        "man/systemd-journal-remote.service.xml": "8f93afc81ed556804b608ae35755e6ad6746bb3c17982fed331c1893ea72c19c",
+        "man/journalctl.xml": "8e1cda69195d55d7bf33bda258e47f6a9c93e6085e3104455968a67e09a1297f"
+      },
+      "license": "LGPL-2.1-or-later (journal code and tests)"
+    }
+  ],
+  "debian": {
+    "snapshot": "https://snapshot.debian.org/archive/debian/20261227T000000Z",
+    "mirror": "https://deb.debian.org/debian",
+    "codename": "trixie",
+    "suite_version": "13.8",
+    "inrelease_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+    "packages_sha256": "be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412",
+    "sources_sha256": "b449439c113900c8607c1005f7a1ec0704d0f3b7376ba312b2150c79e4e4e06c",
+    "binary_lock": "integrations/security/r98-audit-guest/packages.tsv",
+    "binary_columns": [
+      "name",
+      "version",
+      "architecture",
+      "sha256",
+      "bytes",
+      "publisher_path",
+      "source",
+      "source_version",
+      "copyright_sha256"
+    ],
+    "source_lock": "integrations/security/r98-audit-guest/sources.tsv",
+    "source_columns": [
+      "name",
+      "version",
+      "sha256",
+      "bytes",
+      "publisher_path"
+    ],
+    "upstream_member_digests": "integrations/security/r98-audit-guest/originals.sha256",
+    "receipts": "Three independent Debian archive signing keys over the same pinned InRelease. Compare 66 binary notices, source records for 54 source pairs (linux-signed-amd64 binary declares Built-Using linux 6.12.117-1), 22 source archive files of six primary packages, 31 selected members and all 72 runtime checks. Reuse the LAN fixture cpio and SeaBIOS source evidence for identical versions.",
+    "primary_source_versions_and_licenses": [
+      [
+        "acl",
+        "2.3.2-2",
+        "GPL-2.0-or-later / LGPL-2.1-or-later"
+      ],
+      [
+        "busybox",
+        "1:1.37.0-6",
+        "GPL-2.0-only"
+      ],
+      [
+        "libgcrypt20",
+        "1.11.0-7+deb13u1",
+        "LGPL-2.1-or-later library and GPL-2.0-or-later tools"
+      ],
+      [
+        "libgpg-error",
+        "1.51-4",
+        "LGPL-2.1-or-later library with individual notices"
+      ],
+      [
+        "openssl",
+        "3.5.9-1~deb13u1",
+        "Apache-2.0 with component notices"
+      ],
+      [
+        "systemd",
+        "257.13-1~deb13u1",
+        "LGPL-2.1-or-later for journal and tests, per-file terms elsewhere"
+      ]
+    ]
+  },
+  "ubuntu": {
+    "url": "https://snapshot.ubuntu.com/ubuntu/",
+    "additional_binary_lock": "integrations/security/r98-audit-guest/ubuntu.tsv",
+    "columns": [
+      "name",
+      "snapshot_suite_component",
+      "version",
+      "publisher_path",
+      "bytes",
+      "sha256",
+      "copyright_sha256"
+    ],
+    "signed": "5 Ubuntu InRelease signatures and Packages.xz pairs from 18079407154. Match exact signed path, architecture, version, SHA-256, size and copyright for 38 retained and 9 additional amd64 packages. Compare 44 retained ELF identities and 3 reference/control binaries.",
+    "retained_zip_lock": "integrations/security/r98-audit-guest/retained.sha256",
+    "upstream_member_digests": "integrations/security/r98-audit-guest/retained-source.sha256",
+    "originals": [
+      {
+        "package": "systemd 255.4-1ubuntu8.19",
+        "artifact": 17956447493,
+        "file": "source-originals/systemd_255.4.orig.tar.gz",
+        "sha256": "96e75bd08c57ad401677456fb88ef54a9f05bb1695693013bc6ecce839640fd5"
+      },
+      {
+        "package": "curl 8.5.0-2ubuntu10.18",
+        "artifact": 18078793659,
+        "file": "source-originals/curl_8.5.0.orig.tar.gz",
+        "sha256": "05fc17ff25b793a437a0906e0484b82172a9f4de02be5ed447e0cab8c3475add"
+      }
+    ],
+    "comparison": "All 18 retained source files including licenses match the pinned Git refs byte-for-byte. The custom receiver is the original joint 255.4 build from 18028966066. A separately packaged journalctl is the Ubuntu control."
+  },
+  "retained_public_artifacts": [
+    {
+      "bytes": 15209996,
+      "commit": "a86b112111fdeafaeda8ce3fcb8237de9d8f143a",
+      "expired": false,
+      "id": 17956447493,
+      "run": 52060961885,
+      "sha256": "sha256:82d9fd35cc148983107c55b96ac8cdf2a606cf380b47f4ba8d65ad1d2c27dfc1"
+    },
+    {
+      "bytes": 5499114,
+      "commit": "f5355c3723c0372cd8780049b26d8a01f67dae2f",
+      "expired": false,
+      "id": 18026610306,
+      "run": 52235614663,
+      "sha256": "sha256:5503908ff7066562194b011bc9d62aac25ffc2c70e71e60499f71d3168b7b61d"
+    },
+    {
+      "bytes": 3994206,
+      "commit": "70eb765e4dd86437b83139e409d36a0774b49db3",
+      "expired": false,
+      "id": 18028966066,
+      "run": 52242029816,
+      "sha256": "sha256:f8e128158c6bef40c03d327050e2a9ce535b499433736be9c04e1be377839ecf"
+    },
+    {
+      "bytes": 159704,
+      "commit": "8143b81c3f3fce3e8c404ece5191855980a30e2e",
+      "expired": false,
+      "id": 18029806767,
+      "run": 52245405191,
+      "sha256": "sha256:540c52bcd7aa6fa0be1ab20e6a4b58a1ef12bb9cff90659c5439680daf0eb0ef"
+    },
+    {
+      "bytes": 1569804,
+      "commit": "dfc0c1e0fb4b8d08beb2adbb5c02c880ddcec3ec",
+      "expired": false,
+      "id": 18076344405,
+      "run": 52361937877,
+      "sha256": "sha256:a6446ea01ac4c15601e38025a0ca5653fc76e51a714247091d6341a390cda27c"
+    },
+    {
+      "bytes": 5138774,
+      "commit": "f0869cb309e172a5150d1802fe3ec2e741138cd3",
+      "expired": false,
+      "id": 18078793659,
+      "run": 52366701309,
+      "sha256": "sha256:e1558f72e0c58d91e38ec301ff941a7484197a251d579ea7f5f1b1f3406fc23b"
+    },
+    {
+      "bytes": 27932111,
+      "commit": "2f84bae61e50a24a43603e23ec5f2841345a02bc",
+      "expired": false,
+      "id": 18079407154,
+      "run": 52365837527,
+      "sha256": "sha256:fdd02d13055576968791f41e2f42249bd616954db418ade0a04c177f051ea723"
+    },
+    {
+      "bytes": 3862175,
+      "commit": "fc699184d0cfcbb6aa3971fdc21b8288af7c04f9",
+      "expired": false,
+      "id": 18096976502,
+      "run": 52407016597,
+      "sha256": "sha256:25ad41860596f1d9f8755cb7605b3d2cf078d3d38739c93561039ef9a09cb17c"
+    }
+  ],
+  "reuse": [
+    {
+      "targets": [
+        ".github/workflows/r98-audit-virtual-hosts.yml",
+        "scripts/r98-audit-guest-inputs.sh",
+        "integrations/security/r98-audit-guest/packages.tsv",
+        "integrations/security/r98-audit-guest/sources.tsv",
+        "integrations/security/r98-audit-guest/originals.sha256"
+      ],
+      "changes": "Adapt the previous private LAN fixture and signed package recipes. Change software selection to native journal, OpenSSL, QEMU and required dependency closure. Limit Actions credentials to retrieving fixed public ZIPs. Never upload keys, VM disks or images."
+    },
+    {
+      "targets": [
+        "scripts/r98-audit-guest-retained.sh",
+        "integrations/security/r98-audit-guest/ubuntu.tsv",
+        "integrations/security/r98-audit-guest/retained.sha256",
+        "integrations/security/r98-audit-guest/retained-source.sha256"
+      ],
+      "changes": "Reapply invocation recovery and Ubuntu publisher comparisons to original ZIPs. Select signed library records and unprivileged dpkg-deb extraction. Refuse downloads or reuse on any mismatch. Do not build or install into host paths."
+    },
+    {
+      "targets": [
+        "scripts/r98-audit-guest-test.sh",
+        "integrations/security/r98-audit-guest/init"
+      ],
+      "changes": "Adapt Linux initramfs, QEMU virtio-blk tests and netdev stream with OpenSSL req/x509/verify commands and BusyBox tar, mount, ip, su and setpriv. Boot a separate offline systemd key setup guest, two private network guests and two independent offline verification boots. Store only generated test inputs on disposable media. No host listener, bridge, elevation or external guest route."
+    },
+    {
+      "targets": [
+        "integrations/security/r98-audit-guest/receiver",
+        "integrations/security/r98-audit-guest/sender"
+      ],
+      "changes": "Adapt the v255.4 journal-remote and FSS integration tests with native exact-leaf trust, fixed output, no host split, synthetic export records, curl certificate and failure flags. Retry only first connection refused or unavailable before any HTTP response. Require two admissions, same-DN unrelated leaf and missing leaf refused, one writer and state advance."
+    },
+    {
+      "targets": [
+        "integrations/security/r98-audit-guest/verify"
+      ],
+      "changes": "Run the v257.13 native FSS checks and 255.4 control against the identical read-only input. Demonstrate unwritable scratch failure, set private TMPDIR, require correct key and zero unsealed tail, independently reject wrong or absent key and compare exact events."
+    }
+  ],
+  "limits": [
+    "No custom FSS, cryptographic mechanism, trust service, authorization protocol or production endpoint. Fixed output is scoped to one permitted client leaf. Supplied event names are untrusted.",
+    "Same software host and disposable inputs. No real external anchor, hardware or remote identity clearance. The historical host-split failure stays blocked. No release qualification.",
+    "Publisher package identities and selected source tests do not establish full source-to-binary rebuild or all transitive P13/D04 coverage."
+  ],
+  "rollback": "Stop the isolated job and discard generated scratch media. No service, host network, original artifact, production configuration or baseline is changed."
+}

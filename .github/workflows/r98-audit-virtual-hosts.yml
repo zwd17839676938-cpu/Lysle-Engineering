@@ -1,0 +1,87 @@
+name: R98 sealed audit over a private two-kernel LAN with offline controls
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-audit-virtual-hosts.yml'
+      - 'scripts/r98-audit-guest-test.sh'
+      - 'scripts/r98-audit-guest-retained.sh'
+      - 'scripts/r98-audit-guest-inputs.sh'
+      - 'integrations/security/r98-audit-guest/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  isolated:
+    name: Offline provision, exact leaf, fixed output and two offline verifiers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record the test revision, adaptations and unprivileged host
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" -ne 0
+          out="$RUNNER_TEMP/audit-results"
+          mkdir -m 0700 "$RUNNER_TEMP/audit-guest" "$RUNNER_TEMP/archives" "$out"
+          git rev-parse HEAD > "$out/revision"
+          sha256sum .github/workflows/r98-audit-virtual-hosts.yml scripts/r98-audit-guest-*.sh \
+            integrations/security/r98-audit-guest/* > "$out/adaptations.sha256"
+          dpkg-query -W coreutils curl dpkg gpg gzip tar bash xz-utils unzip ubuntu-keyring > "$out/host-packages.tsv"
+          for file in scripts/r98-audit-guest-*.sh; do bash -n "$file"; done
+          for file in integrations/security/r98-audit-guest/{init,receiver,sender,verify}; do dash -n "$file"; done
+      - name: Fetch only pinned public Actions inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = zwd17839676938-cpu/Lysle-Engineering
+          lock="$PWD/integrations/security/r98-audit-guest/retained.sha256"
+          cd "$RUNNER_TEMP/archives"
+          while read -r hash file; do
+            [[ "$file" =~ ^[0-9]{11}[.]zip$ ]]
+            timeout 90s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${file%.zip}/zip" \
+              > "$file" 2> download-error || { echo "Required public input $file unavailable"; exit 1; }
+            echo "$hash  $file" | sha256sum --strict -c
+          done < "$lock"
+      - name: Reconstruct retained Ubuntu tools and check signed package origins
+        run: |
+          set -euo pipefail
+          timeout -k 15s 315s bash scripts/r98-audit-guest-retained.sh \
+            "$RUNNER_TEMP/audit-guest" "$RUNNER_TEMP/audit-results" "$RUNNER_TEMP/archives"
+      - name: Check Debian signed indexes, primary sources and virtual machine runtime
+        run: |
+          set -euo pipefail
+          timeout -k 15s 620s bash scripts/r98-audit-guest-inputs.sh \
+            "$RUNNER_TEMP/audit-guest" "$RUNNER_TEMP/audit-results"
+      - name: Exercise five guests, four HTTPS requests and two read-only verifier pairs
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/audit-guest"
+          timeout -k 15s 470s bash scripts/r98-audit-guest-test.sh \
+            "$work/runtime" "$work/ubuntu" "$work/joint" "$RUNNER_TEMP/audit-results"
+      - name: Keep only nonsecret diagnostics and publisher metadata
+        id: seal
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/audit-results"
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -type f \( -name '*.key' -o -name '*.raw' -o -name '*.img' -o -name '*.journal' -o -name fss \) -print -quit)"
+          rc=0
+          grep -rEl -- 'BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY|([[:xdigit:]]{6}-){3}[[:xdigit:]]{6}/[[:xdigit:]]+-[[:xdigit:]]+' . || rc=$?
+          test "$rc" = 1
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-virtual-audit-verifiers
+          path: ${{ runner.temp }}/audit-results/
+          if-no-files-found: error
+          retention-days: 30
