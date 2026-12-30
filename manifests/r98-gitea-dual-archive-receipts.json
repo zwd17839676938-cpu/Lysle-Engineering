@@ -1,0 +1,157 @@
+{
+  "scope": "Lysle V1.9.0 R98 / task recovery, coherent snapshot and restored Gitea archive status",
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "tested_commit": "8a82ef06ee743ae30e35bd37bd9d46e54cc733e8",
+  "provenance": "manifests/r98-gitea-dual-archive-provenance.json",
+  "actions": [
+    {
+      "run_id": 52823287187,
+      "commit": "8a82ef06ee743ae30e35bd37bd9d46e54cc733e8",
+      "workflow": ".github/workflows/r98-gitea-dual-archive-recovery.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 163514203980,
+          "name": "Gitea recovery with reference writable before capture",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-163514203980.log",
+            "bytes": 57450,
+            "sha256": "d1557efb0af7aa0252e876d7e375ebf22bbc68cf61bf203eeca2f55b7136d099"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18270793558,
+              "name": "18270793558-r98-gitea-dual-archive-reference.zip",
+              "bytes": 175919,
+              "sha256": "7b4054f7245cca0fcd07676931f2712359ca8db7045bfe67e99c3302be7283ae",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 68,
+              "internal_checksums": 67
+            }
+          ]
+        },
+        {
+          "job_id": 163514204583,
+          "name": "Gitea recovery with tasks writable before capture",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-163514204583.log",
+            "bytes": 57436,
+            "sha256": "a55747afea5ab4becc8d621a2d548f669afebf4be0f873b45f4b7f60433ab53d"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18269483847,
+              "name": "18269483847-r98-gitea-dual-archive-tasks.zip",
+              "bytes": 175933,
+              "sha256": "af7d5b5657a080fc34a08740c2cdcfbfa83ed7bd054374a8e0080b5b5c9223a8",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 68,
+              "internal_checksums": 67
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-gitea-dual-archive-original-actions-logs-52823287187.zip",
+    "bytes": 26503,
+    "sha256": "02cd045a34a5a3c307a81ce3a35009cb686353b519b74a9cfd4bc793cf6ff6d0",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 3,
+    "internal_checksums": 2
+  },
+  "local_source_checks": {
+    "name": "R98-gitea-dual-archive-local-source-8a82ef0.zip",
+    "bytes": 148023,
+    "sha256": "749286643e3a0530529cf862d22e01a10c5ce132175e1eae8ff79f23688c8f2e",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 34,
+    "internal_checksums": 33
+  },
+  "local_runtime_executed": false,
+  "local_runtime_reason": "No complete Gitea binary ZIP was available in the local workspace. Used the original fixed R46 asset on both hosted jobs.",
+  "verified_jobs": [
+    {
+      "artifact_id": 18270793558,
+      "active": "reference",
+      "pre_archived": "tasks",
+      "stages": 11,
+      "archived_http_423": 48,
+      "sqlite_concurrent_writer_result": 5,
+      "interrupted_snapshots": 0,
+      "successful_snapshots": 1,
+      "prior_roles_sha256": "68e0f8ec7dab99a5725c423a68b0d436fbf40d80574d548e551fd9f8a6a203d9",
+      "restored_file_count": 81,
+      "restored_snapshot_id": "000560502e37169b9f93e7905ad1ee3125273d22c17d1e82c2c4f41083ca3917",
+      "formal_acceptance": false
+    },
+    {
+      "artifact_id": 18269483847,
+      "active": "tasks",
+      "pre_archived": "reference",
+      "stages": 11,
+      "archived_http_423": 48,
+      "sqlite_concurrent_writer_result": 5,
+      "interrupted_snapshots": 0,
+      "successful_snapshots": 1,
+      "prior_roles_sha256": "4654c25c670e5541fd9d5bb1ffa639f8785589bea3e0a41096001091b3bc312f",
+      "restored_file_count": 81,
+      "restored_snapshot_id": "16ccf353194b53ba08e2f73b2b13c16f8053214d0bdd7119f9227cf0fa011fb3",
+      "formal_acceptance": false
+    }
+  ],
+  "original_inputs": {
+    "gitea": 16474359402,
+    "restic": 16474366437,
+    "sources_checked": 26,
+    "restic_license_checked": true
+  },
+  "commands": [
+    "timeout -k 10s 300s sudo unshare --net --mount --propagation private -- /bin/bash -s -- FIXTURE_ARGUMENTS",
+    "setpriv --reuid FIXTURE_UID --regid FIXTURE_GID --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin LC_ALL=C python3 -IB scripts/r98-gitea-dual-archive-recovery.py FIXTURE_ARGUMENTS",
+    "restic check --read-data",
+    "restic restore SNAPSHOT --target RECOVERY --verify",
+    "git fsck --full --strict"
+  ],
+  "observations": [
+    "Two Actions jobs exchanged the writable and pre-archived roles. Each job completed all 11 observation phases and recorded 48 actual 423 responses from issue, content and attachment endpoints for repositories in archived state.",
+    "The first online SQLite copy was interrupted after its first successful partial step. Neither job reported a snapshot after the interruption. The service remained running and the original writable role was restored. The retry produced one snapshot with the selected pre-capture repository identifiers and archival state. The restored metadata matched the saved bytes and current repository identities.",
+    "Each restoration checked 81 application files and the saved repository roster. SQLite integrity and foreign keys, Git fsck, attachment digests and issue references were checked. The captured snapshot excludes later issue, Git content and attachment writes, which each returned 404. Recovery restored only the original writable role and preserved both states after another restart."
+  ],
+  "private_recheck": {
+    "zip_count": 4,
+    "bytes": 526378,
+    "inner_checksums": 169,
+    "method": "Compare each original with an independently fetched private copy including ZIP CRC, exact size, SHA-256, full bytes and internal checks. Re-read both hosted ZIPs to match pinned references, files, repository identifiers, phase outputs and observed responses. Read original job logs to confirm the same artifact and results."
+  },
+  "limits": [
+    "Bounded Gitea test fixture, local filesystem and simulated interruption. No production service, real user permissions, distributed writer freeze or power-loss result. The pre-capture roster is verified against a fixture digest and does not provide production recovery authority."
+  ],
+  "rollback": "Both disposable services stopped. SQLite writer lock released and only the temporarily frozen fixture role was reset on interruption. Lost-state or distributed recovery remain open."
+}
