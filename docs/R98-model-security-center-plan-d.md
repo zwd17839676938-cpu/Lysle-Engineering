@@ -146,3 +146,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## R30 原件与官方状态补查（2026-12-29）
 
 原始作业 161935943661 对应的 ZIP 已完成 Drive 独立下载和逐字节比对。新查的两份文件树与原件一致，8 加 4 个 ONNX 条目均有状态，全部缺 JFrog 和 Pickle 结果，另外 4 个缺 Protect AI 结果，其中包括两个目标条目。保留严格拒绝。未加载模型，未重新运行相同的全链。[原始响应、归档及对照](../manifests/r98-r30-official-status-readback.json)
+
+## R30 准入复核（2026-12-30）
+
+两份修订分别返回 8 和 4 个 ONNX 文件条目。两份仓库记录的 `scansDone` 仍为 `false`，目标文件的 JFrog、Pickle 和 Protect AI 均为未扫描。仅下载次数与关联 Spaces 列表发生变化。继续拒绝准入，未下载或运行模型。[原件回读](../manifests/r98-r30-official-status-20261230.json)
