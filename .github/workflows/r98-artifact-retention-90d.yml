@@ -1,0 +1,98 @@
+name: R98 verify 90-day retention on both pinned upload actions
+on:
+  push:
+    branches: [r98/codex-retention-90d]
+    paths:
+      - '.github/workflows/r98-artifact-retention-90d.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Compare original workflow bytes and every upload input
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -m 700 report inventory
+          git rev-parse HEAD > report/tested-commit
+          git --version > report/runtime.txt
+          python3 -V >> report/runtime.txt
+          python3 -IB - <<'PY'
+          from collections import Counter
+          import csv
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+          import subprocess
+
+          before = "1236ad3cefdcd4d0f34a85bdf5f7108a63bef1b7"
+          after = "1eda504d606eb4e01eede70f0abcfefde1009882"
+          snapshot = Path("manifests/r98-artifact-retention-90d.tsv")
+          assert hashlib.sha256(snapshot.read_bytes()).hexdigest() == "e5bbaf0bb1bcd808a3600f5bf36facd159bf3cce487150b58a8e3b03a1e50f18"
+          with snapshot.open() as handle:
+              rows = list(csv.DictReader(handle, delimiter="\t"))
+          names = [row["file"] for row in rows]
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", before, after, "--", ".github/workflows/"], text=True
+          ).splitlines()
+          assert len(rows) == len(set(names)) == 915 and names == changed
+          upload = re.compile(rb"^ +-? ?uses: actions/upload-artifact@([0-9a-f]{40})$", re.M)
+          lifetime = re.compile(rb"^ +retention-days: ([0-9]+)\n", re.M)
+          old = Counter()
+          pins = Counter()
+          for row in rows:
+              name = row["file"]
+              original = subprocess.check_output(["git", "cat-file", "blob", before + ":" + name])
+              target = Path(name).read_bytes()
+              assert hashlib.sha256(original).hexdigest() == row["original_sha256"], name
+              assert hashlib.sha256(target).hexdigest() == row["candidate_sha256"], name
+              assert lifetime.sub(b"", original) == lifetime.sub(b"", target), name
+              actions = upload.findall(target)
+              previous = row["original_days_in_step_order"].split(",")
+              assert len(actions) == int(row["upload_count"]) == len(previous), name
+              assert lifetime.findall(original) == [d.encode() for d in previous if d != "unset"], name
+              assert lifetime.findall(target) == [b"90"] * len(actions) and row["new_days"] == "90", name
+              pins.update(s.decode() for s in actions)
+              old.update(previous)
+          assert old == {"1": 50, "7": 169, "14": 2, "30": 882, "unset": 8}
+          assert pins == {"ea165f8d65b6e75b540449e92b4886f43607fa02": 1103,
+                          "cf430e030ddbb5b0abf93d22962f4752f3646cd9": 8}
+          all_files = sorted(Path(".github/workflows").iterdir())
+          count = 0
+          for f in all_files:
+              raw = f.read_bytes()
+              n = len(upload.findall(raw))
+              assert lifetime.findall(raw) == [b"90"] * n, f
+              count += n
+          assert count == 1113 and len(all_files) == 944
+          result = dict(before=before, after=after, changed_workflows=len(rows), initial_days=old,
+                        updated_uploads=sum(pins.values()), upload_actions=pins,
+                        uploads_including_this_check=count, configured_days=90,
+                        unrelated_byte_changes=0, existing_objects_modified=False)
+          Path("report/check.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result))
+          PY
+          cp manifests/r98-artifact-retention-90d.tsv inventory/
+          (cd report && sha256sum check.json tested-commit runtime.txt > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
+          (cd inventory && sha256sum r98-artifact-retention-90d.tsv > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
+      - name: Retain the validation result using the previous pinned uploader
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r98-retention-90d-check
+          path: report/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Retain the per-file change inventory using the current pinned uploader
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: r98-retention-90d-inventory
+          path: inventory/
+          if-no-files-found: error
+          retention-days: 90

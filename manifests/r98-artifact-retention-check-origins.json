@@ -1,0 +1,75 @@
+{
+  "scope": "R98 isolated CI verification of the retention-only delta and actual upload lifetimes.",
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "project_parent": "1eda504d606eb4e01eede70f0abcfefde1009882",
+  "tested_target": "1eda504d606eb4e01eede70f0abcfefde1009882",
+  "original_inputs": [
+    {
+      "path": "manifests/r98-artifact-retention-90d-origins.json",
+      "blob": "80e33e71cfb7acd587056749593cf8112b1aa79f",
+      "sha256": "de99d1a68abe8b5e70c347a74d016eecf7bdb908c09a08409873861b314ad121"
+    },
+    {
+      "path": "manifests/r98-artifact-retention-90d.tsv",
+      "blob": "b7c564c69885d02263fde3d768d3cce4f3874d8c",
+      "sha256": "e5bbaf0bb1bcd808a3600f5bf36facd159bf3cce487150b58a8e3b03a1e50f18"
+    },
+    {
+      "path": ".github/workflows/r98-formal50-original-consistency.yml",
+      "blob": "01cd99e6d162b4820f419f550758b148945f3488",
+      "sha256": "c524d73c3dbc5fca53b8499ba54f0b0a5a668e556e5aeb02b3db4947c1536a6d"
+    },
+    {
+      "path": ".github/workflows/r98-audit-event-transfer.yml",
+      "blob": "c427e4a8edbee2cdfa3ef2d4afd589f9cec81dcf",
+      "sha256": "47a24219ea73ad432337b4e8fc384904d2f9ea4f5d3ac1f523ebcb6becfffa0a"
+    }
+  ],
+  "adaptations": [
+    {
+      "path": ".github/workflows/r98-artifact-retention-90d.yml",
+      "blob": "7d93fe200bebc91b3e5e300f759bb94baefe788b",
+      "sha256": "a10861521bf95635edcae08498d35457f54b4e92ebf55e5026e2d01335ef7ea3"
+    }
+  ],
+  "upstream_actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "verification_inputs": "manifests/r98-artifact-retention-90d-origins.json",
+  "change": "Reuse the original consistency workflow’s Git blob, Python standard-library and digest checks against the frozen retention manifest. Use native Git cat-file and diff for baseline reads. Compare all raw bytes except the precise lifetime field lines. Check old and new counts, exact upload pins, then exercise the repository's two upstream upload-artifact versions on separate minimal nonsecret outputs.",
+  "test": "Local CBaseLoader deep comparison and byte comparison on 943 original workflows. Independently validate the 944-file checkout including the verification workflow. Read each artifact's actual created_at and expires_at and compare both archives and their SHA256SUMS with the reported digests. No modification of prior IDs."
+}
