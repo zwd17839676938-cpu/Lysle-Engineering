@@ -1,0 +1,213 @@
+{
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R98 signed synthetic journal events over a virtual-only HTTPS link. Two independent journalctl versions replayed the same read-only snapshot in each environment.",
+  "requirements": [
+    "R12-02",
+    "R20-03"
+  ],
+  "tested_commit": "b449253a5cd74db386585c2448316a5086b0184b",
+  "tested_files": [
+    {
+      "path": ".github/workflows/r98-audit-event-transfer.yml",
+      "blob": "3535524001e2cf1f25afe98f24b6fe012dbe5885",
+      "sha256": "e9ce2a64c1b51eb0d1abba4f559422cb1932d40cea235de4b1f31b46e21a79f8"
+    },
+    {
+      "path": "scripts/r98-audit-event-transfer.sh",
+      "blob": "d0c8ad95e144639d13fda1f67339cc73a012bc8b",
+      "sha256": "fc1983670fd1d9099db787d515cdd942c1aae05c1d1d8293007992e0efbf00c1"
+    },
+    {
+      "path": "integrations/security/r98-audit-event-transfer/init",
+      "blob": "2b10cba030e05e85d631af0917ddc48cbf14c707",
+      "sha256": "1e31147295da68575dd3048be8b914ac8325cb5364af0c582737296aac9cc4e7"
+    },
+    {
+      "path": "integrations/security/r98-audit-event-transfer/sender",
+      "blob": "2e77deb2ec90cd076c77577007b27de1be6180ae",
+      "sha256": "68382013c39959693f21fd932e4f03bd781684a381e4ddeaa48c3e2168bbcc15"
+    },
+    {
+      "path": "integrations/security/r98-audit-event-transfer/verify",
+      "blob": "2eacda288014ca8775ed3a85cc7aa38ef9e593b5",
+      "sha256": "4c26db93a1a72fe213adfcdb63dd09716194705a977a354d1cc6aae3f69e9584"
+    },
+    {
+      "path": "integrations/security/r98-audit-event-transfer/upstream.sha256",
+      "blob": "29a95975a4b09dd65bbc9586dcbd9c15dbb710d6",
+      "sha256": "79a72ff71c047a750c8f3f0a15722c47f1e2b71a08b24fa1d413e58d97b21996"
+    },
+    {
+      "path": "manifests/r98-audit-event-transfer-provenance.json",
+      "blob": "1a3248a9cb7d108c64b97977bb6d22390ad866af",
+      "sha256": "583ced75058a2f7eb4252f1e9904b9a7d79017e7d1934ad0663281eb2f6a76c9"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 52827421070,
+      "commit": "b449253a5cd74db386585c2448316a5086b0184b",
+      "workflow": ".github/workflows/r98-audit-event-transfer.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 163528229191,
+          "name": "Two independent offline replays of a sealed HTTPS journal",
+          "conclusion": "success",
+          "steps_passed": 11,
+          "steps_total": 11,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-163528229191.log",
+            "bytes": 71803,
+            "sha256": "08b11520839d065db39b64ce789d4340a3b3c49d074a6136bae89ba229fde294"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18272478423,
+              "name": "18272478423-r98-audit-event-transfer.zip",
+              "bytes": 661589,
+              "sha256": "60635068cd5858f2ab1935a3c278eb1f65ad12d34ecf109c901bcc8bad8fc256",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 186,
+              "internal_checksums": 185
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-event-original-actions-logs-52827421070.zip",
+    "bytes": 15454,
+    "sha256": "8beaec875c3daadab5fbd837d67b459b6344bafe13e8b24ff0d71b11ee6b9e5e",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "original_action_replay": {
+    "unique_boot_ids": 5,
+    "snapshot_sha256": "715c70d3e82e7a55c989a4a4e506f412b9733ee067a3145ee43f9387e77756ec",
+    "tags": 11,
+    "interval": "Wed 2026-12-30 19:51:53 UTC to Wed 2026-12-30 19:52:04 UTC",
+    "unsealed_tail": 0,
+    "requests": [
+      "first 0 202",
+      "other 22 401",
+      "missing 22 401",
+      "sibling 0 202",
+      "unsigned 0 202",
+      "later 0 202"
+    ],
+    "detached_signed_records": 3,
+    "offline_versions": [
+      "255.4",
+      "257.13"
+    ],
+    "per_version": {
+      "signer_matched": 2,
+      "unsigned": 1,
+      "different_signer": 1,
+      "different_signer_own_positive": 1,
+      "mismatched_content": 2,
+      "fss_exit_correct_wrong_absent": [
+        0,
+        1,
+        1
+      ]
+    },
+    "listener_retries": 1,
+    "publisher_files_compared": 149,
+    "guest_files_compared": 207,
+    "guest_manifests_identical": 5,
+    "extra_source_checks": 31
+  },
+  "isolated_local_run": {
+    "name": "R98-audit-event-transfer-local-b449253.zip",
+    "bytes": 86553,
+    "sha256": "d4b58d15bf9a656045f24799e52bcefe7afa9662388f4954efdd2a8e1249f8d6",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 92,
+    "internal_checksums": 91,
+    "independent_replay": {
+      "unique_boot_ids": 5,
+      "snapshot_sha256": "1994afe425ef64e4210746abedebac1f319aa76ce88e9dd55e1226b09bd36101",
+      "tags": 19,
+      "interval": "Wed 2026-12-30 19:49:02 UTC to Wed 2026-12-30 19:49:20 UTC",
+      "unsealed_tail": 0,
+      "requests": [
+        "first 0 202",
+        "other 22 401",
+        "missing 22 401",
+        "sibling 0 202",
+        "unsigned 0 202",
+        "later 0 202"
+      ],
+      "detached_signed_records": 3,
+      "offline_versions": [
+        "255.4",
+        "257.13"
+      ],
+      "per_version": {
+        "signer_matched": 2,
+        "unsigned": 1,
+        "different_signer": 1,
+        "different_signer_own_positive": 1,
+        "mismatched_content": 2,
+        "fss_exit_correct_wrong_absent": [
+          0,
+          1,
+          1
+        ]
+      },
+      "listener_retries": 1
+    },
+    "local_only": true,
+    "job_id": null,
+    "run_id": null,
+    "artifact_id": null
+  },
+  "private_originals": {
+    "archives": 3,
+    "bytes": 763596,
+    "checksums": 277,
+    "owner_only_independent_raw_byte_comparison": true
+  },
+  "local_failure_and_fix": {
+    "draft_exit": 1,
+    "final_exit": 0,
+    "observed": "The first detached proof matched. The next DER had the same digest on the sender and verifier but the re-exported message digest differed. The verifier stopped before the alternate certificate positive control could pass. The original draft, logs, measured hashes and patch are retained.",
+    "repair": "Emit the shared hostname and identifier before the unique message for this fresh single-writer fixture. Confirm exact exported field order, all signed content and DER hashes at both offline readers. Keep normal CMS verification and the alternate signer's own positive control. No field sorting on receipt.",
+    "scope": "The first draft did not trace its field order. The order sensitivity is supported by systemd source review and the successful fixed-order reruns. This is not a guarantee of byte-stable export for general journal data."
+  },
+  "observed_in_both": [
+    "Each run booted five distinct virtual kernels. Separate generation, two network guests and two offline verifier guests. Both endpoints used the original exact-leaf HTTPS configuration. Only the initial connection refusal was retried.",
+    "Two permitted-signer records, one different-signer record and one unsigned record were sealed. Two TLS controls returned 401 and were absent from the message inventory. Raw storage alone confers no signed-event status.",
+    "Both journalctl versions verified the same sealed file through its final event. Each refused the unrelated and missing FSS keys. Three detached signatures and their original full field payloads matched the sender transcript. The sibling signature was valid under its own certificate only. Both crossed messages were rejected.",
+    "Original local and hosted evidence independently downloaded from owner-only storage. All 207 noncredential guest entries, 149 publisher records and 31 pinned upstream files were compared. No raw keys, journal payloads, VM images, credentials, CMS envelopes or real identities in the public evidence."
+  ],
+  "open": [
+    "arbitrary event field order and multi-sender interoperability",
+    "independently held real signer and external audit witness",
+    "continuous enforcement beyond offline evidence checks",
+    "physical hosts, actual privileged identity boundaries and independent production acceptance",
+    "historical host-split reopen and fixed path reopen remain disqualified",
+    "complete P13 lineage"
+  ]
+}
