@@ -1,0 +1,187 @@
+name: R98 Gitea dual archive interruption and Restic recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-gitea-dual-archive-recovery.yml'
+      - 'scripts/r98-gitea-dual-archive-recovery.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    name: Gitea recovery with ${{ matrix.active }} writable before capture
+    strategy:
+      fail-fast: false
+      matrix:
+        active: [tasks, reference]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Recover immutable native R46 binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git hash-object integrations/project/r13-test/app.ini)" = c84cc0cd139aadc341d5d5e3ab70bda2dedd1817
+          test "$(git hash-object scripts/r98-gitea-coherent-restic-recovery.py)" = 775e933fe111a206dc74200d515f4fcd6618bfe1
+          test "$(git hash-object scripts/r98-gitea-online-restic-recovery.py)" = f9808747f5efe0f16493c14c95d11e73e304414d
+          test "$GITHUB_REPOSITORY" = zwd17839676938-cpu/Lysle-Engineering
+          test "$(git hash-object scripts/r98-gitea-online-fenced-recovery.py)" = 249f5b15ebeb979e0c2ffc1416e16cafc4eff445
+          test "$(git hash-object manifests/r98-owner-r46-repaired-binary-originals.json)" = 2a7a0c99360d43a8f9f19d623918ceb6aacc5744
+          umask 077
+          mkdir -m 0700 "$RUNNER_TEMP/r98-dual-results"
+          evidence="$RUNNER_TEMP/r98-dual-results"
+          git rev-parse HEAD > "$evidence/revision"
+          sha256sum .github/workflows/r98-gitea-dual-archive-recovery.yml \
+            scripts/r98-gitea-{dual-archive,online-fenced,coherent-restic,online-restic}-recovery.py \
+            integrations/project/r13-test/app.ini manifests/r98-owner-r46-repaired-binary-originals.json > "$evidence/adaptations.sha256"
+          base="$RUNNER_TEMP/r98-gitea-dual-archive"
+          mkdir -m 0700 "$base"
+          for binary in gitea restic; do
+            row=$(jq -ce --arg binary "$binary" '.assets[] | select(.binary==$binary)' manifests/r98-owner-r46-repaired-binary-originals.json)
+            id=$(jq -r .id <<< "$row")
+            zip="$base/$binary.zip"
+            dest="$base/$binary"
+            [[ "$binary:$id" = gitea:16474359402 || "$binary:$id" = restic:16474366437 ]]
+            timeout 90s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$zip" 2> "$base/download-error" \
+              || { echo "Public R46 artifact $id unavailable"; exit 1; }
+            test "$(stat -c %s "$zip")" = "$(jq -r .bytes <<< "$row")"
+            printf '%s  %s\n' "$(jq -r .sha256 <<< "$row")" "$zip" | sha256sum --strict -c
+            unzip -tq "$zip"
+            unzip -q "$zip" -d "$dest"
+            test -z "$(find "$dest" -type l -print -quit)"
+            test "$(wc -l < "$dest/SHA256SUMS")" = "$(jq -r .internal_hashes <<< "$row")"
+            (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+            printf '%s  %s\n' "$(jq -r .binary_sha256 <<< "$row")" "$dest/$binary" | sha256sum --strict -c
+            jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+            chmod 0700 "$dest/$binary"
+            cp "$dest/actual-go-build-info.txt" "$evidence/$binary-build-info.txt"
+            cp "$dest/net-LICENSE" "$evidence/$binary-net-LICENSE"
+          done
+      - name: Capture runtime versions without Actions credentials
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/r98-dual-results"
+          base="$RUNNER_TEMP/r98-gitea-dual-archive"
+          "$base/gitea/gitea" --version > "$evidence"/gitea-version.txt
+          "$base/restic/restic" version > "$evidence"/restic-version.txt
+      - name: Pin native archive, token and cron controls with source notices
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/r98-dual-results"
+          restic=https://raw.githubusercontent.com/restic/restic/f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          gitea=https://raw.githubusercontent.com/go-gitea/gitea/2e315998d3ea05cdb674568ec7eb96871a1c709e
+          sqlite=https://raw.githubusercontent.com/sqlite/sqlite/189e44dfecdc7868bb860dfb5d98eab371318c37
+          while read -r sha name path; do
+            case "$name" in
+              upstream-restic-*) base="$restic" ;;
+              upstream-sqlite-*) base="$sqlite" ;;
+              *) base="$gitea" ;;
+            esac
+            curl -fsS --proto '=https' --connect-timeout 10 --retry 2 --retry-max-time 55 --max-time 25 \
+              "$base/$path" -o "$evidence/$name"
+            printf '%s  %s\n' "$sha" "$evidence/$name" | sha256sum --strict -c
+          done <<'ORIGINS'
+          522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4 upstream-gitea-api.go routers/api/v1/api.go
+          30be206d492c3a8ef6529c3e8c788269e5cdc097d670cbef638250aaa6e4597b upstream-gitea-repo-api.go routers/api/v1/repo/repo.go
+          f4630daa71f97ba674d5b3c6994afc3d41454c652f1fe5f3d466930b1e3398ac upstream-gitea-repo-model.go models/repo/repo.go
+          ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5 upstream-gitea-access-token.go models/auth/access_token.go
+          25e6f3543a90cb87df9cb41f4b09c200c9ccb9304fa14759af7d04523da0c6c7 upstream-gitea-cron-setting.go modules/setting/cron.go
+          2a07576445f320de982d276e44105418d9f5d5b2b4a454d8d42779594c627654 upstream-gitea-cron-actions.go services/cron/tasks_actions.go
+          07ad1628fa8d75d2e13783a70ef66c31982e9aa987e4cfa5e72d455b1c4bca30 upstream-gitea-cron-basic.go services/cron/tasks_basic.go
+          90ffd636524566fe440e0325a098dc2e1bcfbde301d5034003c79f2490adc481 upstream-gitea-cron-extended.go services/cron/tasks_extended.go
+          ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae Gitea-LICENSE LICENSE
+          e47ab393b8f4945d792dd8b629308e60c4f2a7c80157057b478f67bcc231fd7b upstream-gitea-file.go routers/api/v1/repo/file.go
+          4286664592a23bb3bed9ba8f31e5f6be33bde2d941c796e9ef13bc20a5daeaa6 upstream-gitea-issue-attachment.go routers/api/v1/repo/issue_attachment.go
+          ae284c965ed06d0620ed7d16794e2c0873bc071bde890b1478c022231dd17999 upstream-gitea-download.go routers/web/repo/attachment.go
+          ae8544f2ec9bbb1d605605531555f7434e9b63bee44bb93acaead07cac27b021 upstream-gitea-storage-path.go models/repo/attachment.go
+          b0cb94e9916bcc66a2faa4b0b3c7fa81bb1ab247517087cdf48d8f525e9dbde6 upstream-gitea-attachment-service.go services/attachment/attachment.go
+          4c37c3fa7c9ddb4d33b6e207a680c1e23292d4bcd53721c6067136cc07af84a0 upstream-gitea-oauth2.go services/auth/oauth2.go
+          19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08 upstream-gitea-app.ini custom/conf/app.example.ini
+          8ead0c4232eb5472bc4659e1d96901662ce384c3ec953d32b00343c6e12e6dd9 upstream-gitea-repo-edit_test.go tests/integration/api_repo_edit_test.go
+          8a56d5777d85f3add611c04286738367bf1ec803f2629bdfcfb9fa92fda97c98 upstream-gitea-issue-attachment_test.go tests/integration/api_issue_attachment_test.go
+          128eea9228cfc59e890ac5ab411d2bd7833d7ae46b777ea4f94f50602a733d09 upstream-gitea-file-create_test.go tests/integration/api_repo_file_create_test.go
+          bee70a8bda40bd934f583298f938b57310efc18d2f305136425f37cd0b827aa1 upstream-restic-restore_test.go cmd/restic/cmd_restore_integration_test.go
+          b96168635da1c7e87e45e0e0c34fe9756f48c767c9f515cc309874b53d550e8d upstream-restic-check_test.go cmd/restic/cmd_check_integration_test.go
+          542e3e155f990906fa59b54486428dcf9abee397bbe11486f199c316b582170f upstream-gitea-issue_test.go tests/integration/api_issue_test.go
+          4dc9823915eb2b8aaaba4f0663ec583392d178657ffb09642a3f91cc30e9a187 upstream-restic-backup_test.go cmd/restic/cmd_backup_integration_test.go
+          d427923535f4218cadbb4d53b966bc2a18b6ec122b8526a776a0688a29fc7391 upstream-sqlite-backup.test test/backup.test
+          e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07 upstream-gitea-issue.go routers/api/v1/repo/issue.go
+          ORIGINS
+          sed -nE 's/.*RegisterTaskFatal\("([a-z_]+)".*/\1/p' "$evidence"/upstream-gitea-cron-{actions,basic,extended}.go \
+            | sort -u > "$evidence"/disabled-cron-tasks.txt
+          test "$(wc -l < "$evidence"/disabled-cron-tasks.txt)" = 30
+          curl -fsS --proto '=https' --max-time 25 "$sqlite/src/backup.c" -o "$evidence"/upstream-sqlite-backup.c
+          cp upstream/restic/LICENSE "$evidence"/Restic-LICENSE
+          cp /usr/share/doc/git/copyright "$evidence"/Git-copyright
+          echo "ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7  $evidence/upstream-sqlite-backup.c" | sha256sum --strict -c
+          echo "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897  $evidence/Restic-LICENSE" | sha256sum --strict -c
+          dpkg-query -W python3.12 libsqlite3-0 git iproute2 util-linux > "$evidence"/test-runtime-packages.tsv
+          printf '%s\n' '${{ matrix.active }}' > "$evidence"/active.txt
+      - name: Interrupt the dual capture and verify both repository roles after recovery and restart
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/r98-dual-results"
+          timeout -k 10s 300s sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
+            "$(id -u)" "$(id -g)" "$PWD" "$RUNNER_TEMP/r98-gitea-dual-archive" "$evidence" '${{ matrix.active }}' <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LC_ALL=C python3 -IB "$3/scripts/r98-gitea-dual-archive-recovery.py" \
+            "$4/gitea/gitea" "$4/restic/restic" "$3/integrations/project/r13-test/app.ini" \
+            "$5/disabled-cron-tasks.txt" "$5" "$6"
+          BASH
+          cd "$evidence"
+          test "$(wc -l < archive-states.jsonl)" = 11
+          cmp repositories-before.json repositories-restored.json
+          test "$(sha256sum repositories-restored.json | cut -d' ' -f1)" = "$(jq -r .recovered_pre_capture_metadata_sha256 result.json)"
+          for result in restic-init snapshots-after-interruption backup snapshots repository-check restore tasks-fsck reference-fsck; do
+            test "$(cat "$result.exit")" = 0
+          done
+          jq -e --arg active '${{ matrix.active }}' --slurpfile observations archive-states.jsonl '
+            .pre_archived as $kept |
+            .active == $active and ([$active, $kept] | sort) == ["reference","tasks"]
+            and .phases == $observations
+            and [.phases[].phase] == ["before","interrupt-frozen","interrupt-copying","released-after-interruption",
+              "retry-frozen","retry-copying","released-after-retry","source-after-backup","restore-before-resume",
+              "restore-after-resume","restore-after-restart"]
+            and all(.phases[]; .archived[$kept] == true and
+              (.archived[$active] == (.phase | test("-(frozen|copying)$|^restore-before-resume$"))))
+            and .source_process_online_throughout_capture_and_backup and .read_probes_passed_during_native_sqlite_backup
+            and .native_sqlite_concurrent_writer_result == 5 and .cron_task_entries_configured_disabled == 30
+            and .resumed_repository == $active and (.archived_mutation_http | length) == 48
+            and .archived_mutation_probes == 48 and ([.archived_mutation_http[]] | unique) == [423]
+            and .snapshots_after_capture_failure == 0 and .snapshots_after_successful_capture == 1
+            and .restored_issue_counts[$active] == 2 and .resumed_issue_counts[$active] == 3
+            and .restored_issue_counts[$kept] == 1 and .resumed_issue_counts[$kept] == 1
+            and .late_issue_git_content_and_attachment_http == 404 and .restored_archive_and_resume_verified
+            and .restored_database_git_and_attachment_match and .restored_restart_verified
+            and .global_write_freeze_verified == false and .production_clearance == false
+            and .formal_acceptance == false' result.json
+          cat result.json
+      - name: Seal public source records and synthetic diagnostics only
+        id: seal
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/r98-dual-results"
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -type f \( -name '*.db*' -o -name '*.key' -o -name '*.pass' -o -name '*.zip' -o -name 'app.ini' \) -print -quit)"
+          rc=0
+          grep -rEl -- 'BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY|github_pat_[[:alnum:]_]{30,}|gh[pours]_[[:alnum:]]{30,}' . || rc=$?
+          test "$rc" = 1
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0r sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-gitea-dual-archive-${{ matrix.active }}
+          path: ${{ runner.temp }}/r98-dual-results/
+          if-no-files-found: error
+          retention-days: 30

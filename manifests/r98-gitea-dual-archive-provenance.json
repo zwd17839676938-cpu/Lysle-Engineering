@@ -1,0 +1,198 @@
+{
+  "scope": "Lysle V1.9.0 R98 / R09-02, R11-02, R13-02, V07 / preserve repository archive status through interruption and recovery",
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "project_parent": "9cc407de8274c4cb6c29277d0c0e4feee9dd4e14",
+  "project_diff": "git diff 9cc407de8274c4cb6c29277d0c0e4feee9dd4e14 <tested-commit> -- scripts/r98-gitea-dual-archive-recovery.py .github/workflows/r98-gitea-dual-archive-recovery.yml",
+  "adaptations": [
+    {
+      "path": ".github/workflows/r98-gitea-dual-archive-recovery.yml",
+      "blob": "1fc621348fbb09723d9b134a48041cdfc4866808",
+      "sha256": "090ee2088146dcf937d67f083d06b5ab669fff0a1f1129722724851ffe1945ea"
+    },
+    {
+      "path": "scripts/r98-gitea-dual-archive-recovery.py",
+      "blob": "7b74f2e13577da9673abc7bcb4a73335444b4f42",
+      "sha256": "197d48b2824b74f907836dc7944b18083464fae1c50ff4e16e4c787e0699fa6a"
+    }
+  ],
+  "adapted_from": [
+    {
+      "path": "scripts/r98-gitea-online-fenced-recovery.py",
+      "blob": "249f5b15ebeb979e0c2ffc1416e16cafc4eff445",
+      "sha256": "1ae4391182bc212d0d7caef742c5d52fde27a3b99df0878eb804ffc50b8bf2b6"
+    },
+    {
+      "path": "scripts/r98-gitea-coherent-restic-recovery.py",
+      "blob": "775e933fe111a206dc74200d515f4fcd6618bfe1",
+      "sha256": "f25811bdcf9a7e765917ac6223b254ebd9ce4effd439d0c5461a20e1c0a3efbd"
+    },
+    {
+      "path": "scripts/r98-gitea-online-restic-recovery.py",
+      "blob": "f9808747f5efe0f16493c14c95d11e73e304414d",
+      "sha256": "0b66500cb6667f0471232c9309c3df4d32d2506808a3f1d743a0d3c8a7db96ba"
+    },
+    {
+      "path": ".github/workflows/r98-gitea-online-fenced-recovery.yml",
+      "blob": "ff74af8a1475522036e8e24b8243328c7017e11d",
+      "sha256": "0848f08ee845caf9770dc04b14cd16cdbfffb4c7019856d1a2e16327584389b3"
+    },
+    {
+      "path": "integrations/project/r13-test/app.ini",
+      "blob": "c84cc0cd139aadc341d5d5e3ab70bda2dedd1817",
+      "sha256": "daef57b4d53dce71d5d76e90af3ac17931348cc07999cede9f847d4ddc8ac3e5"
+    },
+    {
+      "path": "manifests/r98-owner-r46-repaired-binary-originals.json",
+      "blob": "2a7a0c99360d43a8f9f19d623918ceb6aacc5744",
+      "sha256": "fa924dd313c8b0e2ae94a9b19250e67b2e9810dfffcfb46161797f5baeb46714"
+    },
+    {
+      "path": "manifests/r98-gitea-inflight-restic-recovery-receipts.json",
+      "blob": "f9c380acf82dfa1b0cd4a6e99bec6160a4faf31b",
+      "sha256": "8bcf1c5b9242ae72e72ec40425d0b0eb1e661c16c0758343541d129060f49694"
+    },
+    {
+      "path": "upstream/restic/LICENSE",
+      "blob": "29b2ee55a92ff2c5516d7b916224c85fa7e9139a",
+      "sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897"
+    }
+  ],
+  "upstream": {
+    "gitea": {
+      "repository": "go-gitea/gitea",
+      "commit": "2e315998d3ea05cdb674568ec7eb96871a1c709e",
+      "license": "MIT",
+      "files": {
+        "routers/api/v1/api.go": "522d6b77bede2f90d1dc246a39eace6837c2b60a417dd20425e4c3c84a74b7a4",
+        "routers/api/v1/repo/repo.go": "30be206d492c3a8ef6529c3e8c788269e5cdc097d670cbef638250aaa6e4597b",
+        "models/repo/repo.go": "f4630daa71f97ba674d5b3c6994afc3d41454c652f1fe5f3d466930b1e3398ac",
+        "models/auth/access_token.go": "ae4856147b837da7b75454ba5fcedcf1ed291367c07ee5c9e945279857c121b5",
+        "modules/setting/cron.go": "25e6f3543a90cb87df9cb41f4b09c200c9ccb9304fa14759af7d04523da0c6c7",
+        "services/cron/tasks_actions.go": "2a07576445f320de982d276e44105418d9f5d5b2b4a454d8d42779594c627654",
+        "services/cron/tasks_basic.go": "07ad1628fa8d75d2e13783a70ef66c31982e9aa987e4cfa5e72d455b1c4bca30",
+        "services/cron/tasks_extended.go": "90ffd636524566fe440e0325a098dc2e1bcfbde301d5034003c79f2490adc481",
+        "LICENSE": "ed2f10a9d78b8c6c9ef33f1420d0eb266981891caf2f15d630553f02dc60d3ae",
+        "routers/api/v1/repo/file.go": "e47ab393b8f4945d792dd8b629308e60c4f2a7c80157057b478f67bcc231fd7b",
+        "routers/api/v1/repo/issue_attachment.go": "4286664592a23bb3bed9ba8f31e5f6be33bde2d941c796e9ef13bc20a5daeaa6",
+        "routers/web/repo/attachment.go": "ae284c965ed06d0620ed7d16794e2c0873bc071bde890b1478c022231dd17999",
+        "models/repo/attachment.go": "ae8544f2ec9bbb1d605605531555f7434e9b63bee44bb93acaead07cac27b021",
+        "services/attachment/attachment.go": "b0cb94e9916bcc66a2faa4b0b3c7fa81bb1ab247517087cdf48d8f525e9dbde6",
+        "services/auth/oauth2.go": "4c37c3fa7c9ddb4d33b6e207a680c1e23292d4bcd53721c6067136cc07af84a0",
+        "custom/conf/app.example.ini": "19bbec97ebdc1fed893d7aa537a6a2a519f87d1a53f180b90de2369648c01a08",
+        "tests/integration/api_repo_edit_test.go": "8ead0c4232eb5472bc4659e1d96901662ce384c3ec953d32b00343c6e12e6dd9",
+        "tests/integration/api_issue_attachment_test.go": "8a56d5777d85f3add611c04286738367bf1ec803f2629bdfcfb9fa92fda97c98",
+        "tests/integration/api_repo_file_create_test.go": "128eea9228cfc59e890ac5ab411d2bd7833d7ae46b777ea4f94f50602a733d09",
+        "tests/integration/api_issue_test.go": "542e3e155f990906fa59b54486428dcf9abee397bbe11486f199c316b582170f",
+        "routers/api/v1/repo/issue.go": "e0bf33bb0baf85dfa960d456e00a4eb45cd95679ed3c40c4f46b0ff78600aa07"
+      }
+    },
+    "restic": {
+      "repository": "restic/restic",
+      "commit": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+      "license": "BSD-2-Clause",
+      "license_sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897",
+      "files": {
+        "cmd/restic/cmd_restore_integration_test.go": "bee70a8bda40bd934f583298f938b57310efc18d2f305136425f37cd0b827aa1",
+        "cmd/restic/cmd_check_integration_test.go": "b96168635da1c7e87e45e0e0c34fe9756f48c767c9f515cc309874b53d550e8d",
+        "cmd/restic/cmd_backup_integration_test.go": "4dc9823915eb2b8aaaba4f0663ec583392d178657ffb09642a3f91cc30e9a187"
+      }
+    },
+    "sqlite": {
+      "repository": "sqlite/sqlite",
+      "commit": "189e44dfecdc7868bb860dfb5d98eab371318c37",
+      "license": "public-domain dedication in source",
+      "files": {
+        "test/backup.test": "d427923535f4218cadbb4d53b966bc2a18b6ec122b8526a776a0688a29fc7391",
+        "src/backup.c": "ee4cbfc7d8afb311d12cc106d645764a3e18266694f003438b410bfa33764ef7"
+      }
+    }
+  },
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "runtime_assets": [
+    {
+      "id": 16474366437,
+      "name": "r46-go-restic-repair-candidate",
+      "bytes": 13946531,
+      "sha256": "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7",
+      "binary": "restic",
+      "binary_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+      "members": 29,
+      "internal_hashes": 28,
+      "expires_at": "2027-01-10T01:00:07Z",
+      "run": 48686050116,
+      "head": "3fba3ecc02d10168e39814984ca94004571fdc0d"
+    },
+    {
+      "id": 16474359402,
+      "name": "r46-go-gitea-repair-candidate",
+      "bytes": 42444252,
+      "sha256": "fd5d212793851aa9209c0f0d0bf7e49ab2a9922a62e19730dbbb4204da14e496",
+      "binary": "gitea",
+      "binary_sha256": "599f99d04349f94157337a89c3266d50caba905016114e4c9c98c2deec1e14ba",
+      "members": 28,
+      "internal_hashes": 27,
+      "expires_at": "2027-01-10T01:02:14Z",
+      "run": 48686050116,
+      "head": "3fba3ecc02d10168e39814984ca94004571fdc0d"
+    }
+  ],
+  "changes": [
+    {
+      "target": "scripts/r98-gitea-dual-archive-recovery.py",
+      "source": "Gitea TestAPIRepoEdit, TestAPIArchivedRepoMutations, TestAPICreateIssueAttachment and TestAPICreateFile, SQLite test/backup.test and src/backup.c, Restic TestBackup, TestCheckWithSnaphotFilter and TestRestore.",
+      "adaptation": "Adapt the prior online SQLite and archive fixtures to two synthetic Gitea repositories with opposite initial states. Store selected pre-freeze API fields next to the data tree in the same Restic snapshot. Read back the metadata and match the original hash, repository IDs, full names and roles before resuming the original writable repository. Record the observed HTTP codes at each stage. Use native SQLite integrity and foreign key checks, attachment and Git object comparisons, strict fsck and independent restart checks."
+    },
+    {
+      "target": ".github/workflows/r98-gitea-dual-archive-recovery.yml",
+      "source": "Existing r98-gitea-online-fenced-recovery workflow with unchanged input runtime and isolated loopback execution.",
+      "adaptation": "Exchange repository roles across two hosted test runners. Require the exact R46 ZIP, inner checksums, published native digests and pinned source paths before testing. Capture the host versions and Git package copyright. Run in new mount and network namespaces as an unprivileged user with no capabilities. Retain only public sources, notices and nonsecret synthetic diagnostics."
+    }
+  ],
+  "controls": [
+    "Ensure both repositories reject issue creation, Git content and attachment writes while archived. Recheck the formerly archived repository throughout all eleven stages.",
+    "Interrupt the first SQLite copy while Gitea remains running, require zero snapshots and restored source roles, then add a second issue to the original writable repository and retry.",
+    "Check one Restic snapshot with --read-data and restore --verify. Confirm late writes absent, source still live, prior archived repository not reopened and resumed repository writable through restart."
+  ],
+  "limits": [
+    "Synthetic isolated service only. No global, physical storage or production write freeze, real user identities or release clearance.",
+    "The pre-capture comparison relies on an independent digest retained by the fixture. The roster is not a production authority or an authenticated recovery service. No P13-wide reproducible build claim."
+  ],
+  "resources": "Two parallel ubuntu-24.04 jobs, bounded to 12 minutes each and 300 seconds per isolated exercise. No deployment, production input, rebuild, or change of archive flags on GitHub.",
+  "rollback": "Release the test SQLite transaction and restore the changed fixture flag in finally. Dispose of local test data. Stable repository and original assets are never changed."
+}
