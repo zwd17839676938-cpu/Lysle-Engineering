@@ -1,0 +1,201 @@
+{
+  "scope": "Lysle V1.9.0 R98 / R12-02 and R20-03 / native isolated journal output lifecycle and signed event readback",
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "tested_commit": "7cfc20b866868bbdcb8ba6fc32e6ea527bdb4da5",
+  "provenance": "manifests/r98-journal-reopen-provenance.json",
+  "actions": [
+    {
+      "run_id": 52767311724,
+      "commit": "7cfc20b866868bbdcb8ba6fc32e6ea527bdb4da5",
+      "workflow": ".github/workflows/r98-journal-reopen-controls.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 163322879001,
+          "name": "Two rejected reuse profiles and three sealed output controls",
+          "conclusion": "success",
+          "steps_passed": 11,
+          "steps_total": 11,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-163322879001.log",
+            "bytes": 77714,
+            "sha256": "035959f0b8990150d8f2b2437e168b77130f5873eec30fe130883aa2a2a6b922"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18248187327,
+              "name": "18248187327-r98-journal-reopen-controls.zip",
+              "bytes": 652197,
+              "sha256": "b459e93edb1072c88520617ebba45d23c64d9fcb8bc3622713fb80dea990eaeb",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 168,
+              "internal_checksums": 167
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-journal-reopen-original-actions-logs-52767311724.zip",
+    "bytes": 16121,
+    "sha256": "f1926a13611f7b3a4c122e99df2662867bfea5e3b4438adfa1a98e59704296af",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "local_originals": {
+    "name": "R98-journal-reopen-local-7cfc20b.zip",
+    "bytes": 50496,
+    "sha256": "364d43b11db35c3820cf38d6e4120154f0d4eea082ab0880b85b8f2847ffce91",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 45,
+    "internal_checksums": 44
+  },
+  "commands": [
+    "bash scripts/r98-audit-guest-retained.sh WORK RESULTS PUBLIC_ZIPS",
+    "bash scripts/r98-audit-guest-inputs.sh WORK RESULTS",
+    "timeout -k 15s 470s bash scripts/r98-journal-reopen-controls.sh WORK RESULTS"
+  ],
+  "actions_exit": [
+    0,
+    0,
+    0
+  ],
+  "hosted": {
+    "results": {
+      "host-reopen pair": {
+        "tags": 6,
+        "correct_key_exit_both": 1
+      },
+      "fixed-reopen pair": {
+        "tags": 6,
+        "correct_key_exit_both": 1
+      },
+      "host-batch pair": {
+        "tags": 5,
+        "correct_key_exit_both": 0
+      },
+      "fixed-held pair": {
+        "tags": 4,
+        "correct_key_exit_both": 0
+      },
+      "host-fresh first": {
+        "tags": 3,
+        "correct_key_exit_both": 0
+      },
+      "host-fresh later": {
+        "tags": 5,
+        "correct_key_exit_both": 0
+      }
+    },
+    "snapshots_sha256": {
+      "host-reopen pair": "41e0b2c31a9e2d481e09a46a21127780346be186a6ae44025e8b4eda9313fb9a",
+      "fixed-reopen pair": "0531d28f763bc3a231f0c0eba711d2fddc9f095eba949d7e53dff14646f3b446",
+      "host-batch pair": "ef8d6e5e3cb22066f6d4c023f84f2606d798d865439d9e0a92a29e97ff91e192",
+      "fixed-held pair": "e2f7b16ed2f21e2cb12504b628da491a7a9ad13c51b122f3160b9ebb6f05aa04",
+      "host-fresh first": "d7ed7b84ee622ad13d18181067840b2c2448fd025d73549042fa8957d8d9ebdc",
+      "host-fresh later": "635e7f86e3dc42db4f92ee417b6bf472fcdfc41a9b7de3438bbbeff64bf9f61b"
+    },
+    "matched_export_count": 10,
+    "bad_signer_denials": 10,
+    "other_event_denials": 10,
+    "wrong_or_missing_key_denials": 24,
+    "expected_key_rejections": 4,
+    "expected_key_accepted": 8,
+    "accepted_requests": 9,
+    "rejected_requests": 5,
+    "independently_compared_publisher_inputs": 149,
+    "guest_file_hashes_compared": 91
+  },
+  "local": {
+    "diagnostic_trial_exit": 0,
+    "final_trial_exit": 0,
+    "results": {
+      "host-reopen pair": {
+        "tags": 6,
+        "correct_key_exit_both": 1
+      },
+      "fixed-reopen pair": {
+        "tags": 7,
+        "correct_key_exit_both": 1
+      },
+      "host-batch pair": {
+        "tags": 5,
+        "correct_key_exit_both": 0
+      },
+      "fixed-held pair": {
+        "tags": 5,
+        "correct_key_exit_both": 0
+      },
+      "host-fresh first": {
+        "tags": 2,
+        "correct_key_exit_both": 0
+      },
+      "host-fresh later": {
+        "tags": 5,
+        "correct_key_exit_both": 0
+      }
+    },
+    "snapshots_sha256": {
+      "host-reopen pair": "6219cf8531eba7b8171b3665a6055544ea2d6b26e78a72e7a2c77f04d1b7f11c",
+      "fixed-reopen pair": "5af2708d3559e0fcfe95fba30d88c2ae16b4f3a170a6d970662a1a399a805565",
+      "host-batch pair": "e662556c823df031412c7ab777fafbbbebc2c4e8a527032ed4f91978a09055be",
+      "fixed-held pair": "11304fa414aebbe1a8e950f12daf1f8edbaba767cef02ffb58cff225a0cfdeb6",
+      "host-fresh first": "661100a2792226efa3c5b400b1f5350bd23e178012654c155ba9e67acc751242",
+      "host-fresh later": "e504e756dc27b83d0723ebe73efbc722560506c8567c85b99b1006705801912c"
+    },
+    "matched_export_count": 10,
+    "bad_signer_denials": 10,
+    "other_event_denials": 10,
+    "wrong_or_missing_key_denials": 24,
+    "expected_key_rejections": 4,
+    "expected_key_accepted": 8,
+    "accepted_requests": 9,
+    "rejected_requests": 5
+  },
+  "observations": [
+    "Both local and hosted tests opened the same host-split journal twice across two accepted requests. The second negative fixture ran two fixed-output invocations against the same file. Both versions rejected both fixtures with the correct verification material and a Bad message diagnostic. The retained failures are separate from transport, event-content, or temporary directory checks.",
+    "One native batch with two synthetic entries and one fixed writer covering two requests passed. Allocating a new directory per single upload invocation produced two separately verifiable files. Reusing the retired directory failed at allocation before launch, and the original was compared unchanged after the second invocation.",
+    "Wrong and absent keys failed on all six snapshots per environment. Both journalctl versions agreed on all 36 checks. Only the four positively verified files in each environment had zero unsealed tail established.",
+    "Ten submitted events were re-exported in each environment and compared with original signed bytes. All permitted and peer self-controls passed. Ten same-name peer signatures and ten wrong-event signatures were refused under the pinned signer/content controls. This does not admit either rejected file."
+  ],
+  "historical": {
+    "run": 52242797063,
+    "job": 161555917839,
+    "artifact": 18029086770,
+    "correct_key_exit": 1,
+    "admitted": false,
+    "upstream_issue": "https://github.com/systemd/systemd/issues/27532",
+    "identity_with_upstream_issue_proven": false,
+    "scope": "The new offline results isolate closing and re-opening a file in these fixtures. No assertion that this is the only cause of the historical incident or the same as verification of an online journal."
+  },
+  "private_recheck": {
+    "zip_count": 3,
+    "bytes": 718814,
+    "inner_checksums": 212,
+    "method": "Owner-only metadata and fresh downloads checked against the three ZIP originals, including size, SHA-256, full bytes, CRC and internal checks. Re-read hosted artifact after download and independently re-evaluated all checks, comparing the local program list and all publisher inputs. Job log contains both explicit failure cases and the positive results."
+  },
+  "limits": [
+    "Guard applies only to the fixture. General repeated host-split writes and reopening existing sealed files stay disabled. No upstream change or production fix claimed.",
+    "Same software guest with three synthetic accounts and a separate test signature directory. No deployed per-event transport binding or independent external witness. No formal certification."
+  ],
+  "rollback": "Both disposable local guests and the hosted test shut down. Their temporary boot material was removed. Original files, retained artifacts, live services and main were unchanged."
+}
