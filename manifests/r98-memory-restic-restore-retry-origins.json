@@ -1,0 +1,206 @@
+{
+  "scope": "R98 isolated synthetic Restic target-write failure, interrupted-pair repair, selective mixed generation refusal and verified old copy. CI exercise only.",
+  "candidate_branch": "r98/codex-continuation",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "previous_commit": "6eec7ff53166679d7df4d4432ade9c980835933c",
+  "previous_inputs": [
+    {
+      "path": ".github/workflows/r98-memory-restic-stream-recovery.yml",
+      "blob": "673c21f783d37ca8a31ae910b15517dbb82c6261",
+      "sha256": "0a0f6127fd2064bc8abc76cc13bd4fe727a3a11409667067524937b27c6c516a"
+    },
+    {
+      "path": "scripts/r98-memory-restic-stream-recovery.py",
+      "blob": "626f166b906ff81fcf4464c3387b83410d567bb6",
+      "sha256": "84b5c5ab017b1a822ea2b46c56894bc27537c6fd18b30f9e7a6a09568fd7933f"
+    },
+    {
+      "path": ".github/workflows/r98-memory-restic-activation-process-interruption.yml",
+      "blob": "3dbd5dea9085c394a62d2f0d38b7dfbbce2f9940",
+      "sha256": "e79d0e3eab609549ee522a00901115133a3918fab3a84357ab927f6719208ad2"
+    },
+    {
+      "path": "integrations/memory/r98-operational-memory.sql",
+      "blob": "d49764bf744144856c175bd0c2ae76246ee76f39",
+      "sha256": "10bd8704f97d79a1d4d4845ecbf6f90380c8768b4a4dd897a1cec9f853884486"
+    },
+    {
+      "path": "integrations/memory/r98-governance-memory.sql",
+      "blob": "98337bdbd631aa9d38e2870b151194850d662e86",
+      "sha256": "a4b73c20963c303e36250fdd23bf4b962ff5a2f204e5a0a99ac64a792e76c64a"
+    },
+    {
+      "path": "manifests/r98-owner-r46-repaired-binary-originals.json",
+      "blob": "2a7a0c99360d43a8f9f19d623918ceb6aacc5744",
+      "sha256": "fa924dd313c8b0e2ae94a9b19250e67b2e9810dfffcfb46161797f5baeb46714"
+    },
+    {
+      "path": "manifests/r98-memory-restic-interrupted-stream-receipts.json",
+      "blob": "d5b9931d6412a958b6272e1a584c7839e4f2ae16",
+      "sha256": "89274d72fda5d20bb42f6cd7dd9824ae13a76212124ecc5468895aae8f4d10b0"
+    },
+    {
+      "path": "upstream/restic/LICENSE",
+      "blob": "29b2ee55a92ff2c5516d7b916224c85fa7e9139a",
+      "sha256": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897"
+    }
+  ],
+  "candidate_files": [
+    {
+      "path": ".github/workflows/r98-memory-restic-restore-retry.yml",
+      "blob": "dc9c2b933f5a6d410234aa2b42acf80ce18b4535",
+      "sha256": "b759dd956b70e7a084127b88155a905539b8b9e60d12ad629083b0ddae32b570"
+    },
+    {
+      "path": "scripts/r98-memory-restic-restore-retry.py",
+      "blob": "a87593a9a44aa60ef68b5f994d2dd93f3f4fa85f",
+      "sha256": "f2f42665143b1a0b9eabf237f5a1bb6d5b85626b4681a61ad88b13cf53cc4ec7"
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "restic/restic",
+      "ref": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+      "commit": "f6b8187e1065245e3fb86c652e5aae0cb7880dde",
+      "license": "BSD-2-Clause",
+      "source_sha256": {
+        "LICENSE": "6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897",
+        "doc/050_restore.rst": "3bd90fa53326bd5161431df0868e5c40a6cb6b88f96cf70c7bd3dda9f716e278",
+        "cmd/restic/cmd_restore.go": "9ebcd799cf7e3e32627d9c13dc56f9872e7f1db94b89ed478aba2289c2ae3d13",
+        "cmd/restic/cmd_restore_integration_test.go": "bee70a8bda40bd934f583298f938b57310efc18d2f305136425f37cd0b827aa1",
+        "cmd/restic/cmd_check_integration_test.go": "b96168635da1c7e87e45e0e0c34fe9756f48c767c9f515cc309874b53d550e8d",
+        "cmd/restic/cmd_backup_integration_test.go": "4dc9823915eb2b8aaaba4f0663ec583392d178657ffb09642a3f91cc30e9a187",
+        "internal/restorer/restorer.go": "71bfde514c760c4698ee40d476dac8404b799384902dc8cbe95ac8d46bd4e847",
+        "internal/restorer/restorer_test.go": "e9e1533039db8ae95e7a66ee0810eb0259c3e4a5f613f47f88d6fb1216a970e7",
+        "internal/restorer/filerestorer.go": "e0b25c02252743e76239195e96e6e7849208758c129792b29211e9634f33887e",
+        "internal/restorer/filerestorer_test.go": "527bf2526465319265566d67f09e2b20ee754e7a5bcb9e9c10318a24906b6387",
+        "internal/backend/local/local.go": "30f60177203a0898cd6bcfd00a0a07b86c099a3d40c2a86e3e412b7d36aefcd5",
+        "go.mod": "24d5c0d58a0c12f50c620642dddc4879ea7f96ef73b390232e147ebcbc3df76e",
+        "internal/restorer/fileswriter.go": "e1b1437b34a84d84e60a649b7f6271771a4bf71a75e39a8cf8522520a8e62ab9",
+        "doc/045_working_with_repos.rst": "40baa5d92adf00ebc60362b4c03b6b1b4f55ee4b8bae7b01d5ebfc62db7c020a",
+        "doc/040_backup.rst": "75be32fac94b905d58e9b6eb3b5d44558bed65b3ef8cd89e90c7e4e6188fe7d5",
+        "doc/075_scripting.rst": "ff95265c5374a03ce4fc87313f2f2fade10f2bbec46242e5ef07dac2972e1a03",
+        "cmd/restic/cmd_snapshots.go": "f069c02754375d407ecc9fea4ede2123fe57c73459cc017e212977d48197387f",
+        "internal/ui/restore/json.go": "90b80219d15cf977eab995656f405676ef1888ae7e51dabca07f6b8f8b72f8a4",
+        "cmd/restic/cmd_unlock.go": "091b21308c239dc06f58dd3b5ba2f6bd93fb64daf9c7147b803338ee60529a21",
+        "doc/070_encryption.rst": "664ae7d914d28574b2a51d7b25c8a3fd1c657c08fb09e14a9be4c7e8b7135532"
+      }
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.3",
+      "commit": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "license": "PSF-2.0 and upstream license history in LICENSE",
+      "source_sha256": {
+        "LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+        "Lib/test/test_resource.py": "cadbf5644d7934563da1658ee30b8fb8adf2a5c89bd714ca9faeac763e5bec87",
+        "Lib/test/test_subprocess.py": "d4aa691bda2539137a7dd906c77ae3efc893a7a431f735c2d3baac16901fdcf8",
+        "Doc/library/resource.rst": "5c19fd4c5fbf179313b9913059bd75d3abbf502169600bb99c2a1f9c577fb083",
+        "Doc/library/subprocess.rst": "2cb61f06f2fc41a60cf52c13a1bdaf52ff2a7962c55be96ec650bb12eb3c6845",
+        "Doc/library/sqlite3.rst": "f5be72345d2d37ffa53a82058b6054ed9052dda816a2e84639b96172fe3183b7",
+        "Lib/test/test_sqlite3/test_backup.py": "2278ad9389e8799530d95873f745cbe94d8c93ba563ee74c6423fd77b135c299"
+      }
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.39.3",
+      "commit": "2da5c904e18fdcffd2b252d641e6f76374c7b406",
+      "license": "GPL-2.0-or-later for prlimit, setpriv and unshare",
+      "source_sha256": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "sys-utils/prlimit.c": "b3ea8ce25d47e5b9fe782b80fc22b1c2241da3d695b675095f0dbfd38c50681e",
+        "sys-utils/prlimit.1.adoc": "b7e2de59ce5f465053765e6b7fad9422c4a1d89f868e9eac013111efb2403237",
+        "sys-utils/setpriv.c": "6a99ba149a4f8e879bac200c3ce080a2386194f3d4cfcd60d5d140bf34dbbea7",
+        "sys-utils/unshare.c": "1ae76f987f4d2dbc1260eb7329f3b5f1d40f02f3fd6b5c31862a8ab6bcd4e1e8",
+        "Documentation/licenses/COPYING.GPL-2.0-or-later": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "Documentation/licenses/COPYING.BSD-3-Clause": "9b718a9460fed5952466421235bc79eb49d4e9eacc920d7a9dd6285ab8fd6c6d"
+      }
+    },
+    {
+      "repository": "sqlite/sqlite",
+      "ref": "version-3.45.1",
+      "commit": "189e44dfecdc7868bb860dfb5d98eab371318c37",
+      "license": "public domain dedication in LICENSE.md",
+      "source_sha256": {
+        "LICENSE.md": "9c6479123f32a1ed50d9a0af203dfe8972e65035b0cdeef436b5f8d0924517fe",
+        "test/pragma.test": "45e0baaf53d95145728be79559f482e28d232edafec2e3d76bd795c163c8bdb7",
+        "ext/fts5/test/fts5simple.test": "ee12f869408b75378d88ad0e0b40cee59dee44e5249ed36da155e2673e116b38",
+        "test/fkey5.test": "cd2bc16035464ae2887cd133e0ffd0af51f81c91a723a50b05a74a6c03c3798f",
+        "src/pragma.c": "0497189e03d8c6af9edce865472f9ee12db9758c57fe82866be12ba580f93af6"
+      }
+    }
+  ],
+  "workflow_actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "retained_binary": {
+    "repository": "zwd17839676938-cpu/Lysle-Engineering",
+    "commit": "3fba3ecc02d10168e39814984ca94004571fdc0d",
+    "run": 48686050116,
+    "artifact": 16474366437,
+    "bytes": 13946531,
+    "zip_sha256": "3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7",
+    "members": 29,
+    "internal_hashes": 28,
+    "executable_sha256": "2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b",
+    "compiler": "go1.26.10 linux/amd64",
+    "version": "0.20.0-dev",
+    "rebuilt_for_this_test": false
+  },
+  "adaptation": [
+    "Retain the R46 artifact acquisition, repository check and isolation path from the stream workflow. Replace the producer failure with a per-child native util-linux prlimit file ceiling, read-only snapshot inventory, raw JSON actions and independent pair checks. Pin both workflow actions and disable credential persistence.",
+    "Reuse the previously committed build_fixture and the original operational/governance SQL without changing them. Adapt the activation workflow inventory, paired FTS5 read and active reader checks to the existing stream fixture. Retain two open read transactions and open fresh readers at every checkpoint.",
+    "Follow restic doc/050_restore.rst and TestRestoreIncludes, TestRestorerOverwriteBehavior, TestRestorerOverwritePartial, TestRestoreDryRun and TestRestoreModified. Restore to private disposable directories only. Record an actual write error plus a skip-existing diagnostic, then repair against the full immutable snapshot ID. Use the same native repair on a pair produced by two successful selective restores from different snapshots.",
+    "The failure fixture uses the file-size limit procedure in CPython test_fsize_enforced through util-linux prlimit(1). The hard and soft limits are set on the child alone. The tests compare the exact partial prefix before retry and do not write into the active copy.",
+    "Use SQLite integrity_check, foreign_key_check, the two current views and the existing FTS5 join before reporting either repaired pair or the older rollback copy. No new runtime or production logic."
+  ],
+  "replay": {
+    "hosted": "ubuntu-24.04, Python 3.12, distro SQLite, iproute2 and util-linux with exact packages logged, 12 minute job and 60 second child deadlines, 131072-byte limit",
+    "local": "Existing Ubuntu 24.04 verification image sha256:b670b3569aa5e6ad18105d420bd45fff009e94e8eeafa9a3728a0c2817207091, read-only root, no network, no new privileges, uid 1000, no effective or bounding capabilities, private tmpfs, no repository mounts, 196608-byte limit",
+    "dependencies": "Python standard library only. Pinned upstream code is the procedural source. Distribution builds have downstream revisions and are measured separately. No full dependency lineage claim."
+  },
+  "expected": [
+    "Prlimit-capped write fails with EFBIG at the designated operational database and produces exactly the expected prefix. A skip-existing exit of zero is insufficient, and the incomplete inventory is rejected.",
+    "Healthy databases selected from different snapshots fail the paired generation comparison.",
+    "Restore --overwrite always --verify repairs only the operational database in each stage. The first generation stays readable at seven ordered checkpoints. Restoring generation one separately succeeds. Exact two-snapshot list and two check --read-data passes required."
+  ],
+  "excluded": [
+    "no mutation or replacement of a live generation",
+    "no physical power interruption or production writer fencing",
+    "no automated restart or promotion",
+    "no full P13 closure"
+  ]
+}

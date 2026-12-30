@@ -1,0 +1,116 @@
+name: R98 verify interrupted and mixed paired memory restores
+on:
+  push:
+    branches: [r98/codex-continuation]
+    paths:
+      - '.github/workflows/r98-memory-restic-restore-retry.yml'
+      - 'scripts/r98-memory-restic-restore-retry.py'
+      - 'scripts/r98-memory-restic-stream-recovery.py'
+      - 'integrations/memory/r98-operational-memory.sql'
+      - 'integrations/memory/r98-governance-memory.sql'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Recover the exact retained R46 Restic binary and upstream procedure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p evidence
+          dest="$RUNNER_TEMP/r98-restore-retry-native"
+          mkdir -m 0700 "$dest"
+          # Reuse the immutable binary acquisition from candidate commit 4007395.
+          row=$(jq -ce '.assets[] | select(.id==16474366437 and .binary=="restic")' manifests/r98-owner-r46-repaired-binary-originals.json)
+          test "$(jq -r .sha256 <<< "$row")" = 3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7
+          test "$(jq -r .binary_sha256 <<< "$row")" = 2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b
+          timeout 90 gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16474366437/zip" > "$dest/original.zip"
+          test "$(stat -c %s "$dest/original.zip")" = 13946531
+          printf '3fd297da8fbc37694adc4cc83e0118ae3fcf8cbdef383119b9b9ff54f22f1ed7  %s\n' "$dest/original.zip" | sha256sum --strict -c
+          python3 - "$dest/original.zip" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              assert len(archive.infolist()) == len(set(archive.namelist())) == 29
+              assert archive.testzip() is None
+          PY
+          unzip -q "$dest/original.zip" -d "$dest"
+          (cd "$dest"; sha256sum --strict -c SHA256SUMS)
+          printf '2fabe197423e8edeb663f2ad7e990025e4300ed07c0db2bb44bc34e861adc78b  %s\n' "$dest/restic" | sha256sum --strict -c
+          jq -e '.same_snapshot and .native_binary_rebuilt and .remaining_matches==0 and (.full_system_clearance|not)' "$dest/rescan-summary.json"
+          test "$(cat "$dest/osv-exit.txt")" = 0
+          chmod 0700 "$dest/restic"
+          origin=f6b8187e1065245e3fb86c652e5aae0cb7880dde
+          printf '%s  %s\n' \
+            'f2f42665143b1a0b9eabf237f5a1bb6d5b85626b4681a61ad88b13cf53cc4ec7' scripts/r98-memory-restic-restore-retry.py \
+            '84b5c5ab017b1a822ea2b46c56894bc27537c6fd18b30f9e7a6a09568fd7933f' scripts/r98-memory-restic-stream-recovery.py \
+            '10bd8704f97d79a1d4d4845ecbf6f90380c8768b4a4dd897a1cec9f853884486' integrations/memory/r98-operational-memory.sql \
+            'a4b73c20963c303e36250fdd23bf4b962ff5a2f204e5a0a99ac64a792e76c64a' integrations/memory/r98-governance-memory.sql \
+            '6f08a01a9fab5b24e139a09f15cc24a73087c7bc09e3bacf099fdf2d767bf897' upstream/restic/LICENSE > evidence/source.sha256
+          sha256sum --strict -c evidence/source.sha256
+          cp upstream/restic/LICENSE evidence/Restic-LICENSE
+          printf 'restic/restic\t%s\n' "$origin" > evidence/upstream-origin.tsv
+          while read -r sha file; do
+            name="evidence/upstream-$(basename "$file")"
+            curl --fail --silent --show-error --proto '=https' --retry 1 --max-time 30 --retry-max-time 55 \
+              "https://raw.githubusercontent.com/restic/restic/$origin/$file" -o "$name"
+            printf '%s  %s\n' "$sha" "$name" | sha256sum --strict -c
+            printf '%s\t%s\n' "$sha" "$file" >> evidence/upstream-origin.tsv
+          done <<'SOURCES'
+          3bd90fa53326bd5161431df0868e5c40a6cb6b88f96cf70c7bd3dda9f716e278 doc/050_restore.rst
+          e9e1533039db8ae95e7a66ee0810eb0259c3e4a5f613f47f88d6fb1216a970e7 internal/restorer/restorer_test.go
+          9ebcd799cf7e3e32627d9c13dc56f9872e7f1db94b89ed478aba2289c2ae3d13 cmd/restic/cmd_restore.go
+          SOURCES
+          dpkg-query -W python3.12 libsqlite3-0 iproute2 util-linux > evidence/runtime.tsv
+      - name: Exercise one bounded native restore failure and two offline repairs
+        run: |
+          set -euo pipefail
+          sudo unshare --net --mount --propagation private -- /bin/bash -s -- \
+            "$(id -u)" "$(id -g)" "$PWD" "$RUNNER_TEMP/r98-restore-retry-native/restic" <<'BASH'
+          set -euo pipefail
+          ip link set lo up
+          exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LC_ALL=C python3 -IB "$3/scripts/r98-memory-restic-restore-retry.py" \
+            "$4" "$3/evidence" "$3/integrations/memory" 131072
+          BASH
+      - name: Check both stage inventories and held generation against the originals
+        run: |
+          set -euo pipefail
+          cd evidence
+          jq -e '.synthetic_only and .write_failure_exit==1 and .skip_existing_exit==0
+            and .partial_rejected and .mixed_generation_rejected_after_integrity_checks
+            and .same_snapshot_repaired_pairs==2 and .retained_prefix_bytes==131072
+            and .generation_one_rollback_copy_verified and .repository_read_data_checks==2
+            and (.active_generation_one_read_checkpoints|length)==7
+            and (.in_place_active_replacement|not) and (.formal_acceptance|not)' result.json
+          jq -e -s '.[0][1]==.[1] and .[1]==.[2] and .[0][0]==.[3] and .[3]==.[4]
+            and .[5]["operational.sqlite"][1]==131072 and .[5]!=.[1]
+            and .[5]["governance.sqlite"]==.[1]["governance.sqlite"]' \
+            expected-pairs.json repaired.json repaired-mixed.json rollback-pair.json active-final.json partial.json
+          test "$(cat interrupted.exit)" = 1
+          test "$(cat skip-existing.exit)" = 0
+          cmp before.stdout after-failure.stdout
+          cmp before.stdout after.stdout
+          cat result.json
+      - name: Seal original execution output and result
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: r98-memory-restic-restore-retry
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
