@@ -1,0 +1,97 @@
+name: R98 compare pinned ONNX file identities and official scan observations
+on:
+  push:
+    branches: [r98/codex-retention-90d]
+    paths:
+      - '.github/workflows/r98-r30-onnx-file-status-comparison.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Authenticate previous original matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir proof prior
+          git rev-parse HEAD > proof/tested-commit
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17171746712/zip" > prior.zip
+          echo 'c216d3f2cdb1fc1cdc03d6a5fb7f43f3c7969e44df3ed8804b06023306fbab19  prior.zip' | sha256sum --strict -c
+          unzip -t prior.zip
+          unzip -q prior.zip -d prior
+          (cd prior && sha256sum --strict -c SHA256SUMS)
+      - name: Query official per-path endpoint and original tree independently
+        run: |
+          python3 -IB - <<'PY'
+          import hashlib,json,pathlib,urllib.request,urllib.parse,urllib.error
+          p=pathlib.Path('proof')
+          revisions={'751bff37182d3f1213fa05d7196b954e230abad9':'998ceab2e6e612038392e8fda9b5192bc3eb513af2722d61f4d6c75f0e829b13','cb3d680149bf9a3209564e1b27ab3bb355b65707':'faa330de674439db844c1b5089308ea5c6ef160b4d67671e66f68183f4522a1f'}
+          rows=[]
+          model=json.loads(pathlib.Path('manifests/r30-model-provenance.json').read_bytes())
+          target=next(m for m in model['models'] if m['role']=='native-embedding')
+          assert set(revisions)=={target['archive_revision'],target['previous_tested_revision']}
+          for rev,expected in revisions.items():
+              prior=json.loads(pathlib.Path('prior',rev+'-canonical.json').read_bytes())
+              paths=[x['path'] for x in prior]
+              assert len(paths)==len(set(paths)) and all(x.startswith('onnx/') and x.endswith('.onnx') for x in paths)
+              assert len(paths)==(8 if rev==target['archive_revision'] else 4)
+              old={x['path']:x for x in prior}
+              assert old[target['file']]['oid']==target['git_blob_oid']
+              assert old[target['file']]['lfs']['oid']==target['sha256']
+              base='https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2'
+              for mode in ('paths-info','tree'):
+                  if mode=='paths-info':
+                      data=urllib.parse.urlencode([('paths',x) for x in paths]+[('expand','true')]).encode()
+                      req=urllib.request.Request(base+'/paths-info/'+rev,data=data,headers={'Content-Type':'application/x-www-form-urlencoded'})
+                  else:
+                      req=urllib.request.Request(base+'/tree/'+rev+'/onnx?expand=true')
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      assert response.status==200 and response.geturl()==req.full_url
+                      raw=response.read(2000001)
+                  assert len(raw)<=2000000
+                  entries=json.loads(raw)
+                  assert isinstance(entries,list) and len(entries)==len(old)
+                  assert {x['path'] for x in entries}==set(old)
+                  # Keep publisher field values, without unrelated commit text.
+                  selected=[]
+                  for x in sorted(entries,key=lambda item:item['path']):
+                      original=old[x['path']]
+                      for field in ('type','size','oid','lfs'):
+                          assert x[field]==original[field],field
+                      status=x.get('securityFileStatus')
+                      assert isinstance(status,dict) and status
+                      scans={key:value.get('status') for key,value in status.items() if isinstance(value,dict)}
+                      selected.append(dict(path=x['path'],size=x['size'],oid=x['oid'],lfs=x['lfs'],
+                                           file_status=status.get('status'),scans=scans))
+                  digest=hashlib.sha256(raw).hexdigest()
+                  rows.append(dict(revision=rev,mode=mode,http=200,raw_sha256=digest,bytes=len(raw),
+                                   exact_historical=mode=='tree' and digest==expected,files=selected))
+                  print(rev,mode,len(selected),digest)
+          assert len(rows)==4
+          result=dict(diagnostic_only=True,model_downloaded=False,formal_repair=False,
+                      full_r30_gate_evaluated=False,production_clearance=False,observations=rows)
+          (p/'report.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
+          PY
+      - name: Seal public observations only
+        id: seal
+        if: always()
+        run: |
+          set -euo pipefail
+          cd proof
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-r30-onnx-file-status-comparison
+          path: proof/
+          retention-days: 90
+          if-no-files-found: error

@@ -1,0 +1,122 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "cf8b09bae0e70028acd6ac2fe355c7455ba60ddd",
+  "scope": "R30 diagnostic only. A changed FP16 scan observation on both pinned revisions warrants a second, independent per-file API check. No model acquisition, loading, execution, approval, or historical repair run.",
+  "inputs": [
+    {
+      "path": ".github/workflows/r98-r30-official-paths-info.yml",
+      "blob": "f67c3132ec5e50d28e293955e86bbd097edc851c",
+      "sha256": "126298cc910efaffeeb53de9bb0d405f6d2e94ddb7afc0fbd6486800431b254c"
+    },
+    {
+      "path": ".github/workflows/r98-r30-public-metadata-recheck-20261221.yml",
+      "blob": "a0ab6d63e67357120a150b97dee6d22a5c047776",
+      "sha256": "f3d4b1beb18e01d2a4ac103aa0dce2463160c416760105ea7d60cd24e67b5ddf"
+    },
+    {
+      "path": ".github/workflows/r98-r30-native-publisher-embedding-screen.yml",
+      "blob": "7c71e8be3ef5145f300ca3d6b19fc13b736c88cf",
+      "sha256": "0c5ff1b73d9cbd261349d31b4312b61acbc23fe95ee668f93e1ebbc07f4902b5"
+    },
+    {
+      "path": "manifests/r30-model-provenance.json",
+      "blob": "d35a2711a615529a00a4eb069fa13d9ea9aedf9b",
+      "sha256": "36a8119483d65e3970360b57676b45ad3d1fd9e1b49208cf4cb9e7829e41d955"
+    },
+    {
+      "path": "manifests/r98-r30-official-status-20261230.json",
+      "blob": "afbbcffd7b00f7c15b11de9ffcd5086c59194f8e",
+      "sha256": "1fb75570f8f002d860a1fbd4a57dad8b25331a1a2c2236a2a860b4d379973abc"
+    }
+  ],
+  "historical_public_zip": {
+    "commit": "fb4f7753085ca7cf03a897a984f2e6152845e18f",
+    "run": 50172195173,
+    "job": 154722882213,
+    "artifact": 17171746712,
+    "bytes": 18369,
+    "sha256": "c216d3f2cdb1fc1cdc03d6a5fb7f43f3c7969e44df3ed8804b06023306fbab19",
+    "independent_private_recheck_members": 16,
+    "matching_checksums": 15
+  },
+  "upstream": [
+    {
+      "repository": "huggingface/huggingface_hub",
+      "ref": "v1.2.3",
+      "commit": "90faf8b7709575bdcab491738a52df0359e24987",
+      "files": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "src/huggingface_hub/hf_api.py": "3da35e976c6d215953f4f981ef0327c1c1fd122bfc237e81fbe2a1a945162e8e",
+        "tests/test_hf_api.py": "17f1ccc8d0b2e518ed2218a47eac069c88b3d0a4dcbee3c9895fb53c4de70d55"
+      },
+      "license": "Apache-2.0"
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "commit": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "files": {
+        "Lib/urllib/request.py": "94897f6f53f96839637ec3637318a51176b0076907099de0ade84f9338514318",
+        "Lib/urllib/parse.py": "19db1c75711a43c7c11bcf8962586dfdd1f6c1c6ee759c3018d866cfb87380ba",
+        "Lib/test/test_urllib.py": "65b67dd85b4581d6e51e69c97eb9f9f198459c580234ae379f5593557a7fd707",
+        "LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+      },
+      "license": "PSF-2.0"
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-r30-onnx-file-status-comparison.yml",
+      "blob": "52d9ea578d3cd2e0979e2c6c20efd50804a7596d",
+      "sha256": "165a4fa864ad9819ac631efafef48784f7640bd1dc14e058889a5a8953b1c91a"
+    }
+  ],
+  "diff_command": "git diff cf8b09bae0e70028acd6ac2fe355c7455ba60ddd:.github/workflows/r98-r30-official-paths-info.yml HEAD:.github/workflows/r98-r30-onnx-file-status-comparison.yml",
+  "changes": [
+    "Use the existing R98 public paths-info and tree request recipes. Refer to the publisher get_paths_info, list_repo_tree, RepoFile and upstream Hugging Face tests. Use the existing urllib implementation, no package installation.",
+    "Read only the two fixed revisions. Compare the exact path, type, size, Git object and LFS identity to the preverified public path lists. Require a status object for each path. Record only scan state values and public file identifiers, response size and digest. A successful comparison does not authorize the model.",
+    "Run only for this workflow push on the isolated candidate, one job with read-only GitHub access, four bounded metadata queries, six-minute limit, no deployment. The local original public diagnostic remains separate. No private material supplied to Actions."
+  ],
+  "tests": [
+    "Parse YAML, shell and embedded Python. Compare the old 8+4 rows to the two current local trees, including both target identities. Check all paths against both endpoints and verify archived observations independently.",
+    "Keep scansDone, missing scans, target identities and the 28 original file gate as independent limitations. No change to the previous model hold."
+  ],
+  "rollback": "No model or service state changed. Preserve failed observations and do not consume them as approval."
+}
