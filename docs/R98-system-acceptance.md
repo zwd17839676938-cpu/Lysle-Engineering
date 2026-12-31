@@ -1195,3 +1195,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## D07 等维索引切换与写入中断（2026-12-31 UTC）
 
 提交 `89b42b7`，[运行 53009778533](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53009778533)，作业 `164136394281`，8/8 步成功，产物 `18347109002`。写入事务更新候选索引和指针后、提交前被终止，退出 -9，重开后无残留候选行。并发写入返回 SQLITE_BUSY，源记录发生更新后，过期快照写入返回 SQLITE_BUSY_SNAPSHOT。两代备份、原文、项目分区和全文检索结果已核对。2 份私有归档 10,128 字节，11 项内部摘要回读一致。D 正式 0/7。 [原始证据与限制](../manifests/r98-d07-same-width-receipts.json)
+
+## D04 检测依赖分组离线恢复（2026-12-31 UTC）
+
+私有验证提交 `cd26c291201c6bf0ec0548b84e2f5de7ff4a1c10` 无公开 Actions。两个本地测试进程均退出 0，10 个异常子进程退出 1，最后一个输入摘要错误时未留下失败目录，已有目标未被替换。原始日志及测试证据 539,994 字节，独立回读 71 个 ZIP 成员和 70 项内部校验通过。未重复计入历史 CI 或模型准入。 [原始证据与限制](../manifests/r98-d04-private-stage-receipts.json)

@@ -206,3 +206,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **D02、D03、D04 固定 ONNX 文件静态检测（2026-12-31 UTC）。** 原 R03-03、R06-01、R08-03、R17-03 及 A02/A03/A05 增加静态检查和离线依赖证据。已核验 83 个安装包与 83 个源码包，保留原许可差异和二进制构建缺口。没有模型推理、语义迁移、官方复扫或正式准入。D 仍为 0/7。 [原始证据与限制](../manifests/r98-d-onnx-static-receipts.json)
 
 - **D07 等维索引切换与写入中断（2026-12-31 UTC）。** 原 R08-02、R08-03 和 A05 增加同维度双索引的隔离、读写竞争、中断恢复及回滚证据。未使用真实嵌入或生产记忆，原正式计数不变。 [原始证据与限制](../manifests/r98-d07-same-width-receipts.json)
+
+- **D04 检测依赖分组离线恢复（2026-12-31 UTC）。** R03-03 和 D04 增加原始分卷重组、分组恢复与失败清理的实测。仅限检测工具依赖，历史系统级私有构建和 P13 全链证明仍开放。 [原始证据与限制](../manifests/r98-d04-private-stage-receipts.json)

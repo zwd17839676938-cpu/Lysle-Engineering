@@ -1,0 +1,76 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "tested_commit": "cd26c291201c6bf0ec0548b84e2f5de7ff4a1c10",
+  "parent": "80fed05f6e8254d70c61fd272eafe32b1a8e1e34",
+  "scope": "Private D04 recovery for the inspection tool only. Neither a complete offline system build nor a model authorization.",
+  "origins": "manifests/r98-d04-private-stage-origins.json",
+  "inputs": "manifests/r98-d-onnx-static-receipts.json",
+  "materialized": "14 private ZIP inputs. Two historical ZIPs, two current direct packages and ten transfer parts. Rechecked the size, SHA256 and owner-only permissions for these 14 and all five parent objects. Rebuilt from the independent materializations. Verified the Git-pinned lock against each group.",
+  "actions": [],
+  "reason": "Private archives must not be sent to public CI. The local private test commit triggered zero push runs. The public installation record 53008487673 is historical and not counted again.",
+  "checks": {
+    "wheels": {
+      "archives": 6,
+      "built": false,
+      "bytes": 108534523,
+      "group": "wheels",
+      "installed": false,
+      "packages": 83,
+      "runtime_admission": false,
+      "sha256sums": "6949b2022d3b7379041b582b2f8420f82d65d8e15e44e314b58fb9d7692fb3c9",
+      "expected_refusals": {
+        "duplicate": "exact archive set",
+        "missing": "exact archive set",
+        "short": "archive size",
+        "changed": "archive hash",
+        "occupied": "destination must not exist"
+      }
+    },
+    "pip": "26.2.2",
+    "sdists": {
+      "archives": 8,
+      "built": false,
+      "bytes": 143730857,
+      "group": "sdists",
+      "installed": false,
+      "packages": 83,
+      "runtime_admission": false,
+      "sha256sums": "260778a9423580884051e63a89508990359ce1343a15833de1bc5516a53d6914",
+      "expected_refusals": {
+        "duplicate": "exact archive set",
+        "missing": "exact archive set",
+        "short": "archive size",
+        "changed": "archive hash",
+        "occupied": "destination must not exist"
+      }
+    }
+  },
+  "recovery_exits": [
+    0,
+    0
+  ],
+  "tests": "For each group run python3 -IB scripts/r98-d04-private-stage-test.py GROUP BASELINE_FOLDER NEW_RESULTS_DIRECTORY ARCHIVE... in a disposable 0700 directory. The harness stages sources and wheels separately in reverse archive order, verifies every SHA256SUMS entry, and compares all files with cmp. Five negative calls per group each exited 1 for its exact expected reason. No existing destination was replaced and a late archive hash error left no failed output directory.",
+  "total_bytes": 252265380,
+  "private_evidence": {
+    "name": "R98-D04-private-staging-cd26c291201c.zip",
+    "bytes": 539994,
+    "sha256": "0859294f39ee893347783329246c7d87806bd20fef6a0321c3ba608ec0d876fa",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 71,
+    "internal_checksums": 70
+  },
+  "independent_readback": "ZIP byte comparison, CRC 71/71 and internal SHA256 70/70. Reconstructed both output SHA256SUMS hashes independently from the Git lock. Checked both exit records, ten refusal diagnostics and all 83 local URLs and wheel digests in the pip resolution report.",
+  "limitations": "pip --dry-run --no-index resolved the 83 locked local wheels. No new pip installation or code from the recovered sources ran in the private environment. No assertion of host network namespace isolation. The historical private system build, full P13 proof and all release and production checks remain open."
+}
