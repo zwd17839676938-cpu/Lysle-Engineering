@@ -1,0 +1,244 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R05-04 candidate test of live OPA reload from signed targets, interrupted delivery, older timestamp refusal and restart. No user or production data.",
+  "origins": [
+    "manifests/r98-tuf-opa-live-revocation-origins.json",
+    "manifests/r98-tuf-opa-restart-count-origins.json"
+  ],
+  "reused_public_input": {
+    "id": 18327685047,
+    "name": "r98-tuf-public-fixtures",
+    "commit": "c1e7c7ac9804e76fe0d8d3315fd0f323c983aaa8",
+    "run": 52957612843,
+    "job": 163962345700,
+    "bytes": 4288445,
+    "sha256": "eb3647b91d3440a8b54f2490e1ce23ba3dec4adaf6473b546b7eec5b54828449",
+    "client": "f3b4a79321fdc73939ff72488e22c01a95bce5234734ea22487b4e1f8279795e",
+    "root": "eb7109fad6a97f1c786c8ea7d0772df35bd746a9b825e306aecd8b8e99f4e53b",
+    "digests": [
+      "8a4f89efcf4d545482970f123109e18b91f5ae365f16fe286f5edd2cfd6d9bb1",
+      "a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2",
+      "ede6f866c0926c04b6a9d0760a52fd32e22c0f6c4a78a137e4f8f57f5ec58ab9"
+    ]
+  },
+  "failed_count_assertion": {
+    "actions": [
+      {
+        "run_id": 52959064066,
+        "commit": "4c13e6b582aab06ad17cf12c9cd7ec32e19d2df4",
+        "workflow": ".github/workflows/r98-tuf-opa-live-revocation.yml",
+        "event": "push",
+        "attempt": 1,
+        "conclusion": "failure",
+        "jobs": [
+          {
+            "job_id": 163967148117,
+            "name": "verify",
+            "conclusion": "failure",
+            "steps_passed": 8,
+            "steps_total": 9,
+            "non_success_steps": [
+              [
+                "Run native client and read-only evaluator on separate loopback networks",
+                "failure"
+              ]
+            ],
+            "original_log": {
+              "name": "actions-job-163967148117.log",
+              "bytes": 33938,
+              "sha256": "6bb79cbf121d2ecfc400deabecbb10d023c3199324e7b81a937b603d71d3b888"
+            },
+            "artifacts": [
+              {
+                "artifact_id": 18327381821,
+                "name": "18327381821-r98-tuf-opa-live-revocation.zip",
+                "bytes": 17117,
+                "sha256": "43c027377757071678c4170b6903f96b92015b58f196c32196add037db413d60",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 35,
+                "internal_checksums": 34
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "original_job_logs": {
+      "name": "r98-liveFirst-original-actions-logs-52959064066.zip",
+      "bytes": 7959,
+      "sha256": "7b37e1d1eac075c978b307d6a3f6fb6f76372f92734bfcc763fd8b95504939af",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 1
+    }
+  },
+  "corrected_live_run": {
+    "actions": [
+      {
+        "run_id": 52959434837,
+        "commit": "ea37e3cba8dd37d957db2aaf08d789e2c716da31",
+        "workflow": ".github/workflows/r98-tuf-opa-live-revocation.yml",
+        "event": "push",
+        "attempt": 1,
+        "conclusion": "success",
+        "jobs": [
+          {
+            "job_id": 163968377884,
+            "name": "verify",
+            "conclusion": "success",
+            "steps_passed": 9,
+            "steps_total": 9,
+            "non_success_steps": [],
+            "original_log": {
+              "name": "actions-job-163968377884.log",
+              "bytes": 34392,
+              "sha256": "42edf43e765b90477bc86db74fa63dfb711eae2b4e498c7926e79747ef921a10"
+            },
+            "artifacts": [
+              {
+                "artifact_id": 18327572773,
+                "name": "18327572773-r98-tuf-opa-live-revocation.zip",
+                "bytes": 19116,
+                "sha256": "17f92eb6ce599dfb7f5acb14c64cde8ddd20309454a87996ce6e67a01075ecdb",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 38,
+                "internal_checksums": 37
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "original_job_logs": {
+      "name": "r98-live-original-actions-logs-52959434837.zip",
+      "bytes": 8042,
+      "sha256": "0bff013077ac9ceba31414e158755b0640037bcbab344fc67e21503668d6997e",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 1
+    }
+  },
+  "expirations": [
+    {
+      "run": 52959064066,
+      "created_at": "2026-12-31T11:47:53Z",
+      "artifact_id": 18327381821,
+      "expires_at": "2027-03-31T11:47:54Z",
+      "seconds_from_run_creation": 7776001,
+      "configured_days": 90
+    },
+    {
+      "run": 52959434837,
+      "created_at": "2026-12-31T11:50:40Z",
+      "artifact_id": 18327572773,
+      "expires_at": "2027-03-31T11:50:41Z",
+      "seconds_from_run_creation": 7776001,
+      "configured_days": 90
+    }
+  ],
+  "independent_local_artifact": {
+    "name": "R98-signed-live-local-ea37e3c.zip",
+    "bytes": 16485,
+    "sha256": "f7d08a12722a739f8bfac62de3242b0c53feb74688f4444e23e7aba8abf28aeb",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 26,
+    "internal_checksums": 25
+  },
+  "archive_totals": {
+    "archives": 5,
+    "bytes": 68719,
+    "internal_sha256": 98
+  },
+  "independent_checks": {
+    "cache_files_compared": 30,
+    "origin_404_then_200": true,
+    "decisions": 36,
+    "allowed": 15,
+    "denied": 21,
+    "release_versions": [
+      1,
+      2,
+      3
+    ],
+    "native_reload_events": 2,
+    "observations_ns": {
+      "2": [
+        35646545
+      ],
+      "3": [
+        34967251
+      ]
+    },
+    "same_pid": true,
+    "new_pid_on_restart": true
+  },
+  "per_phase": [
+    {
+      "phase": "initial",
+      "version": 1,
+      "allowed": 6,
+      "denied": 0
+    },
+    {
+      "phase": "pending",
+      "version": 1,
+      "allowed": 6,
+      "denied": 0
+    },
+    {
+      "phase": "first-revocation",
+      "version": 2,
+      "allowed": 3,
+      "denied": 3
+    },
+    {
+      "phase": "second-revocation",
+      "version": 3,
+      "allowed": 0,
+      "denied": 6
+    },
+    {
+      "phase": "restored",
+      "version": 3,
+      "allowed": 0,
+      "denied": 6
+    },
+    {
+      "phase": "restart",
+      "version": 3,
+      "allowed": 0,
+      "denied": 6
+    }
+  ],
+  "source_policies_sha256": {
+    "system-authz.rego": "698a766ebd5c229d0843fc2596cb5a000a504751d57cfa4e8c7b80066c3946e6",
+    "policy.rego": "32a4cdaada9ee2b6be4508ec78a0179df1685d53b7a968e24128fc1b467171d6"
+  },
+  "commands_and_results": [
+    "bash scripts/r98-tuf-signed-replay.sh KIT NEW_DIR exited 0 locally in an isolated network. CLI get returned 0,0,1,0,1,0 for initial, update, missing v3, resumed v3, older signed v2 and current v3. The hosted run used the same command script in a separate namespace under a distinct numeric UID.",
+    "The failure job exited 1 at the final count. The original logs confirmed two signed reloads before the count correction. Local replay found a management-status gap in the first POST-only filter. The final checks refused six incomplete or altered copies while accepting the original rows.",
+    "Hosted retry passed 9/9 steps. Six local and hosted cache snapshots of five files each agree byte-for-byte on their checksum lists. Repeated comparison from the two private readbacks. Both servers returned 404 then 200 for precisely the same v3 target path. The v2 timestamp after v3 was rejected with unchanged cache contents.",
+    "Thirty evaluator requests before restart and six after restart matched the native server logs. Rego sources match the two prior policies. No PUT or DELETE was sent. The two timings are elapsed time from before publication until an observed management response. They are neither deadlines nor bounds."
+  ],
+  "remaining": [
+    "When v3 metadata arrived without its target, the signed cache metadata advanced but the target and live data stayed at v2. Only a management GET was made during the interrupted publication. This does not show that independent request traffic would stop or that stale decisions are impossible.",
+    "Distinct isolated networks on one hosted runner, synthetic identities, one test root, no real Owner, no authority against privileged actors, no independent business counter or joint cache + release transaction. No physical power-loss or production acceptance.",
+    "No production switch or rollback. The test only exercised a failed refresh, a preserved previous copy, recovery without clearing cache and refusal of a valid older timestamp."
+  ]
+}
