@@ -167,6 +167,10 @@ jobs:
           test "$count" = 72
           test "$(find "$out/notices" -type f | wc -l)" = 89
           export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          # Exercise all upstream fixture regeneration tests before issuing new snapshots.
+          go test -mod=readonly -count=1 -timeout=2m -v -run '^TestRegenerate' ./internal/testutils/fixtures > "$out/upstream-fixtures.log" 2>&1 || { cat "$out/upstream-fixtures.log"; exit 1; }
+          test "$(grep -c '^--- PASS: TestRegenerate' "$out/upstream-fixtures.log")" = 3
+          if grep -q -- '--- SKIP:' "$out/upstream-fixtures.log"; then exit 1; fi
           kit="$(dirname "$out")/tuf-public"
           cp "$out/tested-commit" "$out/"*-LICENSE "$out/offline-module-checks.tsv" "$kit/"
           cp -a "$out/notices" "$kit/"
@@ -177,7 +181,7 @@ jobs:
             dir="$out"
             if test "$bin" = tuf-client; then dir="$kit"; fi
             go list -mod=readonly -deps "$pkg" > "$dir/$bin.packages"
-            go build -trimpath -buildvcs=false -mod=readonly -o "$dir/$bin" "$pkg"
+            go build -trimpath -buildvcs=false -ldflags=-w -mod=readonly -o "$dir/$bin" "$pkg"
             (cd "$dir"; go version -m "$bin" > "$bin.buildinfo")
             info="$dir/$bin.buildinfo"
             grep -F -- '-trimpath=true' "$info"
@@ -223,6 +227,18 @@ jobs:
             fi
             "$out/fixture-tool" -dir "$work/fixture" > "$out/fixture-v$version.log"
             "$out/fixture-tool" -dir "$work/fixture" -check >> "$out/fixture-v$version.log"
+            # Regenerate signs the root again. Verify the output first, then
+            # keep one exact, verified v1 trust root for all three publications.
+            root="$work/fixture/repository/metadata/root.json"
+            if test "$version" = 1; then
+              cp "$root" "$work/trusted-root.json"
+              jq -ceS '.signed' "$root" > "$work/trusted-signed.json"
+            fi
+            jq -ceS '.signed' "$root" > "$work/current-signed.json"
+            cmp "$work/trusted-signed.json" "$work/current-signed.json"
+            sha256sum "$root" | cut -d' ' -f1 >> "$out/generated-root-hashes.txt"
+            cp "$work/trusted-root.json" "$root"
+            "$out/fixture-tool" -dir "$work/fixture" -check > "$out/fixed-root-v$version.log"
             dir="$kit/v$version"
             publish_fixture "$dir"
             cmp "$kit/v1/metadata/1.root.json" "$dir/metadata/1.root.json"

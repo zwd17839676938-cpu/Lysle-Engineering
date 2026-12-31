@@ -1,0 +1,139 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "c9f8ad084417040f55316970051173fac5161f70",
+  "origin": "manifests/r98-tuf-portable-fixtures-origins.json",
+  "prior": [
+    {
+      "path": ".github/workflows/r98-tuf-portable-fixtures.yml",
+      "blob": "348f011b617b210447741953a0d7d985c7b953ec",
+      "sha256": "fcbdeff5e6938214049159dcf92862413f681d390cb800ea5663c9e2a813862f"
+    },
+    {
+      "path": "manifests/r98-tuf-portable-fixtures-origins.json",
+      "blob": "c064b882d24a07186fc908a9829436a359230565",
+      "sha256": "e252d4d1cebd5d615fc87d8ed5ecb3e99ed0e64e92f31beb12c6aa0aa3e14a00"
+    }
+  ],
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-tuf-portable-fixtures.yml",
+      "blob": "64bd4d4ccb98602c578a159cba180b3dad50349e",
+      "sha256": "267bd269d48d053007b3c47af2ee061f49564ce7b7433c3e294728933fca7f74"
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "theupdateframework/go-tuf",
+      "ref": "04f3122f8e27b8a2f73c521c6f3ae2282a7c043a",
+      "commit": "04f3122f8e27b8a2f73c521c6f3ae2282a7c043a",
+      "files": {
+        "internal/testutils/fixtures/fixtures_test.go": "f134579b4d452fd60cd55c6be60427eb09c983f57de8bc564fd03f2b2df143ce"
+      },
+      "license": "Apache-2.0"
+    },
+    {
+      "repository": "golang/go",
+      "ref": "7b2881024c95a11ddb86663a616340aa3a88b67f",
+      "commit": "7b2881024c95a11ddb86663a616340aa3a88b67f",
+      "files": {
+        "src/cmd/go/testdata/script/version_build_settings.txt": "ea0af092e4324ea27595ddeff46408a7a0a8ac289ca1c1c7911e115a84c40fec",
+        "src/cmd/link/doc.go": "5272d2f0625838baa98152b3271737131938c49fa221be066e68ec9bff96a653",
+        "src/cmd/link/internal/ld/main.go": "0fe8ad02e4b244bbaa82f14a86aaa005155e43c9ba7492c98c9e9650b86cd41e",
+        "src/cmd/link/internal/ld/elf.go": "c19cc5a918e18a9836eb3833d88cc2992fb3d1a830444cc8cf374ec8dd25f76e",
+        "src/cmd/link/internal/ld/ld_test.go": "9252eb5108a7578d3d7a25432cf9a57cd3c1ee58a1dd23e7bb7f5f3fe1f8f0c2"
+      },
+      "license": "BSD-3-Clause"
+    }
+  ],
+  "failure": {
+    "actions": [
+      {
+        "run_id": 52957217683,
+        "commit": "c9f8ad084417040f55316970051173fac5161f70",
+        "workflow": ".github/workflows/r98-tuf-portable-fixtures.yml",
+        "event": "push",
+        "attempt": 1,
+        "conclusion": "failure",
+        "jobs": [
+          {
+            "job_id": 163961045419,
+            "name": "build",
+            "conclusion": "failure",
+            "steps_passed": 8,
+            "steps_total": 9,
+            "non_success_steps": [
+              [
+                "Link the portable pair offline and check all three upstream test snapshots",
+                "failure"
+              ]
+            ],
+            "original_log": {
+              "name": "actions-job-163961045419.log",
+              "bytes": 97464,
+              "sha256": "4d4fc9e6792ea2e0dd114294b4fff972be8c5fb7a278c46868f88ce7b7760563"
+            },
+            "artifacts": [
+              {
+                "artifact_id": 18327505089,
+                "name": "18327505089-r98-tuf-offline-build.zip",
+                "bytes": 5626615,
+                "sha256": "ab2aa93c8d7b95224185fa511191950f026f1143b672611f6f6ce1954419ef2c",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 106,
+                "internal_checksums": 105
+              },
+              {
+                "artifact_id": 18325933270,
+                "name": "18325933270-r98-tuf-public-fixtures.zip",
+                "bytes": 7924292,
+                "sha256": "7bdc6cea793cac12efc05e3c80317bc2804c1ca27a0b43a0a08c5c5949e8f0ea",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 114,
+                "internal_checksums": 113
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "original_job_logs": {
+      "name": "r98-tufFailed-original-actions-logs-52957217683.zip",
+      "bytes": 19712,
+      "sha256": "c4d7bacf4b4d47a9e0ba2a39b41cd8c9347e63cd25e5b36b956695354fd43c67",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 1
+    },
+    "artifact_id": 18325933270,
+    "raw_root_hashes": [
+      "1dcb580dc5edc918204eb849e22ed903ab9ef3f88180d1867d4a4607a900520f",
+      "734636284f413a11d3ae5f865d57fc0a57cf1114804a7fecf936c38e4fba0640"
+    ],
+    "signed_fields_equal": true,
+    "signatures_equal": false,
+    "observed_exit": 1,
+    "disposition": "Partial artifacts retained for diagnosis only. Never used to supply the corrected build."
+  },
+  "reason": "The upstream Regenerate implementation re-signs all top-level roles including root. The two original root files have identical signed objects but different signature fields. Byte equality correctly failed.",
+  "delta": [
+    "Retain upstream signing and checking of each generated repository. Verify equality of the full signed root content with v1 before reusing the exact checked v1 root. Verify the complete repository again under the fixed root. Keep the original cmp for all published roots.",
+    "Exercise all upstream TestRegenerate tests before publication and reject any skipped case. Use Go linker -w for the retained binaries to avoid retaining unnecessary DWARF debug data. Retain the complete embedded build info, linked dependency checks, module licenses and hashes.",
+    "Use the same bounded read-only recovery inputs, no failed binary reuse, no new runtime rules and no change to upstream signatures or verification code."
+  ],
+  "diff_command": "git diff c9f8ad084417040f55316970051173fac5161f70 HEAD -- .github/workflows/r98-tuf-portable-fixtures.yml",
+  "rollback": "No runtime installation. If this run fails, preserve its evidence and keep its outputs out of downstream tests."
+}
