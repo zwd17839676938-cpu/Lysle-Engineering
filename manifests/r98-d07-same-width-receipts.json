@@ -1,0 +1,193 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "Native D07 disposable same-width vector recovery test and A05 preparation. No semantic acceptance or new authority.",
+  "parent": "2b02861a8d5d6d18cbf91d3720f4e4dcdb56d896",
+  "tested_commit": "89b42b7cbc2c7fb69ece1cd1b9cf841ff8fd8359",
+  "origins": "manifests/r98-d07-same-width-origins.json",
+  "actions": [
+    {
+      "run_id": 53009778533,
+      "commit": "89b42b7cbc2c7fb69ece1cd1b9cf841ff8fd8359",
+      "workflow": ".github/workflows/r98-d07-same-width-recovery.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164136394281,
+          "name": "recovery",
+          "conclusion": "success",
+          "steps_passed": 8,
+          "steps_total": 8,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164136394281.log",
+            "bytes": 27175,
+            "sha256": "55d964a18294f395f2b8c0d74ef0054e67370d1c60729ddcde9090f5242f4dd4"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18347109002,
+              "name": "18347109002-r98-d07-same-width-recovery.zip",
+              "bytes": 3138,
+              "sha256": "863c67ec39decb574659d1c71a4906a166bf98249dac5653fe5bbca44832771e",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 11,
+              "internal_checksums": 10
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d07-width-original-actions-logs-53009778533.zip",
+    "bytes": 6990,
+    "sha256": "c1f62ad12b2c10fba3fc949ced712938f4bcea98c9e42af4d0ab9ae17382fc3b",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "retention": {
+    "configured_days": 90,
+    "created_at": "2026-12-31T17:37:19Z",
+    "expires_at": "2027-03-31T17:37:12Z"
+  },
+  "retained": {
+    "candidate_build_run": 50519509301,
+    "candidate_build_commit": "38de25e6b6a405630694485458306a87394baa8a",
+    "artifact": 17322313062,
+    "bytes": 130351,
+    "sha256": "e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5",
+    "github_vs_private": "24 ZIP entries, 23 internal hashes, exact cmp and CRC",
+    "source": "sqlite-vec.c",
+    "source_blob": "de3176f9ca28a273c5086f1cc995ebf4e3c04c22",
+    "source_sha256": "ba081a47fa02eadc3cf6b16c314b695b84081269349aac722b4efa338fe8fd85",
+    "binary": "vec0.so",
+    "binary_sha256": "e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2"
+  },
+  "independent_checks": "Verified prior build archive by direct comparison of private and GitHub copies, 24 ZIP members with 23 internal files. Re-read fresh evidence from private storage. Rechecked all 12 event values, exact tested commit, extension and SQL digests, test source hash, exit and separate network namespace. Native schema, integrity checks, FTS and two independent backups exercised on ephemeral data.",
+  "observed": {
+    "admission": false,
+    "dimension": 4,
+    "events": {
+      "after_rollback": [
+        "old-4",
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "before": [
+        "old-4",
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "during_write": [
+        "old-4",
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "interrupted_writer": -9,
+      "new_connection_view": [
+        "new-4",
+        [
+          "b",
+          "a"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "other_writer": "SQLITE_BUSY",
+      "published_backup": [
+        "new-4",
+        [
+          "b",
+          "a"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "reader_through_commit": [
+        "old-4",
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "reader_through_rollback": [
+        "new-4",
+        [
+          "b",
+          "a"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "reopened_after_interruption": [
+        "old-4",
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "rolled_back_backup": [
+        "old-4",
+        [
+          "a",
+          "b"
+        ],
+        [
+          "c"
+        ]
+      ],
+      "stale_publisher": "SQLITE_BUSY_SNAPSHOT"
+    },
+    "semantic_migration": false,
+    "source_records": 3,
+    "sqlite": "3.45.1",
+    "synthetic": true,
+    "vec": "v0.1.9"
+  },
+  "archive_totals": {
+    "archives": 2,
+    "bytes": 10128,
+    "internal_sha256": 11
+  },
+  "limitations": "Synthetic spaces and vectors with inverted rankings only. Successful rollback retains both generations. No authorized embedding models, trust decisions, live data, physical power loss or production admission. The inherited 30-day archive lifetime did not change."
+}

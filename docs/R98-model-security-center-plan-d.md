@@ -158,3 +158,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## D02、D03、D04 固定 ONNX 文件静态检测（2026-12-31 UTC）
 
 提交 `3d033a1` 的 [运行 53008487673](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53008487673) 完成 11/11 步。ModelAudit 0.3.3 读取全部 22,972,370 字节，10 项原生静态检查通过。Protobuf 遍历 3,918 个消息对象，未见未知字段或外部张量引用。按原清单解码 326 个张量共 22,607,512 个元素，未执行推理。两层未知字段对照均拒绝，缺失外部文件与自定义算子明确报告覆盖不足。安装与检测分别使用 UID 997、999，在各自断网命名空间运行。原官方三项未扫描结果不变，独立报告没有替代效力。 [原始证据与限制](../manifests/r98-d-onnx-static-receipts.json)
+
+## D07 等维索引切换与写入中断（2026-12-31 UTC）
+
+复用 `17322313062` 的 SQLite-vec 0.1.9，不重编译。两套四维合成向量在不同表中按项目和索引标识分区。已提交的读者快照在切换时保留旧排序，切换后新连接看见相反排序，回滚时已开始的读取仍保持新排序，重开备份后恢复对应结果。仅为原生数据库测试，未运行或准入真实模型。 [原始证据与限制](../manifests/r98-d07-same-width-receipts.json)
