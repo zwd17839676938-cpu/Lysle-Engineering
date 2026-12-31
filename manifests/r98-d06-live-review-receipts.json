@@ -1,0 +1,251 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "b8607ff3db0f1417ea1bf840571ea1a7493b6865",
+  "tested_commit": "ffbf505322a547a4141a30494ce905439f222f42",
+  "scope": "D05/D06 weight-free native ONNX session. Candidate diagnostics, no R30 load or model grant.",
+  "origins": [
+    {
+      "path": "manifests/r98-d06-live-review-origins.json",
+      "blob": "4800900108d437003f2df7d4e4d100234e3e1ef6",
+      "sha256": "4ef93d4d5cd9fe228e7047bbc6a0e34b8d3a8740f1ef8a562c421589d95d6c3b"
+    },
+    {
+      "path": "manifests/r98-d06-live-readback-origins.json",
+      "blob": "e9ea162ca7a201953fee00e8a7f90d78e78ec09e",
+      "sha256": "0350e50f8a92e3a5c26758950b8f2e261cfbf7ab5b1577f1a2546607dbc7b0b2"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53053479513,
+      "commit": "afcd5e3e68d54ca4c9bb0f4b339c77c5b6c0b17c",
+      "workflow": ".github/workflows/r98-d06-live-review.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "failure",
+      "jobs": [
+        {
+          "job_id": 164281173275,
+          "name": "fixture",
+          "conclusion": "failure",
+          "steps_passed": 9,
+          "steps_total": 10,
+          "non_success_steps": [
+            [
+              "Check running session revocation and refusal before restart",
+              "failure"
+            ]
+          ],
+          "original_log": {
+            "name": "actions-job-164281173275.log",
+            "bytes": 26464,
+            "sha256": "db33e782801190c30fbbcd27e3d2f1ca74bdee84e25fd0b2a7c908bddc891759"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18366731364,
+              "name": "18366731364-r98-d06-live-review.zip",
+              "bytes": 51758,
+              "sha256": "a4c9f276f326a274c91172893fc8ef75421a0a6604f1c00994180abeb38bacf5",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 65,
+              "internal_checksums": 64
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": 53053730481,
+      "commit": "ffbf505322a547a4141a30494ce905439f222f42",
+      "workflow": ".github/workflows/r98-d06-live-review.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164281997620,
+          "name": "fixture",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164281997620.log",
+            "bytes": 36268,
+            "sha256": "a06d40e5301b3c96bdda6a785cd86864acdb625e3cc06ce1de811e61ad0ca10b"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18365374448,
+              "name": "18365374448-r98-d06-live-review.zip",
+              "bytes": 113839,
+              "sha256": "4b9d8f1a040f2ceec522b0ac14f04ec6c6f3fbd42b6f8b4723560b2c96c6db93",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 181,
+              "internal_checksums": 180
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-r98-d06-review-original-actions-logs-53053479513-53053730481.zip",
+    "bytes": 15331,
+    "sha256": "3ec2a9d54bcc7d3e88b0b66b3e7cbe7e71726a04f74ccc001e0d30c042d768ae",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 3,
+    "internal_checksums": 2
+  },
+  "archive_totals": {
+    "archives": 4,
+    "bytes": 184524,
+    "internal_sha256": 256
+  },
+  "retention": [
+    {
+      "artifact": 18366731364,
+      "configured_days": 90,
+      "expires_at": "2027-03-31T23:10:45Z"
+    },
+    {
+      "artifact": 18365374448,
+      "configured_days": 90,
+      "expires_at": "2027-03-31T23:12:53Z"
+    }
+  ],
+  "failure_analysis": "53053479513 job 164281173275 stopped the first process and refused a restart on revocation. The manual recheck still reported the preceding path as TRIGGER_UNIT. See systemd v255.4 src/core/unit.c:1980 and man/systemd.exec.xml. Preserve the failed observation. Use distinct template instances and check the new invocation, expected activation details, service dependency refusal, separate failure handlers and TERM.",
+  "observed": {
+    "commit": "ffbf505322a547a4141a30494ce905439f222f42",
+    "sha256": "4b9d8f1a040f2ceec522b0ac14f04ec6c6f3fbd42b6f8b4723560b2c96c6db93",
+    "checked_members": 180,
+    "signed_files": 95,
+    "review_invocations": 26,
+    "failure_handlers": 12,
+    "runtime_uid": "999",
+    "review_uid": "997",
+    "observations": [
+      {
+        "case": "revoked",
+        "outputs": 3,
+        "observation_ms": 424,
+        "request_to_denial_us": 275014,
+        "denial_to_stop_post_us": 38975,
+        "outputs_during_review": 1,
+        "outputs_from_denial": 0,
+        "restart_exit": 1
+      },
+      {
+        "case": "no-official",
+        "outputs": 2,
+        "observation_ms": 425,
+        "request_to_denial_us": 316898,
+        "denial_to_stop_post_us": 37072,
+        "outputs_during_review": 0,
+        "outputs_from_denial": 0,
+        "restart_exit": 1
+      },
+      {
+        "case": "wrong-digest",
+        "outputs": 3,
+        "observation_ms": 423,
+        "request_to_denial_us": 313180,
+        "denial_to_stop_post_us": 35472,
+        "outputs_during_review": 1,
+        "outputs_from_denial": 0,
+        "restart_exit": 1
+      },
+      {
+        "case": "invalid-signature",
+        "outputs": 2,
+        "observation_ms": 224,
+        "request_to_denial_us": 2620,
+        "denial_to_stop_post_us": 38702,
+        "outputs_during_review": 0,
+        "outputs_from_denial": 0,
+        "restart_exit": 1
+      },
+      {
+        "case": "engine-error",
+        "outputs": 2,
+        "observation_ms": 426,
+        "request_to_denial_us": 293701,
+        "denial_to_stop_post_us": 38376,
+        "outputs_during_review": 0,
+        "outputs_from_denial": 0,
+        "restart_exit": 1
+      },
+      {
+        "case": "path-lost",
+        "outputs": 2,
+        "observation_ms": 58
+      },
+      {
+        "case": "timer-lost",
+        "outputs": 2,
+        "observation_ms": 54
+      },
+      {
+        "case": "periodic",
+        "outputs": 15,
+        "observation_ms": 6871,
+        "request_to_denial_us": 318599,
+        "denial_to_stop_post_us": 36361,
+        "outputs_during_review": 0,
+        "outputs_from_denial": 0,
+        "restart_exit": 1
+      }
+    ],
+    "production_admission": false
+  },
+  "local_replay": {
+    "commit": "4e08dcbeaad70f5f0ce906da658572e286bea6c9",
+    "github_actions": [],
+    "archive": {
+      "name": "R98-D06-signed-session-replay-4e08dcbeaad7.zip",
+      "bytes": 3596,
+      "sha256": "b97594a114a7149edeb5116ac45c79e9d9f7c50449383d35920dd58a257b069a",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 11,
+      "internal_checksums": 10
+    },
+    "script": "scripts/r98-d06-live-readback.py",
+    "tool_versions": [
+      "CPython 3.12.14",
+      "OpenSSL 3.5.7",
+      "git 2.56.1"
+    ],
+    "command": "python3 -IB scripts/r98-d06-live-readback.py ORIGINAL ZIP SHA256 COMMIT",
+    "github_and_private_exit": [
+      0,
+      0
+    ],
+    "identical_json_sha256": "4114fe19f07e8ccbb7d9412f09088a2699d5c9e519104f720225f9e2583b9ece",
+    "negative_controls": {
+      "wrong_archive_sha256_exit": 1,
+      "wrong_commit_exit": 1
+    },
+    "checks": "Two ZIP inventories, 95 signed file hashes via earlier pinned component list, checked-in files and tool identities, public test signatures on the manifest and five valid requests plus a mismatched signature, eight process invocations with journal PID/UID and cgroup limits, 26 review invocations, 12 failure handlers and clean termination. Read-only, no archived binary executed."
+  },
+  "limits": [
+    "observation_ms runs from immediately before publication or supervision stop until the test observed inactive. request_to_denial_us begins at the review-start journal record. denial_to_stop_post_us ends at ExecStopPost. No worst-case latency guarantee.",
+    "One output during each of the revocation and wrong-digest reviews. No output recorded from any denial onward for that invocation. Timer-only review observed inactive after 6871 ms, with 15 total outputs. No atomicity or zero subsequent activity claim on change.",
+    "These are native executions on a synthetic fixture without trained weights. Same runner with ephemeral keys and a root-provisioned input. No independent real issuer, real Owner, immutable audit, version anti-rollback, protected production channel, model admission or complete P13. Formal D05 and D06 remain open."
+  ]
+}
