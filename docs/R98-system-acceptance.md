@@ -1207,3 +1207,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## D06 先停进程再发布及中断恢复（2026-12-31 UTC）
 
 D06 作业 53054657839，Job 164285018658，产物 18365634676。5 次拒绝重启、4 次受控发布前停机和 1 次显式恢复通过。3 份私有归档共 116,315 字节，134 项内部摘要及逐字节回读一致。未授予生产准入。 [原始证据与限制](../manifests/r98-d06-ordered-receipts.json)
+
+## D01 历史分卷直接恢复（2026-12-31 UTC）
+
+D01 仅在私有断网命名空间操作。分卷索引、逐卷摘要、原 ZIP 摘要、完整清单与两份历史成功记录均匹配。复验 ZIP 11,866 字节，独立回读 40 项 CRC 和 39 项内部摘要。保留外层命令状态差异，未执行模型，未改变正式验收。 [原始证据与限制](../manifests/r98-d01-private-volume-receipts.json)

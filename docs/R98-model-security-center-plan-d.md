@@ -174,3 +174,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## D06 先停进程再发布及中断恢复（2026-12-31 UTC）
 
 `bafde56` 的 [作业 53054657839](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53054657839) 完成 10/10 步。受控的撤销、摘要不符、嵌套目录切换、撤下四个用例均先停旧进程，发布期间没有观察到旧输出。撤下后缺少待发文件时，移动失败，原副本保留，指针仍缺失，恢复有效测试输入后仅显式启动成功。直接更改嵌套目录的对照触发路径监视，停机观测为 634 毫秒，复核期间仍有一次输出。 [原始证据与限制](../manifests/r98-d06-ordered-receipts.json)
+
+## D01 历史分卷直接恢复（2026-12-31 UTC）
+
+GitHub 对历史产物 16356019530 返回 404。在私有库分卷子目录实际查到索引和 28 个分卷。`73f06d8` 以逆序输入重组 454,818,049 字节，ZIP 摘要与历史记录一致。保留原恢复器，核对 29 条 ZIP 记录和 28 项文件，两份历史成功清单一致。8 项无效输入拒绝，原件未改。 [原始证据与限制](../manifests/r98-d01-private-volume-receipts.json)
