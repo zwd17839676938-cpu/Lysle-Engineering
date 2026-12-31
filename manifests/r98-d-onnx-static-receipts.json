@@ -1,0 +1,628 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "6e681f32b675251305c663977e6ad2e5ac2023e1",
+  "tested_commit": "3d033a16dcf7f86b7dc6bee041fc664a706a3ec3",
+  "scope": "D02/D03 real static file observations and D04 inspection dependencies. R30 and repair51 remain blocked. A05 did not run. No execution of unadmitted models or changes to authorized checks.",
+  "origins": "manifests/r98-d-onnx-static-origins.json",
+  "prior_evidence": [
+    {
+      "artifact_id": 17472617348,
+      "bytes": 48956,
+      "sha256": "527de40dd024a0befa0eccf5212b476ad9e22c021c71941d25692af43f8dbff3",
+      "zip_members": 47,
+      "internal_checksums": 46
+    },
+    {
+      "artifact_id": 17472051701,
+      "bytes": 35674,
+      "sha256": "f63ded16de400f55cb88e75e21d4934698b35a19b95c399f3f1c8d992eb72866",
+      "zip_members": 34,
+      "internal_checksums": 33
+    },
+    {
+      "artifact_id": 17386156342,
+      "bytes": 34750,
+      "sha256": "ad716e50b54c5323adc8e3085c15270bcad230ac75cc31d70eb85e05d01aa111",
+      "zip_members": 23,
+      "internal_checksums": 22
+    },
+    {
+      "artifact_id": 17385719470,
+      "bytes": 32994,
+      "sha256": "d0fb3fe2da5deb9aab11fbe5aa07bd9b1c95569933a73c80b6a9ce921b785d6c",
+      "zip_members": 39,
+      "internal_checksums": 38
+    },
+    {
+      "artifact_id": 17467762996,
+      "bytes": 20756,
+      "sha256": "001e2d0e19656b95d8d782475bfa11a8c54f341076d4d33b61c41422f7bc0e6e",
+      "zip_members": 19,
+      "internal_checksums": 18
+    },
+    {
+      "artifact_id": 17122658508,
+      "bytes": 7227,
+      "sha256": "b614b29be3610b401d25c47f4c287db7a6ff657ee7e419cf0afd349f6d5d948a",
+      "zip_members": 7,
+      "internal_checksums": 6
+    },
+    {
+      "artifact_id": 17386672464,
+      "bytes": 1607,
+      "sha256": "46ff370b4d07c4baf25cb61e11a3595fa505a13204722b36cf91e868ab2af301",
+      "zip_members": 6,
+      "internal_checksums": 5
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53008487673,
+      "commit": "3d033a16dcf7f86b7dc6bee041fc664a706a3ec3",
+      "workflow": ".github/workflows/r98-d-onnx-static-inspection.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164132111565,
+          "name": "inspect",
+          "conclusion": "success",
+          "steps_passed": 11,
+          "steps_total": 11,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164132111565.log",
+            "bytes": 39168,
+            "sha256": "a0a596bce2322defe39e42d4ad411f837fe258e14f2db61e266257c9e8d1053e"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18346534657,
+              "name": "18346534657-r98-d-onnx-static-inspection.zip",
+              "bytes": 52250,
+              "sha256": "7cb9c1846ad21c7b65c91ccaacfa75a35e0747950fd7d4470a5c9a66a2e26f95",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 50,
+              "internal_checksums": 49
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d-onnx-original-actions-logs-53008487673.zip",
+    "bytes": 9059,
+    "sha256": "205317dd0cd1af00f8d7bb23b212afe604e040918013e100bed18395bffaa612",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "retention": {
+    "created_at": "2026-12-31T17:29:06Z",
+    "expires_at": "2027-03-31T17:28:26Z",
+    "configured_days": 90
+  },
+  "ci_readback": {
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "installer": "24.0",
+    "uid": {
+      "controls": 999,
+      "dependencies": 999,
+      "external": 999,
+      "install": 997,
+      "installed": 999,
+      "reject-nested": 999,
+      "reject-root": 999,
+      "scanner": 999,
+      "static": 999
+    },
+    "exits": {
+      "dependencies": 0,
+      "scanner": 0,
+      "external": 0,
+      "reject-root": 1,
+      "install": 0,
+      "controls": 0,
+      "installed": 0,
+      "reject-nested": 1,
+      "static": 0
+    },
+    "scanner_checks": [
+      "Path Exists",
+      "Path Readable",
+      "File Type Validation",
+      "File Integrity Hash",
+      "ONNX Schema Validation",
+      "JIT/Script Code Execution Detection",
+      "Network Communication Detection",
+      "Custom Operator Domain Check",
+      "Python Operator Detection",
+      "Tensor Size Validation"
+    ],
+    "static": {
+      "admission": false,
+      "elements": 22607512,
+      "external_tensors": 0,
+      "inference": false,
+      "messages": 3918,
+      "types": {
+        "FLOAT": 153,
+        "INT64": 95,
+        "INT8": 72,
+        "UINT8": 6
+      },
+      "unknown_bytes": 0
+    },
+    "model_sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+    "public_bytes": 22972370,
+    "raw_metadata_matches": 83,
+    "archive_digest_matches": 166,
+    "installed_matches": 83
+  },
+  "observed_log": "Two GitHub connector reads of the job log agreed. A separate CLI download via the storage redirect returned HTTP 403. Only the connector log and its private readback were used.",
+  "controls": {
+    "synthetic_sidecar": "1 initializer and 1 attribute, offsets 0 and 4096, exact array equality, 4120 bytes",
+    "relu": "native scan success",
+    "text": "unsupported",
+    "custom_domain": "inconclusive, domain and schema reported",
+    "missing_sidecar": "inconclusive, external reference and schema reported",
+    "unknown_top_level": "rejected, 9 bytes reported",
+    "unknown_nested": "rejected, 2 bytes reported"
+  },
+  "dependency_lock": {
+    "path": "manifests/r98-d04-onnx-inspection.tsv",
+    "sha256": "2705586897ae4a01160191eab9f388bcabb158942d2d373600a4a0f4e6e49aab",
+    "wheels": 83,
+    "sdists": 83,
+    "wheel_bytes": 108534523,
+    "sdist_bytes": 143730857,
+    "installed_third_party": 83,
+    "checks": "pip check and local offline resolution succeeded. Raw version-specific metadata matched for all 83 packages, as did all 166 archive digests. Inventory JSON byte-identical to local copy.",
+    "archive_inventory_sha256": "20c18e1a5b8452c0cea177fc3d30fbb88b4be12438c1712be0565ac8825b498d",
+    "regular_members": {
+      "wheel": 8460,
+      "sdist": 37854
+    },
+    "upstream_equality": {
+      "both": 19,
+      "source_only": 3,
+      "wheel_only": 1,
+      "repository_license_only": 1
+    },
+    "notices": {
+      "sdist": 170,
+      "wheel": 117,
+      "wheel_hash_found_in_source": 114,
+      "additional": "ONNX NOTICE equals its pinned upstream copy. NumPy and SciPy license texts start with their original sdist text and append bundled dependency notices. Name-based inventory only, not legal clearance.",
+      "missing_standalone": [
+        "modelaudit-picklescan wheel and sdist, tagged repository license retained",
+        "packageurl-python wheel, mit.LICENSE retained in sdist"
+      ]
+    },
+    "local_failures": [
+      "An initial spelling check rejected python-dateutil. Two legacy hyphenated sdist names now retain exact published spellings and all byte and digest checks.",
+      "Local unshare was unavailable. Only the hosted results carry network and user isolation evidence.",
+      "A redundant source copy triggered a local text filter. The separate review bundle omits _evidence_redaction.py. Its exact source is pinned and verified in the retained wheel and sdist."
+    ]
+  },
+  "local_public_evidence": {
+    "name": "R98-D-onnx-review-3d033a16dcf7.zip",
+    "bytes": 1628033,
+    "sha256": "1cb37afbf18a2532fb072cfbf306751f4e540a3b1d3102ff71b8ba73c1942699",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 171,
+    "internal_checksums": 170
+  },
+  "private_delivery": {
+    "scope": "The package archives contain 144 original public distributions. 22 more are reused by exact digest from two inherited archives. Public CI used publisher endpoints and never these private copies. The lock is repeated in each new archive as pins.tsv. No private location identifiers are published.",
+    "reuse": [
+      {
+        "artifact_id": 17553231636,
+        "name": "R98-D04-17553231636-openblas-attestation-and-repair.zip",
+        "sha256": "2eb0549a7dc327879297b8aeaa5e7c7b5c9a06739a422e4156b81509d977355f",
+        "bytes": 14670085,
+        "zip_members": 86,
+        "internal_checksums": 85,
+        "member_prefix": "verifier-wheels/",
+        "files": [
+          "wheels/cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "wheels/cryptography-51.0.1-cp311-abi3-manylinux_2_34_x86_64.whl",
+          "wheels/idna-3.22-py3-none-any.whl",
+          "wheels/packaging-26.4-py3-none-any.whl",
+          "wheels/platformdirs-4.16.0-py3-none-any.whl",
+          "wheels/pycparser-3.12-py3-none-any.whl",
+          "wheels/pydantic-2.14.4-py3-none-any.whl",
+          "wheels/pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "wheels/typing_extensions-4.16.0-py3-none-any.whl",
+          "wheels/typing_inspection-0.4.5-py3-none-any.whl",
+          "wheels/urllib3-2.8.1-py3-none-any.whl"
+        ]
+      },
+      {
+        "artifact_id": 17554136932,
+        "name": "R98-D04-17554136932-verifier-source-originals.zip",
+        "sha256": "a949e5cb1ed1d6c1d537672d609f7f7ffa17d9370898cdd261efbd3f4bc4951a",
+        "bytes": 12667468,
+        "zip_members": 125,
+        "internal_checksums": 124,
+        "member_prefix": "sdists/",
+        "files": [
+          "sdists/cffi-2.1.1.tar.gz",
+          "sdists/cryptography-51.0.1.tar.gz",
+          "sdists/idna-3.22.tar.gz",
+          "sdists/packaging-26.4.tar.gz",
+          "sdists/platformdirs-4.16.0.tar.gz",
+          "sdists/pycparser-3.12.tar.gz",
+          "sdists/pydantic-2.14.4.tar.gz",
+          "sdists/pydantic_core-2.50.5.tar.gz",
+          "sdists/typing_extensions-4.16.0.tar.gz",
+          "sdists/typing_inspection-0.4.5.tar.gz",
+          "sdists/urllib3-2.8.1.tar.gz"
+        ]
+      }
+    ],
+    "packages": [
+      {
+        "name": "R98-D04-2705586897ae-wheels-01.zip",
+        "sha256": "11cb634dabec45a67281aca382816dbabd557932ac0ad5ea0a4259a7614949b5",
+        "bytes": 40012824,
+        "owner_only": true,
+        "direct_full_readback": false,
+        "provider_sha256_matches": true,
+        "limitation": "Direct materialization exceeded 32 MiB. Two read-back transfer volumes reconstruct the exact local ZIP, also matching the original Drive metadata.",
+        "independent_volume_reassembly_cmp_sha256_zip_crc": true,
+        "volumes": [
+          {
+            "name": "R98-D04-2705586897ae-wheels-01-part1.zip",
+            "bytes": 25000369,
+            "sha256": "77a0881906b4a9837cff1361c2de9c4cbda048982a6b411205554c88e4121c27",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          },
+          {
+            "name": "R98-D04-2705586897ae-wheels-01-part2.zip",
+            "bytes": 15013193,
+            "sha256": "e84f163e70d4e634de86fd05d5f98fec6257a9fdc1cdc71128abaf1da3dccc23",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          }
+        ],
+        "zip_members": 46,
+        "internal_checksums": 45,
+        "files": [
+          "wheels/aiobotocore-3.11.0-py3-none-any.whl",
+          "wheels/aiohappyeyeballs-2.7.1-py3-none-any.whl",
+          "wheels/aiohttp-3.14.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/aioitertools-0.13.0-py3-none-any.whl",
+          "wheels/aiosignal-1.4.0-py3-none-any.whl",
+          "wheels/annotated_types-0.9.0-py3-none-any.whl",
+          "wheels/anyio-4.17.0-py3-none-any.whl",
+          "wheels/attrs-26.2.0-py3-none-any.whl",
+          "wheels/boolean_py-5.0-py3-none-any.whl",
+          "wheels/botocore-1.44.23-py3-none-any.whl",
+          "wheels/certifi-2026.11.20-py3-none-any.whl",
+          "wheels/charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+          "wheels/click-8.5.1-py3-none-any.whl",
+          "wheels/cyclonedx_python_lib-11.14.0-py3-none-any.whl",
+          "wheels/decorator-5.3.2-py3-none-any.whl",
+          "wheels/defusedxml-0.7.1-py2.py3-none-any.whl",
+          "wheels/distro-1.9.0-py3-none-any.whl",
+          "wheels/filelock-4.7.0-py3-none-any.whl",
+          "wheels/frozenlist-1.8.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+          "wheels/fsspec-2026.9.0-py3-none-any.whl",
+          "wheels/gcsfs-2026.12.0-py3-none-any.whl",
+          "wheels/google_api_core-2.46.2-py3-none-any.whl",
+          "wheels/google_auth-2.63.7-py3-none-any.whl",
+          "wheels/google_auth_oauthlib-1.6.0-py3-none-any.whl",
+          "wheels/google_cloud_core-2.9.2-py3-none-any.whl",
+          "wheels/google_cloud_storage-3.18.2-py3-none-any.whl",
+          "wheels/google_cloud_storage_control-1.17.0-py3-none-any.whl",
+          "wheels/google_crc32c-1.9.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "wheels/google_resumable_media-2.11.1-py3-none-any.whl",
+          "wheels/googleapis_common_protos-1.76.0-py3-none-any.whl",
+          "wheels/grpc_google_iam_v1-0.14.6-py3-none-any.whl",
+          "wheels/grpcio-1.86.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "wheels/grpcio_status-1.86.1-py3-none-any.whl",
+          "wheels/h11-0.16.0-py3-none-any.whl",
+          "wheels/hf_xet-1.8.2-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "wheels/httpcore2-2.18.4-py3-none-any.whl",
+          "wheels/httpx2-2.18.4-py3-none-any.whl",
+          "wheels/huggingface_hub-2.9.0-py3-none-any.whl",
+          "wheels/jmespath-1.1.0-py3-none-any.whl",
+          "wheels/license_expression-30.4.4-py3-none-any.whl",
+          "wheels/ml_dtypes-0.7.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/modelaudit-0.3.3-py3-none-any.whl",
+          "wheels/modelaudit_picklescan-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl",
+          "wheels/msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+        ]
+      },
+      {
+        "name": "R98-D04-2705586897ae-wheels-02.zip",
+        "bytes": 23217295,
+        "sha256": "5720c5a26b47717da3b58761fee783160415d5503dd9d4bf3e00ce7a5ed75363",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 21,
+        "internal_checksums": 20,
+        "files": [
+          "wheels/multidict-7.3.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/oauthlib-4.0.1-py3-none-any.whl",
+          "wheels/onnx-1.24.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/opentelemetry_api-1.46.2-py3-none-any.whl",
+          "wheels/packageurl_python-0.17.6-py3-none-any.whl",
+          "wheels/posthog-8.21.1-py3-none-any.whl",
+          "wheels/propcache-0.5.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/proto_plus-1.29.0-py3-none-any.whl",
+          "wheels/protobuf-7.37.1-cp310-abi3-manylinux2014_x86_64.whl",
+          "wheels/py_serializable-2.2.0-py3-none-any.whl",
+          "wheels/pyasn1-0.6.5-py3-none-any.whl",
+          "wheels/pyasn1_modules-0.4.2-py3-none-any.whl",
+          "wheels/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+          "wheels/python_dotenv-1.2.5-py3-none-any.whl",
+          "wheels/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/requests-2.34.2-py3-none-any.whl",
+          "wheels/requests_oauthlib-2.0.0-py2.py3-none-any.whl",
+          "wheels/s3fs-2026.9.0-py3-none-any.whl"
+        ]
+      },
+      {
+        "name": "R98-D04-2705586897ae-wheels-03.zip",
+        "sha256": "233d0c20d9374a52fb9aeb04d8e4d309fa8e35c9b22bf9782206b95ac38c25da",
+        "bytes": 35442413,
+        "owner_only": true,
+        "direct_full_readback": false,
+        "provider_sha256_matches": true,
+        "limitation": "Direct materialization exceeded 32 MiB. Two read-back transfer volumes reconstruct the exact local ZIP, also matching the original Drive metadata.",
+        "independent_volume_reassembly_cmp_sha256_zip_crc": true,
+        "volumes": [
+          {
+            "name": "R98-D04-2705586897ae-wheels-03-part1.zip",
+            "bytes": 25000369,
+            "sha256": "99c891283d320c5f665e7074e00017849e26bc118693119399d19c4162016424",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          },
+          {
+            "name": "R98-D04-2705586897ae-wheels-03-part2.zip",
+            "bytes": 10442782,
+            "sha256": "c0a73c9f29c4920cd41e7f470cdb2a396a168f9febc14288d536d22a0dd4f7d6",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          }
+        ],
+        "zip_members": 11,
+        "internal_checksums": 10,
+        "files": [
+          "wheels/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/six-1.17.0-py2.py3-none-any.whl",
+          "wheels/sortedcontainers-2.4.0-py2.py3-none-any.whl",
+          "wheels/termcolor-3.4.0-py3-none-any.whl",
+          "wheels/tqdm-4.70.2-py3-none-any.whl",
+          "wheels/truststore-0.10.5-py3-none-any.whl",
+          "wheels/wrapt-2.5.2-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+          "wheels/yarl-1.25.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+          "wheels/yaspin-3.5.1-py3-none-any.whl"
+        ]
+      },
+      {
+        "name": "R98-D04-2705586897ae-sdists-01.zip",
+        "sha256": "893698ee907d46a86138b9504ecb1ae4417fa2ca37ae868a37584a4e4afa3dd8",
+        "bytes": 33738408,
+        "owner_only": true,
+        "direct_full_readback": false,
+        "provider_sha256_matches": true,
+        "limitation": "Direct materialization exceeded 32 MiB. Two read-back transfer volumes reconstruct the exact local ZIP, also matching the original Drive metadata.",
+        "independent_volume_reassembly_cmp_sha256_zip_crc": true,
+        "volumes": [
+          {
+            "name": "R98-D04-2705586897ae-sdists-01-part1.zip",
+            "bytes": 25000369,
+            "sha256": "de30fea0fdfe5c021e20209eb3947a1f6edb8eb7efb2607f15be3d1b22b4f5c0",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          },
+          {
+            "name": "R98-D04-2705586897ae-sdists-01-part2.zip",
+            "bytes": 8738777,
+            "sha256": "7c4040c7eb995c2f33e455d85cd462bc838070a92c35168815b6b19cbb409411",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          }
+        ],
+        "zip_members": 27,
+        "internal_checksums": 26,
+        "files": [
+          "sdists/aiobotocore-3.11.0.tar.gz",
+          "sdists/aiohappyeyeballs-2.7.1.tar.gz",
+          "sdists/aiohttp-3.14.5.tar.gz",
+          "sdists/aioitertools-0.13.0.tar.gz",
+          "sdists/aiosignal-1.4.0.tar.gz",
+          "sdists/annotated_types-0.9.0.tar.gz",
+          "sdists/anyio-4.17.0.tar.gz",
+          "sdists/attrs-26.2.0.tar.gz",
+          "sdists/boolean_py-5.0.tar.gz",
+          "sdists/botocore-1.44.23.tar.gz",
+          "sdists/certifi-2026.11.20.tar.gz",
+          "sdists/charset_normalizer-3.5.3.tar.gz",
+          "sdists/click-8.5.1.tar.gz",
+          "sdists/cyclonedx_python_lib-11.14.0.tar.gz",
+          "sdists/decorator-5.3.2.tar.gz",
+          "sdists/defusedxml-0.7.1.tar.gz",
+          "sdists/distro-1.9.0.tar.gz",
+          "sdists/filelock-4.7.0.tar.gz",
+          "sdists/frozenlist-1.8.0.tar.gz",
+          "sdists/fsspec-2026.9.0.tar.gz",
+          "sdists/gcsfs-2026.12.0.tar.gz",
+          "sdists/google_api_core-2.46.2.tar.gz",
+          "sdists/google_auth-2.63.7.tar.gz",
+          "sdists/google_auth_oauthlib-1.6.0.tar.gz",
+          "sdists/google_cloud_core-2.9.2.tar.gz"
+        ]
+      },
+      {
+        "name": "R98-D04-2705586897ae-sdists-02.zip",
+        "sha256": "45a89b1a190468473b033664d735553cbe0e93cf0095180cec9817a0ddcd5e4f",
+        "bytes": 36892312,
+        "owner_only": true,
+        "direct_full_readback": false,
+        "provider_sha256_matches": true,
+        "limitation": "Direct materialization exceeded 32 MiB. Two read-back transfer volumes reconstruct the exact local ZIP, also matching the original Drive metadata.",
+        "independent_volume_reassembly_cmp_sha256_zip_crc": true,
+        "volumes": [
+          {
+            "name": "R98-D04-2705586897ae-sdists-02-part1.zip",
+            "bytes": 25000369,
+            "sha256": "62b11274085500ba60eae7dd9b2c265d9e21db55c59afe8bc6634f4b8f20b7df",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          },
+          {
+            "name": "R98-D04-2705586897ae-sdists-02-part2.zip",
+            "bytes": 11892681,
+            "sha256": "1599e913cb7b86025d2a3fcac32279f28fdda05c1096da9f1c07b956455b19f2",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          }
+        ],
+        "zip_members": 17,
+        "internal_checksums": 16,
+        "files": [
+          "sdists/google_cloud_storage-3.18.2.tar.gz",
+          "sdists/google_cloud_storage_control-1.17.0.tar.gz",
+          "sdists/google_crc32c-1.9.1.tar.gz",
+          "sdists/google_resumable_media-2.11.1.tar.gz",
+          "sdists/googleapis_common_protos-1.76.0.tar.gz",
+          "sdists/grpc_google_iam_v1-0.14.6.tar.gz",
+          "sdists/grpcio-1.86.1.tar.gz",
+          "sdists/grpcio_status-1.86.1.tar.gz",
+          "sdists/h11-0.16.0.tar.gz",
+          "sdists/hf_xet-1.8.2.tar.gz",
+          "sdists/httpcore2-2.18.4.tar.gz",
+          "sdists/httpx2-2.18.4.tar.gz",
+          "sdists/huggingface_hub-2.9.0.tar.gz",
+          "sdists/jmespath-1.1.0.tar.gz",
+          "sdists/license_expression-30.4.4.tar.gz"
+        ]
+      },
+      {
+        "name": "R98-D04-2705586897ae-sdists-03.zip",
+        "sha256": "59fd6415c7a1c50118b115982843a7259dfb19f6b76fae83ad5cdfd8effdcd46",
+        "bytes": 37008330,
+        "owner_only": true,
+        "direct_full_readback": false,
+        "provider_sha256_matches": true,
+        "limitation": "Direct materialization exceeded 32 MiB. Two read-back transfer volumes reconstruct the exact local ZIP, also matching the original Drive metadata.",
+        "independent_volume_reassembly_cmp_sha256_zip_crc": true,
+        "volumes": [
+          {
+            "name": "R98-D04-2705586897ae-sdists-03-part1.zip",
+            "bytes": 25000369,
+            "sha256": "5a9ec854acc3c8d5d5f57392c92bf5dcace4474bcb19fa66d335718e2d90faaf",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          },
+          {
+            "name": "R98-D04-2705586897ae-sdists-03-part2.zip",
+            "bytes": 12008699,
+            "sha256": "9aa6a123e76cc0f036ff17c24cb062e304c77197cead1e5c3aad82c89e76e85e",
+            "owner_only": true,
+            "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+            "zip_members": 2,
+            "internal_checksums": 1
+          }
+        ],
+        "zip_members": 25,
+        "internal_checksums": 24,
+        "files": [
+          "sdists/ml_dtypes-0.7.0.tar.gz",
+          "sdists/modelaudit-0.3.3.tar.gz",
+          "sdists/modelaudit_picklescan-0.2.1.tar.gz",
+          "sdists/msgpack-1.2.4.tar.gz",
+          "sdists/multidict-7.3.0.tar.gz",
+          "sdists/numpy-2.5.5.tar.gz",
+          "sdists/oauthlib-4.0.1.tar.gz",
+          "sdists/onnx-1.24.0.tar.gz",
+          "sdists/opentelemetry_api-1.46.2.tar.gz",
+          "sdists/packageurl_python-0.17.6.tar.gz",
+          "sdists/posthog-8.21.1.tar.gz",
+          "sdists/propcache-0.5.4.tar.gz",
+          "sdists/proto_plus-1.29.0.tar.gz",
+          "sdists/protobuf-7.37.1.tar.gz",
+          "sdists/py_serializable-2.2.0.tar.gz",
+          "sdists/pyasn1-0.6.5.tar.gz",
+          "sdists/pyasn1_modules-0.4.2.tar.gz",
+          "sdists/python-dateutil-2.9.0.post0.tar.gz",
+          "sdists/python_dotenv-1.2.5.tar.gz",
+          "sdists/pyyaml-6.0.5.tar.gz",
+          "sdists/requests-2.34.2.tar.gz",
+          "sdists/requests-oauthlib-2.0.0.tar.gz",
+          "sdists/s3fs-2026.9.0.tar.gz"
+        ]
+      },
+      {
+        "name": "R98-D04-2705586897ae-sdists-04.zip",
+        "bytes": 31388161,
+        "sha256": "6eae5f5542f06b2e6876d7e5900b5b3eb87ff0cd58ff5a9b41739c66fb75f944",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 11,
+        "internal_checksums": 10,
+        "files": [
+          "sdists/scipy-1.18.1.tar.gz",
+          "sdists/six-1.17.0.tar.gz",
+          "sdists/sortedcontainers-2.4.0.tar.gz",
+          "sdists/termcolor-3.4.0.tar.gz",
+          "sdists/tqdm-4.70.2.tar.gz",
+          "sdists/truststore-0.10.5.tar.gz",
+          "sdists/wrapt-2.5.2.tar.gz",
+          "sdists/yarl-1.25.1.tar.gz",
+          "sdists/yaspin-3.5.1.tar.gz"
+        ]
+      }
+    ],
+    "proof": "Two direct package ZIP readbacks and ten read-back volumes for the five ZIPs above the 32 MiB workspace transfer limit. Each reassembly matched its local parent ZIP byte for byte and its Drive metadata SHA256. The five unsplit remote objects have no direct byte readback. The 10 volumes are transfer copies and not new engineering results.",
+    "independent_reads_including_logs_and_local": {
+      "archives": 15,
+      "bytes": 239392775,
+      "internal_sha256": 260
+    },
+    "logical_package_archive_bytes": 237699743,
+    "logical_package_archive_internal_sha256": 151
+  },
+  "next": "Exercise offline reconstruction of the locked inspection packages from the retained direct and split archives. Verify equal-dimension vector isolation and interruption. Keep all original admission requirements."
+}

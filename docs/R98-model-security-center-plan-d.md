@@ -154,3 +154,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## R30 文件与仓库状态复核（2026-12-31）
 
 两份固定修订的 FP16 扫描一度排队，随后两个官方接口和第二次独立查询均返回该项安全。目标量化文件的 JFrog、Pickle 和 Protect AI 仍是未扫描，两份仓库状态仍为 `scansDone=false`。原支持请求线程仅见已发件，未观察到答复。保留原始 28 文件身份和正式验收要求。[本轮状态与原件](../manifests/r98-r30-official-status-20261231.json)
+
+## D02、D03、D04 固定 ONNX 文件静态检测（2026-12-31 UTC）
+
+提交 `3d033a1` 的 [运行 53008487673](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53008487673) 完成 11/11 步。ModelAudit 0.3.3 读取全部 22,972,370 字节，10 项原生静态检查通过。Protobuf 遍历 3,918 个消息对象，未见未知字段或外部张量引用。按原清单解码 326 个张量共 22,607,512 个元素，未执行推理。两层未知字段对照均拒绝，缺失外部文件与自定义算子明确报告覆盖不足。安装与检测分别使用 UID 997、999，在各自断网命名空间运行。原官方三项未扫描结果不变，独立报告没有替代效力。 [原始证据与限制](../manifests/r98-d-onnx-static-receipts.json)
