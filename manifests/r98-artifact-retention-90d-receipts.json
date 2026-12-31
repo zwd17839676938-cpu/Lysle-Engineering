@@ -1,0 +1,136 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R98 Actions retention only. Point-in-time check at the tested commit. No historical reruns or changes to existing objects.",
+  "before": "1236ad3cefdcd4d0f34a85bdf5f7108a63bef1b7",
+  "after": "1eda504d606eb4e01eede70f0abcfefde1009882",
+  "changed_workflows": 915,
+  "initial_days": {
+    "1": 50,
+    "7": 169,
+    "14": 2,
+    "30": 882,
+    "unset": 8
+  },
+  "updated_uploads": 1111,
+  "upload_actions": {
+    "ea165f8d65b6e75b540449e92b4886f43607fa02": 1103,
+    "cf430e030ddbb5b0abf93d22962f4752f3646cd9": 8
+  },
+  "uploads_including_this_check": 1113,
+  "configured_days": 90,
+  "unrelated_byte_changes": 0,
+  "existing_objects_modified": false,
+  "workflow_count_at_test": 944,
+  "inventory_sha256": "e5bbaf0bb1bcd808a3600f5bf36facd159bf3cce487150b58a8e3b03a1e50f18",
+  "origin_receipts": [
+    "manifests/r98-artifact-retention-90d-origins.json",
+    "manifests/r98-artifact-retention-check-origins.json"
+  ],
+  "actions": [
+    {
+      "run_id": 52829349110,
+      "commit": "25e7fd86e807c5b78a2c9fbede9e777270da31c2",
+      "workflow": ".github/workflows/r98-artifact-retention-90d.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 163534779662,
+          "name": "verify",
+          "conclusion": "success",
+          "steps_passed": 7,
+          "steps_total": 7,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-163534779662.log",
+            "bytes": 26265,
+            "sha256": "2b2dd87a10c6713c9852dc8249ad82bb3522288da67b2f943097b9890bcd5b48"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18271664017,
+              "name": "18271664017-r98-retention-90d-check.zip",
+              "bytes": 1039,
+              "sha256": "5a543ec85efc0728ef67c555cb87a3508b0fe9d64294e0cbb94a8610d629ea48",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 4,
+              "internal_checksums": 3
+            },
+            {
+              "artifact_id": 18271429506,
+              "name": "18271429506-r98-retention-90d-inventory.zip",
+              "bytes": 79402,
+              "sha256": "98f13bdb92bfc5d6439edf415c08f9b689e15b321742e1da8e1d64605f0ec412",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 2,
+              "internal_checksums": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-retention-original-actions-logs-52829349110.zip",
+    "bytes": 6735,
+    "sha256": "c2c212bd96d5ba4c37118b27edccfe29e7cab8b39ae48a7414bf1080e0bb7790",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "run_created_at": "2026-12-30T20:02:29Z",
+  "expiry_check": [
+    {
+      "id": 18271664017,
+      "created_at": "2026-12-30T20:02:40Z",
+      "expires_at": "2027-03-30T20:02:29Z",
+      "seconds_from_run_creation": 7776000,
+      "days": 90
+    },
+    {
+      "id": 18271429506,
+      "created_at": "2026-12-30T20:02:42Z",
+      "expires_at": "2027-03-30T20:02:29Z",
+      "seconds_from_run_creation": 7776000,
+      "days": 90
+    }
+  ],
+  "verification": [
+    "GitHub API timestamps measured from creation of run, not completion of file upload. Both upload inputs and both final SHA256 values confirmed against the original job log.",
+    "All local counts match check.json. The TSV in the second archive equals the committed inventory byte for byte. Both comparisons repeated on the independently downloaded copies.",
+    "Local evidence includes the original pre-change snapshot of 1271 action artifacts. Their expiration dates were not extended."
+  ],
+  "local_evidence": {
+    "name": "R98-retention-90d-local-25e7fd8.zip",
+    "bytes": 136280,
+    "sha256": "bac72b8e95a0419ce1aab92af005a14788f0bed6bba72de9802c51c7eb5cadda",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 9,
+    "internal_checksums": 8
+  },
+  "private_archive_totals": {
+    "archives": 4,
+    "bytes": 223456,
+    "internal_sha256": 13
+  },
+  "limitations": [
+    "New uploads on this candidate only. No change to main, repository defaults, caches, logs, chat attachments, runner scratch or previous artifacts. No scheduled renewals.",
+    "No rollback executed. The parent and per-file inventory are preserved. Any change of policy would need a separate reviewed candidate."
+  ]
+}
