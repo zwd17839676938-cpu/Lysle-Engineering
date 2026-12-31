@@ -278,7 +278,33 @@ docker start "$cid" >/dev/null
 ready
 test "$pid" != "$first_pid"
 decisions restart 3
-test "$(wc -l < "$out/decisions.tsv")" = 30
+# Six phases, three requests per device per phase. Inspect the exact order,
+# process, release, device and boolean returned by OPA, including cold restart.
+jq -Rse --arg p1 "$first_pid" --arg p2 "$pid" '
+  [split("\n")[] | select(length>0) | split("\t") |
+    [.[0],.[1],(.[2]|tonumber),(.[3]|tonumber),.[4],(.[5]|fromjson),(.[6]|fromjson|.result)]] as $actual |
+  [["initial",1],["pending",1],["first-revocation",2],["second-revocation",3],
+   ["restored",3],["restart",3]] as $phases |
+  [$phases[] as $p | range(1;4) as $i | ["fixture-a","fixture-b"][] as $d |
+    (if $d=="fixture-a" then $p[1]==1 else $p[1]<3 end) as $decision |
+    [$p[0],(if $p[0]=="restart" then $p2 else $p1 end),$p[1],$i,$d,$decision,$decision]] as $expected |
+  ($p1!=$p2) and ($actual==$expected) and ($actual|length==36)
+' "$out/decisions.tsv"
+jq -se '
+  [.[] | select(.msg=="Sent response.")] as $served |
+  all($served[]; .resp_status==200 and ((.req_method=="GET" and .req_path=="/v1/data/device_admission") or
+    (.req_method=="POST" and .req_path=="/v1/data/envoy/authz/allow"))) and
+  ([$served[] | select(.req_method=="POST")] |
+  length==30 and all(.[]; .req_path=="/v1/data/envoy/authz/allow" and .resp_status==200))
+' "$out/before-restart.log"
+docker logs "$cid" > "$out/including-restart.log" 2>&1
+jq -se '
+  [.[] | select(.msg=="Sent response.")] as $served |
+  all($served[]; .resp_status==200 and ((.req_method=="GET" and .req_path=="/v1/data/device_admission") or
+    (.req_method=="POST" and .req_path=="/v1/data/envoy/authz/allow"))) and
+  ([$served[] | select(.req_method=="POST")] |
+  length==36 and all(.[]; .req_path=="/v1/data/envoy/authz/allow" and .resp_status==200))
+' "$out/including-restart.log"
 test "$(wc -l < "$out/publications.txt")" = 3
 test "$(grep -c 'GET /metadata/timestamp.json HTTP' "$out/origin.log")" = 6
 hash="$(awk '$1==3{print $2}' "$kit/signed-targets.tsv")"

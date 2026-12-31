@@ -1,0 +1,130 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "4c13e6b582aab06ad17cf12c9cd7ec32e19d2df4",
+  "source_manifest": "manifests/r98-tuf-opa-live-revocation-origins.json",
+  "upstream": [
+    {
+      "repository": "docker/cli",
+      "ref": "v28.0.4",
+      "commit": "b8034c0ed70494a90c133461d145cd072d920d7c",
+      "files": {
+        "LICENSE": "2d81ea060825006fc8f3fe28aa5dc0ffeb80faf325b612c955229157b8c10dc0",
+        "cli/command/container/run.go": "1eac6e8b1326e0315c2ae1bb9d3c70f4c5ca19f2cf51543b9bcb4c1fd51701f6",
+        "cli/command/container/create.go": "3b1bbe8928243e8a793c1f16fca77e74539a18113cf869826685fd284d67c837",
+        "cli/command/container/logs.go": "a48300845a07b2f28e8f33f17235768b180a98bdbe2ec08144d0eff28cb717eb",
+        "cli/command/container/start.go": "e109640303fbe96d4b79c6f339bf67579ce0c2adad59230ce9ddcfa83d8fd743",
+        "cli/command/container/stop.go": "e8cf9f8bd81257f3f0a92c43fe228b3999a7d11b5559cd923a43409411b10778"
+      },
+      "license": "Apache-2.0"
+    },
+    {
+      "repository": "jqlang/jq",
+      "ref": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "files": {
+        "COPYING": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d",
+        "tests/jq.test": "35aade216e95e78e63e77011fb4588856a5d04d6ac7be572ad382a3430d8b4d5",
+        "src/builtin.c": "73848bc19dd11ce1d4bebcd08e9096714246b40440956729db7057d9f6e1a45e",
+        "src/main.c": "b3f899406755f28b56391f89558614065157470213b3965fdfe5a9e3fa8f14e1",
+        "docs/content/manual/manual.yml": "815f5f4ab4f672f6c4b7045cdd230d14ca6a9776d4f2abc55fa68a98de721668"
+      },
+      "license": "MIT (jq), see COPYING for the bundled material"
+    }
+  ],
+  "previous": [
+    {
+      "path": "scripts/r98-opa-signed-reload.sh",
+      "blob": "79ef2c03cff6cb3ff50e271de66bf7b4a936d95b",
+      "sha256": "e711c27518457dad6c1c88bc024290ef3fd040a4b61ae5b52aae59655fa1c144"
+    },
+    {
+      "path": "manifests/r98-tuf-opa-live-revocation-origins.json",
+      "blob": "522835749968ab32ef8b718409f8cd81ffceaf58",
+      "sha256": "d98b0c4d1edae5a9d3434a0b00fbf8e754a19725b21a5bca8332853898f2aee4"
+    },
+    {
+      "path": ".github/workflows/r98-opa-exact-upstream-audit-disk-isolation-tests.yml",
+      "blob": "81f5db9843596f6c5f6fb0a710828646874aada1",
+      "sha256": "a8678b7e629b6e76b931484e3d121fa0240e9ebae530ce0e67bdebb76cbe3960"
+    }
+  ],
+  "adapted": [
+    {
+      "path": "scripts/r98-opa-signed-reload.sh",
+      "blob": "2ee2fe670a3e203e55a8703c47c5c7a3c83419ae",
+      "sha256": "5358d3d728788e5418ea632e17a838c68925138b8abc3bad23844aa888fab0ca"
+    }
+  ],
+  "failed_run": {
+    "actions": [
+      {
+        "run_id": 52959064066,
+        "commit": "4c13e6b582aab06ad17cf12c9cd7ec32e19d2df4",
+        "workflow": ".github/workflows/r98-tuf-opa-live-revocation.yml",
+        "event": "push",
+        "attempt": 1,
+        "conclusion": "failure",
+        "jobs": [
+          {
+            "job_id": 163967148117,
+            "name": "verify",
+            "conclusion": "failure",
+            "steps_passed": 8,
+            "steps_total": 9,
+            "non_success_steps": [
+              [
+                "Run native client and read-only evaluator on separate loopback networks",
+                "failure"
+              ]
+            ],
+            "original_log": {
+              "name": "actions-job-163967148117.log",
+              "bytes": 33938,
+              "sha256": "6bb79cbf121d2ecfc400deabecbb10d023c3199324e7b81a937b603d71d3b888"
+            },
+            "artifacts": [
+              {
+                "artifact_id": 18327381821,
+                "name": "18327381821-r98-tuf-opa-live-revocation.zip",
+                "bytes": 17117,
+                "sha256": "43c027377757071678c4170b6903f96b92015b58f196c32196add037db413d60",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 35,
+                "internal_checksums": 34
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "original_job_logs": {
+      "name": "r98-liveFirst-original-actions-logs-52959064066.zip",
+      "bytes": 7959,
+      "sha256": "7b37e1d1eac075c978b307d6a3f6fb6f76372f92734bfcc763fd8b95504939af",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 1
+    }
+  },
+  "finding": "The last check expected 30 decisions after making six additional requests following restart. The failed run contains 36 responses, 30 on the original PID and six on the restarted PID. The count specified in the preceding origin record applies only before restart.",
+  "changes": [
+    "Require ordered observations at all six phases, two device identities and three repetitions. Validate the PID, version, device and both expected and received decision fields. Check 30 responses before restart and 36 across both processes.",
+    "Independently count the native OPA POST responses at HTTP 200. Reject non-200 management GETs and unexpected methods or paths. No changes to the CLI, server, policies, controls or test inputs."
+  ],
+  "preflight": "The new checks parse the originally failed private readback locally. All three checks accept the original 36 observations. Six local variants with missing rows, duplicate rows, a changed decision, HTTP 503 for either GET or POST or missing restart responses exit 1. The initial local POST-only filter missed GET 503. The final checks also validate management responses. Only the unchanged public inputs are used in CI.",
+  "diff_command": "git diff 4c13e6b582aab06ad17cf12c9cd7ec32e19d2df4 HEAD -- scripts/r98-opa-signed-reload.sh",
+  "rollback": "Preserve the original failed run, no installation or publication to a service."
+}
