@@ -1,0 +1,82 @@
+name: R98 live signed revocations and interrupted target delivery
+on:
+  push:
+    branches: [r98/codex-retention-90d]
+    paths:
+      - '.github/workflows/r98-tuf-opa-live-revocation.yml'
+      - 'scripts/r98-tuf-signed-recovery.sh'
+      - 'scripts/r98-tuf-signed-replay.sh'
+      - 'scripts/r98-opa-signed-reload.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the retained public input against the successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          work="$RUNNER_TEMP/r98-watch"
+          mkdir -m0700 "$work" watch-report
+          git rev-parse HEAD > watch-report/tested-commit
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52957612843" --jq '{id,head_sha,conclusion}' > watch-report/build.json
+          jq -e '.id==52957612843 and .head_sha=="c1e7c7ac9804e76fe0d8d3315fd0f323c983aaa8" and .conclusion=="success"' watch-report/build.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18327685047/zip" > "$work/kit.zip"
+          test "$(stat -c %s "$work/kit.zip")" = 4288445
+          echo 'eb3647b91d3440a8b54f2490e1ce23ba3dec4adaf6473b546b7eec5b54828449  '"$work/kit.zip" | sha256sum --strict -c
+          unzip -q "$work/kit.zip" -d "$work/kit"
+          (cd "$work/kit"; sha256sum --strict -c SHA256SUMS; test "$(cat tested-commit)" = c1e7c7ac9804e76fe0d8d3315fd0f323c983aaa8)
+          cp "$work/kit/signed-targets.tsv" watch-report/
+          sha256sum scripts/r98-tuf-signed-recovery.sh scripts/r98-tuf-signed-replay.sh scripts/r98-opa-signed-reload.sh > watch-report/recipes.sha256
+          for script in scripts/r98-tuf-signed-recovery.sh scripts/r98-tuf-signed-replay.sh scripts/r98-opa-signed-reload.sh; do bash -n "$script"; done
+      - name: Confirm the historical OPA executable and runtime identities
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-watch"
+          image=openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc
+          docker pull "$image"
+          docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}' > watch-report/image.txt
+          grep -Fx 'sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb linux/amd64' watch-report/image.txt
+          cid="$(docker create --network none "$image")"
+          docker cp "$cid:/opa" "$work/opa"
+          docker rm "$cid" >/dev/null
+          echo '436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495  '"$work/opa" | sha256sum --strict -c
+          sha256sum "$work/opa" | awk '{print $1"  opa"}' > watch-report/opa.sha256
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$image" version > watch-report/opa-version.txt
+          grep -F '8bda54761dbbdca06488ebefc49be98f95e5e4e7' watch-report/opa-version.txt
+          dpkg-query -W bash coreutils curl diffutils grep iproute2 jq openssl python3 python3-minimal util-linux > watch-report/packages.tsv
+          docker --version > watch-report/docker-version.txt
+          for tool in bash cat cp cmp curl docker grep install ip jq nsenter openssl python3 setpriv sha256sum ss timeout unshare; do sha256sum "$(command -v "$tool")"; done > watch-report/runtime.sha256
+      - name: Run native client and read-only evaluator on separate loopback networks
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r98-watch"
+          sudo unshare --net --mount --propagation private -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root /bin/bash "$PWD/scripts/r98-opa-signed-reload.sh" "$work/kit" "$PWD/scripts/r98-tuf-signed-recovery.sh" "$PWD/watch-report"
+      - name: Seal only the synthetic observations
+        id: seal
+        if: always()
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" watch-report
+          cd watch-report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -type f ! \( -name '*.log' -o -name '*.sha256' -o -name '*.tsv' -o -name '*.json' -o -name '*.txt' -o -name 'tested-commit' \) -print -quit)"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../watch-sums
+          mv ../watch-sums SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-tuf-opa-live-revocation
+          path: watch-report/
+          if-no-files-found: error
+          retention-days: 90

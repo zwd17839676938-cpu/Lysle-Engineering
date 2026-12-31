@@ -1,0 +1,360 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "Two sequential signed revocations with a native loopback client, immutable fixture root, separate read-only OPA container and synthetic device inputs. Engineering tests only.",
+  "parent": "2491fae1a9b2492797d7a7d69c6fba62646a3a4b",
+  "upstream": [
+    {
+      "repository": "theupdateframework/go-tuf",
+      "ref": "04f3122f8e27b8a2f73c521c6f3ae2282a7c043a",
+      "commit": "04f3122f8e27b8a2f73c521c6f3ae2282a7c043a",
+      "files": {
+        "LICENSE": "e0122c8780558ada7b4ce0e1aa8596b3d95fda640cef42fca283991bf20306cf",
+        "go.mod": "0a51ada331088c5c5a62f7fef4f823ec6e5d64916d65ef6d1cf9c5b2ec0757ea",
+        "go.sum": "7ff0e06eacf9c0b751e6c3f46ab758b18d913a2e901ae940690c3d08f32da459",
+        "examples/cli/tuf-client/cmd/init.go": "ec0de409a229e7d46bd6069e1852ff0fe5a931f636a888bde2adaba3693cc010",
+        "examples/cli/tuf-client/cmd/get.go": "18f8c3d485f9658e5977f1dbe03c04bdf5eb866559cd01ae66c1403bcfe79cce",
+        "examples/cli/tuf-client/cmd/root.go": "5ba27e62a1c7eb069e712ed8f6e28aa5f7f21cd029fa45ad412fe54de08aff9e",
+        "examples/cli/tuf-client/main.go": "971767055a7da507ee67a09c166379879e37657cfecf3c84f416027f93f0a855",
+        "internal/testutils/fixtures/fixtures.go": "c7bd9b206bbd181cda1062eb4085d037668b192af9f48a387da169cf1291af15",
+        "internal/testutils/fixtures/cmd/main.go": "ad33dc27644b810d055f93cedbc4f4dc14c5b0824a7557cc14ffed6dcb474390",
+        "metadata/updater/updater.go": "3f63e2fc5f2eb4dd919fc0ac6f28ae0ba6503c93b33145ed133c44ca3d8c5af1",
+        "metadata/updater/updater_test.go": "06e44789f442e2d1f833c315153a274fba2c998e2a278870b832de5a23f059fd",
+        "metadata/trustedmetadata/trustedmetadata.go": "45615aeec9c84a683995b1bcc2d2d6171e77ae824a33579176953ac553399bbe",
+        "metadata/fetcher/fetcher.go": "c5354cb3e7067d293d0448731dc2e92408f2a705af9fe2b00fa37586d72e4dd7",
+        "metadata/fetcher/fetcher_test.go": "8ec65bd3ae39acda4df52a9313ead5f04a0653b4e08a3cf33d3f9e66999fd38d",
+        "metadata/fetcher/fetcher_transport_test.go": "35a0086811a66613f75d2fa9bc449a6e4f1de07290923f00028cb5029f4a146e"
+      },
+      "license": "Apache-2.0",
+      "tag": "v2.6.0"
+    },
+    {
+      "repository": "open-policy-agent/opa-envoy-plugin",
+      "ref": "8bda54761dbbdca06488ebefc49be98f95e5e4e7",
+      "commit": "8bda54761dbbdca06488ebefc49be98f95e5e4e7",
+      "files": {
+        "LICENSE": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+        "go.mod": "dc08df40fe9f17318250018ce7394b0d5d1d0bad444d7f64faefa47253a036ea",
+        "go.sum": "40820e118e24a9b36120157407dbe6a43c156a1c7f177bea92d9acad7a98e3cf",
+        "cmd/opa-envoy-plugin/main.go": "c5ffbde023dad11e78c7acceeefd2ac9b79b097468e97305bdc3db77ffcc9718",
+        "Dockerfile": "bd12daf3fda7d4bf58cef528f06de8e4f8d89245f29bb04415c955299ab749ba"
+      },
+      "license": "Apache-2.0"
+    },
+    {
+      "repository": "open-policy-agent/opa",
+      "ref": "7c0ba9de299900febb624e46c8255fdf97847b12",
+      "commit": "7c0ba9de299900febb624e46c8255fdf97847b12",
+      "files": {
+        "LICENSE": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+        "cmd/run.go": "536e011adbc7f03301da06c28d3832a914458de433c2d3d0c7c2a6861315b719",
+        "cmd/run_test.go": "6f4c1f0343c6ec0a384331267db20dc4585d763461474682d9396ae0baa6ec6d",
+        "v1/runtime/runtime.go": "d3f4b4d5e50705c52962bf1fd63fa5bf6ec859bd354507b15c27e685c0a26f8c",
+        "v1/runtime/runtime_test.go": "6603705274ad6a800013a10f227627e137aec004546c0ec2dd04075755fba5ba",
+        "v1/server/server.go": "685fb05fdddce379e42a0012f787e8c149376d1b121d2b17d72f48d89af2fadd",
+        "v1/server/server_test.go": "ea137ae5f442b45966569c927cbc3ed803ec9476c7037f402d751bbf0c508e07",
+        "v1/server/authorizer/authorizer_test.go": "ee35812fd8536267913965708a6d5e673230e3613cd2b034988fd2d9ef49e3a0",
+        "docs/docs/security.md": "61b201b13927669b91e93a4890dc874881b826aa3617a99fc2131b662d7ea730",
+        "docs/docs/rest-api.md": "7e23aa9b3920f91ab40e0870b4f94a7ede6e0572ba7456ae46dc1e8c27580b87",
+        "internal/pathwatcher/utils.go": "43e90b8171b035ec15c9400715e491db84c6ef557431cf77dc3f5a57ec17b437",
+        "internal/pathwatcher/utils_test.go": "e466cc626b63e59abf25f242a45275ea2f405c6b5f28b1a4da6e3a0ecbd642f2",
+        "internal/runtime/init/init.go": "a2354bfea5c5939a8550fbe89ff7b3bbccd082a0aca081cf280b676e368effb8",
+        "internal/runtime/init/init_test.go": "367d49f5ec7335af13483185d2afffc0234055d7cead6d5c7646486a01bfef9e"
+      },
+      "license": "Apache-2.0",
+      "tag": "v1.23.0"
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.3",
+      "commit": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "files": {
+        "LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+        "Lib/http/server.py": "6ef28116c245a8e5e7f2d57f17607b7df706fd86110cf1c5a2b8416151b41248",
+        "Lib/test/test_httpservers.py": "94cd159e7df726e11ebd6105e5c23d09c69cd53bb7e6c0a8a2f204ba366548df",
+        "Lib/os.py": "316d1b7307fd851bded3423c9d437e0a383c725d993f0fcff2e8b749fe560b62",
+        "Doc/library/os.rst": "9a280ac22698e0947993ccab893cdb4d91db1cc482d45dcdc029da2a20bafd53"
+      },
+      "license": "PSF-2.0"
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.41.5",
+      "commit": "230de59ffbee328506d92d3534e66d56de1afe5d",
+      "files": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "sys-utils/unshare.c": "8066b422037834c9750d838c22d0398462d3c9509af06ba0376a5e3afb343b6a",
+        "sys-utils/setpriv.c": "4519ded6f9df4e0b1b649fdba34a3db5cd23805bfdd2cb57e1ffa52fd360eedb",
+        "sys-utils/unshare.1.adoc": "7ae3259586952f81a12440062d2341f44d8045cd5fa0351d13b86cc0bbe96244",
+        "sys-utils/setpriv.1.adoc": "6564c2798271cf50304c38b823651fb5b820cde6c8fc8ce3453a64951235960c"
+      },
+      "license": "GPL-2.0-or-later (setpriv and unshare)"
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.39.3",
+      "commit": "2da5c904e18fdcffd2b252d641e6f76374c7b406",
+      "files": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "sys-utils/unshare.c": "1ae76f987f4d2dbc1260eb7329f3b5f1d40f02f3fd6b5c31862a8ab6bcd4e1e8",
+        "sys-utils/setpriv.c": "6a99ba149a4f8e879bac200c3ce080a2386194f3d4cfcd60d5d140bf34dbbea7",
+        "sys-utils/unshare.1.adoc": "723f7dbb45ca1d04a90a6cad1407d482083c0ee6cbf4e7c2619b33b3df745db8",
+        "sys-utils/setpriv.1.adoc": "358336e6adf0941f0f5ca939748c316cf590e78480ba9331206f84edc5710021"
+      },
+      "license": "GPL-2.0-or-later (setpriv and unshare)"
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.13.5",
+      "commit": "6cb20a219a860eaf687b2d968b41c480c7461909",
+      "files": {
+        "LICENSE": "78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb",
+        "Lib/http/server.py": "253cc04a379f2a42dc72c33a9a67218ecda13b54995b72c3f59e83d1abe8e9a3",
+        "Lib/test/test_httpservers.py": "35418aa5442c0ca1ba7f60f414d2d467ac9c276d16035c38c32d8d810e79583c"
+      },
+      "license": "PSF-2.0"
+    },
+    {
+      "repository": "openssl/openssl",
+      "ref": "openssl-3.0.13",
+      "commit": "85cf92f55d9e2ac5aacf92bedd33fb890b9f8b4c",
+      "files": {
+        "LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+        "apps/req.c": "33004befacf49826a7c9d2cad12648a99c51db4acdde4d82320735875e4f3922",
+        "apps/x509.c": "27f98c2801901f05bb281948740fbf72e618f3e3c29cb76f1ef5e83b5ed2b320",
+        "doc/man1/openssl-req.pod.in": "792d8f1cd0093e2196db3878463ad6948a59e1c99205eb89d69d255b4fd99924",
+        "doc/man1/openssl-x509.pod.in": "57e7ee1eb9d7c187b8156d6aaae8bb54f1711b6b218896180210a9d9533bde3b"
+      },
+      "license": "Apache-2.0"
+    },
+    {
+      "repository": "curl/curl",
+      "ref": "curl-8_5_0",
+      "commit": "7161cb17c01dcff1dc5bf89a18437d9d729f1ecd",
+      "files": {
+        "COPYING": "b1d7feb949ea5023552029fbe0bf5db4f23c2f85e9b8e51e18536f0ecbf9c524",
+        "src/tool_operate.c": "7f05ea59f5eeaf2dcd789b9df985b186762e21cf2df222270d179ef3282305c2",
+        "docs/cmdline-opts/cacert.d": "f107ebd668d9eb6b589e043dab2e51cdc91b936f17cd8aab7cd2b109882efb91",
+        "docs/cmdline-opts/cert.d": "304f01cdbae8ca599d7c6c93e056b6a30f8f7e766637cd38907a96b954ccc015",
+        "docs/cmdline-opts/key.d": "128ea9b5230006e6db01524df15595bdab53726e1a199a3ba4ef3822998d2878",
+        "docs/cmdline-opts/max-time.d": "d360a932ee8d8385898e8e26aa0582a519477a5afde8022f5276e8b5bed829cb"
+      },
+      "license": "curl"
+    },
+    {
+      "repository": "coreutils/coreutils",
+      "ref": "v9.4",
+      "commit": "9530a14420fc1a267e90d45e8a0d710c3668382d",
+      "files": {
+        "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "src/install.c": "d52745de7c7682f174eebcce9f28180bd9a14cb725c55106ba1614fee388c51b",
+        "src/stat.c": "c4b3f74e069e9f45e6110a1ba021e2367c70661aae2575869816794e216d748e",
+        "src/cksum.c": "1aa4949966ca90150070cc5ca3797d8de2190f2bf19e9f7c2c40a01334ecb748",
+        "src/copy.c": "2dbc888a8e20203f87108d96fea7c35e6d2d1404b3b1405a1b8123467641f8dd",
+        "src/timeout.c": "a527b6105864d5cb5676c7ea42a43fa16cfbb447599304767d6b339db8c050a4",
+        "src/mkdir.c": "65ae17bc97f3b98ce35614a291be4b27c5feb4db2c1cdd3ffb76ae1a6cccd853",
+        "src/cp.c": "ce5e0a085c4b36a02538d4e916ddcc441073d00601a4c46e0c8e6030df8237ca"
+      },
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "repository": "jqlang/jq",
+      "ref": "jq-1.7.1",
+      "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "files": {
+        "COPYING": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d",
+        "src/main.c": "b3f899406755f28b56391f89558614065157470213b3965fdfe5a9e3fa8f14e1",
+        "docs/content/manual/manual.yml": "815f5f4ab4f672f6c4b7045cdd230d14ca6a9776d4f2abc55fa68a98de721668"
+      },
+      "license": "MIT (jq), see COPYING for the bundled material"
+    },
+    {
+      "repository": "iproute2/iproute2",
+      "ref": "v6.1.0",
+      "commit": "83699d3d5077bbb3957030938f746601317767d2",
+      "files": {
+        "COPYING": "e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4",
+        "ip/ip.c": "09c59e5671ffbce13e70a76d5621d04af20a52ee8d012f208bc9a6078ff949b8",
+        "ip/iplink.c": "0f5362160e880537f7c64d0b4cee0a68f9272e451e7336459cc7d1d06ddc7d53",
+        "ip/iproute.c": "402a89f3dd9666220caa8f1737051b1b15e154fcdf81a0478dcd65038c558340",
+        "misc/ss.c": "b3f67bf0a3cdc30f84414f6d7b109a8e5fb9466760d253c04022b6a0924ee9b9"
+      },
+      "license": "GPL-2.0, see source file notices"
+    },
+    {
+      "repository": "iproute2/iproute2",
+      "ref": "v6.15.0",
+      "commit": "401816cc9c7cde7b666d4befb06a10d6359c9688",
+      "files": {
+        "COPYING": "e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4",
+        "ip/ip.c": "6c3ba5a91e396db344dc601b6a53162a6597e037512eb3897df8d3535226e5f2",
+        "ip/iplink.c": "3f4ec606b3f4ab69fc31878b59576d0b6c352c1a526675e28ee5a0d9a790a7db",
+        "ip/iproute.c": "65b822644109fc537d265dd5887f92a6cb2d57bf380072b8505738ed2a2ecfa4",
+        "misc/ss.c": "df3717bf70ce1ccaa9ed5e207b0bc5e21586f422cdf1ce4ba11a8be8c5f6d477"
+      },
+      "license": "GPL-2.0, see source file notices"
+    },
+    {
+      "repository": "docker/cli",
+      "ref": "v28.5.2",
+      "commit": "ecc694264de6b34e4b59d16245603382f22fa813",
+      "files": {
+        "LICENSE": "2d81ea060825006fc8f3fe28aa5dc0ffeb80faf325b612c955229157b8c10dc0",
+        "cli/command/container/run.go": "0e1c63876cb5512e5b79535a1987afc3e4c927e84b44729be0165323590ab2d3",
+        "cli/command/container/create.go": "c4e9e1653bceed156ef316b04ceed515ceba6c53b9b61f119ffceb145ed02de0",
+        "cli/command/container/logs.go": "0bc9ee256b8d1316c2ca8c50766f0b8ab58242e673d5b85291599d827fa46aa1",
+        "cli/command/container/start.go": "a4dc9ecc97433c5091a846172de0f4ad04bd3a62ccfcc47f445e81b2ab6252db"
+      },
+      "license": "Apache-2.0"
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "reused": [
+    {
+      "path": ".github/workflows/r98-native-tuf-repeat-refresh-availability.yml",
+      "blob": "bde52e1857b5cdd4c8cc7276b4978834fd0079a5",
+      "sha256": "a9c6b83d5d960f1a3fcb8bfb7c5bc19cd31852f579bcd9ac460e75ec3378924b"
+    },
+    {
+      "path": ".github/workflows/r98-opa-native-disk-admission-restart.yml",
+      "blob": "c3d3fc4ac02025a333198456fabf7a5b70055c5d",
+      "sha256": "94ea2c97f6431a976997d48c0d91e51fe3b32c489aeabdbef075981acb3511f5"
+    },
+    {
+      "path": ".github/workflows/r98-opa-fixed-image-build-identity-audit.yml",
+      "blob": "5a0d77b8f3c44e1f776fb7515d69e236b5e36ba8",
+      "sha256": "29b019d2fe02ac2bd4d450c49ed9e336f99ddb1d8520aa15b22b4aa9ded45c92"
+    },
+    {
+      "path": ".github/workflows/r98-native-tuf-protected-published-copy.yml",
+      "blob": "92d6cea06bf5b67828d74471b90963f314c909d6",
+      "sha256": "f953428c80f8058380449b0fd1ae3117d9c98bbaab3f2719f4c026d5b24f139c"
+    },
+    {
+      "path": ".github/workflows/r98-protected-admission-atomic-publication-crash.yml",
+      "blob": "c4d405e1f1ec73502135af5c181de0dfd3d577b2",
+      "sha256": "f50690150e5f35fa254992c3e6c73d7af7a5667e92746b81a58e553f4c50445a"
+    },
+    {
+      "path": ".github/workflows/r98-tuf-opa-protected-admission-handoff.yml",
+      "blob": "c4c36b8b6e84e84fc7951511f89edc0fea7a257b",
+      "sha256": "85bed3442cfaa973ff295a3b7c4258de1035a229fa8883956e43fccc27f8d529"
+    },
+    {
+      "path": ".github/workflows/r98-tuf-portable-fixtures.yml",
+      "blob": "64bd4d4ccb98602c578a159cba180b3dad50349e",
+      "sha256": "267bd269d48d053007b3c47af2ee061f49564ce7b7433c3e294728933fca7f74"
+    },
+    {
+      "path": "manifests/r98-tuf-portable-fixtures-receipts.json",
+      "blob": "ac3791fd984faf3ef6732fa400d3cf5a9ee907d6",
+      "sha256": "5d80c1e3547f9b8c73fda813bd5dc36ae01ad83a34bca419d01f157b1378cc93"
+    },
+    {
+      "path": "manifests/r98-protected-handoff-opa-plugin-origin-receipts.json",
+      "blob": "bfe3ae201a5172b10fc778d33cfd9b439c02196f",
+      "sha256": "73a8e34325e2c2881e778c993d546d17b3ff07d4008aa4f4e7de890b1aeb475a"
+    }
+  ],
+  "public_input": {
+    "id": 18327685047,
+    "name": "r98-tuf-public-fixtures",
+    "commit": "c1e7c7ac9804e76fe0d8d3315fd0f323c983aaa8",
+    "run": 52957612843,
+    "job": 163962345700,
+    "bytes": 4288445,
+    "sha256": "eb3647b91d3440a8b54f2490e1ce23ba3dec4adaf6473b546b7eec5b54828449",
+    "client": "f3b4a79321fdc73939ff72488e22c01a95bce5234734ea22487b4e1f8279795e",
+    "root": "eb7109fad6a97f1c786c8ea7d0772df35bd746a9b825e306aecd8b8e99f4e53b",
+    "digests": [
+      "8a4f89efcf4d545482970f123109e18b91f5ae365f16fe286f5edd2cfd6d9bb1",
+      "a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2",
+      "ede6f866c0926c04b6a9d0760a52fd32e22c0f6c4a78a137e4f8f57f5ec58ab9"
+    ]
+  },
+  "opa": {
+    "publisher": "openpolicyagent/opa@sha256:ec8889256b4141e2b9c4509e3a28f457d427b58ff1720d3fca813255736979dc",
+    "linux_amd64_image": "sha256:b48301c0626b2690d2db9381b26ee028073cd544d4b77f2f22aaeaf90983d0cb",
+    "binary_sha256": "436f919a1fae1d81cbf9c8d5a0a25aad359096be29ba1a92cd8aa9557fe78495",
+    "main_revision": "8bda54761dbbdca06488ebefc49be98f95e5e4e7",
+    "opa_dependency_h1": "h1:tLgjdI44+3PXRBSIuEv7ZUDuOp91tfC0jhvAbAvj0b8=",
+    "unchanged_policy_sha256": {
+      "system-authz.rego": "698a766ebd5c229d0843fc2596cb5a000a504751d57cfa4e8c7b80066c3946e6",
+      "policy.rego": "32a4cdaada9ee2b6be4508ec78a0179df1685d53b7a968e24128fc1b467171d6"
+    }
+  },
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-tuf-opa-live-revocation.yml",
+      "blob": "849b5ddd580de853f5eb915f182595bf1997eaa0",
+      "sha256": "ed394292a0b6865e3d4f9d57410469636e0fbdd73d858fbe787fb2b04326666f"
+    },
+    {
+      "path": "scripts/r98-tuf-signed-recovery.sh",
+      "blob": "a7a980ad0a96f80e190ba514207477f52ff7509e",
+      "sha256": "99bde642e597f3d9a32993b4bab46e63d6e1c02210c95552f3b2e38327835033"
+    },
+    {
+      "path": "scripts/r98-tuf-signed-replay.sh",
+      "blob": "48ca445f9cef3e27668e44708934eb3a2afd4d48",
+      "sha256": "fc4221a568289e820aedc741c673bf0738a25335cf630a586fd3240b17ff3816"
+    },
+    {
+      "path": "scripts/r98-opa-signed-reload.sh",
+      "blob": "79ef2c03cff6cb3ff50e271de66bf7b4a936d95b",
+      "sha256": "e711c27518457dad6c1c88bc024290ef3fd040a4b61ae5b52aae59655fa1c144"
+    }
+  ],
+  "reuse_and_diff": [
+    "Reuse the successful public CLI and the three signed file1.txt test targets without rebuilding. The local replay uses its separately downloaded byte-identical copy. Public Actions obtains the original directly from the successful GitHub run.",
+    "Apply TestDownloadTargetTable, TestFindCachedTargetTable and the existing R98 refresh and rollback recipes to one cache. Serve v3 metadata while withholding the v3 target. Require native 404, an unchanged v2 cached target and all three v3 metadata files. Restore only the target, then offer the original signed v2 timestamp. Require a native version rejection and full v3 cache equality. The next current refresh must succeed.",
+    "Use Linux network namespaces with loopback only and setpriv with no new privileges. The local replay maps only the caller. Hosted tests separate five temporary numeric identities, use the existing openssl/curl role fixture and a second network namespace in a read-only, no-capability Docker container.",
+    "Use the existing protected copy, file and directory fsync and os.replace fixture. Verify the off-directory candidate against both the CLI evidence and the pinned source target. No replacement of the protected file on either failed get. The two original Rego modules are byte-identical. No management write, no new policy, no new signing code.",
+    "Use native OPA --watch with the protected directory (TestRuntimeProcessWatchEvents, runtime.readWatcher, ProcessWatcherUpdateForRegoVersion). Observe management GET snapshots and per-device POST decisions through v1, staged v2, live v2, live v3 and restart. Observe the last committed release on partial update. Do not claim synchronous withdrawal or traffic containment."
+  ],
+  "tests": [
+    "Compare both Rego files after parsing the original YAML, parse all shells including inline CI steps, check workflow permissions, branch, paths and 90-day retention.",
+    "Local Linux user namespace, scripts/r98-tuf-signed-replay.sh KIT NEW_DIR. Test cache state at each step plus the actual 404 and 200 for the same target path. Published kit must be independently verified before invocation.",
+    "CI on scoped branch and path changes only, timeout 12 minutes. Reuse the historical publisher image and hashed CLI. At least two successful native file events and 30 actual evaluator queries are required. Confirm the process identity and immutable release across reloads and a separate restart."
+  ],
+  "diff_command": "git diff 2491fae1a9b2492797d7a7d69c6fba62646a3a4b HEAD -- .github/workflows/r98-tuf-opa-live-revocation.yml scripts/r98-tuf-signed-recovery.sh scripts/r98-tuf-signed-replay.sh scripts/r98-opa-signed-reload.sh",
+  "limits": [
+    "Hosted runner tool packages and hashes are observations, distinct from the pinned upstream references used for these adaptations. Full distribution provenance, legal review, production authority and hardware gates remain open.",
+    "No real identity, device, credential, private input, external traffic or service installation. The controlled fixture assumes the runner and Docker daemon are trusted. Production traffic suspension, external epochs, power-loss recovery and automatic admission are not established. No integration of experimental outputs from a failed run."
+  ]
+}
