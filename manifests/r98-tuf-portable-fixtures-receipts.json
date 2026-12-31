@@ -1,0 +1,269 @@
+{
+  "candidate_branch": "r98/codex-retention-90d",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "Candidate-only build, signing via the unchanged public upstream test utility and independent verification of the retained artifacts. No production keys or production admission.",
+  "upstream_and_diff": [
+    "manifests/r98-tuf-portable-fixtures-origins.json",
+    "manifests/r98-tuf-portable-root-reuse-origins.json"
+  ],
+  "first_attempt": {
+    "actions": [
+      {
+        "run_id": 52957217683,
+        "commit": "c9f8ad084417040f55316970051173fac5161f70",
+        "workflow": ".github/workflows/r98-tuf-portable-fixtures.yml",
+        "event": "push",
+        "attempt": 1,
+        "conclusion": "failure",
+        "jobs": [
+          {
+            "job_id": 163961045419,
+            "name": "build",
+            "conclusion": "failure",
+            "steps_passed": 8,
+            "steps_total": 9,
+            "non_success_steps": [
+              [
+                "Link the portable pair offline and check all three upstream test snapshots",
+                "failure"
+              ]
+            ],
+            "original_log": {
+              "name": "actions-job-163961045419.log",
+              "bytes": 97464,
+              "sha256": "4d4fc9e6792ea2e0dd114294b4fff972be8c5fb7a278c46868f88ce7b7760563"
+            },
+            "artifacts": [
+              {
+                "artifact_id": 18327505089,
+                "name": "18327505089-r98-tuf-offline-build.zip",
+                "bytes": 5626615,
+                "sha256": "ab2aa93c8d7b95224185fa511191950f026f1143b672611f6f6ce1954419ef2c",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 106,
+                "internal_checksums": 105
+              },
+              {
+                "artifact_id": 18325933270,
+                "name": "18325933270-r98-tuf-public-fixtures.zip",
+                "bytes": 7924292,
+                "sha256": "7bdc6cea793cac12efc05e3c80317bc2804c1ca27a0b43a0a08c5c5949e8f0ea",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 114,
+                "internal_checksums": 113
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "original_job_logs": {
+      "name": "r98-tufFailed-original-actions-logs-52957217683.zip",
+      "bytes": 19712,
+      "sha256": "c4d7bacf4b4d47a9e0ba2a39b41cd8c9347e63cd25e5b36b956695354fd43c67",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 1
+    }
+  },
+  "failure_diagnosis": {
+    "artifact_id": 18325933270,
+    "raw_root_hashes": [
+      "1dcb580dc5edc918204eb849e22ed903ab9ef3f88180d1867d4a4607a900520f",
+      "734636284f413a11d3ae5f865d57fc0a57cf1114804a7fecf936c38e4fba0640"
+    ],
+    "signed_fields_equal": true,
+    "signatures_equal": false,
+    "observed_exit": 1
+  },
+  "corrected_attempt": {
+    "actions": [
+      {
+        "run_id": 52957612843,
+        "commit": "c1e7c7ac9804e76fe0d8d3315fd0f323c983aaa8",
+        "workflow": ".github/workflows/r98-tuf-portable-fixtures.yml",
+        "event": "push",
+        "attempt": 1,
+        "conclusion": "success",
+        "jobs": [
+          {
+            "job_id": 163962345700,
+            "name": "build",
+            "conclusion": "success",
+            "steps_passed": 9,
+            "steps_total": 9,
+            "non_success_steps": [],
+            "original_log": {
+              "name": "actions-job-163962345700.log",
+              "bytes": 100411,
+              "sha256": "9785d02b234c1336de9dd8446ff56446096e8ff9169fb2f0ee15bac82bf07100"
+            },
+            "artifacts": [
+              {
+                "artifact_id": 18327685047,
+                "name": "18327685047-r98-tuf-public-fixtures.zip",
+                "bytes": 4288445,
+                "sha256": "eb3647b91d3440a8b54f2490e1ce23ba3dec4adaf6473b546b7eec5b54828449",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 122,
+                "internal_checksums": 121
+              },
+              {
+                "artifact_id": 18326607115,
+                "name": "18326607115-r98-tuf-offline-build.zip",
+                "bytes": 3011043,
+                "sha256": "8f8bc8cd8daeae97d1a7eed28b87a8ec52f1a88851342b4834d349133d7b937e",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 114,
+                "internal_checksums": 113
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "original_job_logs": {
+      "name": "r98-tuf-original-actions-logs-52957612843.zip",
+      "bytes": 20426,
+      "sha256": "78de0b1bd8d80e84fe955c1711641390683889fa86cf63604428331c1f83e521",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 1
+    }
+  },
+  "observed_expirations": [
+    {
+      "id": 52957217683,
+      "commit": "c9f8ad084417040f55316970051173fac5161f70",
+      "created_at": "2026-12-31T11:34:11Z",
+      "conclusion": "failure",
+      "latest_artifact_expiry": [
+        {
+          "id": 18327505089,
+          "expires": "2027-03-31T11:34:11Z",
+          "days": 90
+        },
+        {
+          "id": 18325933270,
+          "expires": "2027-03-31T11:34:11Z",
+          "days": 90
+        }
+      ]
+    },
+    {
+      "id": 52957612843,
+      "commit": "c1e7c7ac9804e76fe0d8d3315fd0f323c983aaa8",
+      "created_at": "2026-12-31T11:37:02Z",
+      "conclusion": "success",
+      "latest_artifact_expiry": [
+        {
+          "id": 18327685047,
+          "expires": "2027-03-31T11:37:02Z",
+          "days": 90
+        },
+        {
+          "id": 18326607115,
+          "expires": "2027-03-31T11:37:02Z",
+          "days": 90
+        }
+      ]
+    }
+  ],
+  "independent_verified_outputs": [
+    [
+      {
+        "artifact": 18327685047,
+        "zip_members": 122,
+        "internal_checksums": 121,
+        "bytes": 4288445,
+        "sha256": "eb3647b91d3440a8b54f2490e1ce23ba3dec4adaf6473b546b7eec5b54828449"
+      },
+      {
+        "binary": "tuf-client",
+        "sha256": "f3b4a79321fdc73939ff72488e22c01a95bce5234734ea22487b4e1f8279795e",
+        "binary_bytes": 10542395,
+        "packages": 274,
+        "linked": 16,
+        "notices": 89,
+        "modules": 72
+      },
+      {
+        "signed_digests": [
+          "8a4f89efcf4d545482970f123109e18b91f5ae365f16fe286f5edd2cfd6d9bb1",
+          "a66fbb58296abea77dd46d9f8816ae9a19293504d55dbf7ed3f873b0495a53c2",
+          "ede6f866c0926c04b6a9d0760a52fd32e22c0f6c4a78a137e4f8f57f5ec58ab9"
+        ],
+        "root_sha256": "eb7109fad6a97f1c786c8ea7d0772df35bd746a9b825e306aecd8b8e99f4e53b"
+      }
+    ],
+    [
+      {
+        "artifact": 18326607115,
+        "zip_members": 114,
+        "internal_checksums": 113,
+        "bytes": 3011043,
+        "sha256": "8f8bc8cd8daeae97d1a7eed28b87a8ec52f1a88851342b4834d349133d7b937e"
+      },
+      {
+        "binary": "fixture-tool",
+        "sha256": "1b91906e9639e4bab5c0c798eceb520ea3c89fb58554023ed654bed645aa6015",
+        "binary_bytes": 7486210,
+        "packages": 223,
+        "linked": 11,
+        "notices": 89,
+        "modules": 72
+      },
+      {
+        "verified_upstream_blobs": 129,
+        "fixture_checks": 3,
+        "fixed_rechecks": 3,
+        "upstream_passes": 6,
+        "root_hashes": [
+          "eb7109fad6a97f1c786c8ea7d0772df35bd746a9b825e306aecd8b8e99f4e53b",
+          "8596a8e945ff0e47905558cf467e99a19b8aadf0e6151e184edbd0ffc35483cd",
+          "85d2f120762eb84e96326a8f693b0e1e0998c32b39958749d1d8aa59ca105d9b"
+        ]
+      }
+    ]
+  ],
+  "local_evidence": {
+    "name": "R98-TUF-tools-local-c1e7c7a.zip",
+    "bytes": 29310,
+    "sha256": "3757e964b38f50128f5a7dc1c959caa8b22acd37d94c481ad87b3a4aa6ecba82",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 10,
+    "internal_checksums": 9
+  },
+  "private_archive_totals": {
+    "archives": 7,
+    "bytes": 20919843,
+    "internal_sha256": 463
+  },
+  "verification": [
+    "First job exited 1 comparing v1 and v2 root bytes. The original job log and independently read back ZIP show identical signed objects and different signatures. Kept both original failed outputs separate.",
+    "Fixed workflow used one exact verified v1 root throughout. Three upstream TestRegenerate tests and three subtests passed with no skips. All three signed repositories passed both the original checks and the repeated full checks under that root. No replacement to the upstream signing or verification implementation.",
+    "A separate process matched ELF build metadata and linked dependency h1 values to the 72 original modules, 89 notices to root file digests and all three signed target digests to their bytes. Repeated against independent private downloads. No dynamic interpreter in either linux/amd64 binary."
+  ],
+  "prior_source_readback": "All eleven source archives verified by SHA256, CRC and 699 internal checksums. Ten were independently recovered from private originals. Asset 17952276695 used the exact public GitHub original after the Drive file returned metadata only. This run does not count that source as independently re-downloaded from Drive.",
+  "open": [
+    "Native consumer, protected live publication, outage handling and cross-restart continuity need separate observations.",
+    "Test fixtures only. Full source and legal review, trusted deployment identity, external version authority and formal acceptance remain open. No installation or production rollback."
+  ]
+}
