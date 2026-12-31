@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# systemd v255.4 testsuite-68.sh, retained R98 launcher condition as a separate user.
+[Unit]
+Description=R98 review of signed disposable fixture inputs
+OnFailure=r98-d06-stop.service
+
+[Service]
+Type=oneshot
+User=r98d06review
+Group=r98d06review
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUQuota=50%
+LimitNOFILE=128
+TimeoutStartSec=20
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=/opt/r98-d05-systemd/component
+ExecStart=/bin/sh /run/r98-d06-native-gate/check.sh

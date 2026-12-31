@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# systemd v255.4 test/units/testsuite-07.issue-1981.sh
+[Unit]
+Description=R98 periodic fixture verification
+[Timer]
+OnActiveSec=8s
+OnUnitInactiveSec=8s
+AccuracySec=100ms
+Unit=r98-d06-review.service

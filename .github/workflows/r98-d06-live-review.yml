@@ -1,0 +1,86 @@
+name: R98 D05 D06 live review and stop of a weight-free ONNX session
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d06-live-review.yml'
+      - 'scripts/r98-d06-live/*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Recover public launcher and publisher integrities from the retained runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = zwd17839676938-cpu/Lysle-Engineering
+          mkdir report
+          root=$(mktemp -d "$RUNNER_TEMP/r98-d06.XXXXXXXX")
+          echo "FIXTURE=$root" >> "$GITHUB_ENV"
+          cd "$root"
+          mkdir original
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17401337409/zip" > original/d04.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17472617348/zip" > original/launch.zip
+          echo '97fe2bec532c1187eb051b5d3c0e808ccc1d4a23b6f2eaf7eb5224f8a154d4b5  original/d04.zip' | sha256sum --strict -c
+          echo '527de40dd024a0befa0eccf5212b476ad9e22c021c71941d25692af43f8dbff3  original/launch.zip' | sha256sum --strict -c
+          for part in d04 launch; do
+            unzip -q "original/$part.zip" -d "original/$part"
+            (cd "original/$part"; sha256sum --strict -c --quiet SHA256SUMS)
+          done
+          sha256sum original/*.zip > "$GITHUB_WORKSPACE/report/inherited.sha256"
+          echo "$GITHUB_SHA" > "$GITHUB_WORKSPACE/report/commit.txt"
+      - name: Install root-owned test files and sign disposable fixture requests
+        run: bash scripts/r98-d06-live/prepare.sh
+      - name: Check running session revocation and refusal before restart
+        run: timeout 300 bash scripts/r98-d06-live/exercise.sh
+      - name: Retain unit exits, scoped original journal output and teardown
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p report/journal
+          sudo journalctl --sync
+          for src in scripts/r98-d06-live/r98-d06-*; do
+            unit=$(basename "$src")
+            sudo journalctl -q --no-pager -u "$unit" -o short-monotonic > "report/journal/$unit.log"
+            sudo journalctl -q --no-pager -u "$unit" -o json | jq -c '{
+              t:.__MONOTONIC_TIMESTAMP, msg:.MESSAGE, pid:._PID, uid:._UID, gid:._GID,
+              unit:._SYSTEMD_UNIT, invocation:._SYSTEMD_INVOCATION_ID}' > "report/journal/$unit.jsonl"
+          done
+          if test -d report/units; then
+            for unit in r98-d06-review.path r98-d06-review.timer r98-d06-worker.service r98-d06-review.service r98-d06-stop.service; do
+              if sudo test -f "/run/systemd/system/$unit"; then
+                sudo cmp "report/units/$unit" "/run/systemd/system/$unit"
+                sudo systemctl stop "$unit"
+                sudo rm "/run/systemd/system/$unit"
+              fi
+            done
+            sudo systemctl daemon-reload
+            test "$(sudo systemctl show r98-d06-worker.service -p MainPID --value)" = 0
+            echo 'runtime stopped and disposable units removed' > report/cleanup.txt
+          fi
+      - name: Check the evidence inventory
+        if: always()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . -type l -print -quit)"
+          test ! -e SHA256SUMS
+          if grep -rlaE -- 'BEGIN [A-Z ]*PRIVATE KEY|github_pat_|gh[pousr]_[a-zA-Z0-9]{30,}' .; then exit 1; fi
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: r98-d06-live-review
+          path: report
+          retention-days: 90
+          if-no-files-found: error

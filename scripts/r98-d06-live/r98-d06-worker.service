@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# systemd v255.4 testsuite-23.Upholds.sh and path-changed.service, R98 17472617348.
+[Unit]
+Description=R98 retained weight-free test session
+Requires=r98-d06-review.service
+BindsTo=r98-d06-review.path r98-d06-review.timer
+After=r98-d06-review.service r98-d06-review.path r98-d06-review.timer
+
+[Service]
+Type=exec
+User=r98d06fixture
+Group=r98d06fixture
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUQuota=50%
+LimitNOFILE=128
+TimeoutStartSec=20
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=/opt/r98-d05-systemd/component
+Environment=HOME=/tmp
+InaccessiblePaths=/run/r98-d06-native-gate
+ExecStartPre=/usr/bin/test ! -r /run/r98-d06-native-gate/policy.rego
+ExecStartPre=/usr/bin/test ! -w /opt/r98-d05-systemd/component/test.cjs
+ExecStart=/usr/local/bin/node --max-old-space-size=256 /opt/r98-d05-systemd/component/test.cjs
+ExecStopPost=/usr/bin/echo termination $INVOCATION_ID $SERVICE_RESULT $EXIT_CODE $EXIT_STATUS
+KillMode=control-group
+RuntimeMaxSec=45
+Restart=no

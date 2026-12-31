@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# systemd v255.4 testsuite-68.sh and systemd.unit(5) Conflicts with ordering.
+[Unit]
+Description=Stop R98 test process on failed review
+Conflicts=r98-d06-worker.service
+Before=r98-d06-worker.service
+
+[Service]
+Type=oneshot
+User=r98d06review
+Group=r98d06review
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUQuota=50%
+LimitNOFILE=128
+TimeoutStartSec=20
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+ExecStart=/usr/bin/echo stop-after $MONITOR_UNIT $MONITOR_INVOCATION_ID $MONITOR_SERVICE_RESULT $MONITOR_EXIT_STATUS
