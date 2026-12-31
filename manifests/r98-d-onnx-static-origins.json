@@ -1,0 +1,598 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "6e681f32b675251305c663977e6ad2e5ac2023e1",
+  "scope": "D02, D03 and D04 research-only static diagnostics for the pinned R30 ONNX object. No model inference, conversion of the original, training, clearance, runtime policy change or production execution. No uploads of model, dependencies or private material to public CI. Only fixed public sources and ephemeral fixtures.",
+  "reused": [
+    {
+      "path": ".github/workflows/r98-model-security-d03-recursive-inventory.yml",
+      "blob": "48152728f4ae74b859a7f57efc118a6f5e90bc3b",
+      "sha256": "9f2cea572e729ad74390d00fbc695a52a41f3e54a67ee4125eaa208e651f29c3"
+    },
+    {
+      "path": ".github/workflows/r98-model-security-d03-strict-checker.yml",
+      "blob": "10651ed52d9c6bde91667bae8954a4369b41e3de",
+      "sha256": "c953813e9569f0580bb14f511aaca3351e280c86f57499de4dd77aa9ab22f862"
+    },
+    {
+      "path": ".github/workflows/r98-model-security-d04-verifier-source-originals.yml",
+      "blob": "fdd1fdabf446629df6f478ae8871f0829798df89",
+      "sha256": "df7b7f6937c18b7bcf64542aea2d4c0f034c01815575dba05200b2495f5afed9"
+    },
+    {
+      "path": ".github/workflows/r98-model-security-d04-openblas-attestation-and-repair.yml",
+      "blob": "b065ee6be42f8b46f62e04b51f8c7beb27e25fec",
+      "sha256": "0172c1ed09cd57f9b3b10e6a9fd1c1b507f067da67cf59d175c7196729106e08"
+    },
+    {
+      "path": ".github/workflows/r98-model-security-d06-native-fixture-launcher.yml",
+      "blob": "e363026cf3d8f1e6a789923b6da17e24e4b9a00f",
+      "sha256": "f5b6ce126d745b1c4ad9aaf873fb90d21d375f7aafa03ce8ae6fc057d4e300f2"
+    },
+    {
+      "path": ".github/workflows/r98-tuf-opa-live-revocation.yml",
+      "blob": "849b5ddd580de853f5eb915f182595bf1997eaa0",
+      "sha256": "ed394292a0b6865e3d4f9d57410469636e0fbdd73d858fbe787fb2b04326666f"
+    },
+    {
+      "path": "scripts/r98-joint-public-input-recovery.py",
+      "blob": "5288d17f122e778902e7a396061eb7e490e06ba7",
+      "sha256": "4aee61c2ce2397bed1a02c7bbb82ea729d100aed643b6036f84f61f5bc5cfac6"
+    },
+    {
+      "path": "manifests/r30-model-provenance.json",
+      "blob": "d35a2711a615529a00a4eb069fa13d9ea9aedf9b",
+      "sha256": "36a8119483d65e3970360b57676b45ad3d1fd9e1b49208cf4cb9e7829e41d955"
+    },
+    {
+      "path": "manifests/r98-tuf-opa-live-revocation-origins.json",
+      "blob": "522835749968ab32ef8b718409f8cd81ffceaf58",
+      "sha256": "d98b0c4d1edae5a9d3434a0b00fbf8e754a19725b21a5bca8332853898f2aee4"
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "promptfoo/modelaudit",
+      "ref": "v0.3.3",
+      "commit": "e0d6852122f3060d81808cb4dba168ee1109f5d7",
+      "license": "MIT. Vendored proto notices retained separately.",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "7f8e353322414cd84875dc45909466ca4fc6488d",
+          "sha256": "883be3f9d75f3b746d26eae419c112faf79cd17f7ca3bd5c446fd32939ee973c",
+          "bytes": 1072
+        },
+        {
+          "path": "modelaudit/__init__.py",
+          "blob": "b614adc0e9da299dd1b5340baecd1461448f55e9",
+          "sha256": "6b703d33a4e0777d8aeef7793c5dfca73c9d35adae21f4fb2f2c9c220adf088e",
+          "bytes": 2275
+        },
+        {
+          "path": "modelaudit/protos/LICENSE",
+          "blob": "4d35b69d4639a8c4382b92b36ef953bdaab68d21",
+          "sha256": "884c462e23416930666aec33316ceeb4300cfb3fda655023d8b1f22f13217302",
+          "bytes": 10381
+        },
+        {
+          "path": "modelaudit/protos/NOTICE",
+          "blob": "e78c45b07f244d3abf14f0c7d35c6b1176a81b13",
+          "sha256": "94b37aa8444f143cb263da6df6c8301272e9dbfa7603650bf885420edfc85489",
+          "bytes": 560
+        },
+        {
+          "path": "modelaudit/scanner_results.py",
+          "blob": "9de85f6f3f441834dbf1c219a8066f4909db0b3a",
+          "sha256": "ac404d601208b3650e5987fc513dc328e8db3a56bbdeb4febed51dfec966f7fe",
+          "bytes": 45063
+        },
+        {
+          "path": "modelaudit/scanners/__init__.py",
+          "blob": "cca1513118805c0e4ed804ffb5105e5509145b72",
+          "sha256": "069c2d453efd54e18604efc2afafe089f390c11f014a92ce189c07291ff25c28",
+          "bytes": 25260
+        },
+        {
+          "path": "modelaudit/scanners/_evidence_redaction.py",
+          "blob": "8b3599ca21a23f87bf83f908d23f9f7872d200ae",
+          "sha256": "ebb70a3b16ba0edc9a711bf1e8635c839f61ecaf94a622d1116b993dd524c05f",
+          "bytes": 165430
+        },
+        {
+          "path": "modelaudit/scanners/base.py",
+          "blob": "ef6452e9051ebcbcc0e5f12eac9509c610b9cd8e",
+          "sha256": "15e3b9d36464d70bd906644210317db36f51ab35ab06dc7ddf6b55f116ecb2ed",
+          "bytes": 66528
+        },
+        {
+          "path": "modelaudit/scanners/onnx_scanner.py",
+          "blob": "579bda4e26ab97bd78eb88bef62de212bb794e2d",
+          "sha256": "7bb7276b3e8a4f527400a6e7f2d5d0deee8e96202ccb1ee86040c6f49c185541",
+          "bytes": 168808
+        },
+        {
+          "path": "modelaudit/utils/file/detection.py",
+          "blob": "3e2a55df34b08b9506da1c6c47068daf2d5fc685",
+          "sha256": "f423cff4fac697b86462807c80348cf1ca188d2115d2526c14381af04d8b1b37",
+          "bytes": 420949
+        },
+        {
+          "path": "pyproject.toml",
+          "blob": "7b5b89c3bafb04182b1d2ce7d70ab347a6e95d08",
+          "sha256": "a1e886c83e68b4b029925be80e3be4697549d0a3b6a5e12ff7c293ebd2755aaf",
+          "bytes": 11419
+        },
+        {
+          "path": "tests/scanners/test_onnx_scanner.py",
+          "blob": "f369411aca6d18f4199dda0d4fba811eb6edc5c1",
+          "sha256": "e9a6ed1304bd615ec32401f57f1b4ce35c44ce2699b81945b846676fea365746",
+          "bytes": 251765
+        }
+      ]
+    },
+    {
+      "repository": "promptfoo/modelaudit",
+      "ref": "modelaudit-picklescan-v0.2.1",
+      "commit": "86c4ba1f4d9ac33e504f2e057f703c72da41634d",
+      "license": "MIT at the separately tagged project root. The package archives do not carry a standalone LICENSE.",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "7f8e353322414cd84875dc45909466ca4fc6488d",
+          "sha256": "883be3f9d75f3b746d26eae419c112faf79cd17f7ca3bd5c446fd32939ee973c",
+          "bytes": 1072
+        },
+        {
+          "path": "packages/modelaudit-picklescan/pyproject.toml",
+          "blob": "0b7276b7e05e50212ccbe2079ddc04a8db85b041",
+          "sha256": "dd9fe5ff2c6c09635c21cf5964177b06f930bcc221b15fd067f44a744ff0735a",
+          "bytes": 2767
+        },
+        {
+          "path": "packages/modelaudit-picklescan/rust/src/lib.rs",
+          "blob": "cbb205ae0079d7d6d8f5ade489ed5b04e30383a6",
+          "sha256": "1da7db461fcfe36a7fc56952231673fbec7c991eca10195b307401f37dbe273a",
+          "bytes": 348
+        },
+        {
+          "path": "packages/modelaudit-picklescan/Cargo.toml",
+          "blob": "040db64d71c92c7256a43dabc97d9986d58827dd",
+          "sha256": "f22182c4cd72bb3e66fe60faad6be736408eaee4ba4d11e6047eaa95c3848ae3",
+          "bytes": 540
+        }
+      ]
+    },
+    {
+      "repository": "onnx/onnx",
+      "ref": "v1.24.0",
+      "commit": "1cdc48478a72bc507b0a1efce4188383ce28b22e",
+      "license": "Apache-2.0. Wheel NOTICE includes bundled code.",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "bytes": 11358
+        },
+        {
+          "path": "onnx/__init__.py",
+          "blob": "b117c06138c103d1d958128f47bad18911544e20",
+          "sha256": "736bd904468731bbc611d299f424f297c3c3517e2a948bafbd4ef02ef851e890",
+          "bytes": 15453
+        },
+        {
+          "path": "onnx/checker.py",
+          "blob": "31f1e41b2f7b77f6e1741641dc918f4629079cf1",
+          "sha256": "ec0b90b7cc3b772a3d7c94c67713a19c708bad6bac3ca8c9f262afdce7e06ade",
+          "bytes": 7360
+        },
+        {
+          "path": "onnx/external_data_helper.py",
+          "blob": "8cdcf9b1ecc5a76854303ca3c5e9bcf0d4a4eae8",
+          "sha256": "6a01228977dcfd3967befe94d33cb6677b202d0af7cfd1254f8959095eb8f582",
+          "bytes": 19447
+        },
+        {
+          "path": "onnx/onnx.proto",
+          "blob": "d6d409c8b6edd33a05b2d1cea91d453128bcc916",
+          "sha256": "197604f4cb940271f18f832b4ccadacc8f8eba74c7361443d1f6958374b35865",
+          "bytes": 44486
+        },
+        {
+          "path": "onnx/serialization.py",
+          "blob": "a3b64f6bf10ba6004134052cfef71bda47c2798b",
+          "sha256": "eae2a13a748a0b532b1339da51e695b8f0d318c8364a83ac6da0798bb0fe2f99",
+          "bytes": 7910
+        },
+        {
+          "path": "NOTICE",
+          "blob": "44e38cd8f875d8f23733b4f0783093fc9fae01f6",
+          "sha256": "a6d25487c184f71a72679f71df00d3e2e78bffd0aa5027d254cc978f629d8ccf",
+          "bytes": 3513
+        },
+        {
+          "path": "onnx/numpy_helper.py",
+          "blob": "2878dba662fc62baa92fa29185d652b1d52424f8",
+          "sha256": "6bff6417cec86c192dd147386bf04b149399794a0d4b8f1af4abac32779e0ef2",
+          "bytes": 29101
+        },
+        {
+          "path": "onnx/helper.py",
+          "blob": "b8ba94996909995834d8d96ef1bb4bfaa7f8d277",
+          "sha256": "1674c9d2bcaeb907152c46e63acea96193c0e28699571130357334e68f1f3b3c",
+          "bytes": 47251
+        },
+        {
+          "path": "tests/python/external_data_test.py",
+          "blob": "f4f8efca5ea3c74598be84d08a4f136a11a1b58b",
+          "sha256": "325cf90da260425cb5f172caec439baeef25d3c45a1b2d748724b35600e46256",
+          "bytes": 90597
+        },
+        {
+          "path": "tests/python/numpy_helper_test.py",
+          "blob": "5b25ba4f3158c23d25dee6050992a344a59271c0",
+          "sha256": "c8d34a89a8538abfafa794b73f269bc38d640a09d3bc8169cdc2340faa8b6c9a",
+          "bytes": 18158
+        },
+        {
+          "path": "tests/python/checker_test.py",
+          "blob": "cd4d489f3d99d2ade79f26e2155360fc945c29ad",
+          "sha256": "a654465074ac50d1a09a44a76e2670799b0e5cfc4247225615690bd140c9ac6c",
+          "bytes": 126829
+        }
+      ]
+    },
+    {
+      "repository": "protocolbuffers/protobuf",
+      "ref": "v37.1",
+      "commit": "cd9ea386b0feb3983d4e9ea59bd5c07bd36f8183",
+      "license": "BSD-3-Clause with the additional terms in LICENSE",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "19b305b00060a774a9180fb916c14b49edb2008f",
+          "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d",
+          "bytes": 1732
+        },
+        {
+          "path": "python/google/protobuf/message.py",
+          "blob": "bfab0f98062590f3dc23630d06a2022ba42759a3",
+          "sha256": "65e00c107f9422abb2df305e3dce4770b0b0234ac8f3f55b56921b925f57f700",
+          "bytes": 15602
+        },
+        {
+          "path": "python/google/protobuf/unknown_fields.py",
+          "blob": "0e33f21d316a93f5fd0ecdd7981b3c28ef95b2e1",
+          "sha256": "c13630d365876920b97c37e3c394e5f5cda9a325903d0a81151620169303542b",
+          "bytes": 3047
+        },
+        {
+          "path": "python/google/protobuf/internal/unknown_fields_test.py",
+          "blob": "2e61032f88d059fd959c2e87d98e6f96b51ec548",
+          "sha256": "85a1ff2fefaaddf7b03400d567b386ed1d17f9598adeba023ac40c84e83b0b13",
+          "bytes": 16675
+        }
+      ]
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.3",
+      "commit": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+          "bytes": 13936
+        },
+        {
+          "path": "Doc/library/zipfile.rst",
+          "blob": "d12bd68b1c97dfe8e775c3743e4feba36836ac31",
+          "sha256": "c5c4e34bb87cf22719779e9915b559b3f2a351812511c649d5eb5f27bdfad2fe",
+          "bytes": 33156
+        },
+        {
+          "path": "Doc/library/tarfile.rst",
+          "blob": "755581cfc6f640c188e7aca4903b13e3a45a6b76",
+          "sha256": "242eb30a709c00b4b16d173f3573b6e893e05b0c49d59618d5dc547bd60e7b99",
+          "bytes": 49758
+        },
+        {
+          "path": "Doc/library/hashlib.rst",
+          "blob": "34f0dbdfab07c19045beb9f8bb375fa04b4c9966",
+          "sha256": "49df3195ff1acf0d114ed0288a15a43c924c9cd41564e0d956d40998ed6d6a82",
+          "bytes": 31101
+        },
+        {
+          "path": "Doc/library/importlib.metadata.rst",
+          "blob": "9abd516239cf0121f403c84194c760a28d9c9f4f",
+          "sha256": "b7e91fd62438e16058ccf574fb2c7e5d73c91a8e34b8b388bb418bf101b301f4",
+          "bytes": 15757
+        },
+        {
+          "path": "Doc/library/json.rst",
+          "blob": "226d1c3dbfcf63ec5ec3332125908b0cb988d554",
+          "sha256": "b154dd5e6e61514a209bb91d9bc51909574fc8f82e5f35173d78a560817a5610",
+          "bytes": 28730
+        },
+        {
+          "path": "Lib/zipfile/__init__.py",
+          "blob": "91358156bc1e49524e99a9081ac8ca6612748aca",
+          "sha256": "eb37f9fb0bb23795bbb6a310530a99e5a99dff5acc78e6f2cc17fbefc8d7a311",
+          "bytes": 87706
+        },
+        {
+          "path": "Lib/tarfile.py",
+          "blob": "3bbbcaa62111910afbeaf7deaed76ac62dddff27",
+          "sha256": "5dd00cc68e88d9581551b1a457398c5b63d87ae1152fa03ef298743485d12cc8",
+          "bytes": 106883
+        },
+        {
+          "path": "Lib/test/test_tarfile.py",
+          "blob": "9aa172674903842e032f3d269604a368a57935bc",
+          "sha256": "134c5c8703e23f6dc16feaaa0d2cb77c93275f3360dd45e1b6c622d864113239",
+          "bytes": 163497
+        }
+      ]
+    },
+    {
+      "repository": "pypa/pip",
+      "ref": "24.0",
+      "commit": "ef78c129b1a966dbbbdb8ebfffc43723e89110d1",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE.txt",
+          "blob": "8e7b65eaf628360e6f32f4140fcdd7ec7c2b7077",
+          "sha256": "634300a669d49aeae65b12c6c48c924c51a4cdf3d1ff086dc3456dc8bcaa2104",
+          "bytes": 1093
+        },
+        {
+          "path": "docs/html/topics/secure-installs.md",
+          "blob": "bda3c4485b065d83f3c4a50f0f14a5ac986286d5",
+          "sha256": "4738c4e1718f20027761e27ff6bde9d1e42d210318d95d4b09b55acc6ee4daea",
+          "bytes": 5320
+        },
+        {
+          "path": "docs/html/cli/pip_install.rst",
+          "blob": "2664c75223de5384f7afbe2234b79974ddca1e51",
+          "sha256": "7d8a76adb34f301e3147a5632d8b63904fc90cb4b740177651db3969766298bd",
+          "bytes": 17635
+        },
+        {
+          "path": "docs/html/cli/pip_check.rst",
+          "blob": "268cf9a143ccba2ea8c390b0605ea97c66b6bcc6",
+          "sha256": "2733efa4e510a3830f976973d414ec56601f6e3761eb54c93ad5a31ed23b8655",
+          "bytes": 1473
+        }
+      ]
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.41.5",
+      "commit": "230de59ffbee328506d92d3534e66d56de1afe5d",
+      "files": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "sys-utils/unshare.c": "8066b422037834c9750d838c22d0398462d3c9509af06ba0376a5e3afb343b6a",
+        "sys-utils/setpriv.c": "4519ded6f9df4e0b1b649fdba34a3db5cd23805bfdd2cb57e1ffa52fd360eedb",
+        "sys-utils/unshare.1.adoc": "7ae3259586952f81a12440062d2341f44d8045cd5fa0351d13b86cc0bbe96244",
+        "sys-utils/setpriv.1.adoc": "6564c2798271cf50304c38b823651fb5b820cde6c8fc8ce3453a64951235960c"
+      },
+      "license": "GPL-2.0-or-later (setpriv and unshare)"
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.39.3",
+      "commit": "2da5c904e18fdcffd2b252d641e6f76374c7b406",
+      "files": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "sys-utils/unshare.c": "1ae76f987f4d2dbc1260eb7329f3b5f1d40f02f3fd6b5c31862a8ab6bcd4e1e8",
+        "sys-utils/setpriv.c": "6a99ba149a4f8e879bac200c3ce080a2386194f3d4cfcd60d5d140bf34dbbea7",
+        "sys-utils/unshare.1.adoc": "723f7dbb45ca1d04a90a6cad1407d482083c0ee6cbf4e7c2619b33b3df745db8",
+        "sys-utils/setpriv.1.adoc": "358336e6adf0941f0f5ca939748c316cf590e78480ba9331206f84edc5710021"
+      },
+      "license": "GPL-2.0-or-later (setpriv and unshare)"
+    },
+    {
+      "repository": "curl/curl",
+      "ref": "curl-8_5_0",
+      "commit": "7161cb17c01dcff1dc5bf89a18437d9d729f1ecd",
+      "files": {
+        "COPYING": "b1d7feb949ea5023552029fbe0bf5db4f23c2f85e9b8e51e18536f0ecbf9c524",
+        "src/tool_operate.c": "7f05ea59f5eeaf2dcd789b9df985b186762e21cf2df222270d179ef3282305c2",
+        "docs/cmdline-opts/cacert.d": "f107ebd668d9eb6b589e043dab2e51cdc91b936f17cd8aab7cd2b109882efb91",
+        "docs/cmdline-opts/cert.d": "304f01cdbae8ca599d7c6c93e056b6a30f8f7e766637cd38907a96b954ccc015",
+        "docs/cmdline-opts/key.d": "128ea9b5230006e6db01524df15595bdab53726e1a199a3ba4ef3822998d2878",
+        "docs/cmdline-opts/max-time.d": "d360a932ee8d8385898e8e26aa0582a519477a5afde8022f5276e8b5bed829cb"
+      },
+      "license": "curl"
+    },
+    {
+      "repository": "coreutils/coreutils",
+      "ref": "v9.4",
+      "commit": "9530a14420fc1a267e90d45e8a0d710c3668382d",
+      "files": {
+        "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "src/install.c": "d52745de7c7682f174eebcce9f28180bd9a14cb725c55106ba1614fee388c51b",
+        "src/stat.c": "c4b3f74e069e9f45e6110a1ba021e2367c70661aae2575869816794e216d748e",
+        "src/cksum.c": "1aa4949966ca90150070cc5ca3797d8de2190f2bf19e9f7c2c40a01334ecb748",
+        "src/copy.c": "2dbc888a8e20203f87108d96fea7c35e6d2d1404b3b1405a1b8123467641f8dd",
+        "src/timeout.c": "a527b6105864d5cb5676c7ea42a43fa16cfbb447599304767d6b339db8c050a4",
+        "src/mkdir.c": "65ae17bc97f3b98ce35614a291be4b27c5feb4db2c1cdd3ffb76ae1a6cccd853",
+        "src/cp.c": "ce5e0a085c4b36a02538d4e916ddcc441073d00601a4c46e0c8e6030df8237ca"
+      },
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "repository": "jqlang/jq",
+      "ref": "jq-1.7.1",
+      "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "files": {
+        "COPYING": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d",
+        "src/main.c": "b3f899406755f28b56391f89558614065157470213b3965fdfe5a9e3fa8f14e1",
+        "docs/content/manual/manual.yml": "815f5f4ab4f672f6c4b7045cdd230d14ca6a9776d4f2abc55fa68a98de721668"
+      },
+      "license": "MIT (jq), see COPYING for the bundled material"
+    },
+    {
+      "repository": "iproute2/iproute2",
+      "ref": "v6.1.0",
+      "commit": "83699d3d5077bbb3957030938f746601317767d2",
+      "files": {
+        "COPYING": "e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4",
+        "ip/ip.c": "09c59e5671ffbce13e70a76d5621d04af20a52ee8d012f208bc9a6078ff949b8",
+        "ip/iplink.c": "0f5362160e880537f7c64d0b4cee0a68f9272e451e7336459cc7d1d06ddc7d53",
+        "ip/iproute.c": "402a89f3dd9666220caa8f1737051b1b15e154fcdf81a0478dcd65038c558340",
+        "misc/ss.c": "b3f67bf0a3cdc30f84414f6d7b109a8e5fb9466760d253c04022b6a0924ee9b9"
+      },
+      "license": "GPL-2.0, see source file notices"
+    },
+    {
+      "repository": "iproute2/iproute2",
+      "ref": "v6.15.0",
+      "commit": "401816cc9c7cde7b666d4befb06a10d6359c9688",
+      "files": {
+        "COPYING": "e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4",
+        "ip/ip.c": "6c3ba5a91e396db344dc601b6a53162a6597e037512eb3897df8d3535226e5f2",
+        "ip/iplink.c": "3f4ec606b3f4ab69fc31878b59576d0b6c352c1a526675e28ee5a0d9a790a7db",
+        "ip/iproute.c": "65b822644109fc537d265dd5887f92a6cb2d57bf380072b8505738ed2a2ecfa4",
+        "misc/ss.c": "df3717bf70ce1ccaa9ed5e207b0bc5e21586f422cdf1ce4ba11a8be8c5f6d477"
+      },
+      "license": "GPL-2.0, see source file notices"
+    }
+  ],
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-d-onnx-static-inspection.yml",
+      "blob": "5611e9d07a582010d5a5cb4a988ed3e85abea4ce",
+      "sha256": "05cf79f75f9d7b52026cbcb11f5c8111c7118bb731a726c1c868d465cee848a9"
+    },
+    {
+      "path": "manifests/r98-d04-onnx-inspection.tsv",
+      "blob": "f61391d4fed697c3eb145b6c932c4774511a7dcb",
+      "sha256": "2705586897ae4a01160191eab9f388bcabb158942d2d373600a4a0f4e6e49aab"
+    },
+    {
+      "path": "manifests/r98-d04-onnx-source-files.tsv",
+      "blob": "549d3dff5704e30f1bcc043f6e4cd3b553a175f9",
+      "sha256": "4098b4ca113f58f99de8280264ca2710076efaca63e6fb108778ca522515ada2"
+    },
+    {
+      "path": "scripts/r98-d04-onnx-publisher.sh",
+      "blob": "d540eecbf93007969d71be7b2dee8cc40cc61c50",
+      "sha256": "ea0a75574a8d45664c58c984e3734d6f17453f3682c62db417bb7e9614bc6d8d"
+    },
+    {
+      "path": "scripts/r98-d04-onnx-archives.py",
+      "blob": "f4e3c11433332fa8e8a401a8b82b1b92e55ec3eb",
+      "sha256": "e94b095ccb95732d908de385ec1625bff483e437e3167a4f0e8d2d4cd427307c"
+    },
+    {
+      "path": "scripts/r98-d03-onnx-wire.py",
+      "blob": "08f00feee548ac7c390447e2b2c0d0b35e7d9252",
+      "sha256": "7b41afd2bb0de6676abdc316c4b30d302f55b408d6c028b272641b1dbb4504c4"
+    },
+    {
+      "path": "scripts/r98-d02-onnx-inspection.py",
+      "blob": "550d88fc9fef6e9b7f8a70ea41aba9eceb96fe0f",
+      "sha256": "909e91e4f77efa76a8cd9905d1232831f9f852c082ba21d0a779aeda03013f0d"
+    },
+    {
+      "path": "scripts/r98-d-onnx-offline.sh",
+      "blob": "89b8e57882103e3960bc1cef9fc7afa4e954df37",
+      "sha256": "44e3be1aee7296e7218a8925acff2daebaeffe02b8e61e6f8ea86f34f06685f3"
+    },
+    {
+      "path": "upstream/r98-d/modelaudit/LICENSE",
+      "blob": "1101dfac8f24a23d95c5a0785d715e18378aacc6",
+      "sha256": "c392dfa9dd5075fab168868b80da7d265a35d683b062b3cd9f2484f2069664e9"
+    },
+    {
+      "path": "upstream/r98-d/onnx/LICENSE",
+      "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "upstream/r98-d/onnx/NOTICE",
+      "blob": "44e38cd8f875d8f23733b4f0783093fc9fae01f6",
+      "sha256": "a6d25487c184f71a72679f71df00d3e2e78bffd0aa5027d254cc978f629d8ccf"
+    },
+    {
+      "path": "upstream/r98-d/protobuf/LICENSE",
+      "blob": "19b305b00060a774a9180fb916c14b49edb2008f",
+      "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+    }
+  ],
+  "lock_columns": [
+    "PyPI wheel project",
+    "release",
+    "wheel filename",
+    "wheel bytes",
+    "wheel sha256",
+    "sdist filename",
+    "sdist bytes",
+    "sdist sha256"
+  ],
+  "reference_columns": [
+    "project",
+    "member",
+    "scope",
+    "repository",
+    "commit",
+    "upstream path",
+    "sha256"
+  ],
+  "origin_detail": [
+    "Publisher input is each version-specific pypi.org/pypi/{project}/{release}/json response. Lock obtained for Linux CPython 3.12 using ModelAudit 0.3.3 with the historical ONNX 1.24.0, ml_dtypes 0.7.0, NumPy 2.5.5 and protobuf 7.37.1 wheel hashes. Query exact unyanked files on files.pythonhosted.org. No code from sdist archives runs. This is a research dependency closure, not an application lock.",
+    "Publisher shell uses the D04 verifier and OpenBLAS workflows' wheel match, sdist lookup, SHA-256, file size and license evidence collection. Limit to four parallel fetches. Inspect both archives per line using the filehash, llama and private_zip loops from r98-joint-public-input-recovery.py and native read-only archive methods. No extraction on disk by the inventory. Keep the spelling of both historical hyphenated sdist names. Compare 19 raw code/license files to both releases, three to sdists and one to a wheel. Check the remaining repository license at its exact tag. Do not count it as embedded in a package.",
+    "Wire adapter uses ONNX TestLoadExternalDataSingleFile, TestLoadExternalDataBase and numpy_helper_test array controls. Restrict sidecar access to generated test data. Add protobuf UnknownFieldsTest.testListFields, testDiscardUnknownFields and UnknownFieldSet to the retained bounded ListFields traversal. Check unknown bytes on a CopyFrom copy only. Freeze tensor type and size expectations from the independently recovered inventory of artifact 17467762996.",
+    "Scanner adapter restricts upstream create_onnx_model, _make_external_tensor, test_onnx_scanner_basic_model, test_onnx_scanner_custom_op, test_onnx_scanner_external_data_missing and upstream ONNX Structure Parse Coverage assertions to inert samples. Also exercise can_handle on unsupported text and the native detector on the pinned public bytes. Use the native defaults. Log counts, checks and severities. No partial verdict is applied to the official R30 policy.",
+    "Runner steps reuse D03 recursive inventory network and UID separation, D06 dedicated fixture accounts, D04 no-index hashed wheel installation and live-revocation workflow seal. Install and inspect as different users with a private network namespace per invocation, no capabilities or supplementary groups, 3 GiB address space, 128 descriptors and 150 second timeout per command. Upload only diagnostic evidence for 90 days. Never use an approval result from this job.",
+    "Unmodified ONNX LICENSE and NOTICE, protobuf LICENSE. The repository copy of ModelAudit LICENSE replaces its single trailing space with a final newline. Original upstream bytes remain pinned in the source table. The picklescan sdist adds only readme = \"README.md\" to the tagged Cargo.toml. Standalone picklescan and packageurl wheel notice gaps remain visible."
+  ],
+  "tests": [
+    "bash -n each wrapper and workflow shell step, parse Python and workflow YAML",
+    "Offline hash-locked pip resolution, CPython archive read, external tensor array equality, expected nested/root field rejection",
+    "Independent runner replay against local inventory SHA256 20c18e1a5b8452c0cea177fc3d30fbb88b4be12438c1712be0565ac8825b498d, then sealed job and artifact readback"
+  ],
+  "diff_command": "git diff 6e681f32b675251305c663977e6ad2e5ac2023e1 HEAD -- .github/workflows/r98-d-onnx-static-inspection.yml manifests/r98-d04-onnx-inspection.tsv manifests/r98-d04-onnx-source-files.tsv scripts/r98-d04-onnx-publisher.sh scripts/r98-d04-onnx-archives.py scripts/r98-d03-onnx-wire.py scripts/r98-d02-onnx-inspection.py scripts/r98-d-onnx-offline.sh upstream/r98-d/modelaudit/LICENSE upstream/r98-d/onnx/LICENSE upstream/r98-d/onnx/NOTICE upstream/r98-d/protobuf/LICENSE",
+  "limits": "Native upstream sources and tests are adapted for diagnostics only. Archive identity and notice matches do not prove the full source-to-binary chain, transitive native notices, scanner completeness, production isolation, device ownership, independent approval or an official R30 scan. Keep official gate, D01-D07, A05 and repair51 blocked."
+}

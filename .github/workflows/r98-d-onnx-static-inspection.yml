@@ -1,0 +1,87 @@
+name: R98 D02 D03 and D04 isolated static ONNX inspection
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d-onnx-static-inspection.yml'
+      - 'manifests/r98-d04-onnx-inspection.tsv'
+      - 'manifests/r98-d04-onnx-source-files.tsv'
+      - 'scripts/r98-d04-onnx-publisher.sh'
+      - 'scripts/r98-d04-onnx-archives.py'
+      - 'scripts/r98-d03-onnx-wire.py'
+      - 'scripts/r98-d02-onnx-inspection.py'
+      - 'scripts/r98-d-onnx-offline.sh'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Pin the candidate and public acquisition scope
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -m0700 report
+          work=$(mktemp -d /tmp/r98-inspection.XXXXXXXX)
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          git rev-parse HEAD > report/tested-commit
+          test "$(cat report/tested-commit)" = "$GITHUB_SHA"
+          sha256sum manifests/r98-d04-onnx-inspection.tsv manifests/r98-d04-onnx-source-files.tsv scripts/r98-d04-onnx-archives.py scripts/r98-d03-onnx-wire.py scripts/r98-d02-onnx-inspection.py scripts/r98-d-onnx-offline.sh scripts/r98-d04-onnx-publisher.sh > report/inputs.sha256
+          python3 -c 'import sys; print(sys.version); assert sys.version_info[:2] == (3,12)' > report/python.txt
+          dpkg-query -W python3 python3-minimal bash util-linux coreutils curl iproute2 jq findutils > report/tools.tsv
+          for tool in bash id sha256sum stat timeout curl xargs setpriv unshare ip python3 jq; do
+            sha256sum "$(command -v "$tool")"
+          done > report/tools.sha256
+      - name: Verify 83 exact publisher wheel and source pairs and upstream file identities
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_WORKSPACE"
+          cd "$WORK"
+          bash "$repo/scripts/r98-d04-onnx-publisher.sh" "$repo/manifests/r98-d04-onnx-inspection.tsv" "$repo/manifests/r98-d04-onnx-source-files.tsv" "$repo/report"
+          python3 -IB "$repo/scripts/r98-d04-onnx-archives.py" "$repo/manifests/r98-d04-onnx-inspection.tsv" "$repo/manifests/r98-d04-onnx-source-files.tsv" "$WORK" > "$repo/report/inventory.json"
+          echo '20c18e1a5b8452c0cea177fc3d30fbb88b4be12438c1712be0565ac8825b498d  '"$repo/report/inventory.json" | sha256sum --strict -c -
+          test "$(grep -c 'OK$' "$repo/report/upstream.txt")" = 24
+          install -d -m0755 tools
+          install -m0444 "$repo/scripts/r98-d02-onnx-inspection.py" "$repo/scripts/r98-d03-onnx-wire.py" tools/
+          cmp tools/r98-d03-onnx-wire.py "$repo/scripts/r98-d03-onnx-wire.py"
+          cmp tools/r98-d02-onnx-inspection.py "$repo/scripts/r98-d02-onnx-inspection.py"
+      - name: Offline install and static fixture controls before weight retrieval
+        run: |
+          set -euo pipefail
+          bash scripts/r98-d-onnx-offline.sh "$WORK" "$PWD/report" prepare
+      - name: Quarantine only the exact pinned public ONNX file
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 1 --max-time 180 --max-filesize 22972370 \
+            'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/onnx/model_quantized.onnx' -o "$WORK/model.onnx"
+          test "$(stat -c%s "$WORK/model.onnx")" = 22972370
+          echo 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  model.onnx' > report/model.sha256
+          chmod 0444 "$WORK/model.onnx"
+      - name: Inspect protobuf fields and tensors and run the ONNX scanner without inference
+        run: |
+          set -euo pipefail
+          bash scripts/r98-d-onnx-offline.sh "$WORK" "$PWD/report" observe
+          sha256sum --strict -c report/inputs.sha256
+      - name: Seal diagnostic reports only
+        if: always()
+        id: seal
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -type f ! \( -name '*.log' -o -name '*.exit' -o -name '*.sha256' -o -name '*.tsv' -o -name '*.json' -o -name '*.txt' -o -name 'tested-commit' \) -print -quit)"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../inspection-sums
+          mv ../inspection-sums SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-d-onnx-static-inspection
+          path: report/
+          if-no-files-found: error
+          retention-days: 90
