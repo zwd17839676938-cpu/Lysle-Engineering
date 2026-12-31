@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# v255.4 systemd.unit(5) Conflicts and ordering, same test-only mv as exercise.sh.
+[Unit]
+Description=R98 move one fixed test pointer after stopping the worker
+Conflicts=r98-d06-worker.service
+After=r98-d06-worker.service
+
+[Service]
+Type=oneshot
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUQuota=50%
+LimitNOFILE=128
+TimeoutStartSec=20
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+ReadWritePaths=/run/r98-d06-native-gate/@DIRECTORY@
+ExecStartPre=/usr/bin/echo publication-ready $INVOCATION_ID
+ExecStart=/usr/bin/mv -Tf /run/r98-d06-native-gate/@DIRECTORY@/@FROM@ /run/r98-d06-native-gate/@DIRECTORY@/@TO@
+ExecStartPost=/usr/bin/echo publication-complete $INVOCATION_ID
