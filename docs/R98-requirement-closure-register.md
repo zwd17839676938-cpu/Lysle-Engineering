@@ -210,3 +210,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **D04 检测依赖分组离线恢复（2026-12-31 UTC）。** R03-03 和 D04 增加原始分卷重组、分组恢复与失败清理的实测。仅限检测工具依赖，历史系统级私有构建和 P13 全链证明仍开放。 [原始证据与限制](../manifests/r98-d04-private-stage-receipts.json)
 
 - **D05、D06 运行中复核与停止（2026-12-31 UTC）。** D05、D06 原生样例由不同 UID 运行和复核。`4e08dcb` 从 GitHub 与私人回读件独立核对 95 项清单、26 次复核与 12 次失败处理。错误归档摘要和提交标识分别拒绝。未提升原 78 项、D、V 或 A 正式验收。 [原始证据与限制](../manifests/r98-d06-live-review-receipts.json)
+
+- **D06 先停进程再发布及中断恢复（2026-12-31 UTC）。** `7fd59a6` 独立核验 98 项受签名约束的文件、17 次复核和 10 次失败处理。4 项内存对照拒绝，上一组回放结果未变。仅限受控发布样例，直接写入与跨主机可信准入仍未闭合。 [原始证据与限制](../manifests/r98-d06-ordered-receipts.json)

@@ -1,0 +1,189 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "9e3edb46315f8dfaa3d72f8a74825c05b8c02fbc",
+  "tested_commit": "bafde56c8578946bc8b8e9fc70b649a7a43988b6",
+  "scope": "R98 D06 signed weight-free test evidence pointer switch on a disposable runner. Ordered service path and separate asynchronous control.",
+  "origins": [
+    {
+      "path": "manifests/r98-d06-ordered-origins.json",
+      "blob": "b11f9e5f819777448bd3eb53f87251e5aa6d6fa1",
+      "sha256": "cc83fe0766b5ba26e403534ecf03442c2baa624b588f825a5ce670a6de5654cf"
+    },
+    {
+      "path": "manifests/r98-d06-ordered-readback-origins.json",
+      "blob": "42390beb6ccf9750997c175675f58ae8d1d82d39",
+      "sha256": "78daa9f14cfc85ba1407e9157db58a19276d22be3967bdf43afd346dbc27b38e"
+    },
+    {
+      "path": "manifests/r98-d06-live-review-receipts.json",
+      "blob": "f19da217fe4b0c04b4a6e5bb978f6f7e3e3ceb92",
+      "sha256": "d4c6399e9832f11bbfbf1376e9fbae13aae61d1b0bb9ae8e988ff7638d1b485c"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53054657839,
+      "commit": "bafde56c8578946bc8b8e9fc70b649a7a43988b6",
+      "workflow": ".github/workflows/r98-d06-ordered-publication.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164285018658,
+          "name": "fixture",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164285018658.log",
+            "bytes": 33363,
+            "sha256": "65e5268f453bee64f3375b76b1b9c8e0c09e9838b5925f67c0c953736a0fd342"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18365634676,
+              "name": "18365634676-r98-d06-ordered-publication.zip",
+              "bytes": 104383,
+              "sha256": "9e5fc09dedd92ec07b0f7960ed4ff5f023e5743e1de789961c4a7549dc95f079",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 127,
+              "internal_checksums": 126
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d06-ordered-original-actions-logs-53054657839.zip",
+    "bytes": 8267,
+    "sha256": "8a4a9a7578538e58c99e87837979fa9ad0a8be526740a799c4f4893dd145fd44",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "archive_totals": {
+    "archives": 3,
+    "bytes": 116315,
+    "internal_sha256": 134
+  },
+  "retention": {
+    "days": 90,
+    "expires_at": "2027-03-31T23:20:58Z"
+  },
+  "observed": {
+    "commit": "bafde56c8578946bc8b8e9fc70b649a7a43988b6",
+    "sha256": "9e5fc09dedd92ec07b0f7960ed4ff5f023e5743e1de789961c4a7549dc95f079",
+    "checked_members": 126,
+    "signed_files": 98,
+    "review_invocations": 17,
+    "explicit_recovery_outputs": 2,
+    "failure_handlers": 10,
+    "runtime_uid": "999",
+    "review_uid": "997",
+    "observations": [
+      {
+        "case": "revoke",
+        "outputs": 2,
+        "observed_ms": 249,
+        "restart_exit": 1,
+        "stop_post_to_pre_move_us": 51126,
+        "outputs_during_publication": 0
+      },
+      {
+        "case": "digest",
+        "outputs": 2,
+        "observed_ms": 208,
+        "restart_exit": 1,
+        "stop_post_to_pre_move_us": 41688,
+        "outputs_during_publication": 0
+      },
+      {
+        "case": "nested",
+        "outputs": 2,
+        "observed_ms": 192,
+        "restart_exit": 1,
+        "stop_post_to_pre_move_us": 42473,
+        "outputs_during_publication": 0
+      },
+      {
+        "case": "direct-slot",
+        "outputs": 3,
+        "observed_ms": 634,
+        "restart_exit": 1,
+        "open_to_reject_us": 453404,
+        "outputs_under_review": 1,
+        "outputs_after_reject": 0
+      },
+      {
+        "case": "withdrawal",
+        "outputs": 2,
+        "observed_ms": 241,
+        "restart_exit": 1,
+        "stop_post_to_pre_move_us": 40161,
+        "outputs_during_publication": 0,
+        "incomplete_move_exit": 1
+      }
+    ],
+    "production_admission": false
+  },
+  "checks": {
+    "controlled_terminations_before_pre_move": 4,
+    "controlled_outputs_during_publication": 0,
+    "refused_restarts": 5,
+    "withdrawal_missing_next": "mv failed and active/current stayed absent. Old pointer retained, path and entry checks failed at cd, temporary positive restored only via explicit publication. No new runtime until explicit start. Native output verified twice before clean stop.",
+    "uncoordinated": "The direct nested switch triggered a path review and a stop after 634 ms in this observation. One additional output during that review. Timer-only earlier observation was 6871 ms. Neither number is a bound."
+  },
+  "local_replay": {
+    "commit": "7fd59a647d62e12f3d8093b6d6f178ac2cb9ce1d",
+    "actions": [],
+    "archive": {
+      "name": "R98-D06-ordered-session-replay-7fd59a647d62.zip",
+      "bytes": 3665,
+      "sha256": "2929c00fb71adf4bb6006f15a7e6d42d15f5b8aad6f8ceac84c0dee28bbfa1de",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 8,
+      "internal_checksums": 7
+    },
+    "commands": [
+      "python3 -IB scripts/r98-d06-live-readback.py ORIGINAL NEW SHA256 COMMIT --ordered",
+      "python3 -IB scripts/r98-d06-live-readback.py ORIGINAL PREVIOUS PRIOR_SHA256 PRIOR_COMMIT",
+      "python3 -IB scripts/r98-d06-ordered-readback-test.py ORIGINAL NEW SHA256 COMMIT"
+    ],
+    "exits": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "github_and_independent_private_json_sha256": "65f70be947370ff4805b8b159079f0162e7ca27a140a60840c08998f5b68d251",
+    "previous_replay_json_unchanged_sha256": "4114fe19f07e8ccbb7d9412f09088a2699d5c9e519104f720225f9e2583b9ece",
+    "in_memory_rejections": [
+      "stop timestamp overlaps native pre-move",
+      "different worker UID",
+      "reused invocation",
+      "wrong failure handler"
+    ],
+    "original_files_unchanged": true
+  },
+  "limits": [
+    "Unit order covers only operations through these fixed test services. Direct changes by another privileged writer remain asynchronous. The process stop is observed via systemd ExecStopPost. Delay measured by monotonic journal timestamps is not a whole-system guarantee.",
+    "No real key, independent issuer or real Owner, signed business version, runtime admission, durable anti-rollback or trusted audit. Same-host, ephemeral synthetic evidence only. Production recovery and P13 remain open."
+  ]
+}
