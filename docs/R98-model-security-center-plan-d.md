@@ -150,3 +150,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## R30 准入复核（2026-12-30）
 
 两份修订分别返回 8 和 4 个 ONNX 文件条目。两份仓库记录的 `scansDone` 仍为 `false`，目标文件的 JFrog、Pickle 和 Protect AI 均为未扫描。仅下载次数与关联 Spaces 列表发生变化。继续拒绝准入，未下载或运行模型。[原件回读](../manifests/r98-r30-official-status-20261230.json)
+
+## R30 文件与仓库状态复核（2026-12-31）
+
+两份固定修订的 FP16 扫描一度排队，随后两个官方接口和第二次独立查询均返回该项安全。目标量化文件的 JFrog、Pickle 和 Protect AI 仍是未扫描，两份仓库状态仍为 `scansDone=false`。原支持请求线程仅见已发件，未观察到答复。保留原始 28 文件身份和正式验收要求。[本轮状态与原件](../manifests/r98-r30-official-status-20261231.json)
