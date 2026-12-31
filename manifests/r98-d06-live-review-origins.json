@@ -565,8 +565,8 @@
   "adapted": [
     {
       "path": ".github/workflows/r98-d06-live-review.yml",
-      "blob": "6089f600e6116ca6e5242ebfe6ede044957a0516",
-      "sha256": "682f7031f7a8ca68f4a36a23b089dfa94017c92585728d8d7221822c589439b4"
+      "blob": "94bc569a06ed984d0206a3a35ffb813921841ea9",
+      "sha256": "341a4c826fb7e265614d041dfad402f6df300d1250369a8ae6f3d6beb8e1b4c6"
     },
     {
       "path": "scripts/r98-d06-live/check.sh",
@@ -575,8 +575,8 @@
     },
     {
       "path": "scripts/r98-d06-live/exercise.sh",
-      "blob": "0ca4caf8ef8565551fd79ec20dfd9d49d64ef5d4",
-      "sha256": "74dc0fc8ac93ea5d23921831f7d82523694967fc34b564ee0f01c15a79e76650"
+      "blob": "abda1ba53d1237d47ddcbafb8c1a1926356a9624",
+      "sha256": "2ad7a63eeda3da36c1c3009355bb1164d24e6967eb598940338dc726458fb614"
     },
     {
       "path": "scripts/r98-d06-live/prepare.sh",
@@ -585,28 +585,28 @@
     },
     {
       "path": "scripts/r98-d06-live/r98-d06-review.path",
-      "blob": "a2ecb1f3ccafd4214c7f9ce69c299394c4dfe99f",
-      "sha256": "88a0d27452fca906801a998fe8d2d54b6a600a98b5b5eb8a783c83d27b411afc"
+      "blob": "93833109efceb6cedab9d133a7aba7aa913b9f8b",
+      "sha256": "56586d3b31edfb45be416ea51cda70bbe71a043e1383022c748845223bc2b508"
     },
     {
-      "path": "scripts/r98-d06-live/r98-d06-review.service",
-      "blob": "932e4b3e13d3974f670c3b44b27625ed49e27456",
-      "sha256": "841c860ad2d2e28a2f0acf289f65360752b730b6f228b27cdde3fb4e25d05cf2"
+      "path": "scripts/r98-d06-live/r98-d06-review@.service",
+      "blob": "bd72282c72390cb8737ab6a6dc4ed1892ba8f869",
+      "sha256": "597ba7ea639fa06e81b01a1d44cc185e26276c8270361b6ef622e3e36867cfda"
     },
     {
       "path": "scripts/r98-d06-live/r98-d06-review.timer",
-      "blob": "f0fea93437a4d78aff3a70351b54fe0c0422a82d",
-      "sha256": "000e136f0f99fd7cae744d0e138b4e043b7696e9095610e9c1a97c49bbfb69dd"
+      "blob": "d04e0100b0449be8f87f35088fab9b8683403b6d",
+      "sha256": "064d00ab8bf9775f5e2ad8cb386d0c09f18396a3066cc9f438264064cd483f74"
     },
     {
-      "path": "scripts/r98-d06-live/r98-d06-stop.service",
-      "blob": "8a90128b9fb04c92d1b0d065d98f4e067b6f0530",
-      "sha256": "61976d960593ee1302f944a94e8e99c36f3f43f9b110543db4cd8aa37598bf2e"
+      "path": "scripts/r98-d06-live/r98-d06-stop@.service",
+      "blob": "bdc0b7617be03dd7bf24790856d892737b5cd23a",
+      "sha256": "120e3cb5b3efa73fce5a1500c6912d05a37bce3b5821936f198676b522b4ad68"
     },
     {
       "path": "scripts/r98-d06-live/r98-d06-worker.service",
-      "blob": "80cf35c6c66334b238bd7ddf882a52f9484ca74b",
-      "sha256": "d8f8a652853e0acb553959293aff07875ac94c8f3ef86f487405bac11e38524b"
+      "blob": "1c9194703ea7fe6827c4fb09ec726bf1e1919a7e",
+      "sha256": "6f8c5b81505fb0ca408394841e8806ee9fed3c268329be1110a5051456ed2b7b"
     },
     {
       "path": "scripts/r98-d06-live/test.cjs",
@@ -640,5 +640,11 @@
     "Synthetic approvals, same host, locally generated ephemeral fixture key, trusted root. Not real Owner, independent publisher, trusted audit, R30, physical device, deployment or production enforcement.",
     "Native event and timer checks are asynchronous. No zero-latency guarantee, concurrent publication linearizability, rollback resistance, cross-host or complete failure-mode coverage.",
     "Exact source subsets, archive and binary identities. Ubuntu packaging, runner utilities, complete upstream dependencies, redistribution and source-to-binary provenance remain open. No full P13 approval."
+  ],
+  "corrections": [
+    {
+      "base": "afcd5e3e68d54ca4c9bb0f4b339c77c5b6c0b17c",
+      "diff": "Run 53053479513 correctly stopped a revoked fixture and rejected the next start. v255.4 src/core/unit.c:1980 keeps prior activation details when already set. A shared unit still reported the earlier path after the manual start. Following systemd.exec(5) MONITOR_UNIT and systemd.unit(5) OnFailure template examples, use distinct entry/path/timer review instances with corresponding failure handler instances and check the dependency rejection and exact trigger on each. Preserve service limits and all denial checks."
+    }
   ]
 }

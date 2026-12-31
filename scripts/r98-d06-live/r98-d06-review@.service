@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# systemd v255.4 testsuite-68.sh and systemd.unit(5) Conflicts with ordering.
+# systemd v255.4 testsuite-68.sh, retained R98 launcher condition as a separate user.
 [Unit]
-Description=Stop R98 test process on failed review
-Conflicts=r98-d06-worker.service
-Before=r98-d06-worker.service
+Description=R98 %i review of signed disposable fixture inputs
+OnFailure=r98-d06-stop@%i.service
 
 [Service]
 Type=oneshot
@@ -28,4 +27,5 @@ TimeoutStartSec=20
 TimeoutStopSec=5
 StandardOutput=journal
 StandardError=journal
-ExecStart=/usr/bin/echo stop-after $MONITOR_UNIT $MONITOR_INVOCATION_ID $MONITOR_SERVICE_RESULT $MONITOR_EXIT_STATUS
+WorkingDirectory=/opt/r98-d05-systemd/component
+ExecStart=/bin/sh /run/r98-d06-native-gate/check.sh

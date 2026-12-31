@@ -48,18 +48,21 @@ jobs:
           set -euo pipefail
           mkdir -p report/journal
           sudo journalctl --sync
-          for src in scripts/r98-d06-live/r98-d06-*; do
-            unit=$(basename "$src")
+          triggered=(r98-d06-review@{entry,path,timer}.service r98-d06-stop@{entry,path,timer}.service)
+          direct=(r98-d06-review.path r98-d06-review.timer r98-d06-worker.service)
+          for unit in "${direct[@]}" "${triggered[@]}"; do
             sudo journalctl -q --no-pager -u "$unit" -o short-monotonic > "report/journal/$unit.log"
             sudo journalctl -q --no-pager -u "$unit" -o json | jq -c '{
               t:.__MONOTONIC_TIMESTAMP, msg:.MESSAGE, pid:._PID, uid:._UID, gid:._GID,
               unit:._SYSTEMD_UNIT, invocation:._SYSTEMD_INVOCATION_ID}' > "report/journal/$unit.jsonl"
           done
           if test -d report/units; then
-            for unit in r98-d06-review.path r98-d06-review.timer r98-d06-worker.service r98-d06-review.service r98-d06-stop.service; do
+            if sudo test -f /run/systemd/system/r98-d06-review@.service; then
+              sudo systemctl stop "${direct[@]}" "${triggered[@]}"
+            fi
+            for unit in "${direct[@]}" r98-d06-review@.service r98-d06-stop@.service; do
               if sudo test -f "/run/systemd/system/$unit"; then
                 sudo cmp "report/units/$unit" "/run/systemd/system/$unit"
-                sudo systemctl stop "$unit"
                 sudo rm "/run/systemd/system/$unit"
               fi
             done

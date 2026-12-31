@@ -9,8 +9,8 @@ cd "$GITHUB_WORKSPACE/report"
 base=/run/r98-d06-native-gate
 watch=r98-d06-review.path
 timer=r98-d06-review.timer
-check=r98-d06-review.service
-stop=r98-d06-stop.service
+checks=(r98-d06-review@{entry,path,timer}.service)
+stops=(r98-d06-stop@{entry,path,timer}.service)
 worker=r98-d06-worker.service
 review_uid=$(id -u r98d06review)
 runtime_uid=$(id -u r98d06fixture)
@@ -24,8 +24,8 @@ publish() {
 # Use the journal of the actual units. Trigger metadata is diagnostic, never an input to policy.
 snapshot() {
     sudo journalctl --sync
-    sudo journalctl --no-pager -q -o cat -u "$check" > "$dir/reviews.log"
-    sudo journalctl --no-pager -q -o cat -u "$stop" > "$dir/stops.log"
+    sudo journalctl --no-pager -q -o cat "${checks[@]/#/--unit=}" > "$dir/reviews.log"
+    sudo journalctl --no-pager -q -o cat "${stops[@]/#/--unit=}" > "$dir/stops.log"
     sudo journalctl --no-pager -q -o cat -u "$worker" > "$dir/workers.log"
 }
 runtime_unchanged() {
@@ -46,7 +46,13 @@ wait_for_stop() {
     return 1
 }
 review_result() {
-    local first=$1 cause=$2 expected=$3 label=$4 attempt
+    local first=$1 cause=$2 expected=$3 label=$4 attempt check
+    case "$cause" in
+        manual) check=${checks[0]} ;;
+        "$watch") check=${checks[1]} ;;
+        "$timer") check=${checks[2]} ;;
+        *) return 1 ;;
+    esac
     for attempt in {1..30}; do
         snapshot
         tail -n "+$first" "$dir/reviews.log" > "$dir/$label.log"
@@ -68,7 +74,7 @@ review_result() {
         grep -E "^stop-after $check $rid exit-code [1-9][0-9]*$" "$dir/stops.log"
     fi
 }
-for case_id in revoked no-official wrong-digest invalid-signature engine-error periodic path-lost timer-lost; do
+for case_id in revoked no-official wrong-digest invalid-signature engine-error path-lost timer-lost periodic; do
     echo "Test $case_id"
     dir="observations/$case_id"
     mkdir -p "$dir"
@@ -111,7 +117,7 @@ for case_id in revoked no-official wrong-digest invalid-signature engine-error p
     awk '$1!="max" && $1>0 && $1*2==$2 {ok=1} END {exit !ok}' "$dir/cpu.max.txt"
     snapshot
     tail -n "+$before" "$dir/reviews.log" > "$dir/before.log"
-    grep -E "^review-start [0-9a-f]{32} [^ ]+ allow $review_uid$" "$dir/before.log"
+    grep -E "^review-start [0-9a-f]{32} manual allow $review_uid$" "$dir/before.log"
     grep -Fx 'gate-decision=allow' "$dir/before.log"
     test "$(prop "$worker" MainPID)" = "$pid"
     before=$((1+$(wc -l < "$dir/reviews.log")))
@@ -156,6 +162,7 @@ for case_id in revoked no-official wrong-digest invalid-signature engine-error p
         denied=0
         sudo systemctl start "$worker" > "$dir/denied-start.txt" 2>&1 || denied=$?
         test "$denied" -ne 0
+        grep -F "A dependency job for $worker failed" "$dir/denied-start.txt"
         review_result "$before" manual "$expected" restart
         runtime_unchanged
         before=$((1+$(wc -l < "$dir/reviews.log")))
@@ -167,7 +174,7 @@ for case_id in revoked no-official wrong-digest invalid-signature engine-error p
         runtime_unchanged
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$case_id" "$pid" "$inv" "$cause" "$elapsed" "$denied" | tee -a verdict.tsv
-    sudo systemctl stop "$watch" "$timer" "$check" "$stop"
+    sudo systemctl stop "$watch" "$timer" "${checks[@]}" "${stops[@]}"
 done
 test "$(wc -l < verdict.tsv)" = 8
 sha256sum --strict -c --quiet "$base/fixture-files.sha256"
