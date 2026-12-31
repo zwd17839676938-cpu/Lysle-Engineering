@@ -1,0 +1,113 @@
+name: R98 D07 same-width vector cutover and interrupted writer
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d07-same-width-recovery.yml'
+      - 'scripts/r98-d07-same-width-recovery.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify retained public SQLite extension and unchanged memory schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          root=$(mktemp -d /tmp/r98-d07.XXXXXXXX)
+          echo "FIXTURE=$root" >> "$GITHUB_ENV"
+          repo="$GITHUB_WORKSPACE"
+          report="$repo/report"
+          mkdir -m0700 "$report" "$root/retained"
+          mkdir -m0755 "$root/component"
+          git rev-parse HEAD > "$report/tested-commit"
+          test "$(cat "$report/tested-commit")" = "$GITHUB_SHA"
+          sha256sum scripts/r98-d07-same-width-recovery.py integrations/memory/r98-operational-memory.sql > "$report/inputs.sha256"
+          test "$(git hash-object integrations/memory/r98-operational-memory.sql)" = d49764bf744144856c175bd0c2ae76246ee76f39
+          cd "$root"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50519509301" --jq '{id,head_sha,conclusion}' > "$report/build.json"
+          jq -e '.id==50519509301 and .head_sha=="38de25e6b6a405630694485458306a87394baa8a" and .conclusion=="success"' "$report/build.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17322313062/zip" > original.zip
+          test "$(stat -c %s original.zip)" = 130351
+          echo 'e8ad018c76f42adc3c4a2b931d6db6d0588ac117c48b72fc188df782586c17a5  original.zip' | sha256sum --strict -c
+          unzip -q original.zip -d retained
+          (cd retained; sha256sum --strict -c SHA256SUMS) > "$report/retained.txt"
+          test "$(wc -l < "$report/retained.txt")" = 23
+          test "$(cat retained/source-commit.txt)" = e9f598abfa0c06b328d8fe5da9c3760cce74be10
+          test "$(git hash-object retained/upstream/sqlite-vec.c)" = de3176f9ca28a273c5086f1cc995ebf4e3c04c22
+          test "$(git hash-object retained/upstream/LICENSE-MIT)" = 9c106bc48c760f7ed9f5b8255dea7adeef029cbe
+          test "$(git hash-object retained/upstream/LICENSE-APACHE)" = abbef71fa08fc8040d469ea4e6e99f0ff8edd6cb
+          install -m 0444 retained/upstream/vec0.so component/vec0.so
+          install -m 0444 "$repo/integrations/memory/r98-operational-memory.sql" component/operational.sql
+          install -m 0444 "$repo/scripts/r98-d07-same-width-recovery.py" component/fixture.py
+          echo 'e3047f71f34151cfbe8c643c5228854137c75cbff4129c5b025e1446591058a2  component/vec0.so' | sha256sum --strict -c
+          sha256sum original.zip component/* > "$report/assets.sha256"
+          dpkg-query -W python3 python3-minimal libsqlite3-0 util-linux iproute2 > "$report/tools.tsv"
+      - name: Interrupt only the test writer and check both WAL snapshots with native vector queries
+        run: |
+          set -euo pipefail
+          report="$GITHUB_WORKSPACE/report"
+          cd "$FIXTURE"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin r98vec
+          uid=$(id -u r98vec) gid=$(id -g r98vec)
+          test "$uid" -ne 0
+          test "$uid" -ne 65534
+          sudo install -d -o "$uid" -g "$gid" -m0700 work
+          chmod 0755 "$FIXTURE"
+          readlink /proc/self/ns/net > "$report/host.txt"
+          rc=0
+          sudo unshare --net --mount --propagation private --fork setpriv --reuid="$uid" --regid="$gid" \
+            --clear-groups --no-new-privs --bounding-set=-all env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$FIXTURE/work" \
+            timeout --kill-after=5s 70s bash -euc '
+              ulimit -c 0
+              ulimit -v 1048576
+              ulimit -n 128
+              test ! -w component
+              test ! -w component/vec0.so
+              test ! -w component/fixture.py
+              test "$(ip -json link show | jq -r ".[].ifname")" = lo
+              test "$(ip -json route show default | jq length)" = 0
+              test "$(grep -Ec "^Cap(Inh|Prm|Eff|Bnd|Amb):[[:space:]]+0+$" /proc/self/status)" = 5
+              grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+              { readlink /proc/self/ns/net; id; ip -o link show; grep -E "^(Cap|NoNewPrivs:)" /proc/self/status; } >&2
+              exec python3 -IB component/fixture.py "$PWD"
+            ' > "$report/recovery.json" 2> "$report/recovery.log" || rc=$?
+          echo "$rc" > "$report/recovery.exit"
+          cat "$report/recovery.log"
+          sha256sum --strict -c "$report/assets.sha256"
+          test "$rc" = 0
+          test "$(head -1 "$report/recovery.log")" != "$(cat "$report/host.txt")"
+          jq -e '.synthetic and (.semantic_migration|not) and (.admission|not)
+            and .events.interrupted_writer == -9 and .events.other_writer == "SQLITE_BUSY"
+            and .events.stale_publisher == "SQLITE_BUSY_SNAPSHOT"
+            and .events.before == .events.rolled_back_backup
+            and .events.published_backup == .events.reader_through_rollback
+            and .events.before != .events.published_backup' "$report/recovery.json"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum --strict -c report/inputs.sha256
+      - name: Seal reports without databases or native payloads
+        id: seal
+        if: always()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -type f ! \( -name '*.log' -o -name '*.exit' -o -name '*.sha256' -o -name '*.tsv' -o -name '*.json' -o -name '*.txt' -o -name 'tested-commit' \) -print -quit)"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../d07-sums
+          mv ../d07-sums SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-d07-same-width-recovery
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
