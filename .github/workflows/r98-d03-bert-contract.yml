@@ -1,0 +1,71 @@
+name: R98 D03 upstream BERT vocabulary and embedding shape examples
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d03-bert-contract.yml'
+      - 'scripts/r98-d03-bert-contract.py'
+      - 'manifests/r98-d03-bert-sources.tsv'
+      - 'upstream/r98-d/transformers/LICENSE'
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Pin inputs and tools
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m0700 report
+          git rev-parse HEAD > report/commit.txt
+          test "$(cat report/commit.txt)" = "$GITHUB_SHA"
+          sha256sum .github/workflows/r98-d03-bert-contract.yml scripts/r98-d03-bert-contract.py manifests/r98-d03-bert-sources.tsv upstream/r98-d/transformers/LICENSE > report/inputs.sha256
+          dpkg-query -W python3 curl git coreutils diffutils jq > report/tools.tsv
+          python3 -IB -c 'import sys; assert sys.version_info[:2]==(3,12)'
+      - name: Compare six pinned Apache-licensed source and test files without executing them
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/bert.XXXXXXXX")
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          base=https://raw.githubusercontent.com/huggingface/transformers/ba7054533fa455e8b2dd35feb077e0c7aae646b3
+          while IFS=$'\t' read -r p blob size digest; do
+            [[ "$p" =~ ^(LICENSE|(src/transformers|tests)/models/bert/[a-z_]+\.py)$ ]]
+            [[ "$size" =~ ^[0-9]+$ && "$size" -le 100000 ]]
+            path="$work/${p##*/}"
+            test ! -e "$path"
+            curl --proto '=https' -fsS --retry 1 --connect-timeout 10 --max-time 35 --max-filesize "$size" \
+              "$base/$p" -o "$path"
+            test "$(stat -c %s "$path")" = "$size"
+            test "$(git hash-object -- "$path")" = "$blob"
+            (cd "$work" && echo "$digest  ${p##*/}" | sha256sum --strict -c)
+          done < manifests/r98-d03-bert-sources.tsv > report/verified.txt
+          test "$(grep -c 'OK$' report/verified.txt)" = 6
+          cmp "$work/LICENSE" upstream/r98-d/transformers/LICENSE
+      - name: Match the original vocabulary loader and exercise IDs and dimensions without any model
+        run: |
+          set -euo pipefail
+          sed -n '117,125p' "$WORK/tokenization_bert.py" | cmp - <(grep -A8 '^def load_vocab' scripts/r98-d03-bert-contract.py)
+          python3 -IB scripts/r98-d03-bert-contract.py controls > report/controls.json
+          jq -e '.mode=="controls" and .admission==false and .inference==false and
+            .result.upstream_ids==6 and .result.matrices==3 and
+            .result.rejected==["WordPiece order","vocabulary size","word embedding shape",
+                               "position embedding shape","token_type embedding shape"]' report/controls.json
+      - name: Seal public evidence
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-d03-bert-contract
+          path: report/
+          retention-days: 90
+          if-no-files-found: error

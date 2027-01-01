@@ -1,0 +1,638 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "e8a3840c16f2310aeb380bd7c3a8111a16e9aa46",
+  "scope": "D01 and D03 static agreement of vocabulary IDs, special tokens, serialized lengths and BERT embedding sizes. Only synthetic examples from the pinned upstream tests are used on Actions. Six actual fixed assets are inspected privately as data only.",
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "huggingface/transformers",
+      "commit": "ba7054533fa455e8b2dd35feb077e0c7aae646b3",
+      "ref": "v4.29.2",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "68b7d66c97d66c58de883ed0c451af2b3183e6f3",
+          "bytes": 11418,
+          "sha256": "77fd4710def9ec3c0f6225800e0235f15a425abd4a8b03559127fcd782612049"
+        },
+        {
+          "path": "src/transformers/models/bert/configuration_bert.py",
+          "blob": "589c2b0261854b924bdef009ba705095f4ee02bd",
+          "bytes": 10150,
+          "sha256": "36b261c5312ba9790121d6259daf954811f9d320474d4513ed6b8bc21583cfbd"
+        },
+        {
+          "path": "src/transformers/models/bert/modeling_bert.py",
+          "blob": "ee7dcd5e4363a7bc035e4dc70d7978f7dd76b498",
+          "bytes": 84191,
+          "sha256": "21dab0886c7b8c4635a3f57e9d4b15e9b075ac1ca3edf2dace44ee240d9b93b8"
+        },
+        {
+          "path": "src/transformers/models/bert/tokenization_bert.py",
+          "blob": "8d13bb4e546c22d6b7fe7cfe1fd47a5b80800af3",
+          "bytes": 24516,
+          "sha256": "10683d2b2c56635ba36e6336de3f598e30031ffd82b2341bdc4650357514189d"
+        },
+        {
+          "path": "tests/models/bert/test_tokenization_bert.py",
+          "blob": "c5ebd6dbf34a29acc398ddead17e4888a18839c2",
+          "bytes": 13959,
+          "sha256": "151bc071a4db0aa0285b9a5f649a10bbcbe1ef9534a991fedf2a6e1246089e12"
+        },
+        {
+          "path": "tests/models/bert/test_modeling_bert.py",
+          "blob": "efd5409020848eecf71d4e32f0fecf71d9de657c",
+          "bytes": 26034,
+          "sha256": "f52574cbe92ea08c3f8f1c2dc7162831399aec74f9f750c54d3e1163e37bcc2b"
+        }
+      ]
+    },
+    {
+      "repository": "onnx/onnx",
+      "ref": "v1.24.0",
+      "commit": "1cdc48478a72bc507b0a1efce4188383ce28b22e",
+      "license": "Apache-2.0. Wheel NOTICE includes bundled code.",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "bytes": 11358
+        },
+        {
+          "path": "onnx/__init__.py",
+          "blob": "b117c06138c103d1d958128f47bad18911544e20",
+          "sha256": "736bd904468731bbc611d299f424f297c3c3517e2a948bafbd4ef02ef851e890",
+          "bytes": 15453
+        },
+        {
+          "path": "onnx/checker.py",
+          "blob": "31f1e41b2f7b77f6e1741641dc918f4629079cf1",
+          "sha256": "ec0b90b7cc3b772a3d7c94c67713a19c708bad6bac3ca8c9f262afdce7e06ade",
+          "bytes": 7360
+        },
+        {
+          "path": "onnx/external_data_helper.py",
+          "blob": "8cdcf9b1ecc5a76854303ca3c5e9bcf0d4a4eae8",
+          "sha256": "6a01228977dcfd3967befe94d33cb6677b202d0af7cfd1254f8959095eb8f582",
+          "bytes": 19447
+        },
+        {
+          "path": "onnx/onnx.proto",
+          "blob": "d6d409c8b6edd33a05b2d1cea91d453128bcc916",
+          "sha256": "197604f4cb940271f18f832b4ccadacc8f8eba74c7361443d1f6958374b35865",
+          "bytes": 44486
+        },
+        {
+          "path": "onnx/serialization.py",
+          "blob": "a3b64f6bf10ba6004134052cfef71bda47c2798b",
+          "sha256": "eae2a13a748a0b532b1339da51e695b8f0d318c8364a83ac6da0798bb0fe2f99",
+          "bytes": 7910
+        },
+        {
+          "path": "NOTICE",
+          "blob": "44e38cd8f875d8f23733b4f0783093fc9fae01f6",
+          "sha256": "a6d25487c184f71a72679f71df00d3e2e78bffd0aa5027d254cc978f629d8ccf",
+          "bytes": 3513
+        },
+        {
+          "path": "onnx/numpy_helper.py",
+          "blob": "2878dba662fc62baa92fa29185d652b1d52424f8",
+          "sha256": "6bff6417cec86c192dd147386bf04b149399794a0d4b8f1af4abac32779e0ef2",
+          "bytes": 29101
+        },
+        {
+          "path": "onnx/helper.py",
+          "blob": "b8ba94996909995834d8d96ef1bb4bfaa7f8d277",
+          "sha256": "1674c9d2bcaeb907152c46e63acea96193c0e28699571130357334e68f1f3b3c",
+          "bytes": 47251
+        },
+        {
+          "path": "tests/python/external_data_test.py",
+          "blob": "f4f8efca5ea3c74598be84d08a4f136a11a1b58b",
+          "sha256": "325cf90da260425cb5f172caec439baeef25d3c45a1b2d748724b35600e46256",
+          "bytes": 90597
+        },
+        {
+          "path": "tests/python/numpy_helper_test.py",
+          "blob": "5b25ba4f3158c23d25dee6050992a344a59271c0",
+          "sha256": "c8d34a89a8538abfafa794b73f269bc38d640a09d3bc8169cdc2340faa8b6c9a",
+          "bytes": 18158
+        },
+        {
+          "path": "tests/python/checker_test.py",
+          "blob": "cd4d489f3d99d2ade79f26e2155360fc945c29ad",
+          "sha256": "a654465074ac50d1a09a44a76e2670799b0e5cfc4247225615690bd140c9ac6c",
+          "bytes": 126829
+        }
+      ]
+    },
+    {
+      "repository": "protocolbuffers/protobuf",
+      "ref": "v37.1",
+      "commit": "cd9ea386b0feb3983d4e9ea59bd5c07bd36f8183",
+      "license": "BSD-3-Clause with the additional terms in LICENSE",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "19b305b00060a774a9180fb916c14b49edb2008f",
+          "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d",
+          "bytes": 1732
+        },
+        {
+          "path": "python/google/protobuf/message.py",
+          "blob": "bfab0f98062590f3dc23630d06a2022ba42759a3",
+          "sha256": "65e00c107f9422abb2df305e3dce4770b0b0234ac8f3f55b56921b925f57f700",
+          "bytes": 15602
+        },
+        {
+          "path": "python/google/protobuf/unknown_fields.py",
+          "blob": "0e33f21d316a93f5fd0ecdd7981b3c28ef95b2e1",
+          "sha256": "c13630d365876920b97c37e3c394e5f5cda9a325903d0a81151620169303542b",
+          "bytes": 3047
+        },
+        {
+          "path": "python/google/protobuf/internal/unknown_fields_test.py",
+          "blob": "2e61032f88d059fd959c2e87d98e6f96b51ec548",
+          "sha256": "85a1ff2fefaaddf7b03400d567b386ed1d17f9598adeba023ac40c84e83b0b13",
+          "bytes": 16675
+        }
+      ]
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.3",
+      "commit": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+          "bytes": 13936
+        },
+        {
+          "path": "Doc/library/zipfile.rst",
+          "blob": "d12bd68b1c97dfe8e775c3743e4feba36836ac31",
+          "sha256": "c5c4e34bb87cf22719779e9915b559b3f2a351812511c649d5eb5f27bdfad2fe",
+          "bytes": 33156
+        },
+        {
+          "path": "Doc/library/tarfile.rst",
+          "blob": "755581cfc6f640c188e7aca4903b13e3a45a6b76",
+          "sha256": "242eb30a709c00b4b16d173f3573b6e893e05b0c49d59618d5dc547bd60e7b99",
+          "bytes": 49758
+        },
+        {
+          "path": "Doc/library/hashlib.rst",
+          "blob": "34f0dbdfab07c19045beb9f8bb375fa04b4c9966",
+          "sha256": "49df3195ff1acf0d114ed0288a15a43c924c9cd41564e0d956d40998ed6d6a82",
+          "bytes": 31101
+        },
+        {
+          "path": "Doc/library/importlib.metadata.rst",
+          "blob": "9abd516239cf0121f403c84194c760a28d9c9f4f",
+          "sha256": "b7e91fd62438e16058ccf574fb2c7e5d73c91a8e34b8b388bb418bf101b301f4",
+          "bytes": 15757
+        },
+        {
+          "path": "Doc/library/json.rst",
+          "blob": "226d1c3dbfcf63ec5ec3332125908b0cb988d554",
+          "sha256": "b154dd5e6e61514a209bb91d9bc51909574fc8f82e5f35173d78a560817a5610",
+          "bytes": 28730
+        },
+        {
+          "path": "Lib/zipfile/__init__.py",
+          "blob": "91358156bc1e49524e99a9081ac8ca6612748aca",
+          "sha256": "eb37f9fb0bb23795bbb6a310530a99e5a99dff5acc78e6f2cc17fbefc8d7a311",
+          "bytes": 87706
+        },
+        {
+          "path": "Lib/tarfile.py",
+          "blob": "3bbbcaa62111910afbeaf7deaed76ac62dddff27",
+          "sha256": "5dd00cc68e88d9581551b1a457398c5b63d87ae1152fa03ef298743485d12cc8",
+          "bytes": 106883
+        },
+        {
+          "path": "Lib/test/test_tarfile.py",
+          "blob": "9aa172674903842e032f3d269604a368a57935bc",
+          "sha256": "134c5c8703e23f6dc16feaaa0d2cb77c93275f3360dd45e1b6c622d864113239",
+          "bytes": 163497
+        }
+      ]
+    },
+    {
+      "repository": "curl/curl",
+      "ref": "curl-8_5_0",
+      "commit": "7161cb17c01dcff1dc5bf89a18437d9d729f1ecd",
+      "files": {
+        "COPYING": "b1d7feb949ea5023552029fbe0bf5db4f23c2f85e9b8e51e18536f0ecbf9c524",
+        "src/tool_operate.c": "7f05ea59f5eeaf2dcd789b9df985b186762e21cf2df222270d179ef3282305c2",
+        "docs/cmdline-opts/cacert.d": "f107ebd668d9eb6b589e043dab2e51cdc91b936f17cd8aab7cd2b109882efb91",
+        "docs/cmdline-opts/cert.d": "304f01cdbae8ca599d7c6c93e056b6a30f8f7e766637cd38907a96b954ccc015",
+        "docs/cmdline-opts/key.d": "128ea9b5230006e6db01524df15595bdab53726e1a199a3ba4ef3822998d2878",
+        "docs/cmdline-opts/max-time.d": "d360a932ee8d8385898e8e26aa0582a519477a5afde8022f5276e8b5bed829cb"
+      },
+      "license": "curl"
+    },
+    {
+      "repository": "coreutils/coreutils",
+      "ref": "v9.4",
+      "commit": "9530a14420fc1a267e90d45e8a0d710c3668382d",
+      "files": {
+        "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "src/install.c": "d52745de7c7682f174eebcce9f28180bd9a14cb725c55106ba1614fee388c51b",
+        "src/stat.c": "c4b3f74e069e9f45e6110a1ba021e2367c70661aae2575869816794e216d748e",
+        "src/cksum.c": "1aa4949966ca90150070cc5ca3797d8de2190f2bf19e9f7c2c40a01334ecb748",
+        "src/copy.c": "2dbc888a8e20203f87108d96fea7c35e6d2d1404b3b1405a1b8123467641f8dd",
+        "src/timeout.c": "a527b6105864d5cb5676c7ea42a43fa16cfbb447599304767d6b339db8c050a4",
+        "src/mkdir.c": "65ae17bc97f3b98ce35614a291be4b27c5feb4db2c1cdd3ffb76ae1a6cccd853",
+        "src/cp.c": "ce5e0a085c4b36a02538d4e916ddcc441073d00601a4c46e0c8e6030df8237ca"
+      },
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "repository": "jqlang/jq",
+      "ref": "jq-1.7.1",
+      "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "files": {
+        "COPYING": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d",
+        "src/main.c": "b3f899406755f28b56391f89558614065157470213b3965fdfe5a9e3fa8f14e1",
+        "docs/content/manual/manual.yml": "815f5f4ab4f672f6c4b7045cdd230d14ca6a9776d4f2abc55fa68a98de721668"
+      },
+      "license": "MIT (jq), see COPYING for the bundled material"
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.14",
+      "commit": "2abcf904b8dac8c999d2b3aac76681abb333798a",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "Lib/venv/__init__.py",
+          "bytes": 26750,
+          "blob": "aeb522c3199ca20f25e6b22178ca1939a9ec77a1",
+          "sha256": "976ba2fbc7b22cd2ed315d679aef096d8ddadebbc65492cf892ff29e41860c58"
+        },
+        {
+          "path": "Lib/venv/__main__.py",
+          "bytes": 145,
+          "blob": "912423e4a781988accc165be8f0f6bb2e289482d",
+          "sha256": "722537c68c0622f8293d39bb6ab1288f3637d8dc45d6f9aae96e49af8145ca36"
+        },
+        {
+          "path": "Lib/importlib/metadata/__init__.py",
+          "bytes": 28757,
+          "blob": "e6ca17821d129ec2c77d02ada4678dbd5f5b8141",
+          "sha256": "1a26dfee8cb302b729501e944626f77e2cbcc4675038f3d18c2d8534751b3e8b"
+        },
+        {
+          "path": "Lib/importlib/metadata/_adapters.py",
+          "bytes": 2406,
+          "blob": "6aed69a30857e422cce2b1431c732e3dc163542a",
+          "sha256": "de9a880abc4513af1b69ce150cd5a5093201c39131717cdc2ba6b19f4364c163"
+        },
+        {
+          "path": "Lib/zipfile/__init__.py",
+          "bytes": 89520,
+          "blob": "4ccca3749709f258f61558ba82f3a53d2e70c8a5",
+          "sha256": "83031a1582b84054fdde260a372f8ed25d9dedfbfcbedcef2bc015bcca7c5332"
+        },
+        {
+          "path": "Lib/tarfile.py",
+          "bytes": 114124,
+          "blob": "053adc06c944e427cdf3b6ed583817ca39dfe13e",
+          "sha256": "41a9f1930e5285455b4b0db2b9394247cce312c3fa1ef586a58e66c0100668d5"
+        },
+        {
+          "path": "Lib/hashlib.py",
+          "bytes": 9349,
+          "blob": "1b16441cb60ba7787b62ce6784656f6b9761409f",
+          "sha256": "6dbdebf270868b391080e21dc9687eddfaf321c965ad979f68d3f5c423c613ab"
+        },
+        {
+          "path": "Lib/struct.py",
+          "bytes": 257,
+          "blob": "d6bba58863649898a3f075cdda51cade9dc07f06",
+          "sha256": "9c231f9497caf513a22dee8f790b07f969b0e45854a0bdd6dd84b492e08c2856"
+        },
+        {
+          "path": "Lib/json/__init__.py",
+          "bytes": 14020,
+          "blob": "ed2c74771ea87ddc9349099c37b17d3cda213040",
+          "sha256": "d5d41e2c29049515d295d81a6d40b4890fbec8d8482cfb401630f8ef2f77e4d5"
+        },
+        {
+          "path": "Lib/tempfile.py",
+          "bytes": 32386,
+          "blob": "67c02db124d4789febd315fed4225ca361a7f2e4",
+          "sha256": "2eea4401f4f29d0d3647ed6fc8bcf6aa1daf879c8aa407a8ea310edac9dfc317"
+        },
+        {
+          "path": "Lib/subprocess.py",
+          "bytes": 88747,
+          "blob": "881a9ce800ae998793ad752c1593e6e9fed9e57f",
+          "sha256": "85d29b2bf0249f5436838298c9a60ee93508b1102e9ac43b001f8a7e7ae8f375"
+        },
+        {
+          "path": "Lib/base64.py",
+          "bytes": 20635,
+          "blob": "846767a3d5a49ed5e63227e7a97faa31683a6b4c",
+          "sha256": "8d1f608dbf030d11d6ec4df9e4c55b73fb68cdfbd9f53a7c91684a93b55564b5"
+        },
+        {
+          "path": "Lib/pathlib.py",
+          "bytes": 51052,
+          "blob": "02eb5c25981e31b9218de9c21e37de4ad2563ec2",
+          "sha256": "10ba48ae8063cfe7589436041d0d4628c05f427c7709cf8e75e486f8930cc32c"
+        },
+        {
+          "path": "Lib/sysconfig.py",
+          "bytes": 31850,
+          "blob": "acc8d4d1826b8adcaa15fcdef2666e717c3ee520",
+          "sha256": "ce56212ba89be181fb90fe62496e6d2e436befaf2dffd10e87ce37d1685271a8"
+        },
+        {
+          "path": "Lib/runpy.py",
+          "bytes": 12885,
+          "blob": "ef54d3282eee06d937aa1d9d1043cfb93bf01c31",
+          "sha256": "81e07da29bb2235111079bb64efea7d291639c5d2cf163e7af187d6a38cef389"
+        },
+        {
+          "path": "Lib/collections/__init__.py",
+          "bytes": 52378,
+          "blob": "2da0cd5b3af42b0375699c01ef0e7110d4b02e98",
+          "sha256": "7fdb04dd248ab37909f46d2085bfee56b32d7e91e49ad3a2fad99c453295659b"
+        },
+        {
+          "path": "Lib/hmac.py",
+          "bytes": 7716,
+          "blob": "8b4eb2fe741e6070dacc138179f365d4b95f54dd",
+          "sha256": "7facd1330e5487ed995eda5c8619df0d3e32f69cb619f97662372fb76325746e"
+        },
+        {
+          "path": "Lib/csv.py",
+          "bytes": 17132,
+          "blob": "6341d37e46d2f15629675f8325f93a94572f47f0",
+          "sha256": "2fd2a39ec59a5cbcd71596a93205001e593c65dc2ca3bef6028f148372028a88"
+        }
+      ]
+    },
+    {
+      "repository": "containers/bubblewrap",
+      "ref": "v0.12.0",
+      "commit": "2a76602a8c71f36c1527cf9fc3417d9149822e0c",
+      "license": "LGPL-2.0-or-later and included license terms",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "4362b49151d7b34ef83b3067a8f9c9f877d72a0e",
+          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+          "bytes": 26530
+        },
+        {
+          "path": "COPYING.LIB",
+          "blob": "d24842f3cdcf2e447f9a7a26fa387ad63f5c4b91",
+          "sha256": "400d38e5cfee181230373a8b02d38f50271a5bf62c62410382efddb8e8b19e22",
+          "bytes": 7
+        },
+        {
+          "path": "LICENSE",
+          "blob": "d24842f3cdcf2e447f9a7a26fa387ad63f5c4b91",
+          "sha256": "400d38e5cfee181230373a8b02d38f50271a5bf62c62410382efddb8e8b19e22",
+          "bytes": 7
+        },
+        {
+          "path": "bubblewrap.c",
+          "blob": "9192550540d3c4f173a7308c11e518e18ef4c303",
+          "sha256": "3f17ee26057cae9d660801ca8d9ba84722f1bafdcd072d5151ee1c64eeeb15f4",
+          "bytes": 113001
+        },
+        {
+          "path": "bwrap.xml",
+          "blob": "ca717abd6001a4e07557253578d41b0e813aaf31",
+          "sha256": "02a822fe5e3d74da236863cd2157a8dc950e280b50886eac359cb056a7142a48",
+          "bytes": 33172
+        },
+        {
+          "path": "tests/test-run.sh",
+          "blob": "e608d4a847014029d5c7c24e8f4db25cfe255a38",
+          "sha256": "e68f92a7dd5a4a73860294b6cf6618bc5ad199fc0ca55da91018d00319e215c8",
+          "bytes": 28748
+        },
+        {
+          "path": "tests/test-sandbox.py",
+          "blob": "9f560fc7deaa959070e47727b3c258e12bbc7dea",
+          "sha256": "800e89b106d1ae349f198069d18e5d3eb0706e0f09a8655c91a32548175ae505",
+          "bytes": 27000
+        }
+      ]
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.41.5",
+      "commit": "230de59ffbee328506d92d3534e66d56de1afe5d",
+      "license": "GPL-2.0-or-later (see file headers)",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+          "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+          "bytes": 18092
+        },
+        {
+          "path": "sys-utils/prlimit.c",
+          "blob": "fbab0082bb21b590b7d8fa88b6d413db9b0b8c39",
+          "sha256": "ca0bd3d29012109ee80ee69d9ad7692921b89a3c0d484c5f5ee58d8f4eae4d75",
+          "bytes": 17103
+        },
+        {
+          "path": "sys-utils/prlimit.1.adoc",
+          "blob": "4e839016d264e9b8b4ec1f36762712c117b46411",
+          "sha256": "9ee712b33d86b212c186e6046cafe0b7bc761d09cf73836497e7956e6139ab9d",
+          "bytes": 4052
+        },
+        {
+          "path": "sys-utils/setpriv.c",
+          "blob": "7242c333dbe6fa951137cf85adc299927bdc6d11",
+          "sha256": "4519ded6f9df4e0b1b649fdba34a3db5cd23805bfdd2cb57e1ffa52fd360eedb",
+          "bytes": 30832
+        },
+        {
+          "path": "sys-utils/setpriv.1.adoc",
+          "blob": "79c1ec2d07153321e45ba936af618b51cec9c62b",
+          "sha256": "6564c2798271cf50304c38b823651fb5b820cde6c8fc8ce3453a64951235960c",
+          "bytes": 8125
+        }
+      ]
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.41.5",
+      "commit": "230de59ffbee328506d92d3534e66d56de1afe5d",
+      "files": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "sys-utils/unshare.c": "8066b422037834c9750d838c22d0398462d3c9509af06ba0376a5e3afb343b6a",
+        "sys-utils/setpriv.c": "4519ded6f9df4e0b1b649fdba34a3db5cd23805bfdd2cb57e1ffa52fd360eedb",
+        "sys-utils/unshare.1.adoc": "7ae3259586952f81a12440062d2341f44d8045cd5fa0351d13b86cc0bbe96244",
+        "sys-utils/setpriv.1.adoc": "6564c2798271cf50304c38b823651fb5b820cde6c8fc8ce3453a64951235960c"
+      },
+      "license": "GPL-2.0-or-later (setpriv and unshare)"
+    },
+    {
+      "repository": "iproute2/iproute2",
+      "ref": "v6.15.0",
+      "commit": "401816cc9c7cde7b666d4befb06a10d6359c9688",
+      "files": {
+        "COPYING": "e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4",
+        "ip/ip.c": "6c3ba5a91e396db344dc601b6a53162a6597e037512eb3897df8d3535226e5f2",
+        "ip/iplink.c": "3f4ec606b3f4ab69fc31878b59576d0b6c352c1a526675e28ee5a0d9a790a7db",
+        "ip/iproute.c": "65b822644109fc537d265dd5887f92a6cb2d57bf380072b8505738ed2a2ecfa4",
+        "misc/ss.c": "df3717bf70ce1ccaa9ed5e207b0bc5e21586f422cdf1ce4ba11a8be8c5f6d477"
+      },
+      "license": "GPL-2.0, see source file notices"
+    },
+    {
+      "repository": "git/git",
+      "ref": "v2.43.0",
+      "commit": "564d0252ca632e0264ed670534a51d18a689ef5d",
+      "files": {
+        "COPYING": "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e",
+        "Documentation/git-diff.txt": "d461430e3d6af1c1b325ff3640a3e430253b063ce7235195d4db88a929b5ae77",
+        "Documentation/git-ls-files.txt": "77f76d2496bee1e44d99713596525750e363fa4bf5ba75f170fd8037500b5e07",
+        "Documentation/git-cat-file.txt": "7d669cc5eab518e36621f0c287489debbbface6be8d25bdff81739d683e54d73",
+        "t/t1006-cat-file.sh": "30a32f37a1843d2509c5600c10451fe30a82b2c92db15ad114b4d8de69633fe0",
+        "Documentation/git-archive.txt": "c9e5873478335b2e648496df944a865da0976fc4c0ca39243d7e2e4a56631051",
+        "Documentation/git-hash-object.txt": "37d38be417e2b21bee4763503c8f38204db3ba2cd8097f586037cf8c18571094"
+      },
+      "license": "GPL-2.0 (see COPYING)",
+      "use": "Git file listing and diff verification"
+    }
+  ],
+  "reused": [
+    {
+      "path": "scripts/r98-d02-private-inspection.sh",
+      "blob": "0899f9abecf6d061c7912e24cba3e3d4b4801cf6",
+      "sha256": "f506021dfe326e7b32516d17a8f768fbcbda1833befa02f3f3c128b3f777a3d6"
+    },
+    {
+      "path": "manifests/r98-d02-gguf-tokenizer-origins.json",
+      "blob": "9bda59c4b3112f5f04b048f8f57276ecabb5ba93",
+      "sha256": "fca089babaf28b759ce61a458ac8830263c01e1b6b799f9bad1cef5f0c01f4ee"
+    },
+    {
+      "path": "manifests/r98-d02-gguf-tokenizer-receipts.json",
+      "blob": "f8a4b39920cea8449fa63211b9ad7b73dd507e83",
+      "sha256": "a53ccbf3299025d54d3bbfb3376e194492078333bbf1bdb2b3c62d9fb0dde273"
+    },
+    {
+      "path": "manifests/r98-d01-private-volume-receipts.json",
+      "blob": "029e8322667b605e58486376643d47cee742bc0f",
+      "sha256": "ed2471000c415339050f6397946b3ab38ad9dab0d419d0bfe76850346c53a2a5"
+    },
+    {
+      "path": "scripts/r98-joint-public-input-recovery.py",
+      "blob": "5288d17f122e778902e7a396061eb7e490e06ba7",
+      "sha256": "4aee61c2ce2397bed1a02c7bbb82ea729d100aed643b6036f84f61f5bc5cfac6"
+    },
+    {
+      "path": "scripts/r98-d03-onnx-wire.py",
+      "blob": "08f00feee548ac7c390447e2b2c0d0b35e7d9252",
+      "sha256": "7b41afd2bb0de6676abdc316c4b30d302f55b408d6c028b272641b1dbb4504c4"
+    },
+    {
+      "path": "scripts/r98-d04-private-stage-test.py",
+      "blob": "dfe762b4e901b5270b54f3d548b6067074b0030b",
+      "sha256": "15634bd248961d25e87d8fe497bcf9ace8512886007c7b0e37e75ba892a75424"
+    },
+    {
+      "path": ".github/workflows/r98-d02-modelaudit-source.yml",
+      "blob": "39dffd8ede213ac694e2018ccc2f7d117cbcf2a3",
+      "sha256": "d88f221886ff58df2643cd4b863f4d7c42daa2227a5a1561d74f45f29961e48f"
+    },
+    {
+      "path": "scripts/r98-d04-onnx-publisher.sh",
+      "blob": "d540eecbf93007969d71be7b2dee8cc40cc61c50",
+      "sha256": "ea0a75574a8d45664c58c984e3734d6f17453f3682c62db417bb7e9614bc6d8d"
+    }
+  ],
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-d03-bert-contract.yml",
+      "blob": "445ed9fe7ef832d72dafd57b0f0c89dcae4ffbc3",
+      "sha256": "5198a7d85e50eb322aba7d6b8d3778899586866aa646f8a4a3a39ba0c9fb0139"
+    },
+    {
+      "path": "scripts/r98-d03-bert-contract.py",
+      "blob": "969ee2cd74d37b70434dda16866b2d0fbb92845b",
+      "sha256": "0cc7d582870ca06ced8fd1d64cea1e8158821241cf9db1f3748beb609413bf67"
+    },
+    {
+      "path": "manifests/r98-d03-bert-sources.tsv",
+      "blob": "6154672805e9553b531c0d03c3fd6e1351a2c414",
+      "sha256": "a4dcc0787661a52f0e8a281a1adbddb0c7a5fa9d41c59787eaa56e75ca104da8"
+    },
+    {
+      "path": "upstream/r98-d/transformers/LICENSE",
+      "blob": "68b7d66c97d66c58de883ed0c451af2b3183e6f3",
+      "sha256": "77fd4710def9ec3c0f6225800e0235f15a425abd4a8b03559127fcd782612049"
+    },
+    {
+      "path": "scripts/r98-d03-private-bert.sh",
+      "blob": "fd5d1e5bce1f57ca0fed02f8295ad115b55cdc4e",
+      "sha256": "2b55115338a1f8ba8fc81a6efe505d5e210071c358a4cd3d86800f760771764b"
+    }
+  ],
+  "reuse_and_diff": [
+    "Copy load_vocab verbatim from tokenization_bert.py lines 117-125 and check the copy against its upstream Git blob. Reuse BertTokenizationTest.setUp vocabulary and test_full_tokenizer ID sequence. Preserve upstream copyrights and license. Compare IDs to the full serialized vocabulary and special tokens without executing a tokenizer.",
+    "Read the same three matrix dimension pairs as BertEmbeddings in modeling_bert.py lines 185-187. Apply BertModelTester default dimensions to the public control and the fixed config to the private graph. Use the existing changed and duplicate control pattern on temporary example data and one extra row on each example table. No weights, tensor allocation or forward pass in controls.",
+    "Replace array decoding with the official ONNX ModelProto.FromString and graph metadata only. Use pre-existing exact file pins and the read-only private shell with only six mounts. Report serialized truncation and padding independently from position capacity. Keep the earlier GGUF and ONNX checks intact.",
+    "Adapt the earlier release metadata workflow to verify a small pinned public source subset including full license, source file and test SHA-256s. Keep runner tool versions in the original evidence."
+  ],
+  "tests": [
+    "python3 -IB scripts/r98-d03-bert-contract.py controls",
+    "bash scripts/r98-d03-private-bert.sh controls ENV NEW_REPORT",
+    "bash scripts/r98-d03-private-bert.sh observe ENV NEW_REPORT VERIFIED_EMBEDDING_DIRECTORY"
+  ],
+  "limits": [
+    "No graph evaluation, actual tokenizer execution or judgment of quality or downstream behavior. No D03 admission, no proof that the business runtime selects the serialized length policy. Reference tool sources do not establish a complete reproducible build."
+  ],
+  "diff_command": "git diff e8a3840c16f2310aeb380bd7c3a8111a16e9aa46..HEAD -- .github/workflows/r98-d03-bert-contract.yml scripts/r98-d03-bert-contract.py manifests/r98-d03-bert-sources.tsv upstream/r98-d/transformers/LICENSE scripts/r98-d03-private-bert.sh"
+}
