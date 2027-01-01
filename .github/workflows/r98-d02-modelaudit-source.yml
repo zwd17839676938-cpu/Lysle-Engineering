@@ -1,0 +1,74 @@
+name: R98 D02 public ModelAudit program tree
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d02-modelaudit-source.yml'
+      - 'manifests/r98-d02-modelaudit-program.tsv'
+permissions:
+  contents: read
+jobs:
+  tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Pin the candidate and program inventory
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m0700 report
+          git rev-parse HEAD > report/commit.txt
+          test "$(cat report/commit.txt)" = "$GITHUB_SHA"
+          sha256sum .github/workflows/r98-d02-modelaudit-source.yml manifests/r98-d02-modelaudit-program.tsv > report/inputs.sha256
+          echo 'd7a839d49b0e14ea4da78740532930136469b50827ce188fa5f590187bb405c1  manifests/r98-d02-modelaudit-program.tsv' | sha256sum --strict -c
+          dpkg-query -W bash coreutils diffutils curl jq git > report/tool-versions.tsv
+      - name: Bind the public release commit to its complete tree without checking out code
+        run: |
+          set -euo pipefail
+          root=https://api.github.com/repos/promptfoo/modelaudit/git
+          commit=e0d6852122f3060d81808cb4dba168ee1109f5d7
+          tree=6096f83ae3ca755dc3644ac506a5ad4029855f51
+          fetch() {
+            curl --proto '=https' -fsS --connect-timeout 10 --max-time 55 --max-filesize 2000000 \
+                 --retry 1 --retry-max-time 115 "$1"
+          }
+          fetch "$root/commits/$commit" | jq -er --arg c "$commit" --arg t "$tree" \
+            'select(.sha==$c and .tree.sha==$t) | [.sha,.tree.sha] | @tsv' > report/commit-tree.tsv
+          fetch "$root/trees/$tree?recursive=1" | jq -e --arg t "$tree" \
+            'select(.truncated==false and .sha==$t and (.tree|length)==950) |
+             [.tree[] | select(.type=="blob" and (.path|startswith("modelaudit/"))) |
+              {path,sha,size,mode}]' > report/program.json
+          jq -e 'length==256 and all(.[]; .mode=="100644")' report/program.json
+      - name: Compare all package paths, Git object identities and sizes
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          jq -r '.[]|[.path,.sha,.size]|@tsv' report/program.json | sort > report/publisher.tsv
+          cut -f1-3 manifests/r98-d02-modelaudit-program.tsv > report/locked.tsv
+          test "$(wc -l < report/locked.tsv)" -eq 256
+          cmp report/publisher.tsv report/locked.tsv
+          tail -n +2 report/locked.tsv > "$RUNNER_TEMP/missing"
+          cat report/locked.tsv report/locked.tsv > "$RUNNER_TEMP/duplicate"
+          for test_case in missing duplicate; do
+            rc=0
+            cmp report/publisher.tsv "$RUNNER_TEMP/$test_case" > report/"$test_case.txt" 2>&1 || rc=$?
+            echo "$rc" > report/"$test_case.exit"
+            test "$rc" = 1
+          done
+      - name: Keep the public metadata and both control results
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-d02-modelaudit-source
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
