@@ -232,3 +232,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **D04 原生扩展重建与逐项复验（2027-01-01 UTC）。** D04/P13 取得 `modelaudit-picklescan 0.2.1` 单一 Linux 原生库的源码重建证据。8 个异常对照全被拒绝。两份整包、原有签名与原版本锁均保持原状，仍欠完整依赖、许可与交付准入。 [原始证据与限制](../manifests/r98-d04-picklescan-build-receipts.json)
 
 - **R30 官方复查（2027-01-01 21:59 UTC）。** R30 的两份状态与两份目录已重新查询、独立回读，官方恢复尚未确认。未再次获取模型，未重复运行未变的全链。 [原始证据与限制](../manifests/r98-r30-official-status-20270101T2159Z.json)
+
+- **D04 安装包许可文件缺失的复现与修正试验（2027-01-01 UTC）。** D04/P13 已留存精确 `mit.LICENSE`，安装包及源码包均与上游发布摘要相同。Setuptools 的 505 个载荷文件同时匹配源码包与 Git。两次工具发布证明查询均返回 404。未替换锁定包，未作许可放行。 [原始证据与限制](../manifests/r98-d04-packageurl-receipts.json)
