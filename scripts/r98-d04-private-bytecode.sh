@@ -2,7 +2,7 @@
 # Isolated, read-only D04 cache reproducibility check. No distribution imports.
 set -euo pipefail
 umask 077
-test "$#" = 3
+[[ "$#" = 3 || "$#" = 5 ]]
 test "$(id -u)" -ne 0
 phase=bytecode
 report=$3
@@ -11,6 +11,12 @@ test ! -L "$report"
 mkdir -m0700 "$report"
 report=$(realpath "$report")
 py=$(dirname "$(dirname "$(readlink -f "$(command -v python3)")")")
+compiler=/python/bin/python3
+if [[ "$#" = 5 ]]; then
+    python3 -IB scripts/r98-d04-restore-python316.py "$4" "$5" > "$report/restored.json"
+    py=$(realpath "$5")
+    compiler=/python/bin/python3.12
+fi
 parent=$(readlink /proc/self/ns/net)
 echo "$parent" > "$report/host.net"
 base=(--ro-bind "$1" /project --ro-bind "$2" /upstream.whl
@@ -47,4 +53,4 @@ run_offline() {
     if test "$rc" != 0; then exit "$rc"; fi
     test "$(head -1 "$report/$label.log")" != "$parent"
 }
-run_offline bytecode /python/bin/python3 -IB /inspect.py
+run_offline bytecode "$compiler" -IB /inspect.py

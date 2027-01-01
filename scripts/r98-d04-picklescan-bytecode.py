@@ -64,11 +64,15 @@ def main():
             different_name = compile_source(data, path.name, "/tmp/" + path.name, TIME)
             assert different_date != raw and different_date[16:] == new[16:]
             assert different_name != raw and different_name[16:] != new[16:]
+            first_diff = next((i for i, pair in enumerate(zip(raw, new)) if pair[0] != pair[1]), None)
+            if first_diff is None and len(new) != len(raw):
+                first_diff = min(len(new), len(raw))
             same += int(new == raw)
             size_sum += len(raw)
             seen.add(member)
             print(json.dumps(dict(file=member, source=digest, published=sha(raw), compiled=sha(new),
-                                  length=len(raw), equal=raw == new, payload_equal=new[16:] == raw[16:],
+                                  length=len(raw), compiled_length=len(new), first_difference=first_diff,
+                                  equal=raw == new, payload_equal=new[16:] == raw[16:],
                                   wrong_time_refused=True, wrong_name_refused=True), sort_keys=True))
         assert seen == {name for name in z.namelist() if name.endswith(".pyc")}
     print(json.dumps(dict(compiler=sys.version.split()[0], total=len(seen), byte_equal=same,
