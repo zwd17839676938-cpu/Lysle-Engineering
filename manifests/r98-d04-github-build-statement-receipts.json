@@ -1,0 +1,288 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "run_id": null,
+  "job_id": null,
+  "artifact_id": null,
+  "scope": "Private local lookup and verification using public upstream job logs, retained tools and upstream GitHub artifacts. No new CI in this stage.",
+  "lookup_commit": "023aa1141d89528e5d7372602cee2dd63a239aa4",
+  "failed_storage_commit": "97cdeb35bf2592523c8a4387c324ae29388e33f0",
+  "inline_commit": "89c9d7c4fce97cab5f441f59f7da7c2ef7d3e66f",
+  "offline_commit": "343ba8bbf1d7fe6ee3b2a03eb2996dce998b81a1",
+  "commands": [
+    "python3 -IB scripts/r98-d04-publication-lookup.py",
+    "python3 -IB scripts/r98-d04-public-bundles.py NEW_DIRECTORY",
+    "bash scripts/r98-d04-restore-verifier.sh (with existing locked WHEELS, SDISTS and new TEMP)",
+    "bash scripts/r98-d04-private-verifier.sh install TEMP NEW_REPORT RESTORED_WHEELS",
+    "bash scripts/r98-d04-private-verifier.sh verify TEMP NEW_REPORT RESTORED_WHEELS",
+    "bash scripts/r98-d04-private-verifier.sh bundles TEMP NEW_REPORT ORIGINAL_DISTRIBUTIONS EMBEDDED_BUNDLES"
+  ],
+  "exits": {
+    "lookup": {
+      "program": 3,
+      "outer": 1
+    },
+    "storage_get": {
+      "program": 1,
+      "outer": 1,
+      "curl": 22
+    },
+    "inline_get": {
+      "program": 0,
+      "outer": 1
+    },
+    "restore_install_verify": {
+      "program": 0,
+      "outer": 0
+    },
+    "bundles": {
+      "program": 0,
+      "runner": 0,
+      "outer": 1
+    }
+  },
+  "shell_reproductions": [
+    [
+      "set -e; exit 0",
+      1
+    ],
+    [
+      "set -e; exit 3",
+      1
+    ],
+    [
+      "bash --noprofile --norc -eu -c 'exit 0'",
+      0
+    ],
+    [
+      "bash --noprofile --norc -eu -c 'exit 3'",
+      3
+    ]
+  ],
+  "limitations": [
+    "The shell command wrapper reported 1 when using set -e followed by explicit exit, including in a minimal case. Keep both records. Independently repeat on readback with standalone shell processes.",
+    "Signed storage links, request headers, account-bearing API responses omitted. Only allowlisted public fields and exact envelope values retained."
+  ],
+  "upstream": [
+    {
+      "repo": "pydantic/pydantic",
+      "commit": "1642a816171707dd8c58da6fff8061a59348402c",
+      "run_id": 44523393575,
+      "conclusion": "failure",
+      "job_logs": [
+        {
+          "id": 135557548232,
+          "name": "job-135557548232.log",
+          "sha256": "2fcaae42b156015492e9fb6e16d3f97c0a075d02f420a12d7bc58d3f07314252",
+          "bytes": 39226,
+          "available": true
+        },
+        {
+          "id": 135557549355,
+          "name": "job-135557549355.log",
+          "sha256": "40c54a31c3d4f7f406dc1e5866b1da410829d223f2dd9fd4dfe25edcb6f3bf61",
+          "bytes": 130909,
+          "available": true
+        },
+        {
+          "id": 135569817374,
+          "name": "job-135569817374.log",
+          "sha256": "b79a826a0408c8d3bae4a331b2eee8f5e9bd03bb5570c951d8c0b4d3cf8bacf4",
+          "bytes": 225364,
+          "available": true
+        },
+        {
+          "id": 135576216726,
+          "name": "job-135576216726.log",
+          "sha256": "876b1c8c44b23e1003f3f7428d0e07b58e7fc8c83c2f9412cbff57915cf31f8b",
+          "bytes": 5826,
+          "available": true
+        }
+      ],
+      "original_archives": [
+        {
+          "id": 14528626984,
+          "job_id": 135557548232,
+          "name": "R98-D04-upstream-14528626984-pydantic_core_pypi_files_sdist.zip",
+          "bytes": 522885,
+          "sha256": "b3d0c7b8281cf46a4648e9ad96a1f99a9fa68f1d7017978a7a294d03f30434c0",
+          "owner_only": true,
+          "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+          "zip_members": 1,
+          "internal_checksums": 0,
+          "external_member_hashes_and_cmp": [
+            "1e740886083ff95530d694e6a3f09ed914bcf92a496d16acd307c6c3484fc36d"
+          ]
+        },
+        {
+          "id": 14529502164,
+          "job_id": 135557549355,
+          "name": "R98-D04-upstream-14529502164-pydantic_core_pypi_files_linux_3.12.zip",
+          "bytes": 2259257,
+          "sha256": "bab4e8983cd1be8e34e1deee3ad6a2ac1335233a642fe43e005cd315c32764a8",
+          "owner_only": true,
+          "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+          "zip_members": 1,
+          "internal_checksums": 0,
+          "external_member_hashes_and_cmp": [
+            "470bbc2495367f60d3ca849a8039e4c164701d10637e7743f4427d92651bdb6d"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "promptfoo/modelaudit",
+      "commit": "86c4ba1f4d9ac33e504f2e057f703c72da41634d",
+      "run_id": 49403815227,
+      "conclusion": "success",
+      "job_logs": [
+        {
+          "id": 152060768611,
+          "name": "job-152060768611.log",
+          "bytes": 105439,
+          "sha256": "1acc094d3567a63615ad9d0edb2659e86e013594de81c0044d2eca687f5d5c73",
+          "available": true
+        },
+        {
+          "id": 152068044334,
+          "name": "job-152068044334.log",
+          "sha256": "846995af485753e7c9ef707c23a503c98ebcc4fc5cf6a5ed4d430055ae1c08fd",
+          "bytes": 106173,
+          "available": true
+        },
+        {
+          "id": 152068422965,
+          "name": "job-152068422965.log",
+          "sha256": "9307e4785085b890c3d1ebed4b7379b9b6228d70ea8c0d46d32b9bcb8ca92ec6",
+          "bytes": 13604,
+          "available": true
+        },
+        {
+          "id": 152068423127,
+          "name": "job-152068423127.log",
+          "sha256": "d6f40ba57c3e5be5afcbbe321462e4af07cdd4afb9fc24f3d5809bfb0fc170cc",
+          "bytes": 32743,
+          "available": true
+        }
+      ],
+      "original_archives": [
+        {
+          "name": "R98-D04-upstream-16814858424-modelaudit-picklescan-dist-linux.zip",
+          "bytes": 1628866,
+          "sha256": "30dde75de89daba36906c5f754e00d57f1d410a28c0770d438b7b92b06319b7c",
+          "owner_only": true,
+          "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+          "zip_members": 2,
+          "internal_checksums": 0,
+          "external_member_hashes_and_cmp": [
+            "9cfae221084f057961887d434513e66feddfbae1270a2d1ad715b35b13c9e906",
+            "cb0488e25b576d69b9f6bb44c00c658168d4e0fc1b7d71caebe2b96d975ed255"
+          ],
+          "job_id": 152060768611,
+          "id": 16814858424
+        }
+      ]
+    }
+  ],
+  "lookup": {
+    "counts": {
+      "public_repositories": 25,
+      "distinct_subjects": 50,
+      "repository_digest_queries": 52,
+      "http_200_with_list": 2,
+      "http_404_unresolved": 50,
+      "distinct_subjects_without_positive_response": 48
+    },
+    "controls": {
+      "public_cli_digest_records": 4,
+      "empty_subject_records": 0,
+      "simulated_cases": 11
+    },
+    "detail": "pydantic_core had two additional lookups in the old repository. Both positive results came from pydantic/pydantic. A 404 is not proof that no attestation exists. GitHub records do not fill the PyPI channel.",
+    "original_pypi": {
+      "verified": 116,
+      "missing": 50,
+      "exit": 3,
+      "unchanged": true
+    }
+  },
+  "upstream_state": {
+    "pick": {
+      "jobs": 23,
+      "success": 18,
+      "skipped": 5,
+      "linux_job": 152060768611,
+      "runner_image": "quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e",
+      "log_observation": "Maturin action found maturin===1.13.3 but reported no matching release, fell back to latest and used 1.16.0. The wheel build used rustc 1.100.1. This does not fix the mutable upstream selection or establish source-to-binary equality."
+    },
+    "pydantic": {
+      "jobs": 124,
+      "success": 122,
+      "skipped": 1,
+      "failure": 1,
+      "upstream_failed_job": 135576216726,
+      "exit": 2,
+      "detail": "Post-release Send tweet failed during uv sync --only-group tweet because there was no pyproject.toml in the current or parent directories. No external notification attempted. The core sdist, CPython 3.12 Linux build and publication job 135569817374 each succeeded. Overall run remains failed."
+    }
+  },
+  "evidence_archive": {
+    "name": "R98-D04-GitHub-build-statements-343ba8bbf1d7.zip",
+    "bytes": 652377,
+    "sha256": "416fbdc1f03d91cc76258f84425ae1a78f72db54f0faac47024a4d4f7d92c453",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 176,
+    "internal_checksums": 175
+  },
+  "independent_readback": {
+    "commit": "ffbb8d6a10024e978c8c5026d94e74439e9440e0",
+    "command": "python3 -IB scripts/r98-d04-replay-build-archives.py ENV NEW_PRIVATE_DIR RECEIPTS PICK_ZIP PYD_SOURCE_ZIP PYD_WHEEL_ZIP",
+    "external_exit": 0,
+    "runner_exit": 0,
+    "verifier_exit": 0,
+    "distinct_envelopes_not_double_counted": true,
+    "refusals": 15,
+    "admission": false,
+    "archives": 4,
+    "assets": {
+      "modelaudit_picklescan-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl": 16814858424,
+      "modelaudit_picklescan-0.2.1.tar.gz": 16814858424,
+      "pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": 14529502164,
+      "pydantic_core-2.50.5.tar.gz": 14528626984
+    },
+    "bytes": 4418503,
+    "distinct_verified_envelopes": 3,
+    "production": false,
+    "replay_equal": true,
+    "status_404_without_other_result": 48,
+    "subjects": 4,
+    "upstream_logs": 8,
+    "archive": {
+      "name": "R98-D04-build-statement-readback-ffbb8d6a1002.zip",
+      "bytes": 4279,
+      "sha256": "87daf526ea994a923b4ede4cd69ec315e5c7a2d07c76440d216058d5cae5d04c",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 10,
+      "internal_checksums": 9
+    }
+  },
+  "all_five_archives": {
+    "archives": 5,
+    "bytes": 5067664,
+    "embedded_sha256_count": 184,
+    "external_locked_member_sha256_count": 4
+  },
+  "limits": "The three upstream ZIPs contain no internal SHA256SUMS. Original bytes, outer digests, ZIP CRCs and each member were checked against the locked inputs after private Drive readback. Both local archives have complete internal digest lists. These are upstream build and private consistency results only. No publisher approval, P13 closure, model execution or production acceptance.",
+  "rollback": "Only new private paths and candidate files. No in-place changes to originals, baselines or published artifacts. Disable the candidate replay by retaining the earlier committed verifier. No live rollback claimed."
+}

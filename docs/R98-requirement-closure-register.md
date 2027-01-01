@@ -224,3 +224,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **D03 词表与嵌入矩阵核对（2027-01-01 UTC）。** 按编号还原的分词器词表与原文件逐字节一致。ONNX 三个输入、三个嵌入查表节点和输出宽度已核对。没有运行分词或模型，也未将结构一致性记为检索质量验收。 [原始证据与限制](../manifests/r98-d03-bert-contract-receipts.json)
 
 - **D04 发布证明与中断后的独立回读（2027-01-01 UTC）。** D04/P13 的 116 份已有证明完成离线验签，缺少证明的 50 份文件逐项保留。22 份云端身份声明尚缺独立确认。缺项、许可与完整构建证明继续阻塞准入。 [原始证据与限制](../manifests/r98-d04-offline-publisher-receipts.json)
+
+- **D04 上游构建证明与原始作业回读（2027-01-01 UTC）。** 构建签名与 PyPI 发布证明分列。Pydantic 上游 124 个作业中 1 个通知作业失败，源码包、Linux 3.12 安装包和发布作业成功。另一上游运行的 5 个跳过作业不计通过。五份私有归档均完成逐字节回读。PyPI 仍有 50 份未补，P13 未关闭。 [原始证据与限制](../manifests/r98-d04-github-build-statement-receipts.json)
