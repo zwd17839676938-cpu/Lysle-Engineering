@@ -178,3 +178,7 @@ Detailed [actual evidence and limitations](R98-plan-d-openblas-rebuild-signed-co
 ## D01 历史分卷直接恢复（2026-12-31 UTC）
 
 GitHub 对历史产物 16356019530 返回 404。在私有库分卷子目录实际查到索引和 28 个分卷。`73f06d8` 以逆序输入重组 454,818,049 字节，ZIP 摘要与历史记录一致。保留原恢复器，核对 29 条 ZIP 记录和 28 项文件，两份历史成功清单一致。8 项无效输入拒绝，原件未改。 [原始证据与限制](../manifests/r98-d01-private-volume-receipts.json)
+
+## D04 历史工具来源与断网恢复（2027-01-01 UTC）
+
+`a0e2011` 的 [作业 53074997305](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53074997305) 完成 10/10 步，两个历史索引共 5 个签名通过。OpenSSL 6 份旧文件在当前镜像返回 404，按历史快照取回并核对。`15c23ce` 首次私有预检因回环接口开启停止，`3d22f34` 改用新网络命名空间后，8 份回读 ZIP 还原了 81 个文件，逐件比对一致，6 个异常用例拒绝且未覆盖原件。该安全索引已过期，仅用于历史比对。 [原始证据与限制](../manifests/r98-d04-offline-tool-receipts.json)

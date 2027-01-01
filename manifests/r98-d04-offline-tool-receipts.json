@@ -1,0 +1,310 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R98 D04 historical Debian identity, split transfer and offline recovery of the inspection tools. Public CI only verified publisher indexes. Actual download, extraction comparisons and offline replay took place outside Actions.",
+  "index_commit": "a0e201161bd8db6773d9452f866a1dede1c1bcfb",
+  "private_transfer_commit": "15c23cec9ebc47d4f2864de7d2183f96f025a74d",
+  "private_isolation_commit": "3d22f3495396db3508a4376d22325a993bfcaa48",
+  "pins": [
+    {
+      "path": "manifests/r98-d04-offline-tool-origins.json",
+      "blob": "c6722b8f671cee16e1d7b467fd9a9b27387205a0",
+      "sha256": "a2935e4f8ea119a0ad95a5fe247fa44234c0231ff494b2f31ab6a745e4017000"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tool-volumes.json",
+      "blob": "8a7267e200fa0bccd2ef24abe0d5e794ae6c0fbc",
+      "sha256": "ca46ecb22b58f135ba9170bb915a3f7f0af88191dcff901924da502a60c84560"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tool-store-origins.json",
+      "blob": "de230f1fe739653a08c429a5162715c45e82843a",
+      "sha256": "0e8a747f523740c623b177352ae6b47ea4464541e632a226de3e303b7d982b02"
+    },
+    {
+      "path": "manifests/r98-d04-private-tool-sandbox-origins.json",
+      "blob": "f6ee50a558225c2c58316dda50f23735231d22d6",
+      "sha256": "2764302ad9f9d8a3f26e9c41cad9fa9b78a8a1935e583478cb1ad2cf5cacc797"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53074997305,
+      "commit": "a0e201161bd8db6773d9452f866a1dede1c1bcfb",
+      "workflow": ".github/workflows/r98-d04-offline-tool-index.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164351138722,
+          "name": "publisher",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164351138722.log",
+            "bytes": 22892,
+            "sha256": "6af5ea2c50a3cfe246770dcaecf5200829e7e90f5734dcb0430b63226ed0ed50"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18374493401,
+              "name": "18374493401-r98-d04-offline-tool-index.zip",
+              "bytes": 69216,
+              "sha256": "f15b40fcffc6f480582efa46ee41c053058a7d7f0c3c3aec4822fe64306b3760",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 28,
+              "internal_checksums": 27
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d04-offline-tools-original-actions-logs-53074997305.zip",
+    "bytes": 5725,
+    "sha256": "2a5873a0ba2e1f6229785fdcfb48ac00da407a2a52700f8d098727a7d5d456aa",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "artifact_expiry": "2027-04-01T02:19:48Z",
+  "independent_public_readback": {
+    "matched_commit": true,
+    "git_inputs_sha256": 9,
+    "per_profile_cmp": [
+      "actual.packages",
+      "actual.files",
+      "actual.sources",
+      "signed-downloads.tsv",
+      "index.sha256",
+      "InRelease",
+      "changed.exit",
+      "missing.exit"
+    ],
+    "profiles": {
+      "stable": {
+        "archive": "https://snapshot.debian.org/archive/debian/20261227T000000Z",
+        "release_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+        "date": "2026-11-21",
+        "suite": "trixie",
+        "signers": 3,
+        "binary_packages": 17,
+        "source_packages": 17,
+        "source_files": 58
+      },
+      "security": {
+        "archive": "https://snapshot.debian.org/archive/debian-security/20261003T000000Z",
+        "release_sha256": "9f9c5cc05760f1db55fc5e44fede3cb864f995ea98a71ad853ce334e24112430",
+        "date": "2026-10-02",
+        "valid_until": "2026-10-09T23:35:16Z",
+        "suite": "trixie-security",
+        "signers": 2,
+        "binary_packages": 2,
+        "source_packages": 1,
+        "source_files": 4
+      }
+    },
+    "changed_and_missing_exits_per_profile": [
+      1,
+      1
+    ],
+    "verified_archive_signatures": [
+      3,
+      2
+    ]
+  },
+  "private_jobs": {
+    "github_run_id": null,
+    "github_job_id": null,
+    "github_artifact_id": null,
+    "commands": [
+      "bash scripts/r98-d04-offline-tool-index.sh PROFILE NEW_WORK NEW_RESULT [RETAINED_INDEX_DIRECTORY]",
+      "bash scripts/r98-d04-offline-tool-download.sh WORK PROFILE",
+      "bash scripts/r98-d04-offline-tool-identity.sh PROFILE WORK",
+      "python3 -IB scripts/r98-d04-offline-tool-store.py pack NEW_DIR STABLE_PACKAGES SECURITY_PACKAGES",
+      "bash scripts/r98-d04-private-tool-sandbox.sh WORK NEW_RESULT",
+      "Independent unzip and cmp via compared/independent.txt in the private archive."
+    ],
+    "first_acquisition": "Retained signed indexes. For the 75 stable files the Debian mirror succeeded. All six security files returned HTTP 404 (curl 22) there and succeeded at the exact historical Debian security snapshot. The committed digest-pinned downloader then reused all 81 byte-matching files locally.",
+    "download_and_identity_exits": {
+      "stable": [
+        0,
+        0
+      ],
+      "security": [
+        0,
+        0
+      ]
+    },
+    "packages": [
+      {
+        "profile": "stable",
+        "bytes": 66775359,
+        "deb": 17,
+        "sources": 17,
+        "source_files": 58,
+        "local_programs_and_libraries": 46
+      },
+      {
+        "profile": "security",
+        "bytes": 57271061,
+        "deb": 2,
+        "sources": 1,
+        "source_files": 4,
+        "local_programs_and_libraries": 3
+      }
+    ],
+    "checks": {
+      "copyright_files": 19,
+      "source_control_sha256_lists": 18,
+      "local_program_and_library_matches": 49,
+      "extra_unshare_binary_cmp": "e7d3961bd874d5a4fe531efe6feb61b358b8000bd8c5fe91c5f1bdd9af81a002"
+    },
+    "first_preflight": {
+      "exit": 1,
+      "loopback": "UP",
+      "payload_processed": false
+    },
+    "empty_isolation_control_exit": 0,
+    "corrected_replay": {
+      "exit": 0,
+      "loopback": "DOWN",
+      "network_namespace_differs_from_parent": true,
+      "uid_nonzero": true,
+      "capabilities_all_zero": true,
+      "no_new_privileges": true,
+      "rejections": {
+        "missing": 1,
+        "duplicate": 1,
+        "changed": 1,
+        "short": 1,
+        "link": 1,
+        "occupied": 1
+      },
+      "partial_destination_after_rejected_stage": false,
+      "occupied_rechecked": true,
+      "reverse_input": {
+        "files": 81,
+        "bytes": 124046420,
+        "archives": 8,
+        "sha256sums": "5b2b2680aa87810b9d31212d18430531a20168c7e4f137620aed107de1fcf071",
+        "installed": false
+      },
+      "sha256sum_matches": 81,
+      "cmp_originals": 81,
+      "separate_unzip_cmp": 81,
+      "separate_unzip_exit": 0
+    },
+    "private_delivery": [
+      {
+        "name": "R98-D04-tools-a0e201161bd8-01.zip",
+        "bytes": 17992279,
+        "sha256": "68f8052892ae4494b46441182fd9205fc8cefb8364b0edb40a6e05bd50c48620",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 27,
+        "internal_checksums": 26
+      },
+      {
+        "name": "R98-D04-tools-a0e201161bd8-02.zip",
+        "bytes": 20297544,
+        "sha256": "20837fb053af0194b1b2bf65f8558f648e30ffbe122c63eab8c7e449e181954d",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 18,
+        "internal_checksums": 17
+      },
+      {
+        "name": "R98-D04-tools-a0e201161bd8-03.zip",
+        "bytes": 17534791,
+        "sha256": "a3e5d366f947148d8d3e5d598f8a0cfea255e6f2193c7a43daa13edd6aa4fccc",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 28,
+        "internal_checksums": 27
+      },
+      {
+        "name": "R98-D04-tools-a0e201161bd8-04.zip",
+        "bytes": 15087071,
+        "sha256": "ed46e71dcaeec57fe89e15cd2e25dd13b5f85cc0ec863a8e8fd0929e252e355b",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 10,
+        "internal_checksums": 9
+      },
+      {
+        "name": "R98-D04-tools-a0e201161bd8-05-part1.zip",
+        "bytes": 20971886,
+        "sha256": "d89dd3d01dc6b7b7213a08306cb405c2c2d1d766929637b72b10e68c90992dc0",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      },
+      {
+        "name": "R98-D04-tools-a0e201161bd8-05-part2.zip",
+        "bytes": 20971886,
+        "sha256": "22d1ad6f2931e71da3cee85821d9820f7402aa1d91ffb00e43c8be92077579ad",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      },
+      {
+        "name": "R98-D04-tools-a0e201161bd8-05-part3.zip",
+        "bytes": 11211619,
+        "sha256": "ac9ee0e5a78f896c9eee49b986e88757103d4d3f3073b6dbb4fa881a75441ed4",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      },
+      {
+        "name": "R98-D04-tools-a0e201161bd8-06.zip",
+        "bytes": 1208,
+        "sha256": "d86aefb0e49657693e68514a642017a1bf5043e5141664868724a6833427acfa",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      }
+    ],
+    "private_logs_and_historical_indexes": {
+      "name": "R98-D04-offline-tool-checks-3d22f3495396.zip",
+      "bytes": 21001539,
+      "sha256": "4b74357ad4752048166173771b4b64b070b6374dc243015195d26d7413b0bc52",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 223,
+      "internal_checksums": 222
+    }
+  },
+  "new_private_archive_totals": {
+    "archives": 11,
+    "bytes": 145144764,
+    "internal_sha256": 333
+  },
+  "limits": [
+    "The signed security index is expired. It is used only for historical identity matching. No current safety or installation decision follows from these results.",
+    "Archive signatures checked separately from package maintainer or upstream detached signatures. No source compilation, independent builder attestation, transitive environment closure or complete P13 here.",
+    "The detached source signatures themselves were retained as signed-index inputs, not independently authenticated upstream. Full transitive provenance and independent source-to-binary rebuild evidence remain open.",
+    "No software installed by the replay. The offline runner is a same-host non-production exercise. No R30 model was executed or admitted. No production, D04 or system acceptance."
+  ],
+  "rollback": "The six refusal controls leave no new partial directory or overwrite. Verified packages remain private. No installed package or production pointer changed. Candidate code can be withdrawn by a reviewed follow-up commit."
+}
