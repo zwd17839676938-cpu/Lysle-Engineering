@@ -1,0 +1,336 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R98 D02 and D04. Static inspection only of the exact recovered private records after a real offline installation. Public Actions used only the public repository tree. No inference or R30 admission.",
+  "parent": "b007b05bad403ecf779ed499c29a61c24df8cff7",
+  "installer_commit": "ee3e77de9015f10d98d48a3894163556b85cd0d1",
+  "inspection_commit": "15a4ef52c4488c84c9062dd1c53735246a17311b",
+  "pins": [
+    {
+      "path": "manifests/r98-d04-private-inspector-origins.json",
+      "blob": "334d326f1f3a8afbfe73c19f31da3e6fb53cb035",
+      "sha256": "377b114a554dfdbef21fe0694b62f1f4e4b21e7a2c1fa8add94a6f56371a8c15"
+    },
+    {
+      "path": "manifests/r98-d02-gguf-tokenizer-origins.json",
+      "blob": "9bda59c4b3112f5f04b048f8f57276ecabb5ba93",
+      "sha256": "fca089babaf28b759ce61a458ac8830263c01e1b6b799f9bad1cef5f0c01f4ee"
+    },
+    {
+      "path": "manifests/r98-d02-modelaudit-program.tsv",
+      "blob": "116aea6baa80864ea3722e159c719234cafde9c2",
+      "sha256": "d7a839d49b0e14ea4da78740532930136469b50827ce188fa5f590187bb405c1"
+    },
+    {
+      "path": "manifests/r98-d04-onnx-inspection.tsv",
+      "blob": "f61391d4fed697c3eb145b6c932c4774511a7dcb",
+      "sha256": "2705586897ae4a01160191eab9f388bcabb158942d2d373600a4a0f4e6e49aab"
+    },
+    {
+      "path": "manifests/r98-d01-private-volume-receipts.json",
+      "blob": "029e8322667b605e58486376643d47cee742bc0f",
+      "sha256": "ed2471000c415339050f6397946b3ab38ad9dab0d419d0bfe76850346c53a2a5"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53076598091,
+      "commit": "ee3e77de9015f10d98d48a3894163556b85cd0d1",
+      "workflow": ".github/workflows/r98-d02-modelaudit-source.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164356316329,
+          "name": "tree",
+          "conclusion": "success",
+          "steps_passed": 9,
+          "steps_total": 9,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164356316329.log",
+            "bytes": 21549,
+            "sha256": "065d9100e03b100e68d943f6e1f36504917b7373c4a90b37f9f843b82b6cf889"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18375439658,
+              "name": "18375439658-r98-d02-modelaudit-source.zip",
+              "bytes": 30631,
+              "sha256": "8f4fab0659991c7571af466bea94fd2cde3d521cb61d09fa949b7acf0e0ce6ed",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 12,
+              "internal_checksums": 11
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d02-modelaudit-source-original-actions-logs-53076598091.zip",
+    "bytes": 5462,
+    "sha256": "971ad3813f72cb50bbc63099736fc182ca2b39745f8d06a19ab1ca0ae8780c7b",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "artifact_expiry": "2027-04-01T02:34:16Z",
+  "public_result": {
+    "untruncated_tree": 950,
+    "regular_package_files": 256,
+    "tree_and_commit_matches": 1,
+    "missing_and_duplicate_exits": [
+      1,
+      1
+    ],
+    "matched_git_blob_size_path": true,
+    "verified_readback_inputs_sha256": 2,
+    "installed_program_sha256sum_matches": 256
+  },
+  "private_jobs": {
+    "run_id": null,
+    "job_id": null,
+    "artifact_id": null,
+    "environment": "Private non-production host. Each phase got an isolated non-privileged process, own network namespace, lo DOWN as the sole interface, NoNewPrivs and no capabilities. Install phases received no model. Each real inspection received a single read-only input. The installed environment was read-only during checks.",
+    "installation": {
+      "commit": "ee3e77de9015f10d98d48a3894163556b85cd0d1",
+      "tests": [
+        "bash scripts/r98-d04-private-inspector.sh install PRIVATE_ROOT NEW_REPORT WHEELS MODELAUDIT_SDIST",
+        "bash scripts/r98-d04-private-inspector.sh verify PRIVATE_ROOT NEW_REPORT WHEELS MODELAUDIT_SDIST",
+        "All five isolated subprocesses require separate success, with 180s and 3 GiB maximum address space per command. Use new report paths. No system or user environment installation."
+      ],
+      "prior_locked_requirements_cmp": true,
+      "exits": {
+        "create": 0,
+        "install": 0,
+        "pip_check": 0,
+        "pip_freeze": 0,
+        "payloads_and_records": 0,
+        "independent": 0
+      },
+      "admission": false,
+      "counts": {
+        "byte_identical": 8376,
+        "installed_record_hashes": 8559,
+        "modelaudit_program_files": 256,
+        "regenerated_record": 83,
+        "rewritten_shebang": 1,
+        "self_record": 83
+      },
+      "model_loaded": false,
+      "wheels": 83,
+      "private_archive": {
+        "name": "R98-D04-offline-install-ee3e77de9015.zip",
+        "bytes": 333739,
+        "sha256": "e6a164a290f40f6dff57182c948d775c37ba176e6dd3ab3764a3699b13035d56",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 31,
+        "internal_checksums": 30
+      }
+    },
+    "inspection": {
+      "commit": "15a4ef52c4488c84c9062dd1c53735246a17311b",
+      "tests": [
+        "bash scripts/r98-d02-private-inspection.sh controls VERIFIED_ENV NEW_REPORT",
+        "bash scripts/r98-d02-private-inspection.sh gguf VERIFIED_ENV NEW_REPORT VERIFIED_GGUF",
+        "bash scripts/r98-d02-private-inspection.sh tokenizer VERIFIED_ENV NEW_REPORT VERIFIED_TOKENIZER_JSON"
+      ],
+      "exits": {
+        "controls": 0,
+        "gguf": 0,
+        "tokenizer": 0,
+        "independent": 0
+      },
+      "controls": [
+        {
+          "admission": false,
+          "bytes": 24,
+          "case": "minimal",
+          "checks": {
+            "passed": 4
+          },
+          "errors": false,
+          "fields": {
+            "n_kv": 0,
+            "n_tensors": 0,
+            "tensor_count_reported": 0,
+            "version": 3
+          },
+          "incomplete": false,
+          "inference": false,
+          "issues": {},
+          "outcome": null,
+          "reasons": [],
+          "scanner_bytes": 24,
+          "success": true,
+          "tool": "0.3.3"
+        },
+        {
+          "admission": false,
+          "bytes": 24,
+          "case": "short",
+          "checks": {
+            "failed": 1,
+            "passed": 4
+          },
+          "errors": false,
+          "fields": {
+            "n_kv": 5,
+            "n_tensors": 0,
+            "version": 3
+          },
+          "incomplete": true,
+          "inference": false,
+          "issues": {
+            "info": 1
+          },
+          "outcome": "inconclusive",
+          "reasons": [
+            "gguf_parse_incomplete"
+          ],
+          "scanner_bytes": 0,
+          "success": false,
+          "tool": "0.3.3"
+        },
+        {
+          "admission": false,
+          "bytes": 150,
+          "case": "unigram",
+          "checks": {
+            "passed": 5
+          },
+          "errors": false,
+          "fields": {
+            "entries_examined": 3
+          },
+          "incomplete": false,
+          "inference": false,
+          "issues": {},
+          "outcome": null,
+          "reasons": [],
+          "scanner_bytes": 150,
+          "success": true,
+          "tool": "0.3.3"
+        },
+        {
+          "admission": false,
+          "bytes": 9,
+          "case": "missing_reference",
+          "checks": {
+            "failed": 1,
+            "passed": 5
+          },
+          "errors": false,
+          "fields": {
+            "entries_examined": 1
+          },
+          "incomplete": true,
+          "inference": false,
+          "issues": {
+            "info": 1
+          },
+          "outcome": "inconclusive",
+          "reasons": [
+            "tokenizer_audit_incomplete"
+          ],
+          "scanner_bytes": 9,
+          "success": false,
+          "tool": "0.3.3"
+        }
+      ],
+      "observations": [
+        {
+          "admission": false,
+          "bytes": 428970080,
+          "case": "gguf",
+          "checks": {
+            "passed": 5
+          },
+          "errors": false,
+          "fields": {
+            "n_kv": 34,
+            "n_tensors": 311,
+            "tensor_count_reported": 311,
+            "version": 3
+          },
+          "incomplete": false,
+          "inference": false,
+          "issues": {},
+          "outcome": null,
+          "reasons": [],
+          "scanner_bytes": 428970080,
+          "success": true,
+          "tool": "0.3.3"
+        },
+        {
+          "admission": false,
+          "bytes": 711661,
+          "case": "tokenizer",
+          "checks": {
+            "passed": 5
+          },
+          "errors": false,
+          "fields": {
+            "entries_examined": 30527
+          },
+          "incomplete": false,
+          "inference": false,
+          "issues": {},
+          "outcome": null,
+          "reasons": [],
+          "scanner_bytes": 711661,
+          "success": true,
+          "tool": "0.3.3"
+        }
+      ],
+      "independent_comparison": {
+        "gguf_header_via_od": {
+          "version": 3,
+          "tensors": 311,
+          "metadata": 34
+        },
+        "tokenizer_via_jq": {
+          "vocab": 30522,
+          "added": 5
+        },
+        "two_input_sha256_matches": true,
+        "status_and_refusal_reasons_checked": true
+      },
+      "private_archive": {
+        "name": "R98-D02-static-15a4ef52c448.zip",
+        "bytes": 7338,
+        "sha256": "092726fa7134107e30a2f1363c3cec1a752acca96a02bb226b92f6dbb1cf3979",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 26,
+        "internal_checksums": 25
+      }
+    }
+  },
+  "new_private_archive_totals": {
+    "archives": 4,
+    "bytes": 377170,
+    "internal_sha256": 67
+  },
+  "limits": [
+    "The host supplies the inspection interpreter. Selected CPython and pip files are tied to their upstream blobs, not an independent proof of every runtime binary. No formal acceptance, R30 load or redistribution grant.",
+    "This is a static cross-check of structure and limited indicators. GGUF scanner bytes are a parser position. Whole-file SHA-256 is not a semantic inspection of tensor values. No claim to inspect all vocab.txt or ONNX semantics in this step. No change to R30 official scan or acceptance gates.",
+    "All five native checks on each artifact completed in this scope. The unsupported and incomplete publisher checks remain an independent blocker. A zero static finding count does not establish model safety."
+  ],
+  "rollback": "Fresh isolated virtual environment only. No system packages, production pointer, historical payload or admission status modified. No production rollback was exercised. The candidate can be withdrawn through subsequent reviewed commits."
+}

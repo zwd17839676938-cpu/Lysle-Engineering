@@ -1,0 +1,138 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "Read-only status refresh on 2027-01-01 UTC for the two fixed HF revisions. Only publisher metadata was requested.",
+  "candidate": "15a4ef52c4488c84c9062dd1c53735246a17311b",
+  "prior_and_origins": [
+    {
+      "path": "manifests/r98-r30-official-status-20261231.json",
+      "blob": "01f2a8f80a811cfd714b22eab4ed4b7cb703504b",
+      "sha256": "e80bb6881bf797064b5bf048e5420464a23de74671fa8538eac70c8e7986d215"
+    },
+    {
+      "path": "manifests/r98-r30-official-status-readback.json",
+      "blob": "4896052b4c79b8ad017aa0194a7f825c56522ed4",
+      "sha256": "ad49acf9f60bb17febf95c8b82d650ef998430d6308b81cfbd0d9008817b24ab"
+    },
+    {
+      "path": "manifests/r98-r30-file-status-origins.json",
+      "blob": "56838219f0808a10bdb6c930d8e289f60c54574a",
+      "sha256": "22c7ee9851ad3594d2afb0affcd3b9a6198302780e704fce60f323223850bdde"
+    }
+  ],
+  "reused_diagnostic_sha256": "188e86dadbe662e0e50f443f30e25b0f9883934e197d5380ace1f8e525254056",
+  "observations": [
+    {
+      "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+      "scans_done": false,
+      "target": "onnx/model_quantized.onnx",
+      "target_record": {
+        "bytes": 22972370,
+        "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+        "status": {
+          "status": "safe",
+          "protectAiScan": "unscanned",
+          "avScan": "safe",
+          "pickleImportScan": "unscanned",
+          "virusTotalScan": "safe",
+          "jFrogScan": "unscanned"
+        }
+      },
+      "onnx_files": 8,
+      "info": {
+        "bytes": 6748,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "c88b1e016c8c51444b7fd112aefa6a9500907799c54a19c32e0fd5ea7e5391ff",
+        "retrieved_at": "2027-01-01T02:38:40.396938+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/revision/751bff37182d3f1213fa05d7196b954e230abad9?securityStatus=true&blobs=true"
+      },
+      "tree": {
+        "bytes": 9877,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "4d675d286b1594f28b510578bf168469afa2b022fb171c03af1ec11baf72fcd5",
+        "retrieved_at": "2027-01-01T02:38:40.640711+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9/onnx?expand=true"
+      }
+    },
+    {
+      "revision": "cb3d680149bf9a3209564e1b27ab3bb355b65707",
+      "scans_done": false,
+      "target": "onnx/model_quantized.onnx",
+      "target_record": {
+        "bytes": 22972370,
+        "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+        "status": {
+          "status": "safe",
+          "protectAiScan": "unscanned",
+          "avScan": "safe",
+          "pickleImportScan": "unscanned",
+          "virusTotalScan": "safe",
+          "jFrogScan": "unscanned"
+        }
+      },
+      "onnx_files": 4,
+      "info": {
+        "bytes": 5644,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "388fc7e84d0b4a2898ed907bff2df5b5d746250b65c88b1815b404d7f98eea5f",
+        "retrieved_at": "2027-01-01T02:38:40.851916+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/revision/cb3d680149bf9a3209564e1b27ab3bb355b65707?securityStatus=true&blobs=true"
+      },
+      "tree": {
+        "bytes": 4801,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "fb54ee218ef915b19aaec2bf2cbfcc8160f3b392a7bbda3d5ef40c5e820152af",
+        "retrieved_at": "2027-01-01T02:38:40.981724+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/cb3d680149bf9a3209564e1b27ab3bb355b65707/onnx?expand=true"
+      }
+    }
+  ],
+  "comparison": "The retained CPython diagnostic and an independent curl GET with explicit nonrecursive directory scope returned 8 HTTP 200 responses. The two metadata pairs are byte-identical across clients and with the last four raw responses in the verified December 31 archive.",
+  "commands": [
+    "timeout 110s python3 -IB diagnostic-source.py",
+    "bash alternate.sh.txt",
+    "bash compare.sh.txt"
+  ],
+  "exits": [
+    0,
+    0,
+    0
+  ],
+  "independent_response_dates_utc": [
+    "2027-01-01T02:39:05Z",
+    "2027-01-01T02:39:06Z"
+  ],
+  "request": "One original sent message and no reply in the existing request thread at 2027-01-01 02:38 UTC. Nothing sent.",
+  "new_actions_run_id": null,
+  "new_actions_job_id": null,
+  "new_actions_artifact_id": null,
+  "local_evidence": {
+    "name": "R98-R30-official-observations-20270101T0238Z.zip",
+    "bytes": 31620,
+    "sha256": "03d9fcd904420613568b85b3b78be9a12d9aec6dc13d48b8adbc601a2a918a23",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 34,
+    "internal_checksums": 33
+  },
+  "official_recovery_confirmed": false,
+  "model_downloaded_or_executed": false,
+  "full_gate_rerun": false,
+  "status_change": false,
+  "strict_admission": false,
+  "limitations": "File status safe coexists with three unscanned subchecks and scansDone false. No change warranting a full rerun. Local D02 evidence cannot grant admission."
+}
