@@ -1,0 +1,452 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "D04 / P13, modelaudit-picklescan 0.2.1 x86_64 Linux cp310-abi3, January 1 2027 UTC. Evidence for one native library, individual wheel contents and cache reproducibility. The exact wheel comparison failed.",
+  "checked_at_utc": "2027-01-01 21:58:03 UTC",
+  "commits": {
+    "build": "5c4fc25b13f7fd0dc900d75dba135801e6d562c6",
+    "local_cache": "33dbbf111ebfca9f197a638f6322ed5a6c994cc6",
+    "restore_316": "eb1146ce432d467fd99d55926f5315536c66a75f",
+    "context": "729d0835867d0ca1c9e61671af8c3c6419487654",
+    "readback": "02a04c6d61e207a255414aba67ff1c9b797d473d"
+  },
+  "origins": [
+    {
+      "path": "manifests/r98-d04-picklescan-build-origins.json",
+      "blob": "98875e5c8a2cae9a0694e20f43265e167ca0de6f",
+      "sha256": "1e31a2e7f6b32825db056d27e699bf51e6b439435b4a2713c7f17b0d92888e54"
+    },
+    {
+      "path": "manifests/r98-d04-bytecode-origins.json",
+      "blob": "35bd20c2bd52abc18c8fb2e928820f1b7aa57f66",
+      "sha256": "212524693346c825faab8441b046e91decd14421e2274b3f3121d57670205713"
+    },
+    {
+      "path": "manifests/r98-d04-python316-origins.json",
+      "blob": "98d04fc1d97652d2a846a6b5298f51a5ea636440",
+      "sha256": "eac370b5da26c6289acc18c6a41df1ffca0889ff2f0edbfff8121e49deaff524"
+    },
+    {
+      "path": "manifests/r98-d04-bytecode-context-origins.json",
+      "blob": "b75edd5e7741a5f2b5de9e104dbbe16c91848885",
+      "sha256": "7d167da1df063593fa051cbaa181184c3f96882c884d7b081d5793c094d3ed70"
+    },
+    {
+      "path": "manifests/r98-d04-picklescan-readback-origins.json",
+      "blob": "20d50ff4caaaa8809b8316ba51fe1fa3d9bc2a97",
+      "sha256": "4f70e198b69dd351a0a0c9fa224f63a076a5bd450ce36482c51e52d641e1cb38"
+    }
+  ],
+  "previous_inputs_not_new_tests": {
+    "source_job": {
+      "run_id": 53167933050,
+      "commit": "6e493604c9359e2f4a6e909b1a92f29fbb407dd1",
+      "workflow": ".github/workflows/r98-d04-picklescan-source.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164643149184,
+          "name": "source",
+          "conclusion": "success",
+          "steps_passed": 8,
+          "steps_total": 8,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164643149184.log",
+            "bytes": 19776,
+            "sha256": "1730aa17747aae2f7bbfebb2658cea29f29418b407f7bb94b05ae15d1d777f10"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18412594574,
+              "name": "18412594574-r98-d04-picklescan-public-source.zip",
+              "bytes": 14585076,
+              "sha256": "f425a5e61da0e5fcdd625c2cf14f745c64fb3e6ece2c39b6c4b57bb35561423b",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 73,
+              "internal_checksums": 72
+            }
+          ]
+        }
+      ]
+    },
+    "upstream_job": {
+      "repository": "promptfoo/modelaudit",
+      "commit": "86c4ba1f4d9ac33e504f2e057f703c72da41634d",
+      "run_id": 49403815227,
+      "job_id": 152060768611,
+      "artifact_id": 16814858424,
+      "archive_sha256": "30dde75de89daba36906c5f754e00d57f1d410a28c0770d438b7b92b06319b7c",
+      "original_wheel_sha256": "9cfae221084f057961887d434513e66feddfbae1270a2d1ad715b35b13c9e906",
+      "native_sha256": "2be86de2e4af526fbcdb2a027046d9186d2b0418e143bca1cb793a0bd22bd657",
+      "image": "quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e",
+      "maturin": "1.16.0",
+      "rustc": "1.100.1"
+    },
+    "publisher_zip": {
+      "name": "R98-D04-upstream-16814858424-modelaudit-picklescan-dist-linux.zip",
+      "bytes": 1628866,
+      "sha256": "30dde75de89daba36906c5f754e00d57f1d410a28c0770d438b7b92b06319b7c",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 0,
+      "external_member_hashes_and_cmp": [
+        "9cfae221084f057961887d434513e66feddfbae1270a2d1ad715b35b13c9e906",
+        "cb0488e25b576d69b9f6bb44c00c658168d4e0fc1b7d71caebe2b96d975ed255"
+      ]
+    },
+    "source_receipts": "manifests/r98-d04-picklescan-source-receipts.json",
+    "signatures": "manifests/r98-d04-github-build-statement-receipts.json"
+  },
+  "actions": [
+    {
+      "run_id": 53203819207,
+      "commit": "5c4fc25b13f7fd0dc900d75dba135801e6d562c6",
+      "workflow": ".github/workflows/r98-d04-picklescan-build.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164756802033,
+          "name": "rebuild",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164756802033.log",
+            "bytes": 25115,
+            "sha256": "3826d71db6226d200e1786aa62cce73c4a37625b3400e11cf29a2e30f33ee69a"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18427875720,
+              "name": "18427875720-r98-d04-picklescan-public-wheel.zip",
+              "bytes": 11742156,
+              "sha256": "94832c5bd6efe160902cc79745b2d8d9b0a9953949def37e700dccb2279445a7",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 25,
+              "internal_checksums": 24
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d04-picklescan-build-original-actions-logs-53203819207.zip",
+    "bytes": 6208,
+    "sha256": "2a5cd2e2ce1023bfd1ad8346cc2077ad6529db2857191b5d2b5b5d60942e0cc4",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "github_retention": {
+    "days": 90,
+    "artifact": {
+      "created_at": "2027-01-01T21:41:57Z",
+      "digest": "sha256:94832c5bd6efe160902cc79745b2d8d9b0a9953949def37e700dccb2279445a7",
+      "expired": false,
+      "expires_at": "2027-04-01T21:40:52Z",
+      "id": 18427875720,
+      "run_id": 53203819207,
+      "sha": "5c4fc25b13f7fd0dc900d75dba135801e6d562c6",
+      "size_in_bytes": 11742156,
+      "updated_at": "2027-01-01T21:41:57Z"
+    }
+  },
+  "public_build": {
+    "phases_exit": {
+      "prepare": 0,
+      "compile": 0,
+      "build": 0,
+      "product": 0
+    },
+    "script": "scripts/r98-d04-picklescan-build.sh",
+    "workflow": ".github/workflows/r98-d04-picklescan-build.yml",
+    "limits": "Only public project source, immutable tools, lock and image. Offline non-root compile under uid 1001 with zero capabilities, no new privileges, loopback only and read-only input. No model or private assets.",
+    "maturin_release": {
+      "repo": "PyO3/maturin",
+      "asset_id": 688760466,
+      "name": "maturin-x86_64-unknown-linux-musl.tar.gz",
+      "size": 10440643,
+      "sha256": "804add817bf3b8a3760324ace2e2c39c345f7a99b3ace1296aeed1abc3a1d8c4",
+      "origin": "https://github.com/PyO3/maturin/releases/download/v1.16.0/maturin-x86_64-unknown-linux-musl.tar.gz"
+    },
+    "declared_maturin": "1.13.3",
+    "actual_maturin": "1.16.0",
+    "actual_rustc": "1.100.1",
+    "rustc_commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+    "cargo_commit": "3acc79c0c841844675bc53a605922dbfc441e750",
+    "image": "quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e",
+    "tools": {
+      "cargo_executable": "f5feea24962b670205ff7e8d9d465e4a2444f8e5b741beb063d3060d09c40f7f",
+      "maturin_executable": "6819ebfead6131aa9654a23dce1c0a34861d48691fa7fb0a542435e460a1dffc",
+      "release_manifest_xz_digests": {
+        "cargo": "f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638",
+        "rust-std": "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1",
+        "rustc": "e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e"
+      }
+    },
+    "native_build_seconds": 13.86
+  },
+  "private_observations": {
+    "github_run_id": null,
+    "github_job_id": null,
+    "github_artifact_id": null,
+    "reason": "Private local processes. The CPython release asset below was recovered by ID. Upstream job 152060768611 documents its use, not its build.",
+    "interpreter": {
+      "repository": "astral-sh/python-build-standalone",
+      "ref": "20261211",
+      "commit": "8e4de408f39222dad5101bdc04cf8bab9e8e49b5",
+      "asset": {
+        "digest": "sha256:cd332a11067f6b347839bc5f88a350b0bc00437a1e1db7629d66e03a7d4fba56",
+        "id": 866114211,
+        "name": "cpython-3.12.16+20261211-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "size": 31012386
+      },
+      "raw_tar_gz_cmp_after_download": true,
+      "tar_members": 4634,
+      "selected_files": 813,
+      "download_exit": 0,
+      "archive": {
+        "name": "R98-D04-CPython-3.12.16-866114211.zip",
+        "bytes": 30805867,
+        "sha256": "535c269e2466058c06d3e985519724c8d73c3abe2eb9e1c6ddb5e8f8e0550f40",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      }
+    },
+    "bytecode": {
+      "commands": [
+        [
+          "pass-1",
+          "33dbbf111ebfca9f197a638f6322ed5a6c994cc6",
+          "bash scripts/r98-d04-private-bytecode.sh PROJECT PUBLISHED_WHEEL NEW_REPORT",
+          3
+        ],
+        [
+          "pass-2",
+          "eb1146ce432d467fd99d55926f5315536c66a75f",
+          "bash scripts/r98-d04-private-bytecode.sh PROJECT PUBLISHED_WHEEL NEW_REPORT CPYTHON_TAR_GZ NEW_TOOL",
+          3
+        ],
+        [
+          "matrix-1",
+          "729d0835867d0ca1c9e61671af8c3c6419487654",
+          "bash scripts/r98-d04-private-bytecode.sh PROJECT PUBLISHED_WHEEL NEW_REPORT CPYTHON_TAR_GZ NEW_TOOL matrix",
+          0
+        ]
+      ],
+      "attempts": [
+        {
+          "acceptance": false,
+          "byte_equal": 4,
+          "cache_bytes": 801482,
+          "compiler": "3.12.14",
+          "controls": 12,
+          "exit": 3,
+          "process": "bytecode",
+          "source_execution": false,
+          "tag": "pass-1",
+          "total": 6
+        },
+        {
+          "acceptance": false,
+          "byte_equal": 4,
+          "cache_bytes": 801482,
+          "compiler": "3.12.16",
+          "controls": 12,
+          "exit": 3,
+          "process": "bytecode",
+          "source_execution": false,
+          "tag": "pass-2",
+          "total": 6
+        },
+        {
+          "acceptance": false,
+          "byte_equal": 5,
+          "cache_bytes": 801482,
+          "compiler": "3.12.16",
+          "context": "dis",
+          "controls": 12,
+          "exit": 3,
+          "process": "dis",
+          "source_execution": false,
+          "tag": "matrix-1",
+          "total": 6
+        },
+        {
+          "acceptance": false,
+          "byte_equal": 5,
+          "cache_bytes": 801482,
+          "compiler": "3.12.16",
+          "context": "pickletools",
+          "controls": 12,
+          "exit": 3,
+          "process": "pickletools",
+          "source_execution": false,
+          "tag": "matrix-1",
+          "total": 6
+        },
+        {
+          "acceptance": false,
+          "byte_equal": 6,
+          "cache_bytes": 801482,
+          "compiler": "3.12.16",
+          "context": "both",
+          "controls": 12,
+          "exit": 0,
+          "process": "both",
+          "source_execution": false,
+          "tag": "matrix-1",
+          "total": 6
+        }
+      ],
+      "diagnosis": "Both cold runs differ at api and call_graph. First differences under 3.12.16 at offsets 8866 and 25637. Loading dis before compilation leaves api different. Loading pickletools alone leaves call_graph different. Loading both yields 801482 identical bytes from six Git sources. Distinguish a reproducible interpreter state from historical process order. No published cache deserialization, package import or execution.",
+      "controls": "Six alternate source timestamps and six alternate names per context differed as required. Do not count repeated controls as additional cases.",
+      "archive": {
+        "name": "R98-D04-bytecode-context-729d0835867d.zip",
+        "bytes": 749642,
+        "sha256": "1f1454fd3fa7930bc720dce9d6c62197cec94c0ecb8ae18107baeeec4ad52fb5",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 100,
+        "internal_checksums": 99
+      }
+    },
+    "replay": {
+      "input_order": [
+        "18412594574-r98-d04-picklescan-public-source.zip",
+        "R98-D04-upstream-16814858424-modelaudit-picklescan-dist-linux.zip",
+        "18427875720-r98-d04-picklescan-public-wheel.zip",
+        "r98-d04-picklescan-build-original-actions-logs-53203819207.zip",
+        "R98-D04-bytecode-context-729d0835867d.zip"
+      ],
+      "command": "timeout -k 3s 90s python3 -IB scripts/r98-d04-picklescan-readback.py MODE SOURCE_ZIP PUBLISHER_ZIP BUILD_ZIP LOG_ZIP CACHE_ZIP",
+      "exits": {
+        "members": 0,
+        "exact": 3
+      },
+      "published": {
+        "admission": false,
+        "caches": 6,
+        "components": 14,
+        "edges": 23,
+        "expected_native_sha256": "2be86de2e4af526fbcdb2a027046d9186d2b0418e143bca1cb793a0bd22bd657",
+        "full_wheel_equal": true,
+        "inference": false,
+        "native_bytes": 1440912,
+        "native_equal": true,
+        "native_sha256": "2be86de2e4af526fbcdb2a027046d9186d2b0418e143bca1cb793a0bd22bd657",
+        "nodes": 15,
+        "production": false,
+        "python_files": 7,
+        "recorded_digests": 17,
+        "sbom_sha256": "b12cb767eca365f346c01fd7b1706ca5d53c2ca841affc3167f18f61d609b86c",
+        "wheel_bytes": 1078642,
+        "wheel_members": 18,
+        "wheel_sha256": "9cfae221084f057961887d434513e66feddfbae1270a2d1ad715b35b13c9e906"
+      },
+      "rebuilt": {
+        "admission": false,
+        "caches": 0,
+        "components": 14,
+        "edges": 23,
+        "expected_native_sha256": "2be86de2e4af526fbcdb2a027046d9186d2b0418e143bca1cb793a0bd22bd657",
+        "full_wheel_equal": false,
+        "inference": false,
+        "native_bytes": 1440912,
+        "native_equal": true,
+        "native_sha256": "2be86de2e4af526fbcdb2a027046d9186d2b0418e143bca1cb793a0bd22bd657",
+        "nodes": 15,
+        "production": false,
+        "python_files": 7,
+        "recorded_digests": 11,
+        "sbom_sha256": "55941942e798eab1ad1ba0e9e08071f388d31d0042ba3e8613bc65bd1a1cf028",
+        "wheel_bytes": 731123,
+        "wheel_members": 12,
+        "wheel_sha256": "abed78d120990fc8fe8d6a9fd1678599252a052e1179a89e753e7aed0a39a59b"
+      },
+      "common_local_zip_entries_equal": 10,
+      "byte_comparison": {
+        "changed_common": [
+          "modelaudit_picklescan-0.2.1.dist-info/sboms/modelaudit-picklescan-rust.cyclonedx.json",
+          "modelaudit_picklescan-0.2.1.dist-info/RECORD"
+        ],
+        "exact_common": 10,
+        "published_only": [
+          "modelaudit_picklescan/__pycache__/__init__.cpython-312.pyc",
+          "modelaudit_picklescan/__pycache__/_storage_literals.cpython-312.pyc",
+          "modelaudit_picklescan/__pycache__/api.cpython-312.pyc",
+          "modelaudit_picklescan/__pycache__/call_graph.cpython-312.pyc",
+          "modelaudit_picklescan/__pycache__/options.cpython-312.pyc",
+          "modelaudit_picklescan/__pycache__/report.cpython-312.pyc"
+        ],
+        "sbom_field_values_published_then_rebuilt": {
+          "serialNumber": [
+            "urn:uuid:dd364073-f61d-41c5-9caa-6477da537aa5",
+            "urn:uuid:1efdbc48-8e9d-412f-b18d-0b0232bca92a"
+          ],
+          "timestamp": [
+            "2026-12-14T22:05:52.219297500Z",
+            "2027-01-01T21:41:41.321702416Z"
+          ]
+        }
+      },
+      "controls_refused": [
+        "native byte changed",
+        "extra file",
+        "removed source",
+        "changed SBOM component",
+        "changed SBOM format",
+        "changed RECORD",
+        "cache digest mismatch",
+        "suppressed partial result"
+      ],
+      "full_wheel_equal": false,
+      "analysis": "All 17 and 11 RECORD digests verified separately. Exact RECORD text regenerated for each inventory. Six upstream cache files are absent in the rebuilt wheel. Only the SBOM serialNumber and metadata.timestamp differ in the two raw SBOM documents. No signed bytes modified.",
+      "raw_reports_sha256": "122f2e15de54a4acca91819ac410e8882d6bbe1d855cd6d3a2d99acebb4221dd",
+      "archive_cross_comparison_exit": 0,
+      "archive": {
+        "name": "R98-D04-picklescan-readback-02a04c6d61e2.zip",
+        "bytes": 7570,
+        "sha256": "baa5e81152461b15ebc9fb5fac8d39b9a6c15e9b943d4ec71dec5a9c47c05dd5",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 12,
+        "internal_checksums": 11
+      }
+    }
+  },
+  "new_archives": {
+    "archives": 5,
+    "bytes": 43311443,
+    "internal_sha256": 136
+  },
+  "integrity": "Private owner-only Drive metadata, length and SHA-256, separate byte-for-byte download, ZIP CRC and all inner SHA256SUMS checked. Re-read original job log, checked 72 earlier source files, 24 build files, publisher digests and cache records. Independently compared both newly archived result JSON files and nonzero exits.",
+  "recovery": "Fresh temporary trees only. No existing wheel, service or runtime was installed or replaced. Ignore the candidate receipts and leave the previous lock in place to roll back. No production rollback tested.",
+  "open": [
+    "Strict whole-wheel equality is false. Do not rewrite original packages, timestamps or SBOM identifiers to force equality.",
+    "Supplementary license distribution, source and toolchain provenance, other dependency builds, missing attestations and production acceptance remain open. Replaying one public library does not close D04, P13 or R30."
+  ]
+}
