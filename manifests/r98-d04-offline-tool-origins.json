@@ -1,0 +1,255 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "6699a04655377dc18da0cbad45c6e8c72e042f6a",
+  "scope": "R98 D04 provenance of the private restoration and inspection tools. Public verification uses only two signed Debian archive indexes and preselected package records. No private evidence to CI, no model, installation, key provisioning, or build.",
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "reused": [
+    {
+      "path": "scripts/r98-debian-guest-runtime.sh",
+      "blob": "cc8f69a797e3569995688dd8f6d0ba8294f24afb",
+      "sha256": "4b9abdd61ab4bde0b652e0a1773566f228b97db50779a996f5a6eb82a72ee5b6"
+    },
+    {
+      "path": "scripts/r98-signed-openssl-client.sh",
+      "blob": "14778085cecdad067681d2d87596b56000c0d59b",
+      "sha256": "a6e7640a363cb48749c7f3a18f2f73f285fd9a20e0be233d1d866792fae5daae"
+    },
+    {
+      "path": "manifests/r98-native-gitea-tls13-interop-receipts.json",
+      "blob": "ea6057c8044a7ec0b6974d4956fee02c6018b108",
+      "sha256": "976436dfe812e136ad2f3769af716455b613ae2794bc3f2cd31297c54e514b23"
+    },
+    {
+      "path": "manifests/r98-d01-private-volume-receipts.json",
+      "blob": "029e8322667b605e58486376643d47cee742bc0f",
+      "sha256": "ed2471000c415339050f6397946b3ab38ad9dab0d419d0bfe76850346c53a2a5"
+    },
+    {
+      "path": ".github/workflows/r98-d06-live-review.yml",
+      "blob": "94bc569a06ed984d0206a3a35ffb813921841ea9",
+      "sha256": "341a4c826fb7e265614d041dfad402f6df300d1250369a8ae6f3d6beb8e1b4c6"
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "containers/bubblewrap",
+      "ref": "v0.12.0",
+      "commit": "2a76602a8c71f36c1527cf9fc3417d9149822e0c",
+      "license": "LGPL-2.0-or-later and included license terms",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "4362b49151d7b34ef83b3067a8f9c9f877d72a0e",
+          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+          "bytes": 26530
+        },
+        {
+          "path": "COPYING.LIB",
+          "blob": "d24842f3cdcf2e447f9a7a26fa387ad63f5c4b91",
+          "sha256": "400d38e5cfee181230373a8b02d38f50271a5bf62c62410382efddb8e8b19e22",
+          "bytes": 7
+        },
+        {
+          "path": "LICENSE",
+          "blob": "d24842f3cdcf2e447f9a7a26fa387ad63f5c4b91",
+          "sha256": "400d38e5cfee181230373a8b02d38f50271a5bf62c62410382efddb8e8b19e22",
+          "bytes": 7
+        },
+        {
+          "path": "bubblewrap.c",
+          "blob": "9192550540d3c4f173a7308c11e518e18ef4c303",
+          "sha256": "3f17ee26057cae9d660801ca8d9ba84722f1bafdcd072d5151ee1c64eeeb15f4",
+          "bytes": 113001
+        },
+        {
+          "path": "bwrap.xml",
+          "blob": "ca717abd6001a4e07557253578d41b0e813aaf31",
+          "sha256": "02a822fe5e3d74da236863cd2157a8dc950e280b50886eac359cb056a7142a48",
+          "bytes": 33172
+        },
+        {
+          "path": "tests/test-run.sh",
+          "blob": "e608d4a847014029d5c7c24e8f4db25cfe255a38",
+          "sha256": "e68f92a7dd5a4a73860294b6cf6618bc5ad199fc0ca55da91018d00319e215c8",
+          "bytes": 28748
+        },
+        {
+          "path": "tests/test-sandbox.py",
+          "blob": "9f560fc7deaa959070e47727b3c258e12bbc7dea",
+          "sha256": "800e89b106d1ae349f198069d18e5d3eb0706e0f09a8655c91a32548175ae505",
+          "bytes": 27000
+        }
+      ]
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.41.5",
+      "commit": "230de59ffbee328506d92d3534e66d56de1afe5d",
+      "license": "GPL-2.0-or-later (see file headers)",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+          "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+          "bytes": 18092
+        },
+        {
+          "path": "sys-utils/prlimit.c",
+          "blob": "fbab0082bb21b590b7d8fa88b6d413db9b0b8c39",
+          "sha256": "ca0bd3d29012109ee80ee69d9ad7692921b89a3c0d484c5f5ee58d8f4eae4d75",
+          "bytes": 17103
+        },
+        {
+          "path": "sys-utils/prlimit.1.adoc",
+          "blob": "4e839016d264e9b8b4ec1f36762712c117b46411",
+          "sha256": "9ee712b33d86b212c186e6046cafe0b7bc761d09cf73836497e7956e6139ab9d",
+          "bytes": 4052
+        },
+        {
+          "path": "sys-utils/setpriv.c",
+          "blob": "7242c333dbe6fa951137cf85adc299927bdc6d11",
+          "sha256": "4519ded6f9df4e0b1b649fdba34a3db5cd23805bfdd2cb57e1ffa52fd360eedb",
+          "bytes": 30832
+        },
+        {
+          "path": "sys-utils/setpriv.1.adoc",
+          "blob": "79c1ec2d07153321e45ba936af618b51cec9c62b",
+          "sha256": "6564c2798271cf50304c38b823651fb5b820cde6c8fc8ce3453a64951235960c",
+          "bytes": 8125
+        }
+      ]
+    }
+  ],
+  "profiles": {
+    "stable": {
+      "archive": "https://snapshot.debian.org/archive/debian/20261227T000000Z",
+      "release_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+      "date": "2026-11-21",
+      "suite": "trixie",
+      "signers": 3,
+      "binary_packages": 17,
+      "source_packages": 17,
+      "source_files": 58
+    },
+    "security": {
+      "archive": "https://snapshot.debian.org/archive/debian-security/20261003T000000Z",
+      "release_sha256": "9f9c5cc05760f1db55fc5e44fede3cb864f995ea98a71ad853ce334e24112430",
+      "date": "2026-10-02",
+      "valid_until": "2026-10-09T23:35:16Z",
+      "suite": "trixie-security",
+      "signers": 2,
+      "binary_packages": 2,
+      "source_packages": 1,
+      "source_files": 4
+    }
+  },
+  "record_layout": {
+    "packages.tsv": "Debian name, binary version, architecture, SHA256, size, public pool path, source, source version, package copyright file SHA256",
+    "sources.tsv": "source package, source version, SHA256, size, public pool path",
+    "commands.sha256": "SHA256 and Debian-installed public tool or library path"
+  },
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-d04-offline-tool-index.yml",
+      "blob": "a3a9924c7586d9f3a38a8ff97e57bcef1a3e86f4",
+      "sha256": "f8f63a24289db7d4a9e89ca49a79585203fd8cf80aff9063c6cc293c62e2d88e"
+    },
+    {
+      "path": "scripts/r98-d04-offline-tool-index.sh",
+      "blob": "323a7cbc7a7754988a3e06a663ddad530295480c",
+      "sha256": "1f98ee6e5f53db5c7f2ab66a8e744ee306d2357bacd0b2cb39ac9d3804861327"
+    },
+    {
+      "path": "scripts/r98-d04-offline-tool-identity.sh",
+      "blob": "5a5bc807b6f1e50192b6c2659760e9bbc62e3738",
+      "sha256": "7dea6ab7038b7d21c9b828a0cfcca742a7eaaebd815077da5ed563bdf85ccc70"
+    },
+    {
+      "path": "scripts/r98-d04-offline-tool-download.sh",
+      "blob": "82b7d4bb451e414fc117aeca5c640e67b83b0d51",
+      "sha256": "1e5fa78b550a6f51a5e5633af2db0ee13db9316e0b88e9e1a361ff9664a2d6bb"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tools/security/commands.sha256",
+      "blob": "e104f36f59388ad29484c1579128aa6464278b62",
+      "sha256": "707b065c4c74317356d9974e02a498306c416f0ec4b9a2a77722fdce94f21bf6"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tools/security/packages.tsv",
+      "blob": "52bb01bba161f4a36b6f8fa5b630f8a355f4fa6f",
+      "sha256": "f0a73f25860294d49ec8579a3949196ffca1bf5afaacaed02b70d9c2cf2e9226"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tools/security/sources.tsv",
+      "blob": "371e297ddb67c9a818fdee5dbd67870a571ff8e7",
+      "sha256": "5580d56b2cb09498eb43ba6ade248ebc3216ff78250dc55e015ad8941af88c7d"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tools/stable/commands.sha256",
+      "blob": "e76106ba282a9a4b250f1d098bf6d70729795442",
+      "sha256": "3b33a2bea96b8588b40550d487b72d7fe937d86df23a1aaa1b4c8ce569549f9c"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tools/stable/packages.tsv",
+      "blob": "41202635500c7cf8250ee33439d7a537ddff4293",
+      "sha256": "bab7fc600f5493f19b8d8bbfad74966e142aed80a9e93cd23f48a17307f68b88"
+    },
+    {
+      "path": "manifests/r98-d04-offline-tools/stable/sources.tsv",
+      "blob": "4acd970425c644182d432f321eff57f1e6455196",
+      "sha256": "8da8b70858bacd473be9d86c55bc2e449fe52435d759933f04a7643c9e6127a9"
+    }
+  ],
+  "reuse_and_diff": [
+    "Keep the Debian distribution InRelease digest and all three original fixed signers. Use the separate October Debian security snapshot for the locally installed OpenSSL 3.5.7 binary and libraries and its two signers. Use existing GnuPG status checks, Debian source and binary stanza selection, SHA256, cmp, and dpkg-deb extraction operations. No OpenSSL downgrade or new key material. All hashes in these tables refer to publicly distributed packages or payloads.",
+    "Only public index and exact tuple comparison run under Actions. Check changed and missing record lists with cmp. The additional local download helper checks the selected list digest and signed sizes and content, retaining exact matches and using pinned archive copies if the main mirror lacks those bytes. The local verification helper compares extracted executables and copyright files to the host and all source checksums to their signed-index-bound .dsc files. No maintainer scripts executed.",
+    "Original bubblewrap LICENSE and COPYING.LIB entries are mode 120000 pointers to COPYING. Individual package notices are taken from Debian's distributed files. Exact sources and notices are contained privately, not an opinion about redistribution."
+  ],
+  "tests": [
+    "bash scripts/r98-d04-offline-tool-index.sh PROFILE NEW_WORK NEW_RESULT [RETAINED_INDEX_DIRECTORY]",
+    "bash scripts/r98-d04-offline-tool-download.sh WORK PROFILE",
+    "bash scripts/r98-d04-offline-tool-identity.sh PROFILE WORK",
+    "Use a fresh identity verification directory. Test signed tuple count, complete source set, changed and missing controls, native extraction and local byte equivalence."
+  ],
+  "diff_command": "git diff 6699a04655377dc18da0cbad45c6e8c72e042f6a HEAD -- .github/workflows/r98-d04-offline-tool-index.yml scripts/r98-d04-offline-tool-index.sh scripts/r98-d04-offline-tool-identity.sh scripts/r98-d04-offline-tool-download.sh manifests/r98-d04-offline-tools/security/commands.sha256 manifests/r98-d04-offline-tools/security/packages.tsv manifests/r98-d04-offline-tools/security/sources.tsv manifests/r98-d04-offline-tools/stable/commands.sha256 manifests/r98-d04-offline-tools/stable/packages.tsv manifests/r98-d04-offline-tools/stable/sources.tsv",
+  "limits": [
+    "The signed security index is expired. It is used only for historical identity matching. No current safety or installation decision follows from these results.",
+    "Archive signatures checked separately from package maintainer or upstream detached signatures. No source compilation, independent builder attestation, transitive environment closure or complete P13 here."
+  ]
+}
