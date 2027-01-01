@@ -1,0 +1,70 @@
+name: R98 D04 recover public notice references from two earlier jobs
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d04-notice-recovery.yml'
+      - 'scripts/r98-d04-notice-index.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  notices:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Identify public inputs and candidate
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m0700 report
+          echo "$GITHUB_SHA" > report/commit.txt
+          work=$(mktemp -d "$RUNNER_TEMP/r98-notices.XXXXXXXX")
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          python3 -IB -c 'import sys; assert sys.version_info[:2] == (3, 12); print(sys.version)' > report/python.txt
+          sha256sum .github/workflows/r98-d04-notice-recovery.yml scripts/r98-d04-notice-index.py scripts/r98-d04-picklescan-readback.py scripts/r98-d04-picklescan-sources.py scripts/r98-d04-picklescan-product.py scripts/r98-d04-restore-python316.py scripts/r98-d04-replay-build-archives.py scripts/r98-d04-publisher-readback.py upstream/r98-d/onnx/NOTICE upstream/r98-d/packageurl-python/mit.LICENSE manifests/r98-d04-onnx-inspection.tsv manifests/r98-d04-picklescan-{crates,sources}.tsv > report/files.sha256
+      - name: Recover only the public inventory and Cargo artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for id in 18346534657 18412594574; do
+            rc=0
+            timeout 105s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$WORK/$id.zip" || rc=$?
+            echo "$rc" > "report/$id.exit"
+            test "$rc" = 0
+          done
+          echo '7cb9c1846ad21c7b65c91ccaacfa75a35e0747950fd7d4470a5c9a66a2e26f95  18346534657.zip' > report/downloads.sha256
+          echo 'f425a5e61da0e5fcdd625c2cf14f745c64fb3e6ece2c39b6c4b57bb35561423b  18412594574.zip' >> report/downloads.sha256
+          (cd "$WORK" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/downloads.sha256")
+      - name: Resolve each notice and exercise refusal controls without installation
+        run: |
+          set -euo pipefail
+          rc=0
+          timeout 65s python3 -IB scripts/r98-d04-notice-index.py "$WORK/18346534657.zip" "$WORK/18412594574.zip" > report/index.json 2> report/check.log || rc=$?
+          echo "$rc" > report/check.exit
+          tail -15 report/check.log
+          test "$rc" = 0 || exit "$rc"
+          jq -ce 'select(.packages == 83 and (.notice_files|length) == 32 and (.refused|length) == 8 and .clearance == false)|{packages,notice_bytes,refused,clearance}' report/index.json
+      - name: Seal the public index including partial outcomes
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -mindepth 1 -name '.*' -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-d04-public-notice-index
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
