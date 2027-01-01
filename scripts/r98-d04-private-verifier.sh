@@ -1,7 +1,7 @@
 #!/bin/bash
 # Private verification only. Use the 29 recovered, hash-locked verifier wheels.
 # install|verify ROOT NEW_REPORT WHEELS
-# controls|observe ROOT NEW_REPORT DIST_ROOT INTEGRITY_DIRECTORY
+# controls|observe|bundles ROOT NEW_REPORT DIST_ROOT PROOF_DIRECTORY
 set -euo pipefail
 umask 077
 phase=$1
@@ -27,6 +27,13 @@ case "$phase" in
     verify)
         test "$#" = 4
         base=(--ro-bind "$work/env" /env --ro-bind "$4" /wheels)
+        ;;
+    bundles)
+        test "$#" = 5
+        base=(--ro-bind "$work/env" /env --ro-bind "$4/wheels" /wheels --ro-bind "$4/sdists" /sdists
+              --ro-bind "$5" /proofs --ro-bind scripts/r98-d04-verify-build-bundles.py /inspect.py
+              --ro-bind manifests/r98-d04-public-bundle-subjects.tsv /pairs.tsv
+              --ro-bind manifests/r98-d04-build-workflows.tsv /publishers.tsv)
         ;;
     controls|observe)
         test "$#" = 5
@@ -89,7 +96,7 @@ case "$phase" in
         test "$(wc -l < "$report/freeze.out")" = 29
         run_offline version /env/bin/python -IB -m pypi_attestations --version
         ;;
-    controls|observe)
+    controls|observe|bundles)
         run_offline "$phase" /env/bin/python -IB /inspect.py "$phase"
         ;;
 esac
