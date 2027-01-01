@@ -1,0 +1,179 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "e8a3840c16f2310aeb380bd7c3a8111a16e9aa46",
+  "tested_commit": "9b456ed73474b2a6db2afdff1d2f05c0aca15a27",
+  "scope": "D01/D03 static cross-check of the existing WordPiece vocabulary and embedding graph. Only upstream test examples and source identities were handled on GitHub.",
+  "origins": [
+    {
+      "path": "manifests/r98-d03-bert-contract-origins.json",
+      "blob": "e753ae24d10df30d27e6f188e041e078b34f7ebe",
+      "sha256": "fa78a22ca413770744cec56c031647748171fc518c8498a9b0b46f65aa4c25ee"
+    },
+    {
+      "path": "manifests/r98-d03-bert-sources.tsv",
+      "blob": "6154672805e9553b531c0d03c3fd6e1351a2c414",
+      "sha256": "a4dcc0787661a52f0e8a281a1adbddb0c7a5fa9d41c59787eaa56e75ca104da8"
+    },
+    {
+      "path": "upstream/r98-d/transformers/LICENSE",
+      "blob": "68b7d66c97d66c58de883ed0c451af2b3183e6f3",
+      "sha256": "77fd4710def9ec3c0f6225800e0235f15a425abd4a8b03559127fcd782612049"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53077717082,
+      "commit": "9b456ed73474b2a6db2afdff1d2f05c0aca15a27",
+      "workflow": ".github/workflows/r98-d03-bert-contract.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164359934249,
+          "name": "controls",
+          "conclusion": "success",
+          "steps_passed": 9,
+          "steps_total": 9,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164359934249.log",
+            "bytes": 21556,
+            "sha256": "320a065961be0f415228c06776a793017fc1d1c68a1ad22a859f5ff1e3d914f5"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18377095157,
+              "name": "18377095157-r98-d03-bert-contract.zip",
+              "bytes": 1621,
+              "sha256": "8ab716b97eb90182a769d68d9a70aec97160c1cbc2096e3905b8f1105db54f78",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 6,
+              "internal_checksums": 5
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d03-bert-contract-original-actions-logs-53077717082.zip",
+    "bytes": 5525,
+    "sha256": "d514c1349df2217d84a38c75c4d3a2e5f2951ce6d272a1e1a04f2fe9a57d467a",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "expires_at": "2027-04-01T02:44:52Z",
+  "private_check": {
+    "run_id": null,
+    "job_id": null,
+    "artifact_id": null,
+    "environment_commit": "ee3e77de9015f10d98d48a3894163556b85cd0d1",
+    "commands": [
+      "bash scripts/r98-d03-private-bert.sh controls ENV NEW_REPORT",
+      "bash scripts/r98-d03-private-bert.sh observe ENV NEW_REPORT VERIFIED_EMBEDDING_DIRECTORY"
+    ],
+    "exits": {
+      "controls": 0,
+      "observe": 0,
+      "native_comparison": 0
+    },
+    "control": {
+      "admission": false,
+      "inference": false,
+      "mode": "controls",
+      "result": {
+        "matrices": 3,
+        "rejected": [
+          "WordPiece order",
+          "vocabulary size",
+          "word embedding shape",
+          "position embedding shape",
+          "token_type embedding shape"
+        ],
+        "upstream_ids": 6
+      }
+    },
+    "observation": {
+      "admission": false,
+      "inference": false,
+      "mode": "observe",
+      "result": {
+        "embedding_shapes": {
+          "position": [
+            512,
+            384
+          ],
+          "token_type": [
+            2,
+            384
+          ],
+          "word": [
+            30522,
+            384
+          ]
+        },
+        "files": 6,
+        "inputs": 3,
+        "lookups": 3,
+        "matching_vocabulary_ids": 30522,
+        "model_limit": 512,
+        "outputs": 1,
+        "serialized_padding": 128,
+        "serialized_truncation": 128,
+        "special_ids": 5
+      }
+    },
+    "independent_readback": {
+      "checked_artifact_inputs": 4,
+      "original_upstream_file_hashes": 6,
+      "unchanged_load_vocab": true,
+      "local_control_output_matches_public_job": true,
+      "original_vocab_equals_sorted_json_bytes": true,
+      "contiguous_ids": [
+        0,
+        30521
+      ],
+      "added_special_ids": [
+        0,
+        100,
+        101,
+        102,
+        103
+      ],
+      "parser_output_matches_separate_shape_inventory": true
+    },
+    "original_logs_and_source": {
+      "name": "R98-D03-bert-contract-9b456ed73474.zip",
+      "bytes": 48144,
+      "sha256": "7db4ae909c11796866c8b7173b7a60c4a33c031bf32c76811b33ff5d2d2483ff",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 40,
+      "internal_checksums": 39
+    }
+  },
+  "new_private_archive_totals": {
+    "archives": 3,
+    "bytes": 55290,
+    "internal_sha256": 45
+  },
+  "limits": [
+    "No graph evaluation, actual tokenizer execution or judgment of quality or downstream behavior. No D03 admission, no proof that the business runtime selects the serialized length policy. Reference tool sources do not establish a complete reproducible build."
+  ],
+  "rollback": "No private source file changed. Controls used temporary vocabulary examples and in-memory shape descriptors. This step changed no production state or index."
+}

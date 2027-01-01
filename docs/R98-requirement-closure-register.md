@@ -220,3 +220,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **D04 离线安装与 D02 原件静态检查（2027-01-01 UTC）。** 已验证检查器安装和两份历史原件的静态结果，两个不完整对照均报告无法确定。仍缺完整构建可复现性、官方扫描和正式环境验证。未关闭原始需求。 [原始证据与限制](../manifests/r98-d02-gguf-tokenizer-receipts.json)
 
 - **R30 官方状态复查（2027-01-01 UTC）。** 两个修订仍缺完整官方扫描，未下载、执行或批准模型，未重复运行未变化的全链。 [原始证据与限制](../manifests/r98-r30-official-status-20270101.json)
+
+- **D03 词表与嵌入矩阵核对（2027-01-01 UTC）。** 按编号还原的分词器词表与原文件逐字节一致。ONNX 三个输入、三个嵌入查表节点和输出宽度已核对。没有运行分词或模型，也未将结构一致性记为检索质量验收。 [原始证据与限制](../manifests/r98-d03-bert-contract-receipts.json)
