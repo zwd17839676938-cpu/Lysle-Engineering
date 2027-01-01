@@ -1,0 +1,66 @@
+name: R98 D04 frozen public PyO3 native rebuild and digest comparison
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d04-picklescan-build.yml'
+      - 'scripts/r98-d04-picklescan-build.sh'
+      - 'scripts/r98-d04-picklescan-product.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Recover the exact earlier public source job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m700 report
+          git rev-parse HEAD > report/commit.txt
+          sha256sum .github/workflows/r98-d04-picklescan-build.yml scripts/r98-d04-picklescan-build.sh scripts/r98-d04-picklescan-product.py scripts/r98-d04-picklescan-sources.py > report/files.sha256
+          work=$(mktemp -d "$RUNNER_TEMP/r98-wheel.XXXXXXXX")
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          timeout 150s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18412594574/zip" > "$work/input.zip"
+          sha256sum < "$work/input.zip" > report/input.sha256
+      - name: Validate all source and tool inputs and the pinned manylinux image
+        run: |
+          set -euo pipefail
+          rc=0
+          bash scripts/r98-d04-picklescan-build.sh prepare > report/prepare.log 2>&1 || rc=$?
+          echo "$rc" > report/prepare.exit
+          tail -15 report/prepare.log
+          exit "$rc"
+      - name: Build the public package once offline, unprivileged and with the frozen lock
+        run: |
+          set -euo pipefail
+          rc=0
+          bash scripts/r98-d04-picklescan-build.sh build > report/compile.log 2>&1 || rc=$?
+          echo "$rc" > report/compile.exit
+          tail -22 report/compile.log
+          exit "$rc"
+      - name: Check the wheel records and the native SHA-256 without loading the extension
+        run: bash scripts/r98-d04-picklescan-build.sh compare
+      - name: Preserve the original logs and products including incomplete results
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -mindepth 1 -name '.*' -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-d04-picklescan-public-wheel
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
