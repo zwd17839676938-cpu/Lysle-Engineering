@@ -1,0 +1,373 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "ee3e77de9015f10d98d48a3894163556b85cd0d1",
+  "scope": "D02 native static GGUF framing and Hugging Face tokenizer observations in private isolation. No model loader, inference, external lookup, or admission.",
+  "reused": [
+    {
+      "path": "scripts/r98-d04-private-inspector.sh",
+      "blob": "afe99d3e177484d444ffab46162408431669de9d",
+      "sha256": "974ee72c201b3c160fccd1698574e2550b80e2a5766376a24fef472154f64456"
+    },
+    {
+      "path": "manifests/r98-d04-private-inspector-origins.json",
+      "blob": "334d326f1f3a8afbfe73c19f31da3e6fb53cb035",
+      "sha256": "377b114a554dfdbef21fe0694b62f1f4e4b21e7a2c1fa8add94a6f56371a8c15"
+    },
+    {
+      "path": "manifests/r98-d02-modelaudit-program.tsv",
+      "blob": "116aea6baa80864ea3722e159c719234cafde9c2",
+      "sha256": "d7a839d49b0e14ea4da78740532930136469b50827ce188fa5f590187bb405c1"
+    },
+    {
+      "path": "manifests/r98-d01-private-volume-receipts.json",
+      "blob": "029e8322667b605e58486376643d47cee742bc0f",
+      "sha256": "ed2471000c415339050f6397946b3ab38ad9dab0d419d0bfe76850346c53a2a5"
+    },
+    {
+      "path": "scripts/r98-d02-onnx-inspection.py",
+      "blob": "550d88fc9fef6e9b7f8a70ea41aba9eceb96fe0f",
+      "sha256": "909e91e4f77efa76a8cd9905d1232831f9f852c082ba21d0a779aeda03013f0d"
+    },
+    {
+      "path": "scripts/r98-joint-public-input-recovery.py",
+      "blob": "5288d17f122e778902e7a396061eb7e490e06ba7",
+      "sha256": "4aee61c2ce2397bed1a02c7bbb82ea729d100aed643b6036f84f61f5bc5cfac6"
+    },
+    {
+      "path": "docs/R98-plan-d-gguf-layout-and-negative-controls.md",
+      "blob": "d5fbd20970f7497e01353d474f60c3d67d3cb4bd",
+      "sha256": "2e023ba5459bcda1088e297b422bc7c3123ff0b234962a9a6c08e674eb146d02"
+    },
+    {
+      "path": "upstream/r98-d/modelaudit/LICENSE",
+      "blob": "1101dfac8f24a23d95c5a0785d715e18378aacc6",
+      "sha256": "c392dfa9dd5075fab168868b80da7d265a35d683b062b3cd9f2484f2069664e9"
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "promptfoo/modelaudit",
+      "ref": "v0.3.3",
+      "commit": "e0d6852122f3060d81808cb4dba168ee1109f5d7",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "7f8e353322414cd84875dc45909466ca4fc6488d",
+          "sha256": "883be3f9d75f3b746d26eae419c112faf79cd17f7ca3bd5c446fd32939ee973c",
+          "bytes": 1072
+        },
+        {
+          "path": "modelaudit/scanners/gguf_scanner.py",
+          "blob": "ec2fec92b4c0a3d30f239c6b253e589c8e03812f",
+          "sha256": "34c8ea39dde8f586a0cb0ab6489fcc17b6716cfbb313ad8c4b94afa2b592a650",
+          "bytes": 112143
+        },
+        {
+          "path": "modelaudit/scanners/tokenizer_privacy_scanner.py",
+          "blob": "88b03ed6344513d630f3374a6bcdb1277886ca54",
+          "sha256": "d1d10f423a625582571430a1f8216b9a998e997749739126215d8ed06324a0e4",
+          "bytes": 6991
+        },
+        {
+          "path": "modelaudit/utils/tokenizer.py",
+          "blob": "eef0f7ed2f1881502b1f68b3aed3d0b9b387a046",
+          "sha256": "bafbc9f12027e567713d9b52adb344e699dc8dd037e09e729d0aa84bde4a881e",
+          "bytes": 8898
+        },
+        {
+          "path": "modelaudit/utils/tokenizer_audit.py",
+          "blob": "505f4f4c7a3c716a7c2ba751af6280adfffc7bb4",
+          "sha256": "ca713c557a2e25c3e9da3469321eb4deab3df4e5a3bfa8349488dddad8773ec3",
+          "bytes": 5073
+        },
+        {
+          "path": "tests/scanners/test_gguf_scanner.py",
+          "blob": "cde8e26ce103db9ed7be344449b25f029ac328df",
+          "sha256": "156ae25d0eb91867d913443b11cc8547d61ac4d04e73133d75074823f794194a",
+          "bytes": 131720
+        },
+        {
+          "path": "tests/scanners/test_tokenizer_privacy_scanner.py",
+          "blob": "2b61d5146d912ac70f3436912755a6f51e4db334",
+          "sha256": "d78068cfe133f81a92ce3b6ad0d22243407eaf785a7ede26d4be3ae7567c90fa",
+          "bytes": 7101
+        },
+        {
+          "path": "tests/test_tokenizer_privacy_routing.py",
+          "blob": "56a315f44a74569cb72fb0dadeb0dac11dcd7dca",
+          "sha256": "17b3042acdee27f7f6c4d41b345d0dac3f6d1186865b56622a282f04810399f3",
+          "bytes": 20381
+        }
+      ]
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.14",
+      "commit": "2abcf904b8dac8c999d2b3aac76681abb333798a",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "Lib/venv/__init__.py",
+          "bytes": 26750,
+          "blob": "aeb522c3199ca20f25e6b22178ca1939a9ec77a1",
+          "sha256": "976ba2fbc7b22cd2ed315d679aef096d8ddadebbc65492cf892ff29e41860c58"
+        },
+        {
+          "path": "Lib/venv/__main__.py",
+          "bytes": 145,
+          "blob": "912423e4a781988accc165be8f0f6bb2e289482d",
+          "sha256": "722537c68c0622f8293d39bb6ab1288f3637d8dc45d6f9aae96e49af8145ca36"
+        },
+        {
+          "path": "Lib/importlib/metadata/__init__.py",
+          "bytes": 28757,
+          "blob": "e6ca17821d129ec2c77d02ada4678dbd5f5b8141",
+          "sha256": "1a26dfee8cb302b729501e944626f77e2cbcc4675038f3d18c2d8534751b3e8b"
+        },
+        {
+          "path": "Lib/importlib/metadata/_adapters.py",
+          "bytes": 2406,
+          "blob": "6aed69a30857e422cce2b1431c732e3dc163542a",
+          "sha256": "de9a880abc4513af1b69ce150cd5a5093201c39131717cdc2ba6b19f4364c163"
+        },
+        {
+          "path": "Lib/zipfile/__init__.py",
+          "bytes": 89520,
+          "blob": "4ccca3749709f258f61558ba82f3a53d2e70c8a5",
+          "sha256": "83031a1582b84054fdde260a372f8ed25d9dedfbfcbedcef2bc015bcca7c5332"
+        },
+        {
+          "path": "Lib/tarfile.py",
+          "bytes": 114124,
+          "blob": "053adc06c944e427cdf3b6ed583817ca39dfe13e",
+          "sha256": "41a9f1930e5285455b4b0db2b9394247cce312c3fa1ef586a58e66c0100668d5"
+        },
+        {
+          "path": "Lib/hashlib.py",
+          "bytes": 9349,
+          "blob": "1b16441cb60ba7787b62ce6784656f6b9761409f",
+          "sha256": "6dbdebf270868b391080e21dc9687eddfaf321c965ad979f68d3f5c423c613ab"
+        },
+        {
+          "path": "Lib/struct.py",
+          "bytes": 257,
+          "blob": "d6bba58863649898a3f075cdda51cade9dc07f06",
+          "sha256": "9c231f9497caf513a22dee8f790b07f969b0e45854a0bdd6dd84b492e08c2856"
+        },
+        {
+          "path": "Lib/json/__init__.py",
+          "bytes": 14020,
+          "blob": "ed2c74771ea87ddc9349099c37b17d3cda213040",
+          "sha256": "d5d41e2c29049515d295d81a6d40b4890fbec8d8482cfb401630f8ef2f77e4d5"
+        },
+        {
+          "path": "Lib/tempfile.py",
+          "bytes": 32386,
+          "blob": "67c02db124d4789febd315fed4225ca361a7f2e4",
+          "sha256": "2eea4401f4f29d0d3647ed6fc8bcf6aa1daf879c8aa407a8ea310edac9dfc317"
+        },
+        {
+          "path": "Lib/subprocess.py",
+          "bytes": 88747,
+          "blob": "881a9ce800ae998793ad752c1593e6e9fed9e57f",
+          "sha256": "85d29b2bf0249f5436838298c9a60ee93508b1102e9ac43b001f8a7e7ae8f375"
+        },
+        {
+          "path": "Lib/base64.py",
+          "bytes": 20635,
+          "blob": "846767a3d5a49ed5e63227e7a97faa31683a6b4c",
+          "sha256": "8d1f608dbf030d11d6ec4df9e4c55b73fb68cdfbd9f53a7c91684a93b55564b5"
+        },
+        {
+          "path": "Lib/pathlib.py",
+          "bytes": 51052,
+          "blob": "02eb5c25981e31b9218de9c21e37de4ad2563ec2",
+          "sha256": "10ba48ae8063cfe7589436041d0d4628c05f427c7709cf8e75e486f8930cc32c"
+        },
+        {
+          "path": "Lib/sysconfig.py",
+          "bytes": 31850,
+          "blob": "acc8d4d1826b8adcaa15fcdef2666e717c3ee520",
+          "sha256": "ce56212ba89be181fb90fe62496e6d2e436befaf2dffd10e87ce37d1685271a8"
+        },
+        {
+          "path": "Lib/runpy.py",
+          "bytes": 12885,
+          "blob": "ef54d3282eee06d937aa1d9d1043cfb93bf01c31",
+          "sha256": "81e07da29bb2235111079bb64efea7d291639c5d2cf163e7af187d6a38cef389"
+        },
+        {
+          "path": "Lib/collections/__init__.py",
+          "bytes": 52378,
+          "blob": "2da0cd5b3af42b0375699c01ef0e7110d4b02e98",
+          "sha256": "7fdb04dd248ab37909f46d2085bfee56b32d7e91e49ad3a2fad99c453295659b"
+        },
+        {
+          "path": "Lib/hmac.py",
+          "bytes": 7716,
+          "blob": "8b4eb2fe741e6070dacc138179f365d4b95f54dd",
+          "sha256": "7facd1330e5487ed995eda5c8619df0d3e32f69cb619f97662372fb76325746e"
+        },
+        {
+          "path": "Lib/csv.py",
+          "bytes": 17132,
+          "blob": "6341d37e46d2f15629675f8325f93a94572f47f0",
+          "sha256": "2fd2a39ec59a5cbcd71596a93205001e593c65dc2ca3bef6028f148372028a88"
+        }
+      ]
+    },
+    {
+      "repository": "containers/bubblewrap",
+      "ref": "v0.12.0",
+      "commit": "2a76602a8c71f36c1527cf9fc3417d9149822e0c",
+      "license": "LGPL-2.0-or-later and included license terms",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "4362b49151d7b34ef83b3067a8f9c9f877d72a0e",
+          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+          "bytes": 26530
+        },
+        {
+          "path": "COPYING.LIB",
+          "blob": "d24842f3cdcf2e447f9a7a26fa387ad63f5c4b91",
+          "sha256": "400d38e5cfee181230373a8b02d38f50271a5bf62c62410382efddb8e8b19e22",
+          "bytes": 7
+        },
+        {
+          "path": "LICENSE",
+          "blob": "d24842f3cdcf2e447f9a7a26fa387ad63f5c4b91",
+          "sha256": "400d38e5cfee181230373a8b02d38f50271a5bf62c62410382efddb8e8b19e22",
+          "bytes": 7
+        },
+        {
+          "path": "bubblewrap.c",
+          "blob": "9192550540d3c4f173a7308c11e518e18ef4c303",
+          "sha256": "3f17ee26057cae9d660801ca8d9ba84722f1bafdcd072d5151ee1c64eeeb15f4",
+          "bytes": 113001
+        },
+        {
+          "path": "bwrap.xml",
+          "blob": "ca717abd6001a4e07557253578d41b0e813aaf31",
+          "sha256": "02a822fe5e3d74da236863cd2157a8dc950e280b50886eac359cb056a7142a48",
+          "bytes": 33172
+        },
+        {
+          "path": "tests/test-run.sh",
+          "blob": "e608d4a847014029d5c7c24e8f4db25cfe255a38",
+          "sha256": "e68f92a7dd5a4a73860294b6cf6618bc5ad199fc0ca55da91018d00319e215c8",
+          "bytes": 28748
+        },
+        {
+          "path": "tests/test-sandbox.py",
+          "blob": "9f560fc7deaa959070e47727b3c258e12bbc7dea",
+          "sha256": "800e89b106d1ae349f198069d18e5d3eb0706e0f09a8655c91a32548175ae505",
+          "bytes": 27000
+        }
+      ]
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.41.5",
+      "commit": "230de59ffbee328506d92d3534e66d56de1afe5d",
+      "license": "GPL-2.0-or-later (see file headers)",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+          "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+          "bytes": 18092
+        },
+        {
+          "path": "sys-utils/prlimit.c",
+          "blob": "fbab0082bb21b590b7d8fa88b6d413db9b0b8c39",
+          "sha256": "ca0bd3d29012109ee80ee69d9ad7692921b89a3c0d484c5f5ee58d8f4eae4d75",
+          "bytes": 17103
+        },
+        {
+          "path": "sys-utils/prlimit.1.adoc",
+          "blob": "4e839016d264e9b8b4ec1f36762712c117b46411",
+          "sha256": "9ee712b33d86b212c186e6046cafe0b7bc761d09cf73836497e7956e6139ab9d",
+          "bytes": 4052
+        },
+        {
+          "path": "sys-utils/setpriv.c",
+          "blob": "7242c333dbe6fa951137cf85adc299927bdc6d11",
+          "sha256": "4519ded6f9df4e0b1b649fdba34a3db5cd23805bfdd2cb57e1ffa52fd360eedb",
+          "bytes": 30832
+        },
+        {
+          "path": "sys-utils/setpriv.1.adoc",
+          "blob": "79c1ec2d07153321e45ba936af618b51cec9c62b",
+          "sha256": "6564c2798271cf50304c38b823651fb5b820cde6c8fc8ce3453a64951235960c",
+          "bytes": 8125
+        }
+      ]
+    },
+    {
+      "repository": "util-linux/util-linux",
+      "ref": "v2.41.5",
+      "commit": "230de59ffbee328506d92d3534e66d56de1afe5d",
+      "files": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "sys-utils/unshare.c": "8066b422037834c9750d838c22d0398462d3c9509af06ba0376a5e3afb343b6a",
+        "sys-utils/setpriv.c": "4519ded6f9df4e0b1b649fdba34a3db5cd23805bfdd2cb57e1ffa52fd360eedb",
+        "sys-utils/unshare.1.adoc": "7ae3259586952f81a12440062d2341f44d8045cd5fa0351d13b86cc0bbe96244",
+        "sys-utils/setpriv.1.adoc": "6564c2798271cf50304c38b823651fb5b820cde6c8fc8ce3453a64951235960c"
+      },
+      "license": "GPL-2.0-or-later (setpriv and unshare)"
+    },
+    {
+      "repository": "iproute2/iproute2",
+      "ref": "v6.15.0",
+      "commit": "401816cc9c7cde7b666d4befb06a10d6359c9688",
+      "files": {
+        "COPYING": "e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4",
+        "ip/ip.c": "6c3ba5a91e396db344dc601b6a53162a6597e037512eb3897df8d3535226e5f2",
+        "ip/iplink.c": "3f4ec606b3f4ab69fc31878b59576d0b6c352c1a526675e28ee5a0d9a790a7db",
+        "ip/iproute.c": "65b822644109fc537d265dd5887f92a6cb2d57bf380072b8505738ed2a2ecfa4",
+        "misc/ss.c": "df3717bf70ce1ccaa9ed5e207b0bc5e21586f422cdf1ce4ba11a8be8c5f6d477"
+      },
+      "license": "GPL-2.0, see source file notices"
+    }
+  ],
+  "adapted": [
+    {
+      "path": "scripts/r98-d02-gguf-tokenizer-inspection.py",
+      "blob": "bc7cff03fb9645e8afd1f80a4bb54a1bd1006f1f",
+      "sha256": "8ee74182d3e0b1e78cedd7e9e7b64940a4947d054bc19a9bc2bc07b9f8a8356d"
+    },
+    {
+      "path": "scripts/r98-d02-private-inspection.sh",
+      "blob": "0899f9abecf6d061c7912e24cba3e3d4b4801cf6",
+      "sha256": "f506021dfe326e7b32516d17a8f768fbcbda1833befa02f3f3c128b3f777a3d6"
+    }
+  ],
+  "reuse_and_diff": [
+    "Use unmodified ModelAudit 0.3.3 classes. Direct native scanner calls and result validation follow the earlier ONNX inspection. Reduce outputs to counts, aggregate statuses and fixed metadata fields. Do not record tensor values or tokenizer strings.",
+    "Use upstream _write_minimal_gguf with zero keys, _write_gguf_v3_header and the direct test_gguf_truncated_metadata_returns_exit2 assertions. This tests the API; no CLI exit is claimed. Cross-check the existing independent D03 descriptor inventory.",
+    "For the tokenizer use the innocuous subset of the Unigram near-match control and the missing-reference refusal with synthetic alpha from the upstream test. For the real JSON, scan locally without a reference, checking all vocabulary entries and added tokens. No modeling or token generation.",
+    "Reuse the isolated inspection shell. Give the control no asset and give each real run exactly one read-only file. All cases require a new network namespace with loopback down, zero capability sets and no new privileges."
+  ],
+  "tests": [
+    "bash scripts/r98-d02-private-inspection.sh controls VERIFIED_ENV NEW_REPORT",
+    "bash scripts/r98-d02-private-inspection.sh gguf VERIFIED_ENV NEW_REPORT VERIFIED_GGUF",
+    "bash scripts/r98-d02-private-inspection.sh tokenizer VERIFIED_ENV NEW_REPORT VERIFIED_TOKENIZER_JSON"
+  ],
+  "limits": [
+    "This is a static cross-check of structure and limited indicators. GGUF scanner bytes are a parser position. Whole-file SHA-256 is not a semantic inspection of tensor values. No claim to inspect all vocab.txt or ONNX semantics in this step. No change to R30 official scan or acceptance gates."
+  ],
+  "diff_command": "git diff ee3e77de9015f10d98d48a3894163556b85cd0d1..HEAD -- scripts/r98-d02-gguf-tokenizer-inspection.py scripts/r98-d02-private-inspection.sh"
+}
