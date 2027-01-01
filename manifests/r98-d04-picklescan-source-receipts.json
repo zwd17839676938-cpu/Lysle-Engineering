@@ -1,0 +1,130 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "D04 public registry source and notice review. CI originally ran before the interruption. This receipt adds the independent recovery of its source reports and both local tree comparisons.",
+  "actions": [
+    {
+      "run_id": 53167933050,
+      "commit": "6e493604c9359e2f4a6e909b1a92f29fbb407dd1",
+      "workflow": ".github/workflows/r98-d04-picklescan-source.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164643149184,
+          "name": "source",
+          "conclusion": "success",
+          "steps_passed": 8,
+          "steps_total": 8,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164643149184.log",
+            "bytes": 19776,
+            "sha256": "1730aa17747aae2f7bbfebb2658cea29f29418b407f7bb94b05ae15d1d777f10"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18412594574,
+              "name": "18412594574-r98-d04-picklescan-public-source.zip",
+              "bytes": 14585076,
+              "sha256": "f425a5e61da0e5fcdd625c2cf14f745c64fb3e6ece2c39b6c4b57bb35561423b",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 73,
+              "internal_checksums": 72
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d04-picklescan-source-original-actions-logs-53167933050.zip",
+    "bytes": 4892,
+    "sha256": "5e5fd0b91a89795ad95dda895e0ef44ef0f1b726888979b1eeb1f2a5d7a9f743",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "tree_comparison": {
+    "first": {
+      "commit": "6a745253fba8dc4cfa633fef94bcb978e809b5e1",
+      "exit": 3,
+      "unresolved": [
+        "pyo3-runtime/LICENSE-APACHE",
+        "pyo3-runtime/LICENSE-MIT"
+      ]
+    },
+    "corrected": {
+      "commit": "804cda7c573c5dc7aae716b91f11a7680236e17a",
+      "exit": 0,
+      "acceptance": false,
+      "binary_equivalence": false,
+      "notices": 30,
+      "outcomes": {
+        "git_blob": 1189,
+        "git_license_target": 10,
+        "packaged_lock": 13,
+        "packaged_manifest": 14,
+        "vcs_record": 14
+      },
+      "packages": 14,
+      "rust": 1019,
+      "trees": 10
+    },
+    "source_zip_members_compared": 1240,
+    "identical_member_digests": 1240,
+    "unchanged_classifications": 1238,
+    "negative_controls": {
+      "initial": 2,
+      "nested": 8
+    },
+    "archive": {
+      "name": "R98-D04-Cargo-Git-origins-804cda7c573c.zip",
+      "bytes": 307080,
+      "sha256": "332cc499f0e6e71f3771af5f9d84c55df1780dec69f68789671f7433782623e3",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 45,
+      "internal_checksums": 44
+    }
+  },
+  "readback": {
+    "command": "python3 -IB scripts/r98-d04-crate-origins.py SOURCE_ZIP RETAINED_TREES",
+    "compared_to_prior_output": "cmp verify-2/result.jsonl -",
+    "exit": 0,
+    "independent_crate_inventory_cmp_exit": 0,
+    "public_wheel_sbom": {
+      "components": 14,
+      "nodes": 15,
+      "edges": 23,
+      "exit": 0,
+      "sha256": "b12cb767eca365f346c01fd7b1706ca5d53c2ca841affc3167f18f61d609b86c"
+    },
+    "commands": [
+      "sha256sum --strict --quiet -c SHA256SUMS",
+      "python3 -IB - < compare-attempts.txt | cmp compared.json -",
+      "python3 -IB scripts/r98-d04-picklescan-sources.py crates PROJECT CRATES | cmp crate-check.json -",
+      "python3 -IB scripts/r98-d04-picklescan-sources.py sbom PROJECT PUBLISHED_WHEEL"
+    ]
+  },
+  "archive_summary": {
+    "archives": 3,
+    "bytes": 14897048,
+    "internal_sha256": 117
+  },
+  "limits": "1,189 exact Git blobs include 1,019 Rust files. Ten flattened license files matched both Git link object and regular target. Fourteen manifests, thirteen package locks and fourteen VCS records are packaging outputs. No claim of regenerating them or trusting a release solely from a Git ID. Native library and shipped Python cache file comparison remain separate. No model execution or approval.",
+  "rollback": "All recovery used new directories and unchanged archives. No live rollback or production state mutation."
+}
