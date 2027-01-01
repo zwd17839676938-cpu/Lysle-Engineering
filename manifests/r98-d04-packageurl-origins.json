@@ -810,8 +810,8 @@
   "adapted": [
     {
       "path": "scripts/r98-d04-packageurl.py",
-      "blob": "ab6ac93a245a816b052ec03848f2e5695d107a87",
-      "sha256": "ba3d756dc301c5c832a6dd04c92e0b42e4b431967bd815cb3f27deeec9489795"
+      "blob": "4c992d5a97cccf0f5d7a6fcf18a6397985d15893",
+      "sha256": "8c11fffa4622cfe9436474ef55d71d655977b0a98bb780de67b891d9c0219d4c"
     },
     {
       "path": "scripts/r98-d04-private-packageurl.sh",
@@ -837,5 +837,27 @@
     "Demand all 17 upstream member bodies and both sets of RECORD digests, exact licensing file content, no payload changes, and refusal of the swapped outputs. Check full wheel SHA-256 separately. Keep all nonzero exits."
   ],
   "limits": "Two offline unprivileged builds with read-only tools and original sources, one writable temporary directory and one fresh output per variant. No use of proposed archive as a replacement. Official signatures and build-service identity remain separate. Retain both packages privately. No formal promotion.",
-  "diff_command": "git diff 5e374dd068fa1f763656985cf28d8d4dae259418 HEAD -- scripts/r98-d04-packageurl.py scripts/r98-d04-private-packageurl.sh upstream/r98-d/packageurl-python/mit.LICENSE"
+  "diff_command": "git diff 5e374dd068fa1f763656985cf28d8d4dae259418 HEAD -- scripts/r98-d04-packageurl.py scripts/r98-d04-private-packageurl.sh upstream/r98-d/packageurl-python/mit.LICENSE",
+  "followups": [
+    {
+      "parent": "ea37970d6e5426e8ff8b1aa0cbeb4a586f53401a",
+      "original": [
+        {
+          "path": "scripts/r98-d04-packageurl.py",
+          "blob": "ab6ac93a245a816b052ec03848f2e5695d107a87",
+          "sha256": "ba3d756dc301c5c832a6dd04c92e0b42e4b431967bd815cb3f27deeec9489795"
+        }
+      ],
+      "adapted": [
+        {
+          "path": "scripts/r98-d04-packageurl.py",
+          "blob": "4c992d5a97cccf0f5d7a6fcf18a6397985d15893",
+          "sha256": "8c11fffa4622cfe9436474ef55d71d655977b0a98bb780de67b891d9c0219d4c"
+        }
+      ],
+      "failure": "pass-1 prepare=0, unchanged=1. At /build.py there is no parents[1]. Build backend was not invoked.",
+      "change": "Resolve repository paths in prepare only. No repository mount or widening of the build process.",
+      "test": "Replay from the same inputs under the same mounts, runtime and case checks. Preserve the first logs."
+    }
+  ]
 }

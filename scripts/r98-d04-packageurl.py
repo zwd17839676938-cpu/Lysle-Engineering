@@ -23,7 +23,6 @@ META = DIST + ".dist-info/"
 TOOL = "setuptools-80.9.0"
 MIT = "8e442c79545ac0c0a1a2cf0cf213312a45826acd6cdc6af223447dd5f708ee5d"
 LICENSES = ("mit.LICENSE", "AUTHORS.rst", "README.rst", "CONTRIBUTING.rst", "CHANGELOG.rst")
-ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = "04b755ccc388d6a53bb5277d1f95de4baa727deb"
 TOOL_COMMIT = "9c4d383631d3951fcae0afd73b5d08ff5a262976"
 
@@ -136,6 +135,8 @@ def prepare_tool(inputs, dest):
 
 
 def prepare(packages, inputs, dest):
+    # Only the host-side preparation phase has access to the repository.
+    root = Path(__file__).resolve().parents[1]
     dest.mkdir(mode=0o700)
     candidates = inputs / "original"
     backend = prepare_tool(candidates, dest)
@@ -144,7 +145,7 @@ def prepare(packages, inputs, dest):
     release = json.loads(read(candidates / "release.json",
                               "b1a702bb163c06320cd713b4688d82a77919480f90c8ba4ca38aeab5012e7ace"))
     assert release["tag_name"] == "v0.17.6" and release["id"] == 264833811
-    lock = read(ROOT / "manifests/r98-d04-onnx-inspection.tsv",
+    lock = read(root / "manifests/r98-d04-onnx-inspection.tsv",
                 "2705586897ae4a01160191eab9f388bcabb158942d2d373600a4a0f4e6e49aab")
     row, = [s.split("\t") for s in lock.decode().splitlines() if s.startswith("packageurl_python\t")]
     _, version, whl, wn, wh, tar, sn, sh = row
@@ -157,7 +158,7 @@ def prepare(packages, inputs, dest):
     sdist = source(read(packages / "sdists" / tar, sh), DIST, 47)
     assert len(sdist) == 36 and len(files) == 17
     assert "AUTHORS.rst" not in sdist and sha(sdist["mit.LICENSE"]) == MIT
-    assert sdist["mit.LICENSE"] == read(ROOT / "upstream/r98-d/packageurl-python/mit.LICENSE", MIT)
+    assert sdist["mit.LICENSE"] == read(root / "upstream/r98-d/packageurl-python/mit.LICENSE", MIT)
     extras = {k for k in sdist if k.startswith("src/packageurl_python.egg-info/") or k == "PKG-INFO"}
     assert len(extras) == 7 and not extras.intersection(entries)
     main = {k: v for k, v in sdist.items() if k not in extras and k != "setup.cfg"}
