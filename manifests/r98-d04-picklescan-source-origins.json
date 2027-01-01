@@ -1,0 +1,548 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "b7fae2c21e1cb8ae15ef04b1bd30f16535a1908f",
+  "scope": "Lock the public native package's compilation inputs. Collect Cargo registry archives and their notices on a clean hosted runner. No extension, crate or model executed in this source job.",
+  "upstream": [
+    {
+      "repository": "rust-lang/rust",
+      "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+      "files": [
+        {
+          "path": "LICENSE-APACHE",
+          "blob": "1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d",
+          "bytes": 9723,
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "blob": "a2070c4be7acd5316f8d0357ca3c12419a2f3c62",
+          "bytes": 1068,
+          "sha256": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1"
+        },
+        {
+          "path": "src/version",
+          "blob": "78bb16f74576aa8cae0960b30780e3a522fa3e73",
+          "bytes": 8,
+          "sha256": "ee8d5625cb2fd65cfef88aeb7517aa1516ded98516c5cec616f7bb85b23e36ec"
+        }
+      ],
+      "license": "MIT OR Apache-2.0",
+      "ref": "1.100.1"
+    },
+    {
+      "repository": "rust-lang/cargo",
+      "commit": "3acc79c0c841844675bc53a605922dbfc441e750",
+      "ref": "rust-1.100.1 submodule",
+      "license": "MIT OR Apache-2.0",
+      "files": [
+        {
+          "path": "doc/book/src/commands/cargo-metadata.md",
+          "blob": "f59b4304a75d01c33ade57a466fe7c3fe1e11201",
+          "bytes": 24989,
+          "sha256": "f37216cf75eab518a77fd57f68e7c69dad89b83c6ea5f6fdac493f95cd1cf4f3"
+        },
+        {
+          "path": "doc/book/src/commands/cargo-fetch.md",
+          "blob": "4742d7c2b5509f8dc2912c6f04fa35ec5e376b44",
+          "bytes": 8849,
+          "sha256": "9ff92f451ebf56b42cc1905e9fdcf7bf0ff5128892da68f80a038ed011a4bb10"
+        },
+        {
+          "path": "doc/book/src/reference/registries.md",
+          "blob": "e00b1891e313dc98b75ba72bf61be62d33e27e47",
+          "bytes": 4809,
+          "sha256": "8c01b9822d2ba3ea9a166fe1dac0e9d5e5f1309613b0bfdc5a602247e56329d3"
+        },
+        {
+          "path": "doc/book/src/reference/config.md",
+          "blob": "3be7f99c73839c99b21214ae5010349fcdc9072c",
+          "bytes": 60047,
+          "sha256": "f81401ff947d32e3976e1ef7392a40985ca1e4a041581b209478328c3539b204"
+        },
+        {
+          "path": "doc/man/cargo-test.md",
+          "blob": "4ca0cc49a5978ce44ea24c4391bf51f566ea205a",
+          "bytes": 7175,
+          "sha256": "62b5c05642bb767df73e16809594bb17a03a2fe5906edc14ccd5386f781a4718"
+        },
+        {
+          "path": "doc/book/src/guide/cargo-home.md",
+          "blob": "33e3f00a1463e76483aef628e1ae91c05e3ef625",
+          "bytes": 4418,
+          "sha256": "53399d7f2251f8f06a7dfab47d3df74cbe3d54854fac4d64272edde1c4f83ec6"
+        },
+        {
+          "path": "doc/book/src/reference/registry-index.md",
+          "blob": "d4d05bd4fabfd993d730e9c77419445898dccfac",
+          "bytes": 17294,
+          "sha256": "c8c1c0c27b05c2fe8110572e445d02b22edee0bd92a58c7773142517dafbdbed"
+        },
+        {
+          "path": "doc/book/src/commands/cargo-package.md",
+          "blob": "88f0bafae883af56f933c566074e3fbf56c74fea",
+          "bytes": 21049,
+          "sha256": "d10a200b7980518f8594babfc298b0604badd930c4036ce6ef50a335117affdb"
+        },
+        {
+          "path": "doc/book/src/reference/manifest.md",
+          "blob": "d3f9c4b65c6f0820799de282feb46fdd809ff1ef",
+          "bytes": 25618,
+          "sha256": "9516f3147d7a198a98ef8c77d37953bded3428841c29f188227d3dfc9d3a4dc2"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "blob": "c98d27d4f32d56e56f13de73a08ab44b2947ccf5",
+          "bytes": 10860,
+          "sha256": "8ada45cd9f843acf64e4722ae262c622a2b3b3007c7310ef36ac1061a30f6adb"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "blob": "31aa79387f27e730e33d871925e152e35e428031",
+          "bytes": 1023,
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        },
+        {
+          "path": "doc/man/cargo-build.md",
+          "blob": "14bb6d42484f86fbe8a08ffd684ee6b2f6180831",
+          "bytes": 1870,
+          "sha256": "d75027e225344d48919da7e636b2649408bc9ffef130a69980e95c4ace4a52f7"
+        },
+        {
+          "path": "doc/man/cargo-fetch.md",
+          "blob": "0cd5c3fd8ec62df9238a8a83bf1381323d700b7a",
+          "bytes": 1233,
+          "sha256": "d06ccf0912398118d216753943b975fcba16d1e0958d18e0b80cfe011dcf4147"
+        },
+        {
+          "path": "doc/book/src/guide/cargo-toml-vs-cargo-lock.md",
+          "blob": "138a7635bb0b1645ce3a9dd079e11fc098e0fd2f",
+          "bytes": 3917,
+          "sha256": "6f9e877d28092f6b2ab64e5ed05162a25b075c1303413d3620c7c1cafd466055"
+        },
+        {
+          "path": "doc/book/src/reference/source-replacement.md",
+          "blob": "ab894debcc01381430fe00c65fa84c0145a0239d",
+          "bytes": 6456,
+          "sha256": "be43de5983ed70a2071b24265e1073309d2c2da523d2819f29f4f0d771c6aa92"
+        },
+        {
+          "path": "doc/book/src/commands/cargo-vendor.md",
+          "blob": "91da6008def69f367bbb8579b7bcc2ecff29c313",
+          "bytes": 10136,
+          "sha256": "fc821e2228494f92c77028e832d4fda2351564b95f94e1996bb4ce4805c798d1"
+        }
+      ]
+    },
+    {
+      "repository": "PyO3/maturin",
+      "commit": "3bec0a32ae2b67ad4fac0194f762f44141e51473",
+      "ref": "v1.16.0",
+      "license": "MIT OR Apache-2.0",
+      "files": [
+        {
+          "path": "guide/src/bindings.md",
+          "blob": "a03b9c429d2fb400582e31e42e3cd24ff16546de",
+          "bytes": 5822,
+          "sha256": "f3f6a513fbfabc68fcbc3ef645ed328dd37915840ae45ece532139002e9c00df"
+        },
+        {
+          "path": "guide/src/distribution.md",
+          "blob": "966628f5498d8af5daa48fd4ec1cbcfcfb990f0b",
+          "bytes": 16032,
+          "sha256": "1bdfccef020c76199e997aacbf46b9674fad37e8ca185bc2801cb8da14e9b9a9"
+        },
+        {
+          "path": "src/cargo_options.rs",
+          "blob": "29774d27f9a4013e591fc8234a6b54d00f6d4d72",
+          "bytes": 12762,
+          "sha256": "9fe06aecfbe0e33965492ea1522d2d06c7d373c131a509ab630c78459bb87741"
+        },
+        {
+          "path": "src/sbom.rs",
+          "blob": "263a8a2d2164a58fce209fcacf39b3228ba70ea8",
+          "bytes": 8248,
+          "sha256": "455624e2c550f37e260b2b3f61670e91c21193ec6003c020cb4ac4553481b0a6"
+        },
+        {
+          "path": "src/build_options.rs",
+          "blob": "d8643c6ed71b6e7d6ead16c731e23b0a7a51a18c",
+          "bytes": 27433,
+          "sha256": "a8fd50f4aa66064b19bbefb475421952e03d3b68355745f6a9e1c3d9c5663302"
+        },
+        {
+          "path": "license-apache",
+          "blob": "16fe87b06e802f094b3fbb0894b137bca2b16ef1",
+          "bytes": 10847,
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "license-mit",
+          "blob": "c4a9a58791b73631286bf984835960af9d3ef3df",
+          "bytes": 1051,
+          "sha256": "ea7882c559733766ad08343bde1d1ec80a4967c03a738fb8e0058ef6289f7b7c"
+        },
+        {
+          "path": "Cargo.toml",
+          "blob": "1d814e8a3ee142832fe44c174d83bced5f4fa737",
+          "bytes": 6253,
+          "sha256": "deadbb4b19a3fd226531631913edf273b52b4f9395bba461d3a1984a04afc731"
+        },
+        {
+          "path": "src/cargo_toml.rs",
+          "blob": "8fce279bdb472c75dd4ea5756df5bab705105dfc",
+          "bytes": 5408,
+          "sha256": "cc689d249af16546eb9e351cca2a59f48761ee7154b4430ebca42c78b79fdf0a"
+        }
+      ]
+    },
+    {
+      "repository": "PyO3/maturin-action",
+      "commit": "e83996d129638aa358a18fbd1dfb82f0b0fb5d3b",
+      "ref": "v1 pinned upstream",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "236b64a5d7758f3d584e755f8c01189b7484d48e",
+          "bytes": 1094,
+          "sha256": "f4a1e1b67d82997496952af1e970ebda93c5dfccfa41b4834f5bed8dbfb4b06f"
+        },
+        {
+          "path": "action.yml",
+          "blob": "dcc3ea91a62a1409c7b0d7fac7e1b0fad0909a7c",
+          "bytes": 1901,
+          "sha256": "b7e905b00c01d81d109427507d05d4f846c8c8070cb2fb7504854759114faf0d"
+        },
+        {
+          "path": "README.md",
+          "blob": "1eae3a68229364403bb2b3554945f9f44ad06892",
+          "bytes": 11050,
+          "sha256": "1c1a4b826bfd6155648353969344bcf1777a49e78dbd9e38fa0696dcfe37720b"
+        },
+        {
+          "path": "src/index.ts",
+          "blob": "410e556a0013342475756acf96b7ddbcbc71c691",
+          "bytes": 44923,
+          "sha256": "90e58766f1c07e35786bc6067f3cc0263e855a0ac0004da1bc1a2418356eb1c9"
+        },
+        {
+          "path": "src/exec.ts",
+          "blob": "95524cdfa101eb7cb21b0e2c79c0120321ef4271",
+          "bytes": 751,
+          "sha256": "6b39bb76d95fea9af68a938c7f0582cd40c5df654aaffdae11d4c17a2dec6ed6"
+        }
+      ]
+    },
+    {
+      "repository": "rust-lang/rustup",
+      "ref": "1.29.0",
+      "commit": "28d1352dbcb436d3111c3594b9e1588e94950464",
+      "files": [
+        {
+          "path": "LICENSE-MIT",
+          "blob": "40b8817a47beba464cd86e3f81260cd41b5e70dd",
+          "bytes": 1071,
+          "sha256": "c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "blob": "11069edd79019f7dafbe3138841cf289209270dd",
+          "bytes": 10850,
+          "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+        },
+        {
+          "path": "src/cli/rustup_mode.rs",
+          "blob": "d1b438820cd763ae1788efa56a7c9f12ca0e6fa9",
+          "bytes": 63858,
+          "sha256": "b55c259f7a9541a37093e4eef86235cc82586beb1bea031d4c561536791eebf3"
+        },
+        {
+          "path": "doc/user-guide/src/concepts/toolchains.md",
+          "blob": "2d4d0a3bfc5608eec765562f1defb0d7a56b0b36",
+          "bytes": 2641,
+          "sha256": "104f21e6817836e8d0f0fb57bf1874b58a0048ba961c3e3f10dbcd7477f73e6c"
+        }
+      ],
+      "license": "MIT OR Apache-2.0"
+    },
+    {
+      "repository": "promptfoo/modelaudit",
+      "commit": "86c4ba1f4d9ac33e504f2e057f703c72da41634d",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "7f8e353322414cd84875dc45909466ca4fc6488d",
+          "bytes": 1072,
+          "sha256": "883be3f9d75f3b746d26eae419c112faf79cd17f7ca3bd5c446fd32939ee973c"
+        },
+        {
+          "path": ".github/workflows/release-please.yml",
+          "blob": "11fa193b2a6b6cd6fecd9f1c4c755b9d7a5e1176",
+          "bytes": 89668,
+          "sha256": "41d415ffca6b43c14407a6e9c390d7735b82dcc671e560e28db10b172ba4b73f"
+        },
+        {
+          "path": "packages/modelaudit-picklescan/Cargo.toml",
+          "blob": "040db64d71c92c7256a43dabc97d9986d58827dd",
+          "bytes": 540,
+          "sha256": "f22182c4cd72bb3e66fe60faad6be736408eaee4ba4d11e6047eaa95c3848ae3"
+        },
+        {
+          "path": "packages/modelaudit-picklescan/pyproject.toml",
+          "blob": "0b7276b7e05e50212ccbe2079ddc04a8db85b041",
+          "bytes": 2767,
+          "sha256": "dd9fe5ff2c6c09635c21cf5964177b06f930bcc221b15fd067f44a744ff0735a"
+        }
+      ]
+    },
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.3",
+      "commit": "f6650f9ad73359051f3e558c2431a109bc016664",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+          "bytes": 13936
+        },
+        {
+          "path": "Doc/library/zipfile.rst",
+          "blob": "d12bd68b1c97dfe8e775c3743e4feba36836ac31",
+          "sha256": "c5c4e34bb87cf22719779e9915b559b3f2a351812511c649d5eb5f27bdfad2fe",
+          "bytes": 33156
+        },
+        {
+          "path": "Doc/library/tarfile.rst",
+          "blob": "755581cfc6f640c188e7aca4903b13e3a45a6b76",
+          "sha256": "242eb30a709c00b4b16d173f3573b6e893e05b0c49d59618d5dc547bd60e7b99",
+          "bytes": 49758
+        },
+        {
+          "path": "Doc/library/hashlib.rst",
+          "blob": "34f0dbdfab07c19045beb9f8bb375fa04b4c9966",
+          "sha256": "49df3195ff1acf0d114ed0288a15a43c924c9cd41564e0d956d40998ed6d6a82",
+          "bytes": 31101
+        },
+        {
+          "path": "Doc/library/importlib.metadata.rst",
+          "blob": "9abd516239cf0121f403c84194c760a28d9c9f4f",
+          "sha256": "b7e91fd62438e16058ccf574fb2c7e5d73c91a8e34b8b388bb418bf101b301f4",
+          "bytes": 15757
+        },
+        {
+          "path": "Doc/library/json.rst",
+          "blob": "226d1c3dbfcf63ec5ec3332125908b0cb988d554",
+          "sha256": "b154dd5e6e61514a209bb91d9bc51909574fc8f82e5f35173d78a560817a5610",
+          "bytes": 28730
+        },
+        {
+          "path": "Lib/zipfile/__init__.py",
+          "blob": "91358156bc1e49524e99a9081ac8ca6612748aca",
+          "sha256": "eb37f9fb0bb23795bbb6a310530a99e5a99dff5acc78e6f2cc17fbefc8d7a311",
+          "bytes": 87706
+        },
+        {
+          "path": "Lib/tarfile.py",
+          "blob": "3bbbcaa62111910afbeaf7deaed76ac62dddff27",
+          "sha256": "5dd00cc68e88d9581551b1a457398c5b63d87ae1152fa03ef298743485d12cc8",
+          "bytes": 106883
+        },
+        {
+          "path": "Lib/test/test_tarfile.py",
+          "blob": "9aa172674903842e032f3d269604a368a57935bc",
+          "sha256": "134c5c8703e23f6dc16feaaa0d2cb77c93275f3360dd45e1b6c622d864113239",
+          "bytes": 163497
+        },
+        {
+          "path": "Doc/library/tomllib.rst",
+          "blob": "f9e2dfeb13dc87533385b35eac7070052ecfc768",
+          "bytes": 5648,
+          "sha256": "3c6e9904bd8e6f3c78bfe2fad0bd03fb0ebcf4b9f55b9aaa815c487cce812cd5"
+        }
+      ]
+    },
+    {
+      "repository": "curl/curl",
+      "ref": "curl-8_5_0",
+      "commit": "7161cb17c01dcff1dc5bf89a18437d9d729f1ecd",
+      "files": {
+        "COPYING": "b1d7feb949ea5023552029fbe0bf5db4f23c2f85e9b8e51e18536f0ecbf9c524",
+        "src/tool_operate.c": "7f05ea59f5eeaf2dcd789b9df985b186762e21cf2df222270d179ef3282305c2",
+        "docs/cmdline-opts/cacert.d": "f107ebd668d9eb6b589e043dab2e51cdc91b936f17cd8aab7cd2b109882efb91",
+        "docs/cmdline-opts/cert.d": "304f01cdbae8ca599d7c6c93e056b6a30f8f7e766637cd38907a96b954ccc015",
+        "docs/cmdline-opts/key.d": "128ea9b5230006e6db01524df15595bdab53726e1a199a3ba4ef3822998d2878",
+        "docs/cmdline-opts/max-time.d": "d360a932ee8d8385898e8e26aa0582a519477a5afde8022f5276e8b5bed829cb"
+      },
+      "license": "curl"
+    },
+    {
+      "repository": "coreutils/coreutils",
+      "ref": "v9.4",
+      "commit": "9530a14420fc1a267e90d45e8a0d710c3668382d",
+      "files": {
+        "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "src/install.c": "d52745de7c7682f174eebcce9f28180bd9a14cb725c55106ba1614fee388c51b",
+        "src/stat.c": "c4b3f74e069e9f45e6110a1ba021e2367c70661aae2575869816794e216d748e",
+        "src/cksum.c": "1aa4949966ca90150070cc5ca3797d8de2190f2bf19e9f7c2c40a01334ecb748",
+        "src/copy.c": "2dbc888a8e20203f87108d96fea7c35e6d2d1404b3b1405a1b8123467641f8dd",
+        "src/timeout.c": "a527b6105864d5cb5676c7ea42a43fa16cfbb447599304767d6b339db8c050a4",
+        "src/mkdir.c": "65ae17bc97f3b98ce35614a291be4b27c5feb4db2c1cdd3ffb76ae1a6cccd853",
+        "src/cp.c": "ce5e0a085c4b36a02538d4e916ddcc441073d00601a4c46e0c8e6030df8237ca"
+      },
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "repository": "jqlang/jq",
+      "ref": "jq-1.7.1",
+      "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "files": {
+        "COPYING": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d",
+        "src/main.c": "b3f899406755f28b56391f89558614065157470213b3965fdfe5a9e3fa8f14e1",
+        "docs/content/manual/manual.yml": "815f5f4ab4f672f6c4b7045cdd230d14ca6a9776d4f2abc55fa68a98de721668"
+      },
+      "license": "MIT (jq), see COPYING for the bundled material"
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "reused": [
+    {
+      "path": ".github/workflows/r98-d03-bert-contract.yml",
+      "blob": "445ed9fe7ef832d72dafd57b0f0c89dcae4ffbc3",
+      "sha256": "5198a7d85e50eb322aba7d6b8d3778899586866aa646f8a4a3a39ba0c9fb0139"
+    },
+    {
+      "path": "manifests/r98-d04-github-build-statement-receipts.json",
+      "blob": "1fe57621eb000a4fda65a124bef1301cf5516c6c",
+      "sha256": "445495faada9a4df99dd8ef094975cb4e670d7873468a8e1949317ac4630d069"
+    },
+    {
+      "path": "scripts/r98-d04-verify-build-bundles.py",
+      "blob": "7c16d0818072aae61a613599b6a97c75ea0c7906",
+      "sha256": "74bd4f0c49b8119f18ddd7759c6a3a9de765ef66c17aafe04a847724cb2c011d"
+    },
+    {
+      "path": "scripts/r98-d04-publisher-readback.py",
+      "blob": "057933b317c5f8ba05e0216949ea6b86320259cd",
+      "sha256": "0747548e6e8550afee35bd12742188fe3aec5c4bf19523981057e69e8437917e"
+    },
+    {
+      "path": "upstream/r98-d/modelaudit/LICENSE",
+      "blob": "1101dfac8f24a23d95c5a0785d715e18378aacc6",
+      "sha256": "c392dfa9dd5075fab168868b80da7d265a35d683b062b3cd9f2484f2069664e9"
+    }
+  ],
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-d04-picklescan-source.yml",
+      "blob": "45f0e926d28309ed83d9bbf066aaa01dc1d36edb",
+      "sha256": "c60e525631e734544d07e9beb8bf83ad04e55d7d7f169a8c9463bc8d434441da"
+    },
+    {
+      "path": "scripts/r98-d04-picklescan-cargo.sh",
+      "blob": "47f14a285d7b70a845d9131012bb0f74bf6b7f9c",
+      "sha256": "85c47865a5ff9d3978e87f3c65966319c468317bc27b9d0af0076f7db64dd745"
+    },
+    {
+      "path": "scripts/r98-d04-picklescan-sources.py",
+      "blob": "03c22a47e21c195bc178f02767b51b19526c484d",
+      "sha256": "2ac051ee5ac3853c3dee91bb2310b4b8303c2ed5e787fddf521257adc676da59"
+    },
+    {
+      "path": "manifests/r98-d04-picklescan-sources.tsv",
+      "blob": "c5e5e9fa35bd6ac8e2a3eadd92cd4f2890990374",
+      "sha256": "a68b97c200185a336b0fca0c9f904d8efef2505bad5ad29c5569317884400f84"
+    },
+    {
+      "path": "manifests/r98-d04-picklescan-crates.tsv",
+      "blob": "7c116a5d1fe49b380df30e48285b23942a3d29b0",
+      "sha256": "78c1e6d4d91792b9330aa5ad912cf316936937824391ed4fd6648cbcf48297b1"
+    }
+  ],
+  "pinned_package": {
+    "release": "modelaudit-picklescan-v0.2.1",
+    "git_tree": "c6c5b8b0f919e9208c9282323b2105fde90ca5b5",
+    "source_root": "packages/modelaudit-picklescan",
+    "public_run": 49403815227,
+    "job": 152060768611,
+    "artifact": 16814858424,
+    "release_file_sha256": [
+      "9cfae221084f057961887d434513e66feddfbae1270a2d1ad715b35b13c9e906",
+      "cb0488e25b576d69b9f6bb44c00c658168d4e0fc1b7d71caebe2b96d975ed255"
+    ],
+    "cyclonedx": "b12cb767eca365f346c01fd7b1706ca5d53c2ca841affc3167f18f61d609b86c",
+    "source_columns": [
+      "relative Git path",
+      "Git blob",
+      "size",
+      "sha256"
+    ],
+    "crate_columns": [
+      "registry package",
+      "version",
+      "archive sha256",
+      "license expression",
+      "source repository from the published SBOM"
+    ],
+    "source_scope": "Original Cargo.toml, Cargo.lock, packaging metadata and README, 14 Rust and 7 Python/typed inputs. The upstream MIT license ends in a space. Retain its actual bytes and independently pin the line-ending-normalized repository copy."
+  },
+  "compiler_distribution": {
+    "release_manifest": "https://static.rust-lang.org/dist/channel-rust-1.100.1.toml",
+    "sha256": "5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273",
+    "source_submodule": "src/tools/cargo",
+    "cargo_commit": "3acc79c0c841844675bc53a605922dbfc441e750",
+    "cargo_x86_64_linux_xz": "f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638",
+    "fetch_only": "Cargo fetch may query the runner compiler, recorded separately. Compilation requires the pinned target toolchain."
+  },
+  "reuse_and_diff": [
+    "Apply the D03 fixed Git object loop and D04 hash/ZIP inventory to this public package. Verify Cargo.lock against published CycloneDX hashes and the full 15-node graph privately. Send only the public Git and release pins to CI.",
+    "Follow cargo-fetch --locked with a new sparse cache. Retain only official Cargo and selected registry/index inputs. Require explicit archive member, notice, upstream license and metadata checks. No registry tokens, install, compilation, package tests, model or deployment.",
+    "The pinned source receipt precedes any binary rebuilding. Cargo metadata is a claim until the upstream Git sources are independently compared."
+  ],
+  "tests": [
+    "bash -n scripts/r98-d04-picklescan-cargo.sh",
+    "python3 -IB scripts/r98-d04-picklescan-sources.py sbom LOCKED_SOURCE PUBLISHED_WHEEL",
+    "Refuse a changed lock, changed Rust file, changed Python file and unlisted file in disposable copies.",
+    "Run the bounded public acquisition and inspect each job log and raw artifact before reuse."
+  ],
+  "limits": "No production equivalence, full toolchain provenance, blanket license approval, security acceptance or P13 closure.",
+  "diff_command": "git diff b7fae2c21e1cb8ae15ef04b1bd30f16535a1908f -- .github/workflows/r98-d04-picklescan-source.yml scripts/r98-d04-picklescan-cargo.sh scripts/r98-d04-picklescan-sources.py manifests/r98-d04-picklescan-sources.tsv manifests/r98-d04-picklescan-crates.tsv"
+}

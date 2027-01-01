@@ -1,0 +1,52 @@
+name: R98 D04 locked public Cargo source and license inventory
+on:
+  push:
+    branches: [r98/codex-plan-d-evidence]
+    paths:
+      - '.github/workflows/r98-d04-picklescan-source.yml'
+      - 'scripts/r98-d04-picklescan-cargo.sh'
+      - 'scripts/r98-d04-picklescan-sources.py'
+      - 'manifests/r98-d04-picklescan-sources.tsv'
+      - 'manifests/r98-d04-picklescan-crates.tsv'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Retain the candidate input hashes
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m0700 report
+          git rev-parse HEAD > report/commit.txt
+          sha256sum .github/workflows/r98-d04-picklescan-source.yml scripts/r98-d04-picklescan-cargo.sh scripts/r98-d04-picklescan-sources.py manifests/r98-d04-picklescan-sources.tsv manifests/r98-d04-picklescan-crates.tsv > report/candidate-inputs.txt
+          { uname -m; python3 --version; git --version; curl -V; jq --version; tar --version; rustup --version; } > report/versions.txt
+      - name: Compare the public files, registry digests, licenses and notices
+        run: |
+          set -euo pipefail
+          rc=0
+          bash scripts/r98-d04-picklescan-cargo.sh > report/check.log 2>&1 || rc=$?
+          echo "$rc" > report/check.exit
+          tail -18 report/check.log
+          exit "$rc"
+      - name: Seal public records including any incomplete attempt
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -mindepth 1 -name '.*' -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-d04-picklescan-public-source
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
