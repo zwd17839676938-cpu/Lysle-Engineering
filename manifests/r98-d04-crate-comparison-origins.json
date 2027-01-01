@@ -1,0 +1,341 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "6e493604c9359e2f4a6e909b1a92f29fbb407dd1",
+  "scope": "Private byte comparison of all 1,240 registry archive members with the 10 recorded upstream Git trees. No package execution or runtime policy change.",
+  "source_action": {
+    "actions": [
+      {
+        "run_id": 53167933050,
+        "commit": "6e493604c9359e2f4a6e909b1a92f29fbb407dd1",
+        "workflow": ".github/workflows/r98-d04-picklescan-source.yml",
+        "event": "push",
+        "attempt": 1,
+        "conclusion": "success",
+        "jobs": [
+          {
+            "job_id": 164643149184,
+            "name": "source",
+            "conclusion": "success",
+            "steps_passed": 8,
+            "steps_total": 8,
+            "non_success_steps": [],
+            "original_log": {
+              "name": "actions-job-164643149184.log",
+              "bytes": 19776,
+              "sha256": "1730aa17747aae2f7bbfebb2658cea29f29418b407f7bb94b05ae15d1d777f10"
+            },
+            "artifacts": [
+              {
+                "artifact_id": 18412594574,
+                "name": "18412594574-r98-d04-picklescan-public-source.zip",
+                "bytes": 14585076,
+                "sha256": "f425a5e61da0e5fcdd625c2cf14f745c64fb3e6ece2c39b6c4b57bb35561423b",
+                "owner_only": true,
+                "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                "zip_members": 73,
+                "internal_checksums": 72
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "original_job_logs": {
+      "name": "r98-d04-picklescan-source-original-actions-logs-53167933050.zip",
+      "bytes": 4892,
+      "sha256": "5e5fd0b91a89795ad95dda895e0ef44ef0f1b726888979b1eeb1f2a5d7a9f743",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 2,
+      "internal_checksums": 1
+    }
+  },
+  "upstream": [
+    {
+      "repository": "git/git",
+      "ref": "v2.56.1",
+      "commit": "03b41523c576f26ad34085378717a0c1b287470f",
+      "license": "GPL-2.0-only",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "536e55524db72bd2acf175208aef4f3dfc148d42",
+          "bytes": 18765,
+          "sha256": "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e"
+        },
+        {
+          "path": "Documentation/git-hash-object.adoc",
+          "blob": "ef4719ae41c700f5dde933a69ae6c8cf8c5fd3bf",
+          "bytes": 2142,
+          "sha256": "37d38be417e2b21bee4763503c8f38204db3ba2cd8097f586037cf8c18571094"
+        },
+        {
+          "path": "builtin/hash-object.c",
+          "blob": "f306b0643f4a04c35db281cc50a2c00c9fcbc8a8",
+          "bytes": 4314,
+          "sha256": "d5b371cce3ad59dc2aedda43f462ada6a0a9a50153f18b08711e58edd341bcf6"
+        },
+        {
+          "path": "t/t1007-hash-object.sh",
+          "blob": "463b38f990f5e2da7ba3045bf1689cd5c87e5f3e",
+          "bytes": 8695,
+          "sha256": "9636dc2b8fa7cf0c9e38f195ef8cf67aa27711ad50e9358f5f844605115751ff"
+        }
+      ]
+    },
+    {
+      "repository": "cli/cli",
+      "ref": "v2.46.0",
+      "commit": "b54f7a3bde50df3c31fdd68b638a0c0378a0ad58",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "b6a58a9572cbd7e4550f8205a9c4fd199cd442f2",
+          "bytes": 1068,
+          "sha256": "6da4adc42392c8485e40b4251c7e332fc3352df1947c9ffade71dd60b14a7a4f"
+        },
+        {
+          "path": "pkg/cmd/api/api.go",
+          "blob": "6e366dfa70c7254febb28c5c3d3266467425f034",
+          "bytes": 19062,
+          "sha256": "22018880baa855883639838c3413299883f4f3e6d11c7e9ea00d69e0ab70304c"
+        },
+        {
+          "path": "pkg/cmd/api/api_test.go",
+          "blob": "3ffc6a0b362032254e93d24656d093b7381a1de1",
+          "bytes": 40071,
+          "sha256": "f7da491b4d5b592b306c752df0003bb0ff02cee962af787a7438b92126066282"
+        },
+        {
+          "path": "pkg/cmd/api/http.go",
+          "blob": "b1b503cc2cef6ca84b43387f8884beb341bfe869",
+          "bytes": 3364,
+          "sha256": "ff916f4558d43c86756023631d63c8c2fe8c5781fc3570a1420632c5d1e9c74a"
+        }
+      ]
+    },
+    {
+      "repository": "rust-lang/cargo",
+      "commit": "3acc79c0c841844675bc53a605922dbfc441e750",
+      "ref": "rust-1.100.1 submodule",
+      "license": "MIT OR Apache-2.0",
+      "files": [
+        {
+          "path": "doc/book/src/commands/cargo-metadata.md",
+          "blob": "f59b4304a75d01c33ade57a466fe7c3fe1e11201",
+          "bytes": 24989,
+          "sha256": "f37216cf75eab518a77fd57f68e7c69dad89b83c6ea5f6fdac493f95cd1cf4f3"
+        },
+        {
+          "path": "doc/book/src/commands/cargo-fetch.md",
+          "blob": "4742d7c2b5509f8dc2912c6f04fa35ec5e376b44",
+          "bytes": 8849,
+          "sha256": "9ff92f451ebf56b42cc1905e9fdcf7bf0ff5128892da68f80a038ed011a4bb10"
+        },
+        {
+          "path": "doc/book/src/reference/registries.md",
+          "blob": "e00b1891e313dc98b75ba72bf61be62d33e27e47",
+          "bytes": 4809,
+          "sha256": "8c01b9822d2ba3ea9a166fe1dac0e9d5e5f1309613b0bfdc5a602247e56329d3"
+        },
+        {
+          "path": "doc/book/src/reference/config.md",
+          "blob": "3be7f99c73839c99b21214ae5010349fcdc9072c",
+          "bytes": 60047,
+          "sha256": "f81401ff947d32e3976e1ef7392a40985ca1e4a041581b209478328c3539b204"
+        },
+        {
+          "path": "doc/man/cargo-test.md",
+          "blob": "4ca0cc49a5978ce44ea24c4391bf51f566ea205a",
+          "bytes": 7175,
+          "sha256": "62b5c05642bb767df73e16809594bb17a03a2fe5906edc14ccd5386f781a4718"
+        },
+        {
+          "path": "doc/book/src/guide/cargo-home.md",
+          "blob": "33e3f00a1463e76483aef628e1ae91c05e3ef625",
+          "bytes": 4418,
+          "sha256": "53399d7f2251f8f06a7dfab47d3df74cbe3d54854fac4d64272edde1c4f83ec6"
+        },
+        {
+          "path": "doc/book/src/reference/registry-index.md",
+          "blob": "d4d05bd4fabfd993d730e9c77419445898dccfac",
+          "bytes": 17294,
+          "sha256": "c8c1c0c27b05c2fe8110572e445d02b22edee0bd92a58c7773142517dafbdbed"
+        },
+        {
+          "path": "doc/book/src/commands/cargo-package.md",
+          "blob": "88f0bafae883af56f933c566074e3fbf56c74fea",
+          "bytes": 21049,
+          "sha256": "d10a200b7980518f8594babfc298b0604badd930c4036ce6ef50a335117affdb"
+        },
+        {
+          "path": "doc/book/src/reference/manifest.md",
+          "blob": "d3f9c4b65c6f0820799de282feb46fdd809ff1ef",
+          "bytes": 25618,
+          "sha256": "9516f3147d7a198a98ef8c77d37953bded3428841c29f188227d3dfc9d3a4dc2"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "blob": "c98d27d4f32d56e56f13de73a08ab44b2947ccf5",
+          "bytes": 10860,
+          "sha256": "8ada45cd9f843acf64e4722ae262c622a2b3b3007c7310ef36ac1061a30f6adb"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "blob": "31aa79387f27e730e33d871925e152e35e428031",
+          "bytes": 1023,
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        },
+        {
+          "path": "doc/man/cargo-build.md",
+          "blob": "14bb6d42484f86fbe8a08ffd684ee6b2f6180831",
+          "bytes": 1870,
+          "sha256": "d75027e225344d48919da7e636b2649408bc9ffef130a69980e95c4ace4a52f7"
+        },
+        {
+          "path": "doc/man/cargo-fetch.md",
+          "blob": "0cd5c3fd8ec62df9238a8a83bf1381323d700b7a",
+          "bytes": 1233,
+          "sha256": "d06ccf0912398118d216753943b975fcba16d1e0958d18e0b80cfe011dcf4147"
+        },
+        {
+          "path": "doc/book/src/guide/cargo-toml-vs-cargo-lock.md",
+          "blob": "138a7635bb0b1645ce3a9dd079e11fc098e0fd2f",
+          "bytes": 3917,
+          "sha256": "6f9e877d28092f6b2ab64e5ed05162a25b075c1303413d3620c7c1cafd466055"
+        },
+        {
+          "path": "doc/book/src/reference/source-replacement.md",
+          "blob": "ab894debcc01381430fe00c65fa84c0145a0239d",
+          "bytes": 6456,
+          "sha256": "be43de5983ed70a2071b24265e1073309d2c2da523d2819f29f4f0d771c6aa92"
+        },
+        {
+          "path": "doc/book/src/commands/cargo-vendor.md",
+          "blob": "91da6008def69f367bbb8579b7bcc2ecff29c313",
+          "bytes": 10136,
+          "sha256": "fc821e2228494f92c77028e832d4fda2351564b95f94e1996bb4ce4805c798d1"
+        }
+      ]
+    },
+    {
+      "repository": "python/cpython",
+      "commit": "2abcf904b8dac8c999d2b3aac76681abb333798a",
+      "ref": "v3.12.14",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+          "bytes": 13936,
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+        },
+        {
+          "path": "Doc/library/tarfile.rst",
+          "blob": "84ec6f2af86404c533b764c919800e7eb09592a6",
+          "bytes": 50496,
+          "sha256": "7079c13a04a05315de64703ad31f5899fc9b84b39d128711134a48eba084d091"
+        },
+        {
+          "path": "Doc/library/tomllib.rst",
+          "blob": "521a7a17fb3e8bc9984e0d875ba7a3c89de231d8",
+          "bytes": 5612,
+          "sha256": "22a430dea1dc64889a48b391c0384311e4b47430e131eeb216b2b829a4a44576"
+        },
+        {
+          "path": "Doc/library/zipfile.rst",
+          "blob": "9394746f6af2a95a4d32d04afaf5653249535cd4",
+          "bytes": 33663,
+          "sha256": "ddb882d3b046d12ab05fea9db9fab473bf7f21f251eec6482643d5cecbb16c8c"
+        },
+        {
+          "path": "Doc/library/pathlib.rst",
+          "blob": "c5cf406372d90edfb9d444e61e6c8780deb43b06",
+          "bytes": 51821,
+          "sha256": "1c4ba9aabc2e36321dcfdc3b86daebace41aa39969eaedb449e4a385d6011af1"
+        },
+        {
+          "path": "Doc/library/py_compile.rst",
+          "blob": "75aa739d1003b8b5e6489ff18458f5bd066befc8",
+          "bytes": 6686,
+          "sha256": "3f54b29302d7b8684a4483964fe53190978c830219d13cbb7109ac5ea3e3481c"
+        },
+        {
+          "path": "Doc/library/hashlib.rst",
+          "blob": "e2881a996ece415960ced97dc55d51c055122224",
+          "bytes": 31053,
+          "sha256": "700cff55dfba2228a4773aac93bdd0d157edb0534b998c6ca62bba1b9488fed5"
+        },
+        {
+          "path": "Doc/library/subprocess.rst",
+          "blob": "552af2ac9d30475f9ef01fd48ec0e0b9b5f87dad",
+          "bytes": 62435,
+          "sha256": "1259329b704348f06dad5f668a859aee68c698ba285a374b8c83b13f5798235f"
+        }
+      ]
+    }
+  ],
+  "reused": [
+    {
+      "path": "manifests/r98-d04-picklescan-source-origins.json",
+      "blob": "9e88b45cd0807417f061a7e2e44f3e0cda78d11c",
+      "sha256": "2fc8734f95792e2503ce73c63553b1fb48e4fada015dc49d6f959cb6cb00e201"
+    },
+    {
+      "path": "manifests/r98-d04-picklescan-crates.tsv",
+      "blob": "7c116a5d1fe49b380df30e48285b23942a3d29b0",
+      "sha256": "78c1e6d4d91792b9330aa5ad912cf316936937824391ed4fd6648cbcf48297b1"
+    },
+    {
+      "path": "scripts/r98-d04-picklescan-sources.py",
+      "blob": "03c22a47e21c195bc178f02767b51b19526c484d",
+      "sha256": "2ac051ee5ac3853c3dee91bb2310b4b8303c2ed5e787fddf521257adc676da59"
+    },
+    {
+      "path": "scripts/r98-d04-publisher-readback.py",
+      "blob": "057933b317c5f8ba05e0216949ea6b86320259cd",
+      "sha256": "0747548e6e8550afee35bd12742188fe3aec5c4bf19523981057e69e8437917e"
+    }
+  ],
+  "adapted": [
+    {
+      "path": "scripts/r98-d04-crate-origins.py",
+      "blob": "13291550d4cb8e7e510561f3d7faf77f6410f99c",
+      "sha256": "ba4886979e43577d585631b0a81505a4961b2a815dc4bbcf3c640060d245c488"
+    },
+    {
+      "path": "manifests/r98-d04-picklescan-vcs.tsv",
+      "blob": "2b0adbdd58e1b613b56688a243ac7ac24de82ed2",
+      "sha256": "d005ff2b2d45fe5ee32154ab02c3872e339bc7401dda61ea414e6b8c1075a6fe"
+    }
+  ],
+  "columns": [
+    "repository url",
+    "exact git commit",
+    "root tree object id",
+    "sha256 of retained recursive tree API response"
+  ],
+  "methods": [
+    "Read the declared VCS commit from each locked crate. Use gh api repos/OWNER/REPO/git/commits/SHA and gh api repos/OWNER/REPO/git/trees/TREE?recursive=1 with no writes. Require exact root and untruncated metadata.",
+    "Use git hash-object --stdin over every file. Treat Cargo.toml.orig as the source manifest. Keep generated Cargo.toml, per-crate lock differences and .cargo_vcs_info.json separate. Per-crate locks are not the application Cargo.lock.",
+    "Check the explicitly verified one-level parent license link and its file bytes in the same Git tree. Do not follow links in the filesystem. Report all unexplained differences with exit 3 and never infer admission."
+  ],
+  "tests": [
+    "Pinned LICENSE-MIT link resolves to its actual Git target. An Apache license digest in its place and the link text itself are refused.",
+    "python3 -IB scripts/r98-d04-crate-origins.py ORIGINAL_SOURCE_ZIP RETAINED_TREES"
+  ],
+  "limits": "No inference of release authority, signed commits, reproducible packaging, compiler equivalence or complete license compliance from Git objects.",
+  "diff_command": "git diff 6e493604c9359e2f4a6e909b1a92f29fbb407dd1 -- scripts/r98-d04-crate-origins.py manifests/r98-d04-picklescan-vcs.tsv"
+}
