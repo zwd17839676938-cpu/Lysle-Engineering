@@ -11,6 +11,10 @@ import tarfile
 
 
 EXPECTED = {
+    "lib/python3.12/pickletools.py": "a4242b8728b0c29d15d9534fac4f7303d9c562a8edb65c87f6bc09f764953412",
+    "lib/python3.12/dis.py": "44c0b389c96124d8fb5cb0bc41c7a2aa7a6848ef4001b4000dcbd858efa4a1a2",
+    "lib/python3.12/opcode.py": "192f6008508f28d3273bff42eaea9b01c8394dab1607cd36aea778bdd166c3a6",
+    "lib/python3.12/pickle.py": "7e3447b6d993a6306a7893fd2fba916010ed79f8e09ceb56158a550fa8099a14",
     "bin/python3.12": "869ff4b1d2d51e48d4b8cbba2decabccf5a4dc1c57c3890079dd486070eb6dff",
     "lib/libpython3.12.so.1.0": "6b550ef114fe0c5ee457943b834a5bbb5d7c91917985d147b8e41be8ac8d297e",
     "lib/python3.12/LICENSE.txt": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",

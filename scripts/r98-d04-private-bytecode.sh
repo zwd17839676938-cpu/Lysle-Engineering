@@ -2,7 +2,7 @@
 # Isolated, read-only D04 cache reproducibility check. No distribution imports.
 set -euo pipefail
 umask 077
-[[ "$#" = 3 || "$#" = 5 ]]
+[[ "$#" = 3 || "$#" = 5 || ( "$#" = 6 && "$6" = matrix ) ]]
 test "$(id -u)" -ne 0
 phase=bytecode
 report=$3
@@ -12,7 +12,7 @@ mkdir -m0700 "$report"
 report=$(realpath "$report")
 py=$(dirname "$(dirname "$(readlink -f "$(command -v python3)")")")
 compiler=/python/bin/python3
-if [[ "$#" = 5 ]]; then
+if [[ "$#" -ge 5 ]]; then
     python3 -IB scripts/r98-d04-restore-python316.py "$4" "$5" > "$report/restored.json"
     py=$(realpath "$5")
     compiler=/python/bin/python3.12
@@ -50,7 +50,33 @@ run_offline() {
         exec "$@"
       ' _ "$phase" "$@" > "$report/$label.out" 2> "$report/$label.log" || rc=$?
     echo "$rc" > "$report/$label.exit"
-    if test "$rc" != 0; then exit "$rc"; fi
     test "$(head -1 "$report/$label.log")" != "$parent"
+    case "$label" in
+        dis|pickletools) test "$rc" = 3 ;;
+        *) if test "$rc" != 0; then exit "$rc"; fi ;;
+    esac
 }
-run_offline bytecode "$compiler" -IB /inspect.py
+if [[ "$#" = 6 ]]; then
+    for context in dis pickletools both; do
+        run_offline "$context" "$compiler" -IB /inspect.py "$context"
+    done
+    python3 -IB - "$report" <<'PY'
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+for name, missing in (("dis", ["api"]), ("pickletools", ["call_graph"]), ("both", [])):
+    lines = [json.loads(line) for line in (root / (name + ".out")).read_bytes().splitlines()]
+    summary = lines.pop()
+    assert len(lines) == len({r["file"] for r in lines}) == 6
+    assert summary["total"] == len(lines) and summary["context"] == name
+    assert summary["compiler"] == "3.12.16" and summary["controls"] == 12
+    assert all(r["wrong_time_refused"] and r["wrong_name_refused"] for r in lines)
+    assert all(r["equal"] == (r["compiled"] == r["published"]) for r in lines)
+    assert [Path(r["file"]).name.split(".")[0] for r in lines if not r["equal"]] == missing
+    assert summary["byte_equal"] == 6 - len(missing)
+    print(json.dumps(summary, sort_keys=True))
+PY
+else
+    run_offline bytecode "$compiler" -IB /inspect.py
+fi

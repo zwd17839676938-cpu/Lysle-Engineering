@@ -34,7 +34,14 @@ def compile_source(data, name, filename, timestamp):
         return output.read_bytes()
 
 
-def main():
+def main(context):
+    # CPython interns the names from its loaded standard library. Loading these
+    # two modules before compilation can change constant sharing for frozensets.
+    # No pickle data is processed. Neither the package nor a .pyc is imported.
+    if context in ("dis", "both"):
+        import dis  # noqa: F401
+    if context in ("pickletools", "both"):
+        import pickletools  # noqa: F401
     assert sys.version_info[:2] == (3, 12) and sys.flags.isolated and sys.flags.dont_write_bytecode
     lock = Path("/pins.tsv").read_bytes()
     assert sha(lock) == "a68b97c200185a336b0fca0c9f904d8efef2505bad5ad29c5569317884400f84"
@@ -75,13 +82,13 @@ def main():
                                   equal=raw == new, payload_equal=new[16:] == raw[16:],
                                   wrong_time_refused=True, wrong_name_refused=True), sort_keys=True))
         assert seen == {name for name in z.namelist() if name.endswith(".pyc")}
-    print(json.dumps(dict(compiler=sys.version.split()[0], total=len(seen), byte_equal=same,
+    print(json.dumps(dict(compiler=sys.version.split()[0], context=context, total=len(seen), byte_equal=same,
                           controls=2 * len(seen), cache_bytes=size_sum, source_execution=False,
                           acceptance=False), sort_keys=True))
     return 0 if same == len(seen) else 3
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) != 1:
-        raise SystemExit("run only through the D04 private bytecode wrapper")
-    raise SystemExit(main())
+    if not __debug__ or len(sys.argv) > 2 or sys.argv[1:] not in ([], ["dis"], ["pickletools"], ["both"]):
+        raise SystemExit("use D04 private wrapper and an explicit standard-library context")
+    raise SystemExit(main(sys.argv[1] if len(sys.argv) == 2 else "cold"))
