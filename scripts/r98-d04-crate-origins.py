@@ -55,10 +55,13 @@ def classify(path, relative, blob, tree):
         return "git_blob"
     if relative == "Cargo.lock":
         return "packaged_lock"
-    if entry.get("mode") == "120000" and relative in ("LICENSE-MIT", "LICENSE-APACHE"):
-        # Only resolve a single, Git-verified parent link to a regular license in this same tree.
-        target = tree[relative]
-        if (path.count("/") == 1 and entry["sha"] == git_blob(("../" + relative).encode())
+    leaf = PurePosixPath(path).name
+    if (entry.get("mode") == "120000" and leaf in ("LICENSE-MIT", "LICENSE-APACHE")
+            and relative in (leaf, path) and path.count("/") == 1):
+        # A nested package may be included in the workspace crate, or packed separately.
+        # Require the original link and its exact regular target in the same Git tree.
+        target = tree[leaf]
+        if (entry["sha"] == git_blob(("../" + leaf).encode())
                 and target["mode"] == "100644" and target["sha"] == blob):
             return "git_license_target"
     return "unresolved"
