@@ -1,0 +1,208 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "Private offline PEP 740 observations of 83 exact wheels and their source distributions. The original incomplete result was recovered from persistent workspace files after the interruption. No new signature check was inferred from the evidence replay.",
+  "parent": "46d8915b6951d54cc0dd75fe3e0b7660517d48ba",
+  "acquisition": "a2048a950943094df1fcf32db3b912df4b3c1e78",
+  "tested_commit": "a7d31b36a12c6c437df3e9477971c9e3012b5036",
+  "readback_commit": "4052ecab1fe5910698776692f8423bde01d9c53c",
+  "pins": [
+    {
+      "path": "manifests/r98-d04-onnx-inspection.tsv",
+      "blob": "f61391d4fed697c3eb145b6c932c4774511a7dcb",
+      "sha256": "2705586897ae4a01160191eab9f388bcabb158942d2d373600a4a0f4e6e49aab"
+    },
+    {
+      "path": "manifests/r98-d04-public-provenance-origins.json",
+      "blob": "0e18c0f01a4c2bdfdc1826dd6ad1f21b89bb6ed8",
+      "sha256": "bffc2360864c54584914b6c470e92006ae186680d030887ee8a6bec75767716f"
+    },
+    {
+      "path": "manifests/r98-d04-offline-publisher-origins.json",
+      "blob": "63fb1909a53d7fd06b6830de3ec30abd15ba7d97",
+      "sha256": "1ee8cf172c97b503d5f514460c8f784a6a92eee3c7c2fd7332fc8a2337f9ec1a"
+    },
+    {
+      "path": "manifests/r98-d04-publisher-readback-origins.json",
+      "blob": "a86d0d457a41cd9c939af66406106b674e1589e4",
+      "sha256": "2fa40d13edc9a9d713f5869bf9440f3ebd8f37e58a0a95c0989a99bfc88721fd"
+    },
+    {
+      "path": "manifests/r98-d04-publisher-repositories.tsv",
+      "blob": "5cd7bda37a7dd849005a672fa99f20bc23d566e5",
+      "sha256": "78a6c3a3168054cd059acf481b9a4256aaebd71aa9ea4d764f8808fb9644efca"
+    },
+    {
+      "path": "manifests/r98-d04-verifier-requirements.txt",
+      "blob": "38ae147e5481b8acdb8d4503d54c1444b075e4a6",
+      "sha256": "e1dad6a3f7bd2a159cb4dd294ba0561e7936a7d93997cc2bb7272a3246a10d37"
+    }
+  ],
+  "historical_inputs_reused": [
+    {
+      "commit": "e3ac7293e6bc12ff290290b870126bbe47f619be",
+      "run_id": 51073378135,
+      "job_id": 157699440462,
+      "artifact_id": 17553231636,
+      "bytes": 14670085,
+      "sha256": "2eb0549a7dc327879297b8aeaa5e7c7b5c9a06739a422e4156b81509d977355f",
+      "crc_count": 86,
+      "inner_hashes": 85
+    },
+    {
+      "commit": "8baf6d251041713e0761f86eb537075c1d3ece84",
+      "run_id": 51076451737,
+      "job_id": 157710020488,
+      "artifact_id": 17554136932,
+      "bytes": 12667468,
+      "sha256": "a949e5cb1ed1d6c1d537672d609f7f7ffa17d9370898cdd261efbd3f4bc4951a",
+      "crc_count": 125,
+      "inner_hashes": 124
+    }
+  ],
+  "actions": [],
+  "private_run": {
+    "run_id": null,
+    "job_id": null,
+    "artifact_id": null,
+    "reason": "No private package or evidence passed to Actions. Only private jobs in this receipt. Retained upstream jobs are not counted again.",
+    "commands": [
+      "bash scripts/r98-d04-public-provenance.sh PRIVATE_METADATA_DIRECTORY",
+      "WHEELS=RETAINED_WHEEL_ZIP SDISTS=RETAINED_SOURCE_ZIP TEMP=NEW_PRIVATE_ROOT bash scripts/r98-d04-restore-verifier.sh",
+      "bash scripts/r98-d04-private-verifier.sh install ROOT NEW_REPORT RESTORED_WHEELS",
+      "bash scripts/r98-d04-private-verifier.sh verify ROOT NEW_REPORT RESTORED_WHEELS",
+      "bash scripts/r98-d04-private-verifier.sh controls ROOT NEW_REPORT DISTRIBUTION_ROOT RETAINED_PROOFS",
+      "bash scripts/r98-d04-private-verifier.sh observe ROOT NEW_REPORT DISTRIBUTION_ROOT RETAINED_PROOFS"
+    ],
+    "exits": {
+      "recovery": 0,
+      "proof_inventory": 0,
+      "create": 0,
+      "installation": 0,
+      "check": 0,
+      "freeze": 0,
+      "version": 0,
+      "controls": 0,
+      "changed_wheel": 1,
+      "wrong_publisher": 1,
+      "observation": 3
+    },
+    "verifier": "pypi-attestations 0.0.32 with sigstore 4.6.0 in offline mode. All 29 wheel hashes and installation origins checked. No online trust metadata refresh.",
+    "http_responses": {
+      "200": 116,
+      "404": 50
+    },
+    "signatures_verified": 116,
+    "unavailable_proofs": 50,
+    "verification_failures_on_available_proofs": 0,
+    "complete": false,
+    "issuer_scope": "94 signatures correspond to 47 GitHub repositories or package mappings, including two dedicated release workflows. 22 signatures match an account declared in the pinned Google bundles. These are signature observations, not independently authorized identities.",
+    "original_archive": {
+      "name": "R98-D04-publisher-proofs-a7d31b36a12c.zip",
+      "bytes": 1026437,
+      "sha256": "6ac9648317dce87aa623a56f2e5c190be23a074ffb842884de27e8c9fc55607f",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 758,
+      "internal_checksums": 757
+    }
+  },
+  "private_readback": {
+    "commands": [
+      "python3 -IB scripts/r98-d04-publisher-readback.py DOWNLOADED_ZIP PACKAGE_ROOT",
+      "python3 -IB scripts/r98-d04-publisher-readback-test.py DOWNLOADED_ZIP PACKAGE_ROOT"
+    ],
+    "exits": {
+      "readback": 0,
+      "controls": 0
+    },
+    "results": {
+      "admission": false,
+      "bytes": 252265380,
+      "files": 166,
+      "fresh_signature_run": false,
+      "issuer_counts": {
+        "GitHub": 94,
+        "Google": 22,
+        "none": 50
+      },
+      "missing_on_both": [
+        "boolean_py",
+        "botocore",
+        "cffi",
+        "decorator",
+        "defusedxml",
+        "distro",
+        "fsspec",
+        "grpcio",
+        "grpcio_status",
+        "h11",
+        "jmespath",
+        "license_expression",
+        "opentelemetry_api",
+        "packageurl_python",
+        "protobuf",
+        "pyasn1",
+        "pyasn1_modules",
+        "pycparser",
+        "pydantic_core",
+        "python_dateutil",
+        "pyyaml",
+        "requests_oauthlib",
+        "s3fs",
+        "six",
+        "sortedcontainers"
+      ],
+      "observed_exit": 3,
+      "production": false,
+      "recorded_outcomes": {
+        "approval": false,
+        "failures": 0,
+        "missing": 50,
+        "production": false,
+        "verified": 116
+      },
+      "verifier_wheels": 29
+    },
+    "expected_rejections": [
+      "false-success",
+      "repeated-proof",
+      "missing-proof-log",
+      "false-verification",
+      "changed-response",
+      "short-zip",
+      "changed-wheel"
+    ],
+    "original_inputs_unchanged": true,
+    "archive": {
+      "name": "R98-D04-publisher-readback-4052ecab1fe5.zip",
+      "bytes": 3227,
+      "sha256": "4caa5cc93cf1dc4ccd2b103f1300651c0a67b128323d9fcc48e0b6ff172d039b",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 11,
+      "internal_checksums": 10
+    }
+  },
+  "new_private_archive_totals": {
+    "archives": 2,
+    "bytes": 1029664,
+    "internal_sha256": 767
+  },
+  "release_permitted": false,
+  "limits": [
+    "25 packages lack both expected PyPI proofs. Preserve their names and versioned file identities in the pinned input tables. Do not count HTTP 404 as a successful signature verification.",
+    "This does not establish a trust anchor, current revocation status, source to binary reproducibility, complete notice coverage or R30 clearance. No baseline changed."
+  ],
+  "rollback": "Only temporary copies were changed during the controls. No system package, model, publication or production state was modified."
+}

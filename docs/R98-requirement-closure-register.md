@@ -222,3 +222,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **R30 官方状态复查（2027-01-01 UTC）。** 两个修订仍缺完整官方扫描，未下载、执行或批准模型，未重复运行未变化的全链。 [原始证据与限制](../manifests/r98-r30-official-status-20270101.json)
 
 - **D03 词表与嵌入矩阵核对（2027-01-01 UTC）。** 按编号还原的分词器词表与原文件逐字节一致。ONNX 三个输入、三个嵌入查表节点和输出宽度已核对。没有运行分词或模型，也未将结构一致性记为检索质量验收。 [原始证据与限制](../manifests/r98-d03-bert-contract-receipts.json)
+
+- **D04 发布证明与中断后的独立回读（2027-01-01 UTC）。** D04/P13 的 116 份已有证明完成离线验签，缺少证明的 50 份文件逐项保留。22 份云端身份声明尚缺独立确认。缺项、许可与完整构建证明继续阻塞准入。 [原始证据与限制](../manifests/r98-d04-offline-publisher-receipts.json)
