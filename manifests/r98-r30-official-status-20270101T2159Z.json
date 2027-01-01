@@ -1,0 +1,145 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R30 published status refresh, 2027-01-01 21:59 UTC. No asset access.",
+  "candidate": "ce8aee112d9f6cabca925dc36977d01c6fdf12b0",
+  "prior_and_origins": [
+    {
+      "path": "manifests/r98-r30-official-status-20270101.json",
+      "blob": "3fe5b5b5af3c43abcd3dd05c4ad9965910075303",
+      "sha256": "58d6a549b787984c59092d576d8b44770c23daf52d00db0e2ce25cbf814d67cd"
+    },
+    {
+      "path": "manifests/r98-r30-official-status-readback.json",
+      "blob": "4896052b4c79b8ad017aa0194a7f825c56522ed4",
+      "sha256": "ad49acf9f60bb17febf95c8b82d650ef998430d6308b81cfbd0d9008817b24ab"
+    },
+    {
+      "path": "manifests/r98-r30-file-status-origins.json",
+      "blob": "56838219f0808a10bdb6c930d8e289f60c54574a",
+      "sha256": "22c7ee9851ad3594d2afb0affcd3b9a6198302780e704fce60f323223850bdde"
+    }
+  ],
+  "reused_diagnostic_sha256": "188e86dadbe662e0e50f443f30e25b0f9883934e197d5380ace1f8e525254056",
+  "observations": [
+    {
+      "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+      "scans_done": false,
+      "target": "onnx/model_quantized.onnx",
+      "target_record": {
+        "bytes": 22972370,
+        "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+        "status": {
+          "status": "safe",
+          "protectAiScan": "unscanned",
+          "avScan": "safe",
+          "pickleImportScan": "unscanned",
+          "virusTotalScan": "safe",
+          "jFrogScan": "unscanned"
+        }
+      },
+      "onnx_files": 8,
+      "info": {
+        "bytes": 6748,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "243a98fbb61547d95cdd069952ccc8ab1edfd3f74f6c378d864b037a92132904",
+        "retrieved_at": "2027-01-01T21:59:38.321456+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/revision/751bff37182d3f1213fa05d7196b954e230abad9?securityStatus=true&blobs=true"
+      },
+      "tree": {
+        "bytes": 9877,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "4d675d286b1594f28b510578bf168469afa2b022fb171c03af1ec11baf72fcd5",
+        "retrieved_at": "2027-01-01T21:59:38.553266+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9/onnx?expand=true"
+      }
+    },
+    {
+      "revision": "cb3d680149bf9a3209564e1b27ab3bb355b65707",
+      "scans_done": false,
+      "target": "onnx/model_quantized.onnx",
+      "target_record": {
+        "bytes": 22972370,
+        "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+        "status": {
+          "status": "safe",
+          "protectAiScan": "unscanned",
+          "avScan": "safe",
+          "pickleImportScan": "unscanned",
+          "virusTotalScan": "safe",
+          "jFrogScan": "unscanned"
+        }
+      },
+      "onnx_files": 4,
+      "info": {
+        "bytes": 5644,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "8721cd143f5dd2234f419f2e99bcd5aaedbad6fe8d44070105b6293385283124",
+        "retrieved_at": "2027-01-01T21:59:38.674685+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/revision/cb3d680149bf9a3209564e1b27ab3bb355b65707?securityStatus=true&blobs=true"
+      },
+      "tree": {
+        "bytes": 4801,
+        "error": null,
+        "http_status": 200,
+        "raw_sha256": "fb54ee218ef915b19aaec2bf2cbfcc8160f3b392a7bbda3d5ef40c5e820152af",
+        "retrieved_at": "2027-01-01T21:59:38.974770+00:00",
+        "url": "https://huggingface.co/api/models/Xenova/all-MiniLM-L6-v2/tree/cb3d680149bf9a3209564e1b27ab3bb355b65707/onnx?expand=true"
+      }
+    }
+  ],
+  "comparison": "Eight HTTP 200 responses. Both clients returned identical bytes per URL pair. Compared to 02:38 UTC only the downloads counter changed, from 8268254 to 7926997. Both onnx directories were byte-identical, no scan change.",
+  "commands": [
+    "timeout 110s python3 -IB diagnostic-source.py",
+    "timeout 240s bash alternate.sh.txt",
+    "PRIOR_ZIP=<02:38 UTC archive> bash compare.sh.txt"
+  ],
+  "exits": [
+    0,
+    0,
+    0
+  ],
+  "response_utc": [
+    "2027-01-01T21:59:39Z",
+    "2027-01-01T21:59:40Z"
+  ],
+  "request": {
+    "observed_utc": "2027-01-01 22:00:16 UTC",
+    "messages": 1,
+    "sent_in_thread": 1,
+    "non_sent_in_thread": 0,
+    "actions": "Read existing conversation only. No messages sent."
+  },
+  "new_actions_run_id": null,
+  "new_actions_job_id": null,
+  "new_actions_artifact_id": null,
+  "local_evidence": {
+    "name": "R98-R30-official-observations-20270101T2159Z.zip",
+    "bytes": 33111,
+    "sha256": "6ad9767f6f33d0ad8d446ead7f38bf921c3b124d1c0ebb0e36a42a183e610b54",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 39,
+    "internal_checksums": 38
+  },
+  "readback": "Independent ZIP open, verify each raw JSON digest, compare both clients and recalculate target statuses. Exit 0.",
+  "official_recovery_confirmed": false,
+  "model_downloaded_or_executed": false,
+  "full_gate_rerun": false,
+  "status_change": false,
+  "strict_admission": false,
+  "limitations": "File status safe coexists with three unscanned subchecks and scansDone false. No change warranting a full rerun. Local D02 evidence cannot grant admission."
+}
