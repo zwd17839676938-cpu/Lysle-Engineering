@@ -1,0 +1,79 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "9b2f46a30900ad39281e00b9aa6049bc24637b9d",
+  "scope": "Read-only private recovery and synthetic stress cases using exact rebuilt model.",
+  "upstream": [
+    {
+      "repository": "python/cpython",
+      "ref": "v3.12.14",
+      "commit": "2abcf904b8dac8c999d2b3aac76681abb333798a",
+      "license": "PSF-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+          "bytes": 13936,
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+        },
+        {
+          "path": "Lib/runpy.py",
+          "blob": "ef54d3282eee06d937aa1d9d1043cfb93bf01c31",
+          "bytes": 12885,
+          "sha256": "81e07da29bb2235111079bb64efea7d291639c5d2cf163e7af187d6a38cef389"
+        },
+        {
+          "path": "Doc/library/runpy.rst",
+          "blob": "5b2c2bb2b738971b4dc68d6c3146fca081bf3f12",
+          "bytes": 8669,
+          "sha256": "1b519d749dc2bd87d6274c66f7f3478158d1fb13c2c451906baee2c7e5240ca4"
+        },
+        {
+          "path": "Doc/library/stdtypes.rst",
+          "blob": "31b0f6f12544bc228bb5d855ebcb5867be507731",
+          "bytes": 215324,
+          "sha256": "3c61e89ca96738cba12cd45632b2728e4fcb3637c340996f59f97fa4eb8614b0"
+        },
+        {
+          "path": "Doc/library/functions.rst",
+          "blob": "d26e79d12fc159532208e373e31e83f255032287",
+          "bytes": 91745,
+          "sha256": "963d7143ba762daba0675a6cb3b2b470fd374f2110e92a678f4f28ee85bd7048"
+        }
+      ]
+    }
+  ],
+  "reused": [
+    "scripts/r98-independent-embedding.py",
+    "manifests/r98-independent-embedding-origins.json",
+    "scripts/r98-d04-private-bytecode.sh"
+  ],
+  "adapted": [
+    {
+      "path": "scripts/r98-independent-embedding-readback.py",
+      "sha256": "7cf1edf45703e7fa2c50e4730f46d275710669abccb2a85478d3a8aeab5dc48b",
+      "blob": "712888576052c80adbb23aedd605e08d7ce2ca0e"
+    }
+  ],
+  "tests": "Reuse frozen reference and query sets, making Chinese queries with no spaces, restricting candidates to the other language for a separate test, and calculating a fixed token overlap comparison. Independent process in an offline network namespace with read-only recovered input. No changes to training, production policy or acceptance.",
+  "private_training_archive": {
+    "name": "R98-independent-embedding-private-9b2f46a30900.zip",
+    "bytes": 8569896,
+    "sha256": "ea7f52ebb48088834c616c81ec5807f93164ca5cd8d9f50d2ea257e70296090a",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 63,
+    "internal_checksums": 62
+  },
+  "limits": "Synthetic topics, no external benchmark, no production release and no formal model approval."
+}
