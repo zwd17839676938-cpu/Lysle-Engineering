@@ -1,0 +1,103 @@
+name: R98 compare historical R30 training declarations
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-r30-training-records.yml'
+      - 'scripts/r98-r30-training-records.jq'
+permissions:
+  contents: read
+jobs:
+  records:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify just the public cards and configuration records
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -m0700 report
+          echo "$GITHUB_SHA" >report/commit
+          sha256sum scripts/r98-r30-training-records.jq .github/workflows/r98-r30-training-records.yml > report/scripts.sha256
+          jq --version >report/jq.txt
+          work=$(mktemp -d)
+          echo "R98_RECORDS=$work" >> "$GITHUB_ENV"
+          mkdir "$work/1_Pooling"
+          while read -r name size digest blob source;do
+            curl -fsSL --proto '=https' --max-time 25 --max-filesize 131072 --retry 1 \
+              -H 'Accept-Encoding: identity' -o "$work/$name" "https://huggingface.co/$source"
+            test "$(stat -c%s "$work/$name")" = "$size"
+            test "$(git hash-object -- "$work/$name")" = "$blob"
+            chmod 0400 "$work/$name"
+            printf '%s  %s\n' "$digest" "$name" >> report/inputs.sha256
+          done <<'LOCK'
+          README.md 10610 89a4886c476123e2078c0d25aea998c116457166120339dabb9d100afc080a39 b3406917f3229edc5165ba222038d9bffe957a2f sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/README.md
+          data_config.json 39265 32edcb108fc2516b920734a862ae0692bcae1c5d45d5f8d972cb0d53434a4c54 2e85f0eac205cf444bdf97ede4935603ca6a0416 sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/data_config.json
+          train_script.py 13156 f9b98b9d203d728cbf93ccdbae84131ab926541b56196f11d1385fed0b4d1a07 82b47b6277499b8f17d139d0c651a6f961c06124 sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/train_script.py
+          1_Pooling/config.json 190 4be450dde3b0273bb9787637cfbd28fe04a7ba6ab9d36ac48e92b11e350ffc23 d1514c3162bbe87b343f565fadc62e6c06f04f03 sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/1_Pooling/config.json
+          modules.json 349 84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf 952a9b81c0bfd99800fabf352f69c7ccd46c5e43 sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/modules.json
+          sentence_bert_config.json 53 fc1993fde0a95c24ec6c022539d41cf6e2f7c9721e5415d6fb6897472a9cd4b7 59d594003bf59880a884c574bf88ef7555bb0202 sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/sentence_bert_config.json
+          config_sentence_transformers.json 116 061ca9d39661d6c6d6de5ba27f79a1cd5770ea247f8d46412a68a498dc5ac9f3 fd1b291129c607e5d49799f87cb219b27f98acdf sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/config_sentence_transformers.json
+          converter.md 520 730d4be64f0bbceee06e52d3ab49b7f76174c17644a56fea20708967aaa53750 cda61887871333f98b64e8ffab91d765619bcd59 Xenova/all-MiniLM-L6-v2/resolve/da5f6eac91a9596269707e15ec694e50e25a0d14/README.md
+          first.md 10177 b7dd8bcff724010954b51bf14372f5d2a7d2cbbdc083a0b1aac88709308162cb f72a19c9599caf1f8944a10d363150a5d36ff06c sentence-transformers/all-MiniLM-L6-v2/resolve/acbb28c8aa70f5503c85d6b90e8cd65606993a20/README.md
+          LOCK
+          (cd "$work"; sha256sum --strict -c "$GITHUB_WORKSPACE/report/inputs.sha256")
+      - name: Reproduce discrepancies without running the training script
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/report"
+          mutations=$(mktemp -d)
+          reader="$GITHUB_WORKSPACE/scripts/r98-r30-training-records.jq"
+          cd "$R98_RECORDS"
+          set -euo pipefail
+          umask 077
+          check() {
+            jq -eS --rawfile card README.md --rawfile first first.md --rawfile converter converter.md \
+              --rawfile script train_script.py --slurpfile modules modules.json --slurpfile pool 1_Pooling/config.json \
+              --slurpfile sentence sentence_bert_config.json -f "$reader" "$1"
+          }
+          check data_config.json > "$out/comparison.json"
+          jq -e '.gap==2448839 and .steps_on_card==100000 and .steps_in_comment==1000000
+            and .different_step_counts and .configured_total==1170060424 and .listed_rows==32
+            and .training_executed==false and .verified_dataset_rights==false' "$out/comparison.json"
+          reject() {
+            local label=$1 expression=$2 reason=$3 rc=0
+            jq "$expression" data_config.json > "$mutations/$label.json"
+            check "$mutations/$label.json" > "$out/$label.out" 2> "$out/$label.log" || rc=$?
+            echo "$rc" > "$out/$label.exit"
+            test "$rc" = 5
+            test ! -s "$out/$label.out"
+            grep -Fq "$reason" "$out/$label.log"
+          }
+          reject duplicate '.[0] = .[1]' 'duplicate dataset entry'
+          reject missing 'del(.[-1])' 'unexpected file count'
+          reject changed '.[0].lines += 1' 'group counts disagree'
+          reject shifted 'map(if .name=="amazon-qa-train-pairs.jsonl.gz" then .lines += 1 else . end)' 'unexplained total'
+          # A passing workflow verifies reproducibility of the discrepancy only.
+          result=0
+          jq -e '.gap==0 and (.different_step_counts|not)' "$out/comparison.json" >"$out/records-consistent.txt" || result=$?
+          echo "$result" >"$out/records-consistent.exit"
+          test "$result" = 1
+          grep -Fxq false "$out/records-consistent.txt"
+          sha256sum --strict -c "$out/inputs.sha256"
+      - name: Seal the diagnostic outputs
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type d ! -type f -print -quit)"
+          test -z "$(find . -type f \( -name '*.py' -o -name '*.onnx' -o -name '*.bin' \) -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-r30-training-record-evidence
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
