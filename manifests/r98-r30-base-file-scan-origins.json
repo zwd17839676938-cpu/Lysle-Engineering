@@ -1,0 +1,93 @@
+{
+  "parent": "9a5287bc5ead534cc943035d1457b7c4d6706ac9",
+  "scope": "Isolated known-signature scan of seven R30 conversion package files.",
+  "archive_subject": {
+    "repo": "Xenova/all-MiniLM-L6-v2",
+    "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+    "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+    "historical_manifest_sha256": "7e9f3702b43b3e960b6527311610e02d296cf914d7a02c9b04272ed13f96200d",
+    "historical_checkpoint_artifact_id": 17128602085
+  },
+  "scanner": {
+    "repository": "Cisco-Talos/clamav",
+    "ref": "clamav-1.5.5",
+    "commit": "fef3d620025bbf4342535157fe553bd37c5fa801",
+    "license": "GPL-2.0 and applicable package notices",
+    "asset_id": 760400374,
+    "asset_bytes": 107577342,
+    "asset_sha256": "fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c",
+    "source_and_signature_pins_in": "scripts/r98-r30-base-file-scan.sh",
+    "prior_provenance": "docs/R98-model-security-d02-d03-review.md"
+  },
+  "reused": [
+    {
+      "path": "docs/R98-model-security-d02-d03-review.md",
+      "sha256": "ccebe571a973451ea2f0a692f135ae418e3f91011871c4790109f55f6e59f4cb",
+      "blob": "183810a1754d7d692d9063a78bbf8da3007c8186"
+    },
+    {
+      "path": "manifests/r98-d04-notice-index-origins.json",
+      "sha256": "48b3ff414e8db0581391ddb253d25bc893c981b70140aff65a8ce26831b45a12",
+      "blob": "d3e1ade5d0b7ee25a5bf49a61ce549e94c6e90a3"
+    },
+    {
+      "path": ".github/workflows/r98-model-security-d02-clamav.yml",
+      "sha256": "9267c684e137c940f25b29745da909cc6f085a96c33314cb57d58a5d78b2e43e",
+      "blob": "d0bfa51d563f6628c70b04d364ad664fa0f1ad56"
+    },
+    {
+      "path": "manifests/r30-model-provenance.json",
+      "sha256": "36a8119483d65e3970360b57676b45ad3d1fd9e1b49208cf4cb9e7829e41d955",
+      "blob": "d35a2711a615529a00a4eb069fa13d9ea9aedf9b"
+    },
+    {
+      "path": "manifests/r98-d01-private-volume-receipts.json",
+      "sha256": "ed2471000c415339050f6397946b3ab38ad9dab0d419d0bfe76850346c53a2a5",
+      "blob": "029e8322667b605e58486376643d47cee742bc0f"
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-r30-base-file-scan.yml",
+      "sha256": "6b24eee063b034ffe7dc22552e0261d04eb74fd0e541a2206365138d41508389",
+      "blob": "9a6eb56da1996ab6fcc4107c8ac82d52c0608600"
+    },
+    {
+      "path": "scripts/r98-r30-base-file-scan.sh",
+      "sha256": "1a516fa82fefa787a2519415467a2c92187a43e6e36450e28d3c772e731264a9",
+      "blob": "3bd71a9ae63a7ffa2a78dbe3c5c7da9c9a392032"
+    },
+    {
+      "path": "manifests/r98-r30-base-seven-files.tsv",
+      "sha256": "f2dd4aa6d0745f5b90a03d3e23d70d4d2af1ce13097417af92c3342981a2a7d9",
+      "blob": "1d30afaf29cd30a431ff852b1b46f25a2c265e5b"
+    }
+  ],
+  "defaults": "No model loader or training. Only approved public files. Unique staging directory, preserved limits and native healthy/detected/error controls. Full format, dependency and approval gaps remain."
+}

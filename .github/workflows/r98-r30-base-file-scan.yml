@@ -1,0 +1,60 @@
+name: R98 isolate the R30 base package signature scan
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-r30-base-file-scan.yml'
+      - 'scripts/r98-r30-base-file-scan.sh'
+      - 'manifests/r98-r30-base-seven-files.tsv'
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify checkout and prepare dedicated staging
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dir=$(mktemp -d /tmp/r98-r30-base.XXXXXXXX)
+          chmod 0755 "$dir"
+          echo "R98_BASE_STAGE=$dir" >> "$GITHUB_ENV"
+          mkdir -m700 report
+          echo "$GITHUB_SHA" > report/commit.txt
+          sha256sum .github/workflows/r98-r30-base-file-scan.yml scripts/r98-r30-base-file-scan.sh manifests/r98-r30-base-seven-files.tsv > report/inputs.sha256
+          bash -n scripts/r98-r30-base-file-scan.sh
+      - name: Scan the seven pinned files with fresh signed rules and harmless controls
+        run: |
+          set -euo pipefail
+          rc=0
+          bash scripts/r98-r30-base-file-scan.sh manifests/r98-r30-base-seven-files.tsv "$R98_BASE_STAGE" > report/scope.log 2>&1 || rc=$?
+          echo "$rc" > report/scan.exit
+          if test -d "$R98_BASE_STAGE/evidence"; then
+            cp -r "$R98_BASE_STAGE/evidence" report/
+          fi
+          tail -28 report/scope.log
+          exit "$rc"
+      - name: Check executed results and seal scanner evidence only
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          if test "$(cat scan.exit 2>/dev/null || echo missing)" = 0; then
+            test "$(wc -l < evidence/scan-exits.tsv)" = 10
+            grep -Fx 'independent_admission_approved=false' evidence/result.txt
+          fi
+          test -z "$(find . ! -type d ! -type f -print -quit)"
+          test -z "$(find . -type f \( -name '*.onnx' -o -name '*.cvd' -o -name '*.deb' -o -name 'eicar-test.txt' \) -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-r30-base-scan-evidence
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
