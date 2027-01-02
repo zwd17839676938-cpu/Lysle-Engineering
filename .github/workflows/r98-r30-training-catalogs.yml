@@ -1,0 +1,95 @@
+name: R98 compare public training catalog history without acquiring data
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-r30-training-catalogs.yml'
+      - 'scripts/r98-r30-training-catalogs.sh'
+      - 'manifests/r98-r30-training-catalogs.tsv'
+permissions:
+  contents: read
+jobs:
+  records:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Acquire pinned public metadata without any training files
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir report
+          echo "$GITHUB_SHA" >report/commit
+          sha256sum scripts/r98-r30-training-catalogs.sh .github/workflows/r98-r30-training-catalogs.yml manifests/r98-r30-training-catalogs.tsv > report/scripts.sha256
+          jq --version >report/jq.txt
+          work=$(mktemp -d)
+          echo "R98_CATALOGS=$work" >> "$GITHUB_ENV"
+          base=https://huggingface.co
+          fetch_text() {
+            curl -fsSL --proto '=https' --max-time 20 --max-filesize 131072 --retry 1 \
+              -H 'Accept-Encoding: identity' -o "$work/$1" "$base/$2"
+          }
+          fetch_text data_config.json sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/data_config.json
+          while read -r rev count digest;do
+            [[ $rev =~ ^[a-f0-9]{40}$ ]]
+            fetch_text "$rev.json" "api/datasets/sentence-transformers/embedding-training-data/revision/$rev?blobs=true"
+          done < manifests/r98-r30-training-catalogs.tsv
+          while read -r card sha path; do
+            fetch_text "$card" "datasets/$path"
+            printf '%s  %s\n' "$sha" "$card" >>report/cards.sha256
+          done <<'CARDS'
+          card0 2bdd0d6f0fa704097fe251b9bc3dee6eefe432da686a468a3a572452d0543efc embedding-data/Amazon-QA/resolve/be7d206d5e5dea14bab0a989c83aefb7ae1d0ebf/README.md
+          card1 cadc56cef88e4461487aa3d0abcac506248157c1cb75f5a8fa072e92d461f781 sentence-transformers/amazon-qa/resolve/614a80086ee434a4fdbb8629f07c6c2374df840b/README.md
+          card2 062d55dd883b51b3e5f0b1013f08baea80eacf7a6a332f4ce91ca14ace3e6888 sentence-transformers/embedding-training-data/resolve/f7c6c85826d6c54494e0810e394bd592ca57cb05/README.md
+          CARDS
+          (cd "$work"; sha256sum --strict -c "$GITHUB_WORKSPACE/report/cards.sha256")
+          grep -Fq 'num_rows: 1095290' "$work/card0"
+          grep -Fq 'num_examples: 2507114' "$work/card1"
+          grep -F 'amazon-qa.jsonl.gz' "$work/card2" | grep -Fq '1,095,290'
+      - name: Compare all inventory identities and reject metadata controls
+        run: |
+          set -euo pipefail
+          work="$R98_CATALOGS"
+          scratch=$(mktemp -d)
+          reader=scripts/r98-r30-training-catalogs.sh
+          lock=manifests/r98-r30-training-catalogs.tsv
+          out=report
+          bash "$reader" "$work" "$scratch/actual" "$lock"
+          cp "$scratch/actual/catalog.json" report/
+          (cd "$scratch/actual" && sha256sum *.tsv) >report/normalized.sha256
+          set -euo pipefail
+          umask 077
+          read -r first count digest < "$lock"
+          mkdir "$scratch/errors"
+          cp "$work/data_config.json" "$scratch/errors/"
+          for label in altered missing duplicate wrongrev; do
+            rc=0
+            case "$label" in
+              altered) jq '.siblings[0].size += 1' "$work/$first.json" ;;
+              missing) jq 'del(.siblings[0])' "$work/$first.json" ;;
+              duplicate) jq '.siblings[1]=.siblings[0]' "$work/$first.json" ;;
+              wrongrev) jq '.sha="other"' "$work/$first.json" ;;
+            esac > "$scratch/errors/$first.json"
+            bash "$reader" "$scratch/errors" "$scratch/$label" "$lock" > "$out/$label.log" 2>&1 || rc=$?
+            echo "$rc" > "$out/$label.exit"
+            if test "$label" = altered; then
+              test "$rc" = 1
+              grep -Fq "$first.tsv: FAILED" "$out/$label.log"
+            else
+              test "$rc" = 4
+            fi
+            test ! -e "$scratch/$label/catalog.json"
+          done
+          cd report
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: r98-r30-catalog-identity-evidence
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
