@@ -1,0 +1,316 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "b42684c67333978a57687eb105588c2cd4c231dc",
+  "scope": "R30 D01/P13 static payload identity only. No model or tensor loaders, inference, unpickling, derivative file, release, admission logic or new authority.",
+  "inputs": [
+    {
+      "name": "checkpoint.bin",
+      "repo": "sentence-transformers/all-MiniLM-L6-v2",
+      "ref": "7dbbc90392e2f80f3d3c277d6e90027e55de9125",
+      "file": "pytorch_model.bin",
+      "bytes": 90888945,
+      "sha256": "c3a85f238711653950f6a79ece63eb0ea93d76f6a6284be04019c53733baf256"
+    },
+    {
+      "name": "named.safetensors",
+      "repo": "sentence-transformers/all-MiniLM-L6-v2",
+      "ref": "46605decb5369335a3847c9f41bb0b896c07dd1a",
+      "file": "model.safetensors",
+      "bytes": 90868376,
+      "sha256": "53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db"
+    },
+    {
+      "name": "fp32.onnx",
+      "repo": "Xenova/all-MiniLM-L6-v2",
+      "ref": "da5f6eac91a9596269707e15ec694e50e25a0d14",
+      "file": "onnx/model.onnx",
+      "bytes": 90387606,
+      "sha256": "759c3cd2b7fe7e93933ad23c4c9181b7396442a2ed746ec7c1d46192c469c46e"
+    },
+    {
+      "name": "r30.onnx",
+      "repo": "Xenova/all-MiniLM-L6-v2",
+      "ref": "da5f6eac91a9596269707e15ec694e50e25a0d14",
+      "file": "onnx/model_quantized.onnx",
+      "bytes": 22972370,
+      "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1"
+    }
+  ],
+  "license_scope": "The sentence-transformers checkpoint and later named variant carry Apache-2.0 model card metadata at the pinned revisions. The Xenova release 751bff37182d3f1213fa05d7196b954e230abad9 declares Apache-2.0. The historical converted inputs are fixed public evidence. These declarations do not settle redistribution, dataset rights, all historical notices or the exact build environment.",
+  "source": [
+    {
+      "repo": "microsoft/onnxruntime",
+      "sha": "638146b79ea52598ece514704d3f592c10fab2f1",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "48bc6bb4996ac924359e8e28b9ae88970e5ed3fc",
+          "bytes": 1073,
+          "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/quant_utils.py",
+          "blob": "99460dd1de9e7f35da3133b5f1756bfdb6267caa",
+          "bytes": 19487,
+          "sha256": "41ada71128639d8019aa96892e9eeb232eb91159c005e85f71a819f16b3f75ef"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/onnx_quantizer.py",
+          "blob": "6625a15637ac68434f2e5fced6b5189abec35547",
+          "bytes": 45581,
+          "sha256": "3d0a85f82d3b04160dcc397ba4a5c3a6ec5c688027a191a3e5f13caa74c73524"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/operators/matmul.py",
+          "blob": "b12db0e55a56c2a8e9cdb8f8a6e9cabd95ff1167",
+          "bytes": 7551,
+          "sha256": "417c1ed396e39479249709566662a69d2f54bc2881c645553c1a69772fefe05f"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/operators/gather.py",
+          "blob": "f48725d1e428fae6cd425dc9622043b331ae1889",
+          "bytes": 2102,
+          "sha256": "349b4f286fee20f756a6456708e94df5b2aeee11280abf2ef9ec7d040992758e"
+        },
+        {
+          "path": "onnxruntime/test/python/quantization/test_quant_util.py",
+          "blob": "9823f8f3d27708c5a1ccaac11f1b73ea66f09f1e",
+          "bytes": 3124,
+          "sha256": "715b049b9f4d108ab820175bc3e3c6e16bc1cec83cad10c7e8b440cad3826f00"
+        }
+      ]
+    },
+    {
+      "repo": "pytorch/pytorch",
+      "sha": "e9ebda29d87ce0916ab08c06ab26fd3766a870e5",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "04f9ad110565591fedc9f3af64a227ca1f9f43d0",
+          "bytes": 3293,
+          "sha256": "d63aaf3622186b2a761832a5704edeef1f25d08f5b9c50ac4e435befc8e348a8"
+        },
+        {
+          "path": "torch/serialization.py",
+          "blob": "a3e1abdf665174eacdc9db64a8c4cae55739b0af",
+          "bytes": 49193,
+          "sha256": "1c13107f9e5e7946ecd6372b2ca62d96e653d547e37c5a36f40144c1208bee68"
+        },
+        {
+          "path": "torch/onnx/symbolic_opset9.py",
+          "blob": "ec4129e321e0836b75b3cbcec2442d8bcaf67216",
+          "bytes": 231266,
+          "sha256": "d70f7fd15d22c8bfe44862429a7833d157b79a92ccc7dc5fa982d11b3ebe8d98"
+        }
+      ],
+      "license": "BSD-3-Clause and included notices"
+    },
+    {
+      "repo": "huggingface/safetensors",
+      "sha": "0321704cddce39b0b37f133fc32d957d2ba46144",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+          "bytes": 11357,
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "path": "README.md",
+          "blob": "63b6b220d1ab64b6292ba21dc0804179715c0453",
+          "bytes": 10566,
+          "sha256": "0a7ae2f62fa3867065ee391152fdf2009ee890cabff6ee3938b856d2c25aac3b"
+        },
+        {
+          "path": "safetensors/src/tensor.rs",
+          "blob": "0352b82a541e2c4474cbe988f8657b8b6891792e",
+          "bytes": 41672,
+          "sha256": "971db9ce0e7e338ce634e04df8231d29cd70702edba8ad2ba01b1e1cfec4589b"
+        }
+      ],
+      "license": "Apache-2.0"
+    },
+    {
+      "repo": "python/cpython",
+      "sha": "2c2462afc5d978d31f3d073001fc202d269917ff",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+          "bytes": 13936,
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+        },
+        {
+          "path": "Lib/zipfile/__init__.py",
+          "blob": "1bb836a587dfc30f7f14b7d5dc08cc807c28e795",
+          "bytes": 90763,
+          "sha256": "6190320a1e64275b0b5d8f30eefa620ea6c95a3c2428f10a32140ae477efd32a"
+        },
+        {
+          "path": "Doc/library/struct.rst",
+          "blob": "29bce521ee1a09577fd0567ef4116936120973dc",
+          "bytes": 25148,
+          "sha256": "b23918e0290a5d5f2dbc3670ca73ee2ee25499e8e21b537d9135a0ca75a44be2"
+        }
+      ],
+      "license": "PSF and included licenses"
+    },
+    {
+      "repository": "onnx/onnx",
+      "commit": "1cdc48478a72bc507b0a1efce4188383ce28b22e",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "onnx/onnx.proto",
+          "blob": "d6d409c8b6edd33a05b2d1cea91d453128bcc916",
+          "bytes": 44486,
+          "sha256": "197604f4cb940271f18f832b4ccadacc8f8eba74c7361443d1f6958374b35865"
+        },
+        {
+          "path": "LICENSE",
+          "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
+    },
+    {
+      "repository": "protocolbuffers/protobuf",
+      "commit": "cd9ea386b0feb3983d4e9ea59bd5c07bd36f8183",
+      "license": "BSD-3-Clause with additional terms in LICENSE",
+      "files": [
+        {
+          "path": "python/google/protobuf/internal/decoder.py",
+          "blob": "756ce345594ec5cad31399c14c06664e0ba129d4",
+          "bytes": 38274,
+          "sha256": "e4ae31a8b7f19a168952a18f538b5a42164988c01d11306f372af54b9038cd44"
+        },
+        {
+          "path": "python/google/protobuf/internal/wire_format.py",
+          "blob": "fb7a4cd28a03d4da6da45a1ac545642e5085d2da",
+          "bytes": 7109,
+          "sha256": "3aa64c99d0cea9579aae6088b18b5515f7511006f33f0574e6956456804cc167"
+        },
+        {
+          "path": "LICENSE",
+          "blob": "19b305b00060a774a9180fb916c14b49edb2008f",
+          "bytes": 1732,
+          "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+        }
+      ]
+    }
+  ],
+  "converter_reference": {
+    "repository": "huggingface/transformers.js",
+    "ref": "ec00d4f540e8c1f298beadc4a71b05613568f6bc",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "LICENSE",
+        "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "path": "scripts/convert.py",
+        "blob": "58ec5e46f6fb83f7cdda6bd1bfb695d170155bba",
+        "bytes": 6796,
+        "sha256": "3807a3f9655c6ca4a9d52d20e06fc72364b75735d0ce9b8a5fa62b41a6aff04d"
+      },
+      {
+        "path": "scripts/requirements.txt",
+        "blob": "37a429553f6ff51b08eab7f1097585cf7ab662c0",
+        "bytes": 108,
+        "sha256": "4144c552a67046a763fc13d58f3cd272cf719a786df17faf0e2d523c0c87a58c"
+      }
+    ]
+  },
+  "reused": [
+    {
+      "path": "scripts/r98-r30-quantization-lineage.py",
+      "blob": "690fe80a3da5656b0e5c8b4f85f028fad197818f",
+      "bytes": 6109,
+      "sha256": "38f7796f54e0631ab2677bc26d0ba3f67f2badb840a50dcf9ec1088d711889e7"
+    },
+    {
+      "path": ".github/workflows/r98-r30-quantization-lineage.yml",
+      "blob": "4a7ba0e495e0a2b59b6e8b394e3826b41924b602",
+      "bytes": 5557,
+      "sha256": "4d75e2a9c25062fbb177b47421edf508e9b72b69d93921f426efad2e637aee23"
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "adaptations": [
+    "Use the pinned wire reader, then inspect packed scales, zero points and raw initializer bytes. Limit access to four exact-length, digest-verified files. All identifiers are compared again after a successful traversal.",
+    "PyTorch serialization._save separates storage members from the pickle. The ZIP reader only opens the 104 numbered stored members. Use the transpose in symbolic_opset9.linear to hash opaque groups of four bytes. Compare storage size and SHA-256 as a one-to-one match. Identify names separately using Safetensors read_metadata and Metadata.validate layout rules, bounded header, exact extents, duplicate rejection and raw byte hashes.",
+    "ORT quant_utils compute_scale_zp, quantize_data, quantize_nparray and the MatMulInteger and Gather branches are restricted to this graph's nonzero finite FP32 storage, symmetric ranges, per-column signed INT8 and scalar unsigned UINT8. Stream 16,384 elements at a time using struct and native ties-to-even rounding, check exact packed scales, zeros, and each published output. Emit diagnostic counts only. No installation of converter software.",
+    "Adapt test_quant_util's [-1,2] symmetric signed/unsigned examples to independent packed fixtures. Add the column range and three single-field refusals. Contrast incorrect full-range and missing transpose on the fixed real inputs. Require distinct refusal reasons and empty reports.",
+    "Adapt the earlier read-only candidate job for four public inputs, no persisted checkout credentials, offline Python, worker UID 65534, capability and link checks, time, file and memory bounds, logs and reports only, 90 day retention."
+  ],
+  "dependencies": "Python standard library (3.11+), Bash, curl, coreutils, grep, iproute2, util-linux, jq and hosted ubuntu-24.04. The archive records actual interpreter and action evidence. Host binaries and all transitive source-to-binary mappings are outside this diagnostic and remain open under P13.",
+  "notices": "manifests/r98-r30-static-weight-comparison-NOTICES.txt",
+  "adapted": [
+    {
+      "path": "scripts/r98-r30-static-weight-comparison.py",
+      "blob": "8d524608f173278949e7400af6c51a8ca7ec4268",
+      "bytes": 11904,
+      "sha256": "72a73540e983b8e64457327c06fa569cadf5930ffab0f5576765475d23de4885"
+    },
+    {
+      "path": "scripts/r98-r30-static-weight-controls.py",
+      "blob": "1e899d1add469478a5fa8ae62d424fba976c6c50",
+      "bytes": 1823,
+      "sha256": "4410d44cd05b5589c432ebf47769799cf4246a79b540fbc31432612c313867d2"
+    },
+    {
+      "path": ".github/workflows/r98-r30-static-weight-comparison.yml",
+      "blob": "ad41f1e70b41e0366dbab192e9cc3ee83924d897",
+      "bytes": 6311,
+      "sha256": "8106a6791228904ed6864c0f927438ea5b7cd4a95593bf35b280d163e36b6499"
+    },
+    {
+      "path": "manifests/r98-r30-static-weight-comparison-NOTICES.txt",
+      "blob": "18dbc8c60d456e7c86a35cab921faa5c820e6112",
+      "bytes": 31826,
+      "sha256": "2bf97b30f1371dc8e214b97ac6a0f9d7f4533f8334995399a98ec106e01b9e70"
+    }
+  ],
+  "limitations": "Static element equality under one compatible calculation cannot establish who built a file, the original tool versions or invocation, tensor use in a trusted graph, behavior, safety, or upgrade approval. Later Safetensors names supply content corroboration only."
+}

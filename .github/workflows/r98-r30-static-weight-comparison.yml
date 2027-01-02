@@ -1,0 +1,106 @@
+name: R98 compare public checkpoint, FP32 and R30 initializer bytes
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-r30-static-weight-comparison.yml'
+      - 'scripts/r98-r30-static-weight-comparison.py'
+      - 'scripts/r98-r30-static-weight-controls.py'
+permissions:
+  contents: read
+jobs:
+  static-weights:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out four public files at immutable revisions into temporary storage
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m0700 report
+          echo "$GITHUB_SHA" > report/commit
+          sha256sum .github/workflows/r98-r30-static-weight-comparison.yml scripts/r98-r30-static-weight-comparison.py scripts/r98-r30-static-weight-controls.py scripts/r98-r30-quantization-lineage.py > report/scripts.sha256
+          /usr/bin/python3 --version > report/python.txt
+          work=$(mktemp -d /tmp/r98-static.XXXXXXXX)
+          chmod 0755 "$work"
+          echo "R98_STATIC=$work" >> "$GITHUB_ENV"
+          while read -r name size digest path; do
+            curl -fsSL --proto '=https' -H 'Accept-Encoding: identity' --max-time 120 --retry 1 \
+              --max-filesize "$((size + 65536))" -o "$work/$name" "https://huggingface.co/$path"
+            test "$(stat -c '%s' "$work/$name")" = "$size"
+            printf '%s  %s\n' "$digest" "$name" >> report/payloads.sha256
+            chmod 0444 "$work/$name"
+          done <<'LOCK'
+          checkpoint.bin 90888945 c3a85f238711653950f6a79ece63eb0ea93d76f6a6284be04019c53733baf256 sentence-transformers/all-MiniLM-L6-v2/resolve/7dbbc90392e2f80f3d3c277d6e90027e55de9125/pytorch_model.bin
+          named.safetensors 90868376 53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db sentence-transformers/all-MiniLM-L6-v2/resolve/46605decb5369335a3847c9f41bb0b896c07dd1a/model.safetensors
+          fp32.onnx 90387606 759c3cd2b7fe7e93933ad23c4c9181b7396442a2ed746ec7c1d46192c469c46e Xenova/all-MiniLM-L6-v2/resolve/da5f6eac91a9596269707e15ec694e50e25a0d14/onnx/model.onnx
+          r30.onnx 22972370 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1 Xenova/all-MiniLM-L6-v2/resolve/da5f6eac91a9596269707e15ec694e50e25a0d14/onnx/model_quantized.onnx
+          LOCK
+          (cd "$work" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/payloads.sha256")
+          install -m0444 scripts/r98-r30-static-weight-comparison.py scripts/r98-r30-static-weight-controls.py scripts/r98-r30-quantization-lineage.py "$work/"
+      - name: Validate the comparison and two alternative hypotheses offline
+        run: |
+          set -euo pipefail
+          umask 077
+          parent=$(readlink /proc/self/ns/net)
+          echo "$parent" > report/host.net
+          inspect() {
+            local label=$1 expected=$2 rc=0
+            shift 2
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 R98_PARENT="$parent" timeout --kill-after=4s 130s bash -euc '
+                ulimit -v 768000
+                ulimit -c 0
+                ulimit -n 96
+                { readlink /proc/self/ns/net; id; ip -o link show; grep -E "^(Cap|NoNewPrivs:)" /proc/self/status; } >&2
+                test "$(readlink /proc/self/ns/net)" != "$R98_PARENT"
+                test "$(id -u)" -ne 0
+                cd "$1"
+                shift
+                test ! -w .
+                for item in ./*; do test ! -w "$item"; done
+                test "$(ip -o link show | wc -l)" -eq 1
+                ip -o link show | grep -q "^1: lo: .*state DOWN"
+                test "$(grep -Ec "^Cap(Inh|Prm|Eff|Bnd|Amb):[[:space:]]+0+$" /proc/self/status)" = 5
+                grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+                exec /usr/bin/python3 -IB "$@"
+              ' _ "$R98_STATIC" "$@" > "report/$label.json" 2> "report/$label.log" || rc=$?
+            echo "$rc" > "report/$label.exit"
+            if test "$rc" != "$expected"; then tail -15 "report/$label.log"; return 1; fi
+          }
+          inspect controls 0 r98-r30-static-weight-controls.py
+          grep -Fq 'Ran 6 tests' report/controls.log
+          inspect full-range 1 r98-r30-static-weight-comparison.py . full-range
+          grep -Fxq 'AssertionError: scale mismatch' report/full-range.log
+          test ! -s report/full-range.json
+          inspect no-transpose 1 r98-r30-static-weight-comparison.py . no-transpose
+          grep -Fxq 'AssertionError: no unique matching storage' report/no-transpose.log
+          test ! -s report/no-transpose.json
+          inspect compare 0 r98-r30-static-weight-comparison.py . compare
+          jq -e '.source_items==102 and .target_items==180 and (.matched|length)==102 and
+            (.omitted|length)==2 and .totals.encoded_elements==22534656 and .totals.scale_zero_pairs==20739 and
+            .totals.matmul==36 and .totals.embedding==3 and .totals.unchanged==63 and (.details|length)==39 and all(.details[]; .differences==0) and
+            .admission==false and .inference==false and .unpickled==false' report/compare.json
+          jq '.totals' report/compare.json
+          (cd "$R98_STATIC" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/payloads.sha256")
+      - name: Seal the diagnostic outputs
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type d ! -type f -print -quit)"
+          test -z "$(find . -type f \( -name '*.onnx' -o -name '*.bin' -o -name '*.safetensors' \) -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-r30-static-weight-evidence
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
