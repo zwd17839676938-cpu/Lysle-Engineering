@@ -1,0 +1,77 @@
+name: R98 isolated independent embedding trial
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-independent-embedding.yml'
+      - 'scripts/r98-independent-embedding.py'
+      - 'scripts/r98-independent-embedding.sh'
+      - 'fixtures/r98-independent-embedding/*.tsv'
+permissions:
+  contents: read
+jobs:
+  embedding-trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Recover the pinned public source and builder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          work=$(mktemp -d "$RUNNER_TEMP/r98-embedding.XXXXXXXX")
+          echo "R98_EMBED_WORK=$work" >> "$GITHUB_ENV"
+          mkdir -m0700 report
+          ref=6c2204ba66776b700095ff73e3e599a908ffd9c3
+          timeout 90s curl -fLsS --proto '=https' --max-time 65 --max-filesize 4037728 -o "$work/upstream.tar.gz" "https://codeload.github.com/facebookresearch/fastText/tar.gz/$ref"
+          timeout 70s gh api "repos/facebookresearch/fastText/git/trees/$ref?recursive=1" > "$work/tree.json"
+          (cd "$work"; cat <<'EVIDENCE' | sha256sum --strict -c -
+          422a86c7a6f7b91c40ecf716c2846c81756df154f4d70ee44f54705dddf4c73d  upstream.tar.gz
+          f85a960f2a73b60ead049b6e4ccb3e10dabb947da731629c1acd277887ce6153  tree.json
+          EVIDENCE
+          )
+          image=quay.io/pypa/manylinux_2_28_x86_64@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e
+          timeout 190s docker pull "$image" > report/pull.log
+          docker image inspect "$image" --format '{{json .RepoDigests}}' > report/image.json
+          jq -e --arg image "$image" 'index($image) != null' report/image.json
+          echo "$GITHUB_SHA" > report/commit.txt
+      - name: Build train twice and test in separate offline containers
+        run: |
+          set -euo pipefail
+          umask 077
+          rc=0
+          bash scripts/r98-independent-embedding.sh hosted "$R98_EMBED_WORK/upstream.tar.gz" "$R98_EMBED_WORK/tree.json" "$R98_EMBED_WORK/result" > report/trial.log 2>&1 || rc=$?
+          echo "$rc" > report/trial.exit
+          for item in "$R98_EMBED_WORK"/result/*; do
+            if test -f "$item" && test ! -L "$item"; then
+              cp --no-clobber "$item" report/
+            fi
+          done
+          tail -18 report/trial.log
+          if test "$rc" = 0; then
+            jq -ec '{top1_total,same_language_top1,weights_sha256,mean_reciprocal_rank,admission,production}' report/evaluate.json
+            cat report/controls.json
+          fi
+          exit "$rc"
+      - name: Seal raw diagnostic reports
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -type f \( -name '*.bin' -o -name '*.vec' -o -name fasttext \) -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-independent-embedding-diagnostics
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
