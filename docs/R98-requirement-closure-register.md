@@ -234,3 +234,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **R30 官方复查（2027-01-01 21:59 UTC）。** R30 的两份状态与两份目录已重新查询、独立回读，官方恢复尚未确认。未再次获取模型，未重复运行未变的全链。 [原始证据与限制](../manifests/r98-r30-official-status-20270101T2159Z.json)
 
 - **D04 安装包许可文件缺失的复现与修正试验（2027-01-01 UTC）。** D04/P13 已留存精确 `mit.LICENSE`，安装包及源码包均与上游发布摘要相同。Setuptools 的 505 个载荷文件同时匹配源码包与 Git。两次工具发布证明查询均返回 404。未替换锁定包，未作许可放行。 [原始证据与限制](../manifests/r98-d04-packageurl-receipts.json)
+
+- **D04 补充许可清单的公开作业与回读（2027-01-01 UTC）。** D04/P13 增加 32 份补充许可材料的原件和摘要索引。其余材料及完整分发义务仍待核对。 [原始证据与限制](../manifests/r98-d04-notice-index-receipts.json)

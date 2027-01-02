@@ -1,0 +1,291 @@
+{
+  "candidate_branch": "r98/codex-plan-d-evidence",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "D04/P13 public supplementary notice index from two retained artifacts",
+  "candidate": "dc3bc78f15848498c22d23ef1318c6b816ac9548",
+  "origin": "manifests/r98-d04-notice-index-origins.json",
+  "inputs_reused": [
+    {
+      "commit": "3d033a16dcf7f86b7dc6bee041fc664a706a3ec3",
+      "run_id": 53008487673,
+      "job_id": 164132111565,
+      "artifact": {
+        "artifact_id": 18346534657,
+        "name": "18346534657-r98-d-onnx-static-inspection.zip",
+        "bytes": 52250,
+        "sha256": "7cb9c1846ad21c7b65c91ccaacfa75a35e0747950fd7d4470a5c9a66a2e26f95",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 50,
+        "internal_checksums": 49
+      }
+    },
+    {
+      "commit": "6e493604c9359e2f4a6e909b1a92f29fbb407dd1",
+      "run_id": 53167933050,
+      "job_id": 164643149184,
+      "artifact": {
+        "artifact_id": 18412594574,
+        "name": "18412594574-r98-d04-picklescan-public-source.zip",
+        "bytes": 14585076,
+        "sha256": "f425a5e61da0e5fcdd625c2cf14f745c64fb3e6ece2c39b6c4b57bb35561423b",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 73,
+        "internal_checksums": 72
+      }
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53207757088,
+      "commit": "dc3bc78f15848498c22d23ef1318c6b816ac9548",
+      "workflow": ".github/workflows/r98-d04-notice-recovery.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 164769313927,
+          "name": "notices",
+          "conclusion": "success",
+          "steps_passed": 9,
+          "steps_total": 9,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-164769313927.log",
+            "bytes": 22173,
+            "sha256": "ba6430448986a7267e35b538554623f341e7021169893338a20c32a773a71106"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18428567391,
+              "name": "18428567391-r98-d04-public-notice-index.zip",
+              "bytes": 3829,
+              "sha256": "ff278c2da266577345cc986d7f3dd1592fd01369fe4b970215c7a9d632d168e7",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 10,
+              "internal_checksums": 9
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d04-public-notice-index-original-actions-logs-53207757088.zip",
+    "bytes": 5654,
+    "sha256": "618e76365fc4b6aea1af29557e5a7d2d6b81b66cc89eba24f2bd23867318d6aa",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "artifact_retention_days": 90,
+  "artifact_api_record": {
+    "created_at": "2027-01-01T22:14:28Z",
+    "digest": "sha256:ff278c2da266577345cc986d7f3dd1592fd01369fe4b970215c7a9d632d168e7",
+    "expired": false,
+    "expires_at": "2027-04-01T22:14:21Z",
+    "id": 18428567391,
+    "run_id": 53207757088,
+    "sha": "dc3bc78f15848498c22d23ef1318c6b816ac9548",
+    "size_in_bytes": 3829
+  },
+  "test": {
+    "command": "timeout 65s python3 -IB scripts/r98-d04-notice-index.py PRIOR_PUBLIC_ZIP PUBLIC_SOURCE_ZIP",
+    "exit": 0,
+    "download_exits": {
+      "18346534657": 0,
+      "18412594574": 0
+    },
+    "admission": false,
+    "clearance": false,
+    "exact_sources": [
+      18346534657,
+      18412594574
+    ],
+    "installation": false,
+    "notice_bytes": 170606,
+    "notice_files": {
+      "cargo/heck-0.5.0/LICENSE-APACHE": {
+        "bytes": 10847,
+        "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+      },
+      "cargo/heck-0.5.0/LICENSE-MIT": {
+        "bytes": 1071,
+        "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0"
+      },
+      "cargo/libc-0.2.191/LICENSE-APACHE": {
+        "bytes": 9723,
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      "cargo/libc-0.2.191/LICENSE-MIT": {
+        "bytes": 1066,
+        "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+      },
+      "cargo/once_cell-1.21.4/LICENSE-APACHE": {
+        "bytes": 10847,
+        "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+      },
+      "cargo/once_cell-1.21.4/LICENSE-MIT": {
+        "bytes": 1023,
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "cargo/portable-atomic-1.15.0/LICENSE-APACHE": {
+        "bytes": 10174,
+        "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+      },
+      "cargo/portable-atomic-1.15.0/LICENSE-MIT": {
+        "bytes": 1023,
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "cargo/proc-macro2-1.0.107/LICENSE-APACHE": {
+        "bytes": 9723,
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      "cargo/proc-macro2-1.0.107/LICENSE-MIT": {
+        "bytes": 1023,
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "cargo/pyo3-0.30.1/LICENSE-APACHE": {
+        "bytes": 9807,
+        "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9"
+      },
+      "cargo/pyo3-0.30.1/LICENSE-MIT": {
+        "bytes": 1107,
+        "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6"
+      },
+      "cargo/pyo3-0.30.1/pyo3-runtime/LICENSE-APACHE": {
+        "bytes": 9807,
+        "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9"
+      },
+      "cargo/pyo3-0.30.1/pyo3-runtime/LICENSE-MIT": {
+        "bytes": 1107,
+        "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6"
+      },
+      "cargo/pyo3-build-config-0.30.1/LICENSE-APACHE": {
+        "bytes": 9807,
+        "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9"
+      },
+      "cargo/pyo3-build-config-0.30.1/LICENSE-MIT": {
+        "bytes": 1107,
+        "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6"
+      },
+      "cargo/pyo3-ffi-0.30.1/LICENSE-APACHE": {
+        "bytes": 9807,
+        "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9"
+      },
+      "cargo/pyo3-ffi-0.30.1/LICENSE-MIT": {
+        "bytes": 1107,
+        "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6"
+      },
+      "cargo/pyo3-macros-0.30.1/LICENSE-APACHE": {
+        "bytes": 9807,
+        "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9"
+      },
+      "cargo/pyo3-macros-0.30.1/LICENSE-MIT": {
+        "bytes": 1107,
+        "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6"
+      },
+      "cargo/pyo3-macros-backend-0.30.1/LICENSE-APACHE": {
+        "bytes": 9807,
+        "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9"
+      },
+      "cargo/pyo3-macros-backend-0.30.1/LICENSE-MIT": {
+        "bytes": 1107,
+        "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6"
+      },
+      "cargo/quote-1.0.47/LICENSE-APACHE": {
+        "bytes": 9723,
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      "cargo/quote-1.0.47/LICENSE-MIT": {
+        "bytes": 1023,
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "cargo/syn-3.0.10/LICENSE-APACHE": {
+        "bytes": 9723,
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      "cargo/syn-3.0.10/LICENSE-MIT": {
+        "bytes": 1023,
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "cargo/target-lexicon-0.13.6/LICENSE": {
+        "bytes": 12243,
+        "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5"
+      },
+      "cargo/unicode-ident-1.0.27/LICENSE-APACHE": {
+        "bytes": 9723,
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      "cargo/unicode-ident-1.0.27/LICENSE-MIT": {
+        "bytes": 1023,
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "cargo/unicode-ident-1.0.27/LICENSE-UNICODE": {
+        "bytes": 1995,
+        "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+      },
+      "python/modelaudit_picklescan-0.2.1/LICENSE": {
+        "bytes": 1072,
+        "sha256": "883be3f9d75f3b746d26eae419c112faf79cd17f7ca3bd5c446fd32939ee973c"
+      },
+      "python/packageurl_python-0.17.6/mit.LICENSE": {
+        "bytes": 1054,
+        "sha256": "8e442c79545ac0c0a1a2cf0cf213312a45826acd6cdc6af223447dd5f708ee5d"
+      }
+    },
+    "packages": 83,
+    "prior_name_inventory": {
+      "additional_wheel_texts": {
+        "numpy": "8c3433f4b8b93e30a2b54a376ef8d0576a3e1e8d14b14eb288da0a75e0c99627",
+        "onnx": "a6d25487c184f71a72679f71df00d3e2e78bffd0aa5027d254cc978f629d8ccf",
+        "scipy": "17e7db9ffa4913121fa2df484633a362456a482da736c99db4711a98473770ea"
+      },
+      "no_standalone_wheel_notice": [
+        "modelaudit_picklescan",
+        "packageurl_python"
+      ],
+      "source_names": 170,
+      "wheel_hash_in_source": 114,
+      "wheel_names": 117
+    },
+    "refused": [
+      "inventory change",
+      "duplicated destination",
+      "unrelated notice",
+      "empty notice",
+      "truncated notice",
+      "outside destination",
+      "absolute destination",
+      "noncanonical destination"
+    ]
+  },
+  "readback": {
+    "exit": 0,
+    "recalculated_from_two_earlier_public_jobs": true,
+    "private_zip_bytes_and_inner_checks": true,
+    "new_ci_index_matches_local_bytes": true,
+    "index_sha256": "8b0ab5d3b5e77e757398d01116262f05df090e1eb94438275fd78da982c9262c",
+    "archives": 2,
+    "bytes": 9483,
+    "internal_sha256": 10
+  },
+  "open": [
+    "Complete the license-file manifest and verify the supplementary materials against actual archives, including names in metadata and additional notices. Remaining full dependency licenses and provenance are unverified.",
+    "No package installation or runtime changes in this workflow. Nothing requires runtime rollback."
+  ]
+}
