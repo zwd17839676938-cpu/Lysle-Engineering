@@ -1,0 +1,99 @@
+name: R98 compare historical R30 quantization metadata
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-r30-quantization-lineage.yml'
+      - 'scripts/r98-r30-quantization-lineage.py'
+permissions:
+  contents: read
+jobs:
+  static-lineage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Acquire only two immutable publisher files
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m0700 report
+          echo "$GITHUB_SHA" > report/commit
+          sha256sum .github/workflows/r98-r30-quantization-lineage.yml scripts/r98-r30-quantization-lineage.py > report/scripts.sha256
+          python3 --version > report/python.txt
+          work=$(mktemp -d /tmp/r98-quantization.XXXXXXXX)
+          chmod 0755 "$work"
+          echo "R98_QUANT_WORK=$work" >> "$GITHUB_ENV"
+          while IFS=' ' read -r label revision size digest; do
+            curl -fsSL --proto '=https' -H 'Accept-Encoding: identity' --max-time 100 --retry 1 \
+              --max-filesize "$((size + 65536))" -o "$work/$label.onnx" \
+              "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/$revision/onnx/model_quantized.onnx"
+            test "$(stat -c '%s' "$work/$label.onnx")" = "$size"
+            printf '%s  %s.onnx\n' "$digest" "$label" >> report/payloads.sha256
+            chmod 0444 "$work/$label.onnx"
+          done <<'LOCK'
+          may27 08a308f628bc9d6774b7922f319eb1b65afa1a82 22868510 2f9a2cd8a5955f62908d5087be47516e9d91849f50579c3e47c73fd2c563b224
+          may30 da5f6eac91a9596269707e15ec694e50e25a0d14 22972370 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1
+          LOCK
+          (cd "$work" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/payloads.sha256")
+          install -m0444 scripts/r98-r30-quantization-lineage.py "$work/inspect.py"
+      - name: Compare graph metadata without a model or tensor loader
+        run: |
+          set -euo pipefail
+          umask 077
+          parent=$(readlink /proc/self/ns/net)
+          echo "$parent" > report/host.net
+          inspect() {
+            local label=$1 mode=$2 input=$3 expected=$4 rc=0
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 R98_PARENT="$parent" timeout --kill-after=4s 65s bash -euc '
+                ulimit -v 1400000
+                ulimit -c 0
+                ulimit -n 96
+                { readlink /proc/self/ns/net; id; ip -o link show; grep -E "^(Cap|NoNewPrivs:)" /proc/self/status; } >&2
+                test "$(readlink /proc/self/ns/net)" != "$R98_PARENT"
+                test "$(id -u)" -ne 0 && test ! -w "$2" && test ! -w "$3"
+                test "$(ip -o link show | wc -l)" -eq 1
+                ip -o link show | grep -q "^1: lo: .*state DOWN"
+                test "$(grep -Ec "^Cap(Inh|Prm|Eff|Bnd|Amb):[[:space:]]+0+$" /proc/self/status)" = 5
+                grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+                exec python3 -IB "$3" "$1" "$2"
+              ' _ "$mode" "$input" "$R98_QUANT_WORK/inspect.py" > "report/$label.json" 2> "report/$label.log" || rc=$?
+            echo "$rc" > "report/$label.exit"
+            if test "$rc" != "$expected"; then tail -15 "report/$label.log";return 1;fi
+          }
+          inspect may27 may27 "$R98_QUANT_WORK/may27.onnx" 0
+          inspect may30 may30 "$R98_QUANT_WORK/may30.onnx" 0
+          install -m0600 "$R98_QUANT_WORK/may30.onnx" "$R98_QUANT_WORK/changed.onnx"
+          printf X | dd bs=1 seek=0 conv=notrunc status=none of="$R98_QUANT_WORK/changed.onnx"
+          chmod 0444 "$R98_QUANT_WORK/changed.onnx"
+          inspect changed may30 "$R98_QUANT_WORK/changed.onnx" 1
+          grep -Fq 'AssertionError: whole-file SHA-256' report/changed.log
+          test ! -s report/changed.json
+          inspect swapped may30 "$R98_QUANT_WORK/may27.onnx" 1
+          grep -Fq 'AssertionError: file type or length' report/swapped.log
+          test ! -s report/swapped.json
+          jq -e '.graph.scalar==36 and .graph.per_output_channel==0 and .inference==false' report/may27.json
+          jq -e '.graph.scalar==0 and .graph.per_output_channel==36 and .inference==false' report/may30.json
+          jq -s -c 'map({revision,sha256,header,scalar:.graph.scalar,per_output_channel:.graph.per_output_channel,model_tensor_values_interpreted})' report/may27.json report/may30.json > report/comparison.json
+          (cd "$R98_QUANT_WORK" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/payloads.sha256")
+      - name: Seal the diagnostic outputs
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type d ! -type f -print -quit)"
+          test -z "$(find . -type f -name '*.onnx' -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-r30-quantization-lineage-evidence
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
