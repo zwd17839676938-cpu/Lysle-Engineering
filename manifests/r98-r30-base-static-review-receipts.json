@@ -1,0 +1,280 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "Pre-load independent static review for the original R30 embedding inputs only.",
+  "policy": "docs/R98-r30-upgrade-independent-acceptance.md",
+  "tested_commits": {
+    "failed": "a37fd65dd60b44c8fd60fbb4d782bd73d477c3da",
+    "corrected": "d8b7a30f7b9c82974cead20741450d96cd6c1230"
+  },
+  "source_provenance": "manifests/r98-r30-base-file-scan-origins.json",
+  "weight_manifest": "manifests/r98-r30-base-seven-files.tsv",
+  "public_input_count": 7,
+  "public_input_total_bytes": 23918447,
+  "weight_bytes": 22972370,
+  "weight_sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+  "actions_attempts": [
+    {
+      "actions": [
+        {
+          "run_id": 53250083994,
+          "commit": "a37fd65dd60b44c8fd60fbb4d782bd73d477c3da",
+          "workflow": ".github/workflows/r98-r30-base-file-scan.yml",
+          "event": "push",
+          "attempt": 1,
+          "conclusion": "failure",
+          "jobs": [
+            {
+              "job_id": 164905105988,
+              "name": "scan",
+              "conclusion": "failure",
+              "steps_passed": 7,
+              "steps_total": 8,
+              "non_success_steps": [
+                [
+                  "Scan the seven pinned files with fresh signed rules and harmless controls",
+                  "failure"
+                ]
+              ],
+              "original_log": {
+                "name": "actions-job-164905105988.log",
+                "bytes": 22402,
+                "sha256": "58e15e267c6b7b87bd9c01a9ba0454af92b9cbaf5e9239356fda41c88853b3af"
+              },
+              "artifacts": [
+                {
+                  "artifact_id": 18446406424,
+                  "name": "18446406424-r98-r30-base-scan-evidence.zip",
+                  "bytes": 31181,
+                  "sha256": "5c8430df0012ba7c7b8c6048b84a6553fe7bf111e35747e44ecc7f891ffbe859",
+                  "owner_only": true,
+                  "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                  "zip_members": 27,
+                  "internal_checksums": 26
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "original_job_logs": {
+        "name": "r98-r30-base-file-scan-failed-original-actions-logs-53250083994.zip",
+        "bytes": 5942,
+        "sha256": "be855fc14bf6f0e1f7bed31e581611b9b0939da363580413b34c7704642d1fcc",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      }
+    },
+    {
+      "actions": [
+        {
+          "run_id": 53250186600,
+          "commit": "d8b7a30f7b9c82974cead20741450d96cd6c1230",
+          "workflow": ".github/workflows/r98-r30-base-file-scan.yml",
+          "event": "push",
+          "attempt": 1,
+          "conclusion": "success",
+          "jobs": [
+            {
+              "job_id": 164905435315,
+              "name": "scan",
+              "conclusion": "success",
+              "steps_passed": 8,
+              "steps_total": 8,
+              "non_success_steps": [],
+              "original_log": {
+                "name": "actions-job-164905435315.log",
+                "bytes": 22233,
+                "sha256": "347017d644c764f2b59c257208ccea42bba1f16440fea23973b7efa557bdcc64"
+              },
+              "artifacts": [
+                {
+                  "artifact_id": 18447030537,
+                  "name": "18447030537-r98-r30-base-scan-evidence.zip",
+                  "bytes": 38079,
+                  "sha256": "d5d0323633e5fe056eb7aaa2d98d9921a72ac003212d9a2a23d28982a4f1ab48",
+                  "owner_only": true,
+                  "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                  "zip_members": 40,
+                  "internal_checksums": 39
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "original_job_logs": {
+        "name": "r98-r30-base-file-scan-original-actions-logs-53250186600.zip",
+        "bytes": 5387,
+        "sha256": "fbb2cd4920f8fecc4b7ac51b227a7ac258936d135ca71324605556e47b716189",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      }
+    }
+  ],
+  "actions_retention_days": 90,
+  "failed_download": {
+    "exit": 63,
+    "scope": "Three signed CVD databases verified. Public model package transfer was refused under the original curl size control, prior to scans.",
+    "fix": "Request identity encoding, allow bounded redirect headroom, and keep exact file length and SHA-256 before and after isolated scanning."
+  },
+  "corrected_scan": {
+    "exit": 0,
+    "engine": "ClamAV 1.5.5",
+    "criteria": "Known signatures, signed databases, caps and no-new-privileges assertions, separate network namespace with loopback down, source files checked before and after.",
+    "scanned_files": 7,
+    "known_signature_detections": 0,
+    "reference_controls": {
+      "clean_exit": 0,
+      "safe_eicar_exit": 1,
+      "absent_exit": 2
+    },
+    "rule_versions": {
+      "main": 63,
+      "daily": 28228,
+      "bytecode": 339
+    },
+    "daily_sha256": "4fd749f5e2348c0f4f2141b4b44375a164f5b14a51bacde4bb19fa27b2a96103",
+    "independent_receipt_checks": [
+      "Exact hash list compared to the frozen 7-row manifest",
+      "Seven native exits and three controls independently recomputed from archived reports",
+      "No model inference and no independent admission in scanner results"
+    ],
+    "independent_readback_exit": 0
+  },
+  "private_static": {
+    "exact_conversion_build_proven": false,
+    "license_card_chain": [
+      {
+        "card": {
+          "blob": "980ba38150c4c24f9858f3b585a1113ab01f47a2",
+          "bytes": 1767,
+          "sha256": "63ea99bf681a2e9eda4f6a537d5ed8fda95d1677111656da37e9cfd080c3af02"
+        },
+        "declared_license": "apache-2.0",
+        "metadata_sha256": "d3ec450b3dedaa7ff1461b27d8b2ba12c00273ea77aba395e1211343b09a74a4",
+        "repository": "Xenova/all-MiniLM-L6-v2",
+        "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+        "standalone_license_listed": false
+      },
+      {
+        "card": {
+          "blob": "44af2e3b0fa3a0b6239e48422972bf755f28fde0",
+          "bytes": 10502,
+          "sha256": "dcd602d2fd35c203a247304a06fec6654a12f7941b739f9221a064fe8dc3b7f0"
+        },
+        "declared_license": "apache-2.0",
+        "metadata_sha256": "482b3884bbdc26fb8319442210ae5a0b05d217b7ae46a820b53720cb8d08ed93",
+        "repository": "sentence-transformers/all-MiniLM-L6-v2",
+        "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+        "standalone_license_listed": false
+      },
+      {
+        "card": {
+          "blob": "c5debeda4750d0a0f6e377c734d9c564b841d919",
+          "bytes": 215,
+          "sha256": "4c0efe99b6adc8fac8ed3af25f7fcb81ce0e832bd4543158c39bdb6c65d2f63e"
+        },
+        "declared_license": "mit",
+        "metadata_sha256": "2ad87df480974cbdf801329278a810dc5ecc7995f6a00b0b15cecb8da0523407",
+        "repository": "nreimers/MiniLM-L6-H384-uncased",
+        "revision": "3276f0fac9d818781d7a1327b3ff818fc4e643c0",
+        "standalone_license_listed": false
+      },
+      {
+        "card": {
+          "blob": "f15f7d6de9d092c90c73485b70b433f82ad93014",
+          "bytes": 2015,
+          "sha256": "57d6772ba7a25afe078fc96042c029779100ba2ab483f95ca6193255ee1d9379"
+        },
+        "declared_license": "mit",
+        "metadata_sha256": "d74081f80570bfaedabecad8d0f77bf494cd05f12936a2d9c90c90b8000845e4",
+        "repository": "microsoft/MiniLM-L12-H384-uncased",
+        "revision": "44acabbec0ef496f6dbc93adadea57f376b7c0ec",
+        "standalone_license_listed": false
+      }
+    ],
+    "licensing_release_cleared": false,
+    "ontology": {
+      "architecture": "BertModel",
+      "config_limit": 512,
+      "dimensions": 384,
+      "layer_count": 6,
+      "tokenizer_limit": 128,
+      "vocabulary": 30522
+    },
+    "original_weights_loaded": false,
+    "previous_revision": {
+      "license": null,
+      "sha": "cb3d680149bf9a3209564e1b27ab3bb355b65707"
+    },
+    "public_nonweight_files_compared": 6,
+    "source_manifest_rows": 7,
+    "upstream_code_notice": {
+      "blob": "ae241a567f3de21656c00c7b341a6f8701e405b3",
+      "bytes": 1104,
+      "sha256": "904dc4d8749877f1dba1cda48200d2462dccbeb7c134d5e4ef6fa75e0198c8fe"
+    },
+    "weight_introduction": {
+      "date": "2023-05-30T15:33:53.000Z",
+      "id": "da5f6eac91a9596269707e15ec694e50e25a0d14",
+      "title": "Upload folder using huggingface_hub"
+    },
+    "evidence": {
+      "name": "R98-R30-base-identity-d8b7a30f7b9c.zip",
+      "bytes": 354354,
+      "sha256": "6260211f767c8bc7a28180022288749e58ec70b6b7393fb373e987284a8590a2",
+      "owner_only": true,
+      "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+      "zip_members": 52,
+      "internal_checksums": 51
+    },
+    "source_observation_exits": {
+      "download_and_summary": 141,
+      "ancestor_metadata": 0,
+      "disconnected_static_review": 0
+    },
+    "exit_141_scope": "Six small-file transfer, byte and blob checks completed before a report-display pipeline was terminated by head. Report-level discrepancy retained; independent sandbox check exited 0."
+  },
+  "prior_structural_evidence": {
+    "receipt": "manifests/r98-d-onnx-static-receipts.json",
+    "run_id": 53008487673,
+    "artifact_id": 18346534657,
+    "weight_sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+    "native_checks_passed": 10,
+    "external_tensors": 0,
+    "unknown_bytes": 0,
+    "formal_admission": false
+  },
+  "prior_tokenizer_evidence": "manifests/r98-d03-bert-contract-receipts.json",
+  "archive_totals": {
+    "archives": 5,
+    "bytes": 434943,
+    "internal_sha256": 118
+  },
+  "pre_load_verdict": "blocked",
+  "active_policy_replaced": false,
+  "approved_to_load": false,
+  "loaded_model": false,
+  "training_started": false,
+  "remaining": [
+    "The four model-card license declarations, fixed public bytes and code notice do not establish an exact source checkpoint and reproducible ONNX conversion and quantization for the selected weight. Resolve and review the corresponding source, configuration, notices and toolchain.",
+    "The ClamAV and ModelAudit observations cover the exact bytes in their documented detector scopes. Finish the scoped independent evidence coverage and approved execution-point enforcement against missing, expired, revoked or mismatched evidence before allowing loading.",
+    "No upgraded artifact exists for this route. D01–D07 and the version-bound Owner approval for an actual upgraded deliverable remain pending."
+  ],
+  "historical_r30_official_records_and_repair51": "preserved"
+}

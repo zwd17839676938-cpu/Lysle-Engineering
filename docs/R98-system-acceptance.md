@@ -1263,3 +1263,7 @@ D03 增加上游公开对照与私有静态核对。3 份新增原始归档共 5
 ## R30 升级路线的规则复验
 
 `9a0e571` 的 [运行 53246126941](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53246126941) 通过 7/7 步。原权重和升级产物继续接受独立验收，官方扫描在该路线下作为补充证据。两份归档共 8,285 字节已独立回读。现有运行门禁、正式验收和第 51 项状态未变。 [规则与回读回执](../manifests/r98-r30-upgrade-policy-receipts.json)
+
+## R30 原权重静态复验与七文件扫描
+
+保留首次 [运行 53250083994](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53250083994) 的退出 63 原件。修正下载传输上限后仍校验最终长度与摘要，[运行 53250186600](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53250186600) 终态成功。五份私有归档均逐字节回读，共 434,943 字节和 118 个内部摘要。未加载模型或开始训练。 [原始日志与判定](../manifests/r98-r30-base-static-review-receipts.json)

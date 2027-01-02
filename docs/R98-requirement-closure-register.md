@@ -239,3 +239,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **D04 补充许可清单的公开作业与回读（2027-01-01 UTC）。** D04/P13 增加 32 份补充许可材料的原件和摘要索引。其余材料及完整分发义务仍待核对。 [原始证据与限制](../manifests/r98-d04-notice-index-receipts.json)
 
 - **R01-03、R06-02、R08-03、R11-03 与 A05 独立模型候选。** 本分支建立全新权重和代码版本的直接证据，完成两种环境的离线训练与隔离评估。项目和索引身份、合法业务语料、应用接入及迁移回滚仍待验证，正式状态沿用原台账。 [构建、评估与回读](../manifests/r98-independent-embedding-receipts.json)
+
+- **R30 升级路线加载前核验。** 精确文件身份、四级模型卡及签名扫描已有新增证据。仍需确定转换构建来源，补齐扫描覆盖和实际执行点复验。原 R30 历史扫描状态、第 51 项及正式验收不变。 [原始证据](../manifests/r98-r30-base-static-review-receipts.json)
