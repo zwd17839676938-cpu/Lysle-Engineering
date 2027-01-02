@@ -70,7 +70,11 @@ while IFS=$'\t' read -r name bytes digest blob; do
     [[ "$bytes" =~ ^[0-9]+$ && "$digest" =~ ^[0-9a-f]{64}$ && "$blob" =~ ^[0-9a-f]{40}$ ]]
     test ! -e "quarantine/$name"
     mkdir -p "quarantine/$(dirname "$name")"
-    curl -fsSL --proto '=https' --retry 1 --max-time 95 --max-filesize "$bytes" \
+    # A redirect can advertise its own response size. The final payload must
+    # still match the exact historical length and digest before scanning.
+    printf 'Downloading %s (expect %s bytes)\n' "$name" "$bytes"
+    curl -fsSL --proto '=https' --retry 1 --max-time 95 --max-filesize "$((bytes + 65536))" \
+      -H 'Accept-Encoding: identity' \
       "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/$revision/$name" -o "quarantine/$name"
     test "$(stat -c '%s' "quarantine/$name")" = "$bytes"
     printf '%s  quarantine/%s\n' "$digest" "$name" >> evidence/public-inputs.sha256
