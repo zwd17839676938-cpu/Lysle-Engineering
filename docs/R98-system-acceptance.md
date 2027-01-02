@@ -1271,3 +1271,9 @@ D03 增加上游公开对照与私有静态核对。3 份新增原始归档共 5
 ## R30 历史量化版本的静态复验
 
 两次作业启动失败源于 checkout 引用漏写两个字符，原始日志均保留。更正固定引用后，[运行 53252275827](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53252275827) 成功，两份图报告与本地结果逐字节一致。新增 5 份私有归档共 173,172 字节，独立回读并核对 143 个内部摘要。保留原权重加载前阻塞，未执行推理或训练。 [原始证据](../manifests/r98-r30-quantization-lineage-receipts.json)
+
+## R30 原权重的静态比对和上游训练声明
+
+[运行 53318667633](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53318667633)和[运行 53319373276](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53319373276)各通过 8/8 步。前者同本地逐字节匹配，后者复现了两处上游差异，一致性检查返回 1。初次本地沙箱因回环网卡已启用而中止，修正网络隔离后使用无额外权限进程完成核对。没有调用模型运行时、反序列化检查点对象或下载训练语料。
+
+本轮新增六份仅 Owner 可见的归档，合计 251,597 字节。独立下载逐字节比较，ZIP 完整且 187 项内部摘要全部一致。原始日志、产物、逐项退出状态和标识见[权重比对回执](../manifests/r98-r30-static-weight-comparison-receipts.json)及[训练记录回执](../manifests/r98-r30-training-records-receipts.json)。正式 50/484/150/2280，候选 51/495/139/2278。原始需求 0/78，V 0/8，D 0/7，A 0/8。本轮没有实施运行时切换或回滚。

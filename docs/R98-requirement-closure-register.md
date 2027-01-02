@@ -243,3 +243,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **R30 升级路线加载前核验。** 精确文件身份、四级模型卡及签名扫描已有新增证据。仍需确定转换构建来源，补齐扫描覆盖和实际执行点复验。原 R30 历史扫描状态、第 51 项及正式验收不变。 [原始证据](../manifests/r98-r30-base-static-review-receipts.json)
 
 - **R30 量化来源与 P13。** 已确认目标权重在 2023 年 5 月 30 日进入发布树、后续固定版本摘要一致，并定位到同日上游转换脚本的逐通道默认值变更。源检查点与精确构建绑定仍开放。 [对应来源](../manifests/r98-r30-quantization-lineage-receipts.json)
+
+- **R30 升级候选的原权重来源。** 固定检查点能够按字节对应全部 102 个浮点初始化项，量化版 180 项均已核对。模型卡和脚本中的步数冲突，数据清单与模型卡分项存在差额，使用权待核。原权重仍禁止载入，R03、R06、R08、R17、A05 及第 51 项正式状态不变。[权重比对回执](../manifests/r98-r30-static-weight-comparison-receipts.json) · [训练记录回执](../manifests/r98-r30-training-records-receipts.json)

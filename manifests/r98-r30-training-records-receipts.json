@@ -1,0 +1,153 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "R30 source evidence cross-check. The reproducible finding is that the historical upstream records are inconsistent. No discrepancy was cleared by a green job.",
+  "commit": "b990fc3eb72dad72da779cbc6569ac849efd5d92",
+  "origins": [
+    {
+      "path": "manifests/r98-r30-training-records-origins.json",
+      "blob": "a6157d621f77f37a39839adc0357d116e3a93f09",
+      "bytes": 8085,
+      "sha256": "a46ab13bce0c85978483475d65e9de34cd16a2e81ffd1a321cfff068044f4cf9"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53319373276,
+      "commit": "b990fc3eb72dad72da779cbc6569ac849efd5d92",
+      "workflow": ".github/workflows/r98-r30-training-records.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 165124330883,
+          "name": "records",
+          "conclusion": "success",
+          "steps_passed": 8,
+          "steps_total": 8,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-165124330883.log",
+            "bytes": 26832,
+            "sha256": "20c103cc7d8a446b6d59043d2cdbab6fa95bbf97e7d4c321a40d5a8d708ca571"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18474710744,
+              "name": "18474710744-r98-r30-training-record-evidence.zip",
+              "bytes": 4319,
+              "sha256": "b9a554d3949d03fa4ef7a233e03cc7b30a16f8c854251e3f2572f06c1956c18a",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 20,
+              "internal_checksums": 19
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-r30-training-records-original-actions-logs-53319373276.zip",
+    "bytes": 7065,
+    "sha256": "1b730cee063030484c55ef650cba4246b59087eb8def572320fd6b89c6724934",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "artifact_expires_at": "2027-04-02T15:43:35Z",
+  "raw_log_inspected": true,
+  "local_evidence": {
+    "commit": "b990fc3eb72dad72da779cbc6569ac849efd5d92",
+    "hosted_artifact": 18474710744,
+    "local_only_no_separate_actions_id": true,
+    "name": "R98-R30-training-records-b990fc3eb72d.zip",
+    "bytes": 67215,
+    "sha256": "558e346c03fccca01669ea480e2197335ea572f43155242df45ef113f6f64a9f",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 68,
+    "internal_checksums": 67
+  },
+  "readback_totals": {
+    "archives": 3,
+    "bytes": 78599,
+    "internal_sha256": 87
+  },
+  "prior_content_check": "manifests/r98-r30-static-weight-comparison-receipts.json",
+  "historical_record": {
+    "first_public_checkpoint_revision": "acbb28c8aa70f5503c85d6b90e8cd65606993a20",
+    "comparison_revision": "7dbbc90392e2f80f3d3c277d6e90027e55de9125",
+    "first_three_2021_commits_checked": true,
+    "common_checkpoint_sha256": "c3a85f238711653950f6a79ece63eb0ea93d76f6a6284be04019c53733baf256",
+    "common_training_script_blob": "82b47b6277499b8f17d139d0c651a6f961c06124",
+    "common_data_configuration_blob": "2e85f0eac205cf444bdf97ede4935603ca6a0416",
+    "printed_step_count_source": "README.md at the two pinned revisions",
+    "comment_source": "train_script.py line 344, trailing example referencing train_many_data_files_v2.py. No actual run log or resolved CLI. The script default of 2,000 steps does not establish the invocation either.",
+    "configuration_fields": [
+      "name",
+      "lines",
+      "weight"
+    ],
+    "per_file_digest_or_licence_in_configuration": false,
+    "grouping": "First path component. Compare the sorted count multiset including repeated counts. The 32 displayed counts match after excluding one Amazon QA record. This establishes arithmetic consistency only.",
+    "sentence_embedding": "The listed modules and the training script use attention-masked mean pooling followed by L2 normalization. The dense pooler parameters omitted from the floating-point conversion are distinct from this downstream stage. No runtime or semantic test was performed.",
+    "additional_group": {
+      "files": 1,
+      "lines": 2448839,
+      "source": "amazon-qa-train-pairs.jsonl.gz",
+      "weight": 247
+    },
+    "configured_files": 290,
+    "configured_total": 1170060424,
+    "different_step_counts": true,
+    "gap": 2448839,
+    "groups": 33,
+    "listed_rows": 32,
+    "listed_sum": 1167611585,
+    "max_sentence_length": 256,
+    "mean_pooling": true,
+    "normalizer": "sentence_transformers.models.Normalize",
+    "stated_total": 1170060424,
+    "steps_in_comment": 1000000,
+    "steps_on_card": 100000,
+    "training_executed": false,
+    "verified_actual_training_steps": false,
+    "verified_dataset_rights": false,
+    "width": 384
+  },
+  "verification": {
+    "command": "Read immutable input text with jq -eS -f scripts/r98-r30-training-records.jq using the rawfile and slurpfile inputs in the pinned workflow. Compare the downloaded report with the local result, then independently sum both tables with Python csv and Counter.",
+    "local_test_exit": 0,
+    "independent_exit": 0,
+    "hosted_inputs_matched": 9,
+    "local_hosted_report_equal": true,
+    "report_bytes": 638,
+    "report_sha256": "20631aab9f803af2be5b038016a15777d3d59af36b65ddb21abd54bd65263ec4",
+    "mutation_exit": {
+      "duplicate": 5,
+      "missing": 5,
+      "changed": 5,
+      "shifted": 5
+    },
+    "mutation_reports_empty": true,
+    "consistency_result": false,
+    "consistency_exit": 1
+  },
+  "limits": [
+    "No training data was downloaded. A configured item is not proof of its use or legal status. A declared model license does not establish the right to reuse any underlying dataset.",
+    "No D01 pass, E4, model execution, upgrade, production or new runtime decision. The original source of training steps, data permissions and original export records remain unresolved. Keep the existing load hold."
+  ]
+}

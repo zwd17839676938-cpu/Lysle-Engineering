@@ -1,0 +1,206 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "D01 and P13. The fixed checkpoint and public ONNX initializers agree by content under the tested static comparison. No inference or independent load approval.",
+  "parent": "b42684c67333978a57687eb105588c2cd4c231dc",
+  "comparison_commit": "20fc71ede262721b1ab956eb5cc8f0af1781a3c0",
+  "independent_readback_commit": "371ae5168f6064cf4c9bd44d98dae202d6623b3c",
+  "origins": [
+    {
+      "path": "manifests/r98-r30-static-weight-comparison-origins.json",
+      "blob": "00a341dcaa94b6733030b8ac606e4ae241e2a3f3",
+      "bytes": 13810,
+      "sha256": "3059f717fc81715b28d0e650f7731c52fd3ba6d0ee9331237d7f87dd9902d930"
+    },
+    {
+      "path": "manifests/r98-r30-static-storage-readback-origins.json",
+      "blob": "faa0178119b1090c5d00b7ff9ffaa05921b19ff6",
+      "bytes": 6226,
+      "sha256": "6ae2def0e8b4fe74a86b1b911d0e9654436ab8f6993d0f36605023558731b4d6"
+    }
+  ],
+  "actions": [
+    {
+      "run_id": 53318667633,
+      "commit": "20fc71ede262721b1ab956eb5cc8f0af1781a3c0",
+      "workflow": ".github/workflows/r98-r30-static-weight-comparison.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 165122047475,
+          "name": "static-weights",
+          "conclusion": "success",
+          "steps_passed": 8,
+          "steps_total": 8,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-165122047475.log",
+            "bytes": 26213,
+            "sha256": "975e3443b7c4add0ef184609740d10564328015fb5a1dbf53ecdd0bc8b6f83b0"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18474177516,
+              "name": "18474177516-r98-r30-static-weight-evidence.zip",
+              "bytes": 6710,
+              "sha256": "d4fc4e05bfc5f5e4ddf34cd3f3d9a5bd64f6ed055cbddd900127b9302d09f881",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 18,
+              "internal_checksums": 17
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-r30-static-weight-original-actions-logs-53318667633.zip",
+    "bytes": 6878,
+    "sha256": "6bd60db8e20102594cb55f461773dc09faa7c0b701750f6448ac3edaf0b8661f",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "artifact_expires_at": "2027-04-02T15:37:29Z",
+  "raw_log_inspected": true,
+  "local_evidence": {
+    "comparison_commit": "20fc71ede262721b1ab956eb5cc8f0af1781a3c0",
+    "readback_commit": "371ae5168f6064cf4c9bd44d98dae202d6623b3c",
+    "hosted_artifact": 18474177516,
+    "local_only_no_separate_actions_id": true,
+    "name": "R98-R30-static-weight-checks-371ae5168f60.zip",
+    "bytes": 159410,
+    "sha256": "e7de3db091acbb4561d8c3533621fc7137a7589bcd68edbe239c7601e5524969",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 83,
+    "internal_checksums": 82
+  },
+  "readback_totals": {
+    "archives": 3,
+    "bytes": 172998,
+    "internal_sha256": 100
+  },
+  "local_comparison": {
+    "python": "3.13.5",
+    "hosted_python": "3.12.3",
+    "network_disabled": true,
+    "loopback_down": true,
+    "capabilities_zero": true,
+    "no_new_privs": true,
+    "original_command": "python3 -IB scripts/r98-r30-static-weight-comparison.py INPUT_DIRECTORY compare",
+    "exit": 0,
+    "input_hashes_before_and_after": true,
+    "offline_report_bytes": 25382,
+    "hosted_report_equal": true,
+    "report_sha256": "cc82214f77484abde10ecd6fa4ec6da08fb1dcadfffeffbab1a1f9b61ed429e3",
+    "diagnostic_correction": {
+      "initial_inventory_exit": 1,
+      "trigger": "bwrap unshare-all activated loopback. The required link check failed before Python.",
+      "corrected_inventory_exit": 0,
+      "method": "Create a separate user and network namespace with unshare before bwrap. Keep only its down loopback, check no host network, zero caps and no new privileges. The hosted job used its own unshare network."
+    },
+    "first_probe": "Exit 0. Checkpoint matches and quantization comparison before adding the independent naming file. Retained as preliminary evidence only.",
+    "other_controls": [
+      {
+        "command": "python3 -IB scripts/r98-r30-static-weight-controls.py",
+        "tests": 6,
+        "exit": 0,
+        "refusals": [
+          "wrong encoded element",
+          "wrong scale",
+          "wrong zero point"
+        ]
+      },
+      {
+        "mode": "full-range",
+        "exit": 1,
+        "empty_report": true,
+        "reason": "scale mismatch"
+      },
+      {
+        "mode": "no-transpose",
+        "exit": 1,
+        "empty_report": true,
+        "reason": "no unique matching storage"
+      }
+    ]
+  },
+  "checkpoint": {
+    "repository": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "7dbbc90392e2f80f3d3c277d6e90027e55de9125",
+    "storage_count": 104,
+    "zip_pickle_opened": false,
+    "labels_from_later_revision": "46605decb5369335a3847c9f41bb0b896c07dd1a",
+    "bytes_compared_by_unzip_cmp": 90856960,
+    "independent_command": "bash scripts/r98-r30-static-storage-readback.sh",
+    "independent_exit": 0,
+    "deliberate_equal_size_wrong_member_cmp_exit": 1,
+    "independent_report_sha256": "26157f226b1d6d682a55de4d7b4cf5f32f60f8680921102f22c1a604c9eb1e1c",
+    "independent_exact_matches": 104,
+    "matched_to_public_fp32": 102,
+    "transposed_32bit_word_layouts": 36,
+    "totals": {
+      "embedding": 3,
+      "encoded_elements": 22534656,
+      "matched_source_bytes": 90265600,
+      "matmul": 36,
+      "scale_zero_pairs": 20739,
+      "unchanged": 63
+    },
+    "omitted": {
+      "archive/data/102": [
+        "pooler.dense.weight",
+        [
+          384,
+          384
+        ],
+        "F32"
+      ],
+      "archive/data/103": [
+        "pooler.dense.bias",
+        [
+          384
+        ],
+        "F32"
+      ]
+    }
+  },
+  "published_onnx": {
+    "revision": "da5f6eac91a9596269707e15ec694e50e25a0d14",
+    "target_sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+    "float_initializers": 102,
+    "quantized_initializers": 180,
+    "unchanged_count": 63,
+    "per_output_channel_int8_matrices": 36,
+    "all_signed_observed_range": [
+      -64,
+      64
+    ],
+    "scalar_uint8_embeddings": 3,
+    "compared_scale_and_zero_point_pairs": 20739,
+    "compared_elements": 22534656,
+    "different_elements": 0,
+    "consistent_with_reduced_range": true,
+    "exact_historical_command_known": false
+  },
+  "limits": [
+    "Published checkpoint storage bytes matched, including transposed linear layers. The two omitted records map by content to pooler.dense using the later named file. This does not bind an executable training or export process to the original publisher.",
+    "No graph execution, behavior, training, new model file, admission, rollback or promotion. No change to the old R30 platform record, repair 51 or E4. The earlier incorrect checkout reference remains fixed.",
+    "Next verify actual data rights and historical source/build statements, the full independent safety and enforcement coverage and scope before any model load."
+  ]
+}
