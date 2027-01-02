@@ -241,3 +241,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **R01-03、R06-02、R08-03、R11-03 与 A05 独立模型候选。** 本分支建立全新权重和代码版本的直接证据，完成两种环境的离线训练与隔离评估。项目和索引身份、合法业务语料、应用接入及迁移回滚仍待验证，正式状态沿用原台账。 [构建、评估与回读](../manifests/r98-independent-embedding-receipts.json)
 
 - **R30 升级路线加载前核验。** 精确文件身份、四级模型卡及签名扫描已有新增证据。仍需确定转换构建来源，补齐扫描覆盖和实际执行点复验。原 R30 历史扫描状态、第 51 项及正式验收不变。 [原始证据](../manifests/r98-r30-base-static-review-receipts.json)
+
+- **R30 量化来源与 P13。** 已确认目标权重在 2023 年 5 月 30 日进入发布树、后续固定版本摘要一致，并定位到同日上游转换脚本的逐通道默认值变更。源检查点与精确构建绑定仍开放。 [对应来源](../manifests/r98-r30-quantization-lineage-receipts.json)

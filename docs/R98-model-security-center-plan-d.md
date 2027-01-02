@@ -230,3 +230,7 @@ GitHub 对历史产物 16356019530 返回 404。在私有库分卷子目录实�
 ## R30 原权重加载前的独立静态检查
 
 `d8b7a30` 的作业用同次签名规则库扫描全部七个锁定公开文件，七个文件退出 0。正常文件、EICAR 和缺失文件分别退出 0、1、2。复用既有 ModelAudit/ONNX 结构证据。范围为原权重静态检查，独立准入尚未通过。 [证据与限制](../manifests/r98-r30-base-static-review-receipts.json)
+
+## 原 R30 的量化来源复验
+
+`e9f581c` 的 [作业 53252275827](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53252275827) 重现了本地只读图比较。两个历史版本均有 772 个节点和 180 个初始化项，36 个量化矩阵的名称、形状及类型一致，尺度布局由标量变为逐输出通道。改动摘要和错版本的输入均拒绝。 [证据与限制](../manifests/r98-r30-quantization-lineage-receipts.json)

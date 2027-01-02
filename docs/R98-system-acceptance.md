@@ -1267,3 +1267,7 @@ D03 增加上游公开对照与私有静态核对。3 份新增原始归档共 5
 ## R30 原权重静态复验与七文件扫描
 
 保留首次 [运行 53250083994](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53250083994) 的退出 63 原件。修正下载传输上限后仍校验最终长度与摘要，[运行 53250186600](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53250186600) 终态成功。五份私有归档均逐字节回读，共 434,943 字节和 118 个内部摘要。未加载模型或开始训练。 [原始日志与判定](../manifests/r98-r30-base-static-review-receipts.json)
+
+## R30 历史量化版本的静态复验
+
+两次作业启动失败源于 checkout 引用漏写两个字符，原始日志均保留。更正固定引用后，[运行 53252275827](https://github.com/zwd17839676938-cpu/Lysle-Engineering/actions/runs/53252275827) 成功，两份图报告与本地结果逐字节一致。新增 5 份私有归档共 173,172 字节，独立回读并核对 143 个内部摘要。保留原权重加载前阻塞，未执行推理或训练。 [原始证据](../manifests/r98-r30-quantization-lineage-receipts.json)

@@ -1,0 +1,1413 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "scope": "Bounded historical R30 conversion provenance and independent static comparison of the exact two public ONNX versions.",
+  "candidate": "e9f581cc2073c95f42572d04c0401cd68c17ebe3",
+  "source_origins": "manifests/r98-r30-quantization-lineage-origins.json",
+  "historical_publication": {
+    "initial_20230502": {
+      "commit": "d24513c97bbfe91b290fe30cfc27135691578e3a",
+      "weight_sha256": "f9fe0b21bb68db1b9ac66363294bd820dda3a7c45e7276bb9fe1692cdb17e9b8"
+    },
+    "earlier_20230527": {
+      "commit": "08a308f628bc9d6774b7922f319eb1b65afa1a82",
+      "weight_sha256": "2f9a2cd8a5955f62908d5087be47516e9d91849f50579c3e47c73fd2c563b224"
+    },
+    "selected_20230530": {
+      "commit": "da5f6eac91a9596269707e15ec694e50e25a0d14",
+      "weight_sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1"
+    },
+    "fixed_r30_observations": {
+      "ref": "751bff37182d3f1213fa05d7196b954e230abad9",
+      "same_as_selected": true,
+      "same_alias_on_20240312": true,
+      "public_discussion_5_scope": "2025 Transformers.js v3 formats; not a 2023 build record."
+    },
+    "prefix_check": {
+      "http": 206,
+      "bytes_per_file": 4096,
+      "responses": 5,
+      "may30_prefix_same_as_fixed_r30": true,
+      "prefix_sha256": "aaa1e0ebb46bbf1fc135762a975014ac8292988964f53a11f0b93cd2b222884a",
+      "partial_header_only": true,
+      "local_report_failure": {
+        "exit": 127,
+        "cause": "xxd missing during optional display. All range transfers had already exited 0.",
+        "fix": "Use od for the existing bytes. No duplicate range downloads."
+      }
+    }
+  },
+  "converter": {
+    "commit": "ec00d4f540e8c1f298beadc4a71b05613568f6bc",
+    "default_before": {
+      "per_channel": false,
+      "reduce_range": false
+    },
+    "default_after": {
+      "per_channel": true,
+      "reduce_range": true
+    },
+    "only_per_channel_observed_in_graph": true,
+    "build_link_confirmed": false,
+    "historical_requirements_were_unlocked": [
+      "torch",
+      "transformers",
+      "onnxruntime",
+      "optimum git revision not recorded",
+      "tqdm"
+    ],
+    "producer_string": "onnx.quantize 0.1.0",
+    "same_constants_in_different_onnxruntime_versions": [
+      {
+        "ref": "v1.14.1",
+        "commit": "c57cf374b67f72575546d7b4c69a1af4972e2b54",
+        "source": [
+          {
+            "path": "LICENSE",
+            "blob": "48bc6bb4996ac924359e8e28b9ae88970e5ed3fc",
+            "bytes": 1073,
+            "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+          },
+          {
+            "path": "onnxruntime/python/tools/quantization/onnx_quantizer.py",
+            "blob": "3c54748ea9df0c91570fabb66a3649b4c5b02deb",
+            "bytes": 45291,
+            "sha256": "f47bf8e96fb9f8b8f121c74ad76a7db7919fb7fe2bdd3d57be10ab53406e575b"
+          },
+          {
+            "path": "onnxruntime/python/tools/quantization/quant_utils.py",
+            "blob": "2ceefeadcd1e5b3cefce001e280f53ad8078cb8d",
+            "bytes": 19268,
+            "sha256": "5d0481d317cc7a2c997b8e25a4922f56446659388de9ebc529d83d10b1c366eb"
+          }
+        ]
+      },
+      {
+        "ref": "v1.15.0",
+        "commit": "638146b79ea52598ece514704d3f592c10fab2f1",
+        "source": [
+          {
+            "path": "LICENSE",
+            "blob": "48bc6bb4996ac924359e8e28b9ae88970e5ed3fc",
+            "bytes": 1073,
+            "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+          },
+          {
+            "path": "onnxruntime/python/tools/quantization/onnx_quantizer.py",
+            "blob": "6625a15637ac68434f2e5fced6b5189abec35547",
+            "bytes": 45581,
+            "sha256": "3d0a85f82d3b04160dcc397ba4a5c3a6ec5c688027a191a3e5f13caa74c73524"
+          },
+          {
+            "path": "onnxruntime/python/tools/quantization/quant_utils.py",
+            "blob": "99460dd1de9e7f35da3133b5f1756bfdb6267caa",
+            "bytes": 19487,
+            "sha256": "41ada71128639d8019aa96892e9eeb232eb91159c005e85f71a819f16b3f75ef"
+          }
+        ]
+      }
+    ]
+  },
+  "possible_parent": {
+    "repository": "sentence-transformers/all-MiniLM-L6-v2",
+    "contemporaneous_fixed_revision": "7dbbc90392e2f80f3d3c277d6e90027e55de9125",
+    "published_pytorch_lfs_sha256": "c3a85f238711653950f6a79ece63eb0ea93d76f6a6284be04019c53733baf256",
+    "compared_predecessor_revision": "c21050a7ef692090620a6d037dd736908f9c7cf6",
+    "published_pytorch_hash_same_at_both": true,
+    "matching_vocab_git_blob": "fb140275c155a9c7c5a3b3e0e77a9e839594a938",
+    "config_diff_keys": [
+      "_name_or_path",
+      "transformers_version"
+    ],
+    "parent_weight_downloaded": false,
+    "binding_to_onnx_proven": false
+  },
+  "independent_results": {
+    "earlier": {
+      "graph": {
+        "initializers": 180,
+        "nodes": 772,
+        "operators": {
+          "Add": 88,
+          "Cast": 37,
+          "Concat": 24,
+          "Constant": 146,
+          "DequantizeLinear": 3,
+          "Div": 25,
+          "DynamicQuantizeLinear": 24,
+          "Erf": 6,
+          "Gather": 52,
+          "MatMul": 12,
+          "MatMulInteger": 36,
+          "Mul": 98,
+          "Pow": 13,
+          "ReduceMean": 26,
+          "Reshape": 24,
+          "Shape": 49,
+          "Slice": 1,
+          "Softmax": 6,
+          "Sqrt": 13,
+          "Sub": 14,
+          "Transpose": 24,
+          "Unsqueeze": 51
+        },
+        "per_output_channel": 0,
+        "quantized_matmuls": [
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_787_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_788_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_791_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_797_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_798_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_799_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_800_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_801_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_804_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_810_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_811_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_812_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_813_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_814_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_817_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_823_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_824_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_825_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_826_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_827_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_830_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_836_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_837_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_838_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_839_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_840_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_843_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_849_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_850_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_851_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_852_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_853_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_856_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_862_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_863_quantized",
+            "zero_point_dims": []
+          },
+          {
+            "per_output_channel": false,
+            "scalar": true,
+            "scale_dims": [],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_864_quantized",
+            "zero_point_dims": []
+          }
+        ],
+        "scalar": 36
+      },
+      "header": {
+        "ir_version": 6,
+        "producer_name": "onnx.quantize",
+        "producer_version": "0.1.0"
+      },
+      "inference": false,
+      "model_tensor_values_interpreted": false,
+      "revision": "may27",
+      "sha256": "2f9a2cd8a5955f62908d5087be47516e9d91849f50579c3e47c73fd2c563b224",
+      "size": 22868510
+    },
+    "selected": {
+      "graph": {
+        "initializers": 180,
+        "nodes": 772,
+        "operators": {
+          "Add": 88,
+          "Cast": 37,
+          "Concat": 24,
+          "Constant": 146,
+          "DequantizeLinear": 3,
+          "Div": 25,
+          "DynamicQuantizeLinear": 24,
+          "Erf": 6,
+          "Gather": 52,
+          "MatMul": 12,
+          "MatMulInteger": 36,
+          "Mul": 98,
+          "Pow": 13,
+          "ReduceMean": 26,
+          "Reshape": 24,
+          "Shape": 49,
+          "Slice": 1,
+          "Softmax": 6,
+          "Sqrt": 13,
+          "Sub": 14,
+          "Transpose": 24,
+          "Unsqueeze": 51
+        },
+        "per_output_channel": 36,
+        "quantized_matmuls": [
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_787_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_788_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_791_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_797_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              1536
+            ],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_798_quantized",
+            "zero_point_dims": [
+              1536
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_799_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_800_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_801_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_804_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_810_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              1536
+            ],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_811_quantized",
+            "zero_point_dims": [
+              1536
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_812_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_813_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_814_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_817_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_823_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              1536
+            ],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_824_quantized",
+            "zero_point_dims": [
+              1536
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_825_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_826_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_827_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_830_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_836_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              1536
+            ],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_837_quantized",
+            "zero_point_dims": [
+              1536
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_838_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_839_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_840_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_843_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_849_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              1536
+            ],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_850_quantized",
+            "zero_point_dims": [
+              1536
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_851_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_852_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_853_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_856_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              384,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_862_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              1536
+            ],
+            "shape": [
+              384,
+              1536
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_863_quantized",
+            "zero_point_dims": [
+              1536
+            ]
+          },
+          {
+            "per_output_channel": true,
+            "scalar": false,
+            "scale_dims": [
+              384
+            ],
+            "shape": [
+              1536,
+              384
+            ],
+            "type": 3,
+            "weight_name": "onnx::MatMul_864_quantized",
+            "zero_point_dims": [
+              384
+            ]
+          }
+        ],
+        "scalar": 0
+      },
+      "header": {
+        "ir_version": 6,
+        "producer_name": "onnx.quantize",
+        "producer_version": "0.1.0"
+      },
+      "inference": false,
+      "model_tensor_values_interpreted": false,
+      "revision": "may30",
+      "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+      "size": 22972370
+    },
+    "counts": {
+      "nodes": [
+        772,
+        772
+      ],
+      "initializers": [
+        180,
+        180
+      ],
+      "matched_quantized_matmul_weights_by_name_shape_and_type": 36
+    },
+    "local_and_actions_per_revision_json_match": true,
+    "refused_controls": {
+      "changed_byte": 1,
+      "wrong_revision": 1
+    },
+    "independent_archive_readback_exit": 0
+  },
+  "ci_attempts": [
+    {
+      "actions": [
+        {
+          "run_id": 53252112236,
+          "commit": "83f902244f95b8136ea8a9466cb149f088144cff",
+          "workflow": ".github/workflows/r98-r30-quantization-lineage.yml",
+          "event": "push",
+          "attempt": 1,
+          "conclusion": "failure",
+          "jobs": [
+            {
+              "job_id": 164911544875,
+              "name": "static-lineage",
+              "conclusion": "failure",
+              "steps_passed": 0,
+              "steps_total": 1,
+              "non_success_steps": [
+                [
+                  "Set up job",
+                  "failure"
+                ]
+              ],
+              "original_log": {
+                "name": "actions-job-164911544875.log",
+                "bytes": 1893,
+                "sha256": "483e0e3d68c514cda1f84933e943f786c72a564ea1fd417f5905498b59ec2bdb"
+              },
+              "artifacts": []
+            }
+          ]
+        }
+      ],
+      "original_job_logs": {
+        "name": "r98-r30-quantization-runner-setup-original-actions-logs-53252112236.zip",
+        "bytes": 1081,
+        "sha256": "af3dffa657ed9989acd890c768de9435f342922173c49a7ce53dfeca863006e7",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      }
+    },
+    {
+      "actions": [
+        {
+          "run_id": 53252112236,
+          "commit": "83f902244f95b8136ea8a9466cb149f088144cff",
+          "workflow": ".github/workflows/r98-r30-quantization-lineage.yml",
+          "event": "push",
+          "attempt": 2,
+          "conclusion": "failure",
+          "jobs": [
+            {
+              "job_id": 164911818350,
+              "name": "static-lineage",
+              "conclusion": "failure",
+              "steps_passed": 0,
+              "steps_total": 1,
+              "non_success_steps": [
+                [
+                  "Set up job",
+                  "failure"
+                ]
+              ],
+              "original_log": {
+                "name": "actions-job-164911818350.log",
+                "bytes": 1894,
+                "sha256": "6ac109f7b2a701185db426f8a7cebe4cfeb5b01d98ea1474eab324616fb10ac5"
+              },
+              "artifacts": []
+            }
+          ]
+        }
+      ],
+      "original_job_logs": {
+        "name": "r98-r30-quantization-runner-retry-original-actions-logs-53252112236.zip",
+        "bytes": 1078,
+        "sha256": "fcd75c6364eaa09062f84b879daafcc197a5a9866c8c94b56dcffa4fa99ef57c",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      }
+    },
+    {
+      "actions": [
+        {
+          "run_id": 53252275827,
+          "commit": "e9f581cc2073c95f42572d04c0401cd68c17ebe3",
+          "workflow": ".github/workflows/r98-r30-quantization-lineage.yml",
+          "event": "push",
+          "attempt": 1,
+          "conclusion": "success",
+          "jobs": [
+            {
+              "job_id": 164912075212,
+              "name": "static-lineage",
+              "conclusion": "success",
+              "steps_passed": 8,
+              "steps_total": 8,
+              "non_success_steps": [],
+              "original_log": {
+                "name": "actions-job-164912075212.log",
+                "bytes": 24899,
+                "sha256": "5ef0a71c66da85e900a92e7b1397a7236e1d2e19688fcb5ed2e70585c5633dc3"
+              },
+              "artifacts": [
+                {
+                  "artifact_id": 18447022409,
+                  "name": "18447022409-r98-r30-quantization-lineage-evidence.zip",
+                  "bytes": 6195,
+                  "sha256": "455b9dd4ddbfe1a3e34669905c590da2cfa1b26d39eae6e395a9cb1bec743025",
+                  "owner_only": true,
+                  "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+                  "zip_members": 19,
+                  "internal_checksums": 18
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "original_job_logs": {
+        "name": "r98-r30-quantization-lineage-original-actions-logs-53252275827.zip",
+        "bytes": 6446,
+        "sha256": "75320a808a5385634ae41043959e0d4f655bbbb3cfcdf44d3efb7ecf9b240a13",
+        "owner_only": true,
+        "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+        "zip_members": 2,
+        "internal_checksums": 1
+      }
+    }
+  ],
+  "actions_summary": {
+    "first_two_attempts_failed_before_checkout": "A typographical error omitted '82' from the checkout pin. The rerun at the same revision could not resolve the pin. Both logs retained, no artifacts existed.",
+    "fix": "Use the full verified v7.0.1 Git SHA. Published model locks and inspection unchanged.",
+    "candidate_run": 53252275827,
+    "checksums_and_comparison_readback_exit": 0,
+    "artifact_retention_days": 90
+  },
+  "private_public_source_observations": {
+    "name": "R98-R30-conversion-lineage-e9f581cc2073.zip",
+    "bytes": 158372,
+    "sha256": "235eecefc0f199eac1491dce501f36c5cd5f088c0d88718025dd0afcd62a9a3e",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 123,
+    "internal_checksums": 122
+  },
+  "new_archives": {
+    "archives": 5,
+    "bytes": 173172,
+    "internal_sha256": 143
+  },
+  "model_loaded": false,
+  "model_tensor_values_interpreted": false,
+  "trained": false,
+  "pre_load_verdict": "blocked",
+  "open": [
+    "Find an exact publisher export log, build recipe with complete pins, or independently verified equivalent binding of checkpoint to artifact under authorized review.",
+    "Retain the separate independent scanning coverage and actual enforcement work line. This static check establishes per-output-channel layout, not safety admission, exact range reduction or model quality."
+  ]
+}
