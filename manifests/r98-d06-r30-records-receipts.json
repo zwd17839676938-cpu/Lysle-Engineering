@@ -1,0 +1,242 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "cbfe9d8b52d4d1fc1f3fb09d983d27a6b8b8b5f0",
+  "scope": "D06 independent systemd diagnostic for the D01 consistency finding, not the model authorization path. No training, model acquisition, production launcher, OPA policy change or real approval.",
+  "tested_commit": "983b011aab9a5721a2cd7375b92db7e52be43da0",
+  "offline_replay_commit": "fac165211dc3be86b9bb33224754ab4f2c4e8f32",
+  "origins": [
+    {
+      "path": "manifests/r98-d06-r30-records-origins.json",
+      "blob": "fb4cb0226dd37ed687aa3ac5fdb15cb570903085",
+      "bytes": 16661,
+      "sha256": "1a796c40bbdc89befc92bb522647020023fc1cd9a85f4d1719e4a33a38eda44e"
+    },
+    {
+      "path": "manifests/r98-d06-records-readback-origins.json",
+      "blob": "be9f3451905b0a8af78aacf58cf13dec6e19e9b3",
+      "bytes": 8246,
+      "sha256": "5eba31d389707a8b947db352de2bc4ef82de16b0d9aaf2794902a3bc0e7545df"
+    }
+  ],
+  "inherited_input": {
+    "run_id": 53319373276,
+    "job_id": 165124330883,
+    "commit": "b990fc3eb72dad72da779cbc6569ac849efd5d92",
+    "artifact_id": 18474710744,
+    "bytes": 4319,
+    "sha256": "b9a554d3949d03fa4ef7a233e03cc7b30a16f8c854251e3f2572f06c1956c18a",
+    "report_sha256": "20631aab9f803af2be5b038016a15777d3d59af36b65ddb21abd54bd65263ec4"
+  },
+  "actions": [
+    {
+      "run_id": 53320999228,
+      "commit": "983b011aab9a5721a2cd7375b92db7e52be43da0",
+      "workflow": ".github/workflows/r98-d06-r30-records.yml",
+      "event": "push",
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs": [
+        {
+          "job_id": 165129518543,
+          "name": "test",
+          "conclusion": "success",
+          "steps_passed": 10,
+          "steps_total": 10,
+          "non_success_steps": [],
+          "original_log": {
+            "name": "actions-job-165129518543.log",
+            "bytes": 25393,
+            "sha256": "ae3a529da74596fbce27b4f4918f8e2edede9d158c845f3eee7f16e7c22fe885"
+          },
+          "artifacts": [
+            {
+              "artifact_id": 18474353638,
+              "name": "18474353638-r98-d06-r30-static-review.zip",
+              "bytes": 77183,
+              "sha256": "a0b2837964708941c73fd988cb84c2c103b5347bc0604de0446015f1cf967fd5",
+              "owner_only": true,
+              "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+              "zip_members": 175,
+              "internal_checksums": 174
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "original_job_logs": {
+    "name": "r98-d06-static-training-records-original-actions-logs-53320999228.zip",
+    "bytes": 6178,
+    "sha256": "4301e1525f3fe4186ae49b34aec59966dd8189f38b72e1900ae8acd12343bde0",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 2,
+    "internal_checksums": 1
+  },
+  "raw_log_reviewed": true,
+  "expires_at": "2027-04-02T15:57:26Z",
+  "local_evidence": {
+    "hosted_run_reference": 53320999228,
+    "local_only": true,
+    "commit": "fac165211dc3be86b9bb33224754ab4f2c4e8f32",
+    "name": "R98-D06-records-replay-fac165211dc3.zip",
+    "bytes": 44347,
+    "sha256": "2379eba161a361e27e871ea4cdc61649a662d24a72b57132203d2649d97d26a6",
+    "owner_only": true,
+    "drive_metadata_and_full_readback_cmp_sha256_zip_crc": true,
+    "zip_members": 112,
+    "internal_checksums": 111
+  },
+  "archive_totals": {
+    "archives": 3,
+    "bytes": 127708,
+    "internal_sha256": 286
+  },
+  "observations": {
+    "reviewer_and_marker_uid_distinct": true,
+    "observed_input": "Exact report from 18474710744 and committed receipt. Temporary signature, integrity and test instance name verified. Record consistency check returned false. Review process exited 1. Service dependency refused, marker start monotonic 0. No marker output.",
+    "positive": "Only the synthetic six-row case reached echo. Its review exited before marker start. No model authorization.",
+    "refused": 11,
+    "marker_starts": 1,
+    "write_access_checks": 10,
+    "disposable_units_removed": true,
+    "job_command": "timeout 210 bash scripts/r98-d06-records/exercise.sh",
+    "job_command_exit": 0,
+    "local": {
+      "initial_systemd_analyze_exit": 1,
+      "reason": "Local service verifier could not create /run/systemd. Verified the same units using a private temporary run directory with no additional privilege.",
+      "isolated_systemd_analyze_exit": 0,
+      "fixture_build_exit": 0,
+      "test_review_control_exit": 0,
+      "other_local_review_exits": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "independent_command": "python3 -IB scripts/r98-d06-records-readback.py TRAINING_ZIP D06_ZIP",
+      "independent_exit": 0,
+      "output_sha256": "07790f641a88c2ae5fa7c3e2f142bcf34ecf02847057c0139fd70b6e5a0fdd43",
+      "changed_input_exits": {
+        "swapped": 1,
+        "truncated": 1
+      },
+      "raw_log_archive": "Initial packaging halted on a literal pattern printed in the workflow. Compared it to the exact source line and checked the exact log digest and absence of credential values. Full log bytes preserved and compared after download."
+    }
+  },
+  "offline_replay": {
+    "columns": [
+      "case",
+      "start_exit",
+      "review_exit",
+      "marker_count"
+    ],
+    "cases": [
+      [
+        "control",
+        0,
+        0,
+        1
+      ],
+      [
+        "observed",
+        1,
+        1,
+        0
+      ],
+      [
+        "gap",
+        1,
+        1,
+        0
+      ],
+      [
+        "steps",
+        1,
+        1,
+        0
+      ],
+      [
+        "rights",
+        1,
+        1,
+        0
+      ],
+      [
+        "absent",
+        1,
+        1,
+        0
+      ],
+      [
+        "mistyped",
+        1,
+        1,
+        0
+      ],
+      [
+        "unbound",
+        1,
+        1,
+        0
+      ],
+      [
+        "multidoc",
+        1,
+        1,
+        0
+      ],
+      [
+        "changed",
+        1,
+        1,
+        0
+      ],
+      [
+        "signature",
+        1,
+        1,
+        0
+      ],
+      [
+        "replay",
+        1,
+        1,
+        0
+      ]
+    ],
+    "distinct_invocations": 13,
+    "positive_timing_us": {
+      "marker_start": 372757695,
+      "review_exit": 372756313
+    },
+    "production_admission": false,
+    "uids": {
+      "marker": "997",
+      "review": "999"
+    }
+  },
+  "limits": [
+    "A disposable issuer signs test inventory bytes only. This is not an authorization or evidence of an independent real Owner identity.",
+    "A test marker and two distinct users on one runner establish only the scoped start behavior. No actual production enforcement, continuous revocation, trusted timestamp, rollback or model delivery was exercised. The earlier out-of-band asynchronous window remains open.",
+    "No new D06 formal acceptance, authority change, permission to load R30 or clearance of D01 input rights."
+  ]
+}
