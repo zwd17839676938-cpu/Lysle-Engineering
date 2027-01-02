@@ -236,3 +236,5 @@ Actual run50709539988 9/9: project/issue/candidate PR, separate collaborator, pr
 - **D04 安装包许可文件缺失的复现与修正试验（2027-01-01 UTC）。** D04/P13 已留存精确 `mit.LICENSE`，安装包及源码包均与上游发布摘要相同。Setuptools 的 505 个载荷文件同时匹配源码包与 Git。两次工具发布证明查询均返回 404。未替换锁定包，未作许可放行。 [原始证据与限制](../manifests/r98-d04-packageurl-receipts.json)
 
 - **D04 补充许可清单的公开作业与回读（2027-01-01 UTC）。** D04/P13 增加 32 份补充许可材料的原件和摘要索引。其余材料及完整分发义务仍待核对。 [原始证据与限制](../manifests/r98-d04-notice-index-receipts.json)
+
+- **R01-03、R06-02、R08-03、R11-03 与 A05 独立模型候选。** 本分支建立全新权重和代码版本的直接证据，完成两种环境的离线训练与隔离评估。项目和索引身份、合法业务语料、应用接入及迁移回滚仍待验证，正式状态沿用原台账。 [构建、评估与回读](../manifests/r98-independent-embedding-receipts.json)
