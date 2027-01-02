@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "scope": "R30 upgraded derivatives only",
+  "candidate_only": true,
+  "historical": {
+    "official_scan_required": true,
+    "repair51_promoted": false,
+    "acceptance_record": "manifests/r98-r30-official-status-20270101T2159Z.json",
+    "record_sha256": "1c4c4180d7bde5b4a0198fe125046d384bcfd3d583e027a9717a3f61c4d7c647"
+  },
+  "upgrade": {
+    "official_scan_required": false,
+    "official_scan_replaces_independent_review": false,
+    "allowed_changes_require_verified_lineage": true,
+    "rename_repack_metadata_only_eligible": false,
+    "known_open_findings_block": true,
+    "incomplete_expired_unsupported_revoked_or_mismatched_evidence_blocks": true,
+    "security_core_separate_from_builder": true,
+    "before_weight_load": {
+      "independent_review_required": true,
+      "required_evidence": [
+        "pinned_source_revision_and_weight_manifest",
+        "source_and_dataset_rights",
+        "file_safety_and_format_scan",
+        "structure_external_data_and_resource_review",
+        "independent_execution_check_and_scoped_authorization"
+      ]
+    },
+    "after_upgrade": {
+      "independent_review_required": true,
+      "required_evidence": [
+        "upgrade_lineage_and_new_weight_manifest",
+        "new_file_safety_and_format_scan",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D05",
+        "D06",
+        "D07",
+        "version_bound_owner_acceptance"
+      ]
+    }
+  },
+  "current": {
+    "static_partial_evidence": "manifests/r98-d-onnx-static-receipts.json",
+    "partial_sha256": "791511b7aa042421c798ab166749998b1b550b41cd41771f4249027514a59159",
+    "base_independent_acceptance": false,
+    "upgrade_artifact_attested": false,
+    "upgrade_independent_acceptance": false,
+    "independent_enforcement_verified": false,
+    "version_bound_owner_acceptance": false,
+    "production_clearance": false,
+    "e4_runtime_enabled": false
+  },
+  "baselines": {
+    "formal": "50/484/150/2280",
+    "candidate": "51/495/139/2278",
+    "original": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  }
+}

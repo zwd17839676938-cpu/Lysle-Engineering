@@ -1,0 +1,73 @@
+name: R98 verify the upgraded-model review record
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-r30-upgrade-policy-review.yml'
+      - 'manifests/r98-r30-upgrade-review-policy.json'
+permissions:
+  contents: read
+jobs:
+  review-record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify policy version and unchanged historical evidence
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m0700 report
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "$GITHUB_SHA" > report/commit
+          jq --version > report/jq-version.txt
+          rule=manifests/r98-r30-upgrade-review-policy.json
+          jq -er '[.historical.record_sha256,.historical.acceptance_record], [.current.partial_sha256,.current.static_partial_evidence] | join("  ")' "$rule" > report/prior.sha256
+          sha256sum --strict -c report/prior.sha256 > report/prior.out
+          actual=$(jq -r .historical.acceptance_record "$rule")
+          jq -e '
+            .strict_admission == false and .official_recovery_confirmed == false
+            and (.observations | length == 2 and all(.[]; .scans_done == false))
+          ' "$actual" > report/historical-hold.out
+      - name: Verify scope and required evidence on the upgraded path
+        run: |
+          set -euo pipefail
+          jq -e '
+            .schema_version == 1 and .candidate_only
+            and .historical.official_scan_required and (.historical.repair51_promoted | not)
+            and (.upgrade.official_scan_required | not)
+            and (.upgrade.official_scan_replaces_independent_review | not)
+            and .upgrade.allowed_changes_require_verified_lineage
+            and (.upgrade.rename_repack_metadata_only_eligible | not)
+            and .upgrade.known_open_findings_block
+            and .upgrade.incomplete_expired_unsupported_revoked_or_mismatched_evidence_blocks
+            and .upgrade.security_core_separate_from_builder
+            and .upgrade.before_weight_load.independent_review_required
+            and (.upgrade.before_weight_load.required_evidence | sort == [
+              "file_safety_and_format_scan", "independent_execution_check_and_scoped_authorization",
+              "pinned_source_revision_and_weight_manifest", "source_and_dataset_rights",
+              "structure_external_data_and_resource_review"
+            ])
+            and .upgrade.after_upgrade.independent_review_required
+            and (.upgrade.after_upgrade.required_evidence | map(select(test("^D0[1-7]$"))) | unique | length == 7)
+            and (.upgrade.after_upgrade.required_evidence | index("version_bound_owner_acceptance") != null)
+            and (.current | [
+              .base_independent_acceptance, .upgrade_artifact_attested, .upgrade_independent_acceptance,
+              .independent_enforcement_verified, .version_bound_owner_acceptance,
+              .production_clearance, .e4_runtime_enabled
+            ] | all(.[]; . == false))
+            and .baselines == {"formal":"50/484/150/2280","candidate":"51/495/139/2278","original":"0/78","V":"0/8","D":"0/7","A":"0/8"}
+          ' manifests/r98-r30-upgrade-review-policy.json > report/scope.out
+          jq -S '{scope,candidate_only,historical,upgrade,current,baselines}' manifests/r98-r30-upgrade-review-policy.json > report/rule.json
+          echo 'Record consistency only. No weight execution or admission decision.' > report/scope.txt
+          cd report
+          sha256sum commit historical-hold.out jq-version.txt prior.out prior.sha256 rule.json scope.out scope.txt > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: r98-r30-upgrade-review-record
+          path: report/
+          retention-days: 90
+          if-no-files-found: error

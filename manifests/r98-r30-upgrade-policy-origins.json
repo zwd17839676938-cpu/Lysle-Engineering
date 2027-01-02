@@ -1,0 +1,95 @@
+{
+  "parent": "6bba05150fb33f4b6883ab899b42e289eb402ee6",
+  "scope": "Versioned governance review of the proposed independent evidence route. Read-only consistency checks, no production evaluator.",
+  "prior": [
+    {
+      "commit": "5e374dd068fa1f763656985cf28d8d4dae259418",
+      "path": "manifests/r98-r30-official-status-20270101T2159Z.json",
+      "sha256": "1c4c4180d7bde5b4a0198fe125046d384bcfd3d583e027a9717a3f61c4d7c647"
+    },
+    {
+      "commit": "2b02861a8d5d6d18cbf91d3720f4e4dcdb56d896",
+      "path": "manifests/r98-d-onnx-static-receipts.json",
+      "sha256": "791511b7aa042421c798ab166749998b1b550b41cd41771f4249027514a59159"
+    }
+  ],
+  "reused": [
+    {
+      "path": "manifests/r98-d04-notice-index-origins.json",
+      "sha256": "48b3ff414e8db0581391ddb253d25bc893c981b70140aff65a8ce26831b45a12"
+    }
+  ],
+  "upstream": [
+    {
+      "repository": "coreutils/coreutils",
+      "ref": "v9.4",
+      "commit": "9530a14420fc1a267e90d45e8a0d710c3668382d",
+      "files": {
+        "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "src/install.c": "d52745de7c7682f174eebcce9f28180bd9a14cb725c55106ba1614fee388c51b",
+        "src/stat.c": "c4b3f74e069e9f45e6110a1ba021e2367c70661aae2575869816794e216d748e",
+        "src/cksum.c": "1aa4949966ca90150070cc5ca3797d8de2190f2bf19e9f7c2c40a01334ecb748",
+        "src/copy.c": "2dbc888a8e20203f87108d96fea7c35e6d2d1404b3b1405a1b8123467641f8dd",
+        "src/timeout.c": "a527b6105864d5cb5676c7ea42a43fa16cfbb447599304767d6b339db8c050a4",
+        "src/mkdir.c": "65ae17bc97f3b98ce35614a291be4b27c5feb4db2c1cdd3ffb76ae1a6cccd853",
+        "src/cp.c": "ce5e0a085c4b36a02538d4e916ddcc441073d00601a4c46e0c8e6030df8237ca"
+      },
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "repository": "jqlang/jq",
+      "ref": "jq-1.7.1",
+      "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "files": {
+        "COPYING": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d",
+        "src/main.c": "b3f899406755f28b56391f89558614065157470213b3965fdfe5a9e3fa8f14e1",
+        "docs/content/manual/manual.yml": "815f5f4ab4f672f6c4b7045cdd230d14ca6a9776d4f2abc55fa68a98de721668"
+      },
+      "license": "MIT (jq), see COPYING for the bundled material"
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-r30-upgrade-policy-review.yml",
+      "blob": "c72c56d84b5a88f945cae37d62c647eaa08caafc",
+      "sha256": "453fef4b04d4703e06292d95474835c836583dc50d93bee706d2ebd0153d2262"
+    },
+    {
+      "path": "manifests/r98-r30-upgrade-review-policy.json",
+      "blob": "9490a271016b5fb16219d1fdcb0e7fa9dc946066",
+      "sha256": "9861af4c38124b7ed34322447666ead9595059974ee692617aae7306056b3930"
+    },
+    {
+      "path": "docs/R98-r30-upgrade-independent-acceptance.md",
+      "blob": "91b1f1682159bd7fa152db10a3ac8b1203cb8c17",
+      "sha256": "a19f277f173915bfac9a4e93f5b94a02bf66f30850d6cb5d100e2710982f5e88"
+    }
+  ],
+  "limits": "No admission, R30 execution or download, waiver of unresolved safety findings, E4 activation, reclassification of prior evidence, or baseline promotion."
+}
