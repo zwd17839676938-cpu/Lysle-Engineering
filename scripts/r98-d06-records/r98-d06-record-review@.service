@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# D06 disposable systemd test derived from r98-d06-review@.service.
+[Unit]
+Description=R98 static record check for %i
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=r98d06review
+Group=r98d06review
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUQuota=50%
+LimitNOFILE=128
+TimeoutStartSec=20
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=/run/r98-d06-record-test/cases/%i
+ExecStart=/bin/sh /run/r98-d06-record-test/review.sh %i

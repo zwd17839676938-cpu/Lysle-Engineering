@@ -1,0 +1,407 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "cbfe9d8b52d4d1fc1f3fb09d983d27a6b8b8b5f0",
+  "scope": "D06 systemd diagnostic only. Compare the archived training result with the D01 receipt before an inert test marker. The only positive data are a synthetic six-row record. No application, policy activation or authority change.",
+  "source_reuse": [
+    {
+      "repository": "systemd/systemd-stable",
+      "ref": "v255.4",
+      "commit": "387a14a7b67b8b76adaed4175e14bb7e39b2f738",
+      "license": "LGPL-2.1-or-later (selected files, see individual headers)",
+      "files": [
+        {
+          "path": "LICENSE.LGPL2.1",
+          "blob": "4362b49151d7b34ef83b3067a8f9c9f877d72a0e",
+          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+          "bytes": 26530
+        },
+        {
+          "path": "man/systemd.unit.xml",
+          "blob": "301fe77ce9381d7977ec737d73a98026ea9a52bd",
+          "sha256": "7a0f5260b0fa196419d51ea390f2ed0516a7c684fc1ef58e4dea64c4b52b1d00",
+          "bytes": 150788
+        },
+        {
+          "path": "man/systemd.service.xml",
+          "blob": "a5f6179ec3d7f4a10b2f210673869292712b51da",
+          "sha256": "752e43236772e837649ae548c49a1aaa064feac3f85137f6f070dc0e52c50051",
+          "bytes": 105777
+        },
+        {
+          "path": "man/systemd.exec.xml",
+          "blob": "a6716495dba969cf456a7f06fe45687a72596838",
+          "sha256": "757de50659473141ea6e1373751352a43235dd545b104a469622cda84cbe15b2",
+          "bytes": 298645
+        },
+        {
+          "path": "man/systemd.resource-control.xml",
+          "blob": "42f265c9502b391ddffde0444cad2bba6c0f7d08",
+          "sha256": "5666a4f337073cc42482775831f44e07a6a0ca31f7f4db5ba98925e943ecde80",
+          "bytes": 96926
+        },
+        {
+          "path": "src/core/unit.c",
+          "blob": "2fc9f5ad2d3a8ca13c64d469e5cb98121699460a",
+          "sha256": "424d429e714bb8c79d06c9da804b81696eea6144b78b03ee36abb394e3177093",
+          "bytes": 229412
+        },
+        {
+          "path": "src/core/service.c",
+          "blob": "060ac084ee22ebc4ab34883a9c054aba13752b8a",
+          "sha256": "a821610dfc3e9ff3ccdc525bb122b8767aa0865a6c173cd7932332f6f959a9d5",
+          "bytes": 206220
+        },
+        {
+          "path": "test/units/testsuite-23.Upholds.sh",
+          "blob": "e62f9c64dea1c2b2cf2da3f9eaa4af92b5788262",
+          "sha256": "c6df1f8e74cb2f70f0f13c6db1cd3d60ff8a47d9f560f03a41b790afc9e2601e",
+          "bytes": 3190
+        },
+        {
+          "path": "test/units/testsuite-68.sh",
+          "blob": "11da48aba01e74474102c3c49b11c43f91a8704d",
+          "sha256": "e08b50540d46486b8e1f46a58e14929bbe03763b77b017d9caf65f7d4463a0a2",
+          "bytes": 6739
+        },
+        {
+          "path": "test/units/testsuite-74.run.sh",
+          "blob": "e894932f270f98d0ab8ed4e1eb0fea2b501d6fe0",
+          "sha256": "99b8658a9fa184205011b09ce89edce24ec9590ca9a2a9056c655f5ff61c945b",
+          "bytes": 10588
+        }
+      ]
+    },
+    {
+      "repository": "openssl/openssl",
+      "ref": "openssl-3.0.13",
+      "commit": "85cf92f55d9e2ac5aacf92bedd33fb890b9f8b4c",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "LICENSE.txt",
+          "blob": "49cc83d2ee29d13453188217f0e4edd70c7f842f",
+          "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+          "bytes": 10175
+        },
+        {
+          "path": "apps/genpkey.c",
+          "blob": "705e5c76b47dc0b5b54c0f4555364e9237aed6a0",
+          "sha256": "228ce97b8c987b78e1bf8a5db2b4b8b2094d18576627cee51a4e1af36de3ac8d",
+          "bytes": 9280
+        },
+        {
+          "path": "apps/pkeyutl.c",
+          "blob": "3c9f9025a1609d3bf3acd07c40254258b89d18e8",
+          "sha256": "458e0bddbfc98a6f13fb635d560be92935991a616ca0616bb3bb8ca64dde2b50",
+          "bytes": 25456
+        },
+        {
+          "path": "apps/pkey.c",
+          "blob": "196678533c1ddb30a02fb26d95a177fd939c9ded",
+          "sha256": "cc1f4896e6f6cbf5bdeab1da934a0adfbd694828281606c99f5019a03b28e377",
+          "bytes": 10254
+        },
+        {
+          "path": "doc/man1/openssl-genpkey.pod.in",
+          "blob": "8f139d147f92734357d2324037cc4afa55e4f2e3",
+          "sha256": "799a20acfde1fc85024de1823acd0ceb55de654b8ebdab69641430785fdf439e",
+          "bytes": 15254
+        },
+        {
+          "path": "doc/man1/openssl-pkeyutl.pod.in",
+          "blob": "cf3427a35c0b35aa6ad8bda217986cb5c67e1198",
+          "sha256": "2d790473f8b153d59002c2e55c64f46055ef958fa757c66d462964aecea7f641",
+          "bytes": 13676
+        },
+        {
+          "path": "doc/man1/openssl-pkey.pod.in",
+          "blob": "34d57f7d14226e1cbe362d674f624e669ea753bf",
+          "sha256": "9e98af68ede92adc68daab2b9bde6ec2d62b132f34c6e3603210a1f9a9a553d9",
+          "bytes": 6095
+        }
+      ]
+    },
+    {
+      "repository": "coreutils/coreutils",
+      "ref": "v9.4",
+      "commit": "9530a14420fc1a267e90d45e8a0d710c3668382d",
+      "license": "GPL-3.0-or-later",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "bytes": 35149
+        },
+        {
+          "path": "src/install.c",
+          "blob": "31a48f114d334287a6aa2232cbb1e10520400312",
+          "sha256": "d52745de7c7682f174eebcce9f28180bd9a14cb725c55106ba1614fee388c51b",
+          "bytes": 32030
+        },
+        {
+          "path": "src/cksum.c",
+          "blob": "41146d256dd90d122350e5d688fa89b3c2096c98",
+          "sha256": "1aa4949966ca90150070cc5ca3797d8de2190f2bf19e9f7c2c40a01334ecb748",
+          "bytes": 7449
+        },
+        {
+          "path": "src/digest.c",
+          "blob": "3d239dabd5fd849e1e306c6a658adf7dc34101d2",
+          "sha256": "2cc0bfbd2a3bdcf225c3c2140e61aed2e86a3beaba72d1168c7eb4a0cee8bb9e",
+          "bytes": 43416
+        },
+        {
+          "path": "src/mv.c",
+          "blob": "4fac6ea61475211fc1abc4ff491d66e0578b4e04",
+          "sha256": "b0de51fabb2dffa677fded5bb9096ff9a881d0e9ef372b456d450d0e29e6b11d",
+          "bytes": 18191
+        },
+        {
+          "path": "src/ln.c",
+          "blob": "3b34feca4c56b7519a83ebf2e1981ae8d78dc6af",
+          "sha256": "a8b2ad9f8eb71a572a3894d720cc204e94f076c3f573cc2a8ba237835fb96b69",
+          "bytes": 24076
+        },
+        {
+          "path": "src/timeout.c",
+          "blob": "d2eedc6e0e9980302927a79c52fb0bc9072a06ec",
+          "sha256": "a527b6105864d5cb5676c7ea42a43fa16cfbb447599304767d6b339db8c050a4",
+          "bytes": 18932
+        },
+        {
+          "path": "src/stat.c",
+          "blob": "dd86450991abcddb6112ea560050f74ea73bd5e1",
+          "sha256": "c4b3f74e069e9f45e6110a1ba021e2367c70661aae2575869816794e216d748e",
+          "bytes": 57974
+        },
+        {
+          "path": "src/mkdir.c",
+          "blob": "7e6a911c89fb178496cdd649c3fbb06afaaeed67",
+          "sha256": "65ae17bc97f3b98ce35614a291be4b27c5feb4db2c1cdd3ffb76ae1a6cccd853",
+          "bytes": 9544
+        },
+        {
+          "path": "src/local.mk",
+          "blob": "f45b9114cab8983cd7b467253f9ea02a514df40e",
+          "sha256": "e81ff1ced8f0b7d18683f8094b4e3738498620a48561901abd9016acb0634e12",
+          "bytes": 22262
+        }
+      ]
+    },
+    {
+      "repository": "jqlang/jq",
+      "ref": "jq-1.7.1",
+      "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "license": "MIT and COPYING terms",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "c162125a4f50c72ab96a63719519692844bc94df",
+          "sha256": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d",
+          "bytes": 6026
+        },
+        {
+          "path": "src/main.c",
+          "blob": "43586c4e7da2194dabb50165dd11ff15a985a155",
+          "sha256": "b3f899406755f28b56391f89558614065157470213b3965fdfe5a9e3fa8f14e1",
+          "bytes": 27721
+        },
+        {
+          "path": "docs/content/manual/manual.yml",
+          "blob": "bb98506d94d05aca7ae96e86d7eec47d2c84fdbe",
+          "sha256": "815f5f4ab4f672f6c4b7045cdd230d14ca6a9776d4f2abc55fa68a98de721668",
+          "bytes": 141377
+        }
+      ]
+    },
+    {
+      "repo": "jqlang/jq",
+      "sha": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297",
+      "files": [
+        {
+          "path": "COPYING",
+          "blob": "c162125a4f50c72ab96a63719519692844bc94df",
+          "bytes": 6026,
+          "sha256": "10e974638a41fadfd72357f2f3a4325e20b856c563365128f72feaa406f8c92d"
+        },
+        {
+          "path": "src/builtin.jq",
+          "blob": "2b8263c7ed0e5cc6a7580ea87cb3c4be2f5d4fa8",
+          "bytes": 10903,
+          "sha256": "992a8131544edfd9cfcfe48a5604b2f3b6bcac193db7c72d0c66311e92e1149e"
+        },
+        {
+          "path": "tests/jq.test",
+          "blob": "7036df2c9e3b186dc0a9398a8dc5f40a40a65ad7",
+          "bytes": 40026,
+          "sha256": "35aade216e95e78e63e77011fb4588856a5d04d6ac7be572ad382a3430d8b4d5"
+        }
+      ]
+    }
+  ],
+  "previous_sources": [
+    {
+      "path": "scripts/r98-d06-live/check.sh",
+      "blob": "cc2a9d9dc87711a63e153127ef910d23c5a2ca74",
+      "bytes": 796,
+      "sha256": "838f048ffc973b8d3e6ba37a54d4ea0dc07bc5e35b5124c1ad598094997a0456"
+    },
+    {
+      "path": "scripts/r98-d06-live/prepare.sh",
+      "blob": "3031aeeccb586e6af6d052aef35aaa9ed588e9d4",
+      "bytes": 7092,
+      "sha256": "057ec60b977e06e9aad8471496896eb7bc8f71a02b60481dd529c77573e95eec"
+    },
+    {
+      "path": "scripts/r98-d06-live/exercise.sh",
+      "blob": "abda1ba53d1237d47ddcbafb8c1a1926356a9624",
+      "bytes": 7986,
+      "sha256": "2ad7a63eeda3da36c1c3009355bb1164d24e6967eb598940338dc726458fb614"
+    },
+    {
+      "path": "scripts/r98-d06-live/r98-d06-review@.service",
+      "blob": "bd72282c72390cb8737ab6a6dc4ed1892ba8f869",
+      "bytes": 757,
+      "sha256": "597ba7ea639fa06e81b01a1d44cc185e26276c8270361b6ef622e3e36867cfda"
+    },
+    {
+      "path": "scripts/r98-d06-live/r98-d06-worker.service",
+      "blob": "1c9194703ea7fe6827c4fb09ec726bf1e1919a7e",
+      "bytes": 1265,
+      "sha256": "6f8c5b81505fb0ca408394841e8806ee9fed3c268329be1110a5051456ed2b7b"
+    },
+    {
+      "path": "scripts/r98-d06-live/LICENSE.LGPL2.1",
+      "blob": "4362b49151d7b34ef83b3067a8f9c9f877d72a0e",
+      "bytes": 26530,
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    {
+      "path": "manifests/r98-d06-live-review-origins.json",
+      "blob": "4800900108d437003f2df7d4e4d100234e3e1ef6",
+      "bytes": 29189,
+      "sha256": "4ef93d4d5cd9fe228e7047bbc6a0e34b8d3a8740f1ef8a562c421589d95d6c3b"
+    },
+    {
+      "path": ".github/workflows/r98-d06-ordered-publication.yml",
+      "blob": "ba6ddd41cd45f619ceb03ed67257d3310f32c242",
+      "bytes": 4417,
+      "sha256": "d4f9b216394fabc6d0dc79ed42f3d4753b5125033fb7062392de31b521701d9f"
+    },
+    {
+      "path": ".github/workflows/r98-r30-training-records.yml",
+      "blob": "09b68e425784409d5a31ac1d1b950662b1d09f1c",
+      "bytes": 6732,
+      "sha256": "e1df5e87792cf0c4f72e6732e8201767de6d59ea77619c437b5975c0edc1b4ea"
+    },
+    {
+      "path": "scripts/r98-r30-training-records.jq",
+      "blob": "182d5e284792ba6b92b8624c3788693b5f775128",
+      "bytes": 3411,
+      "sha256": "970275def1642b8cc9b06688cfcbd4fe99c538f414bfb98efe24c4c789442389"
+    },
+    {
+      "path": "manifests/r98-r30-training-records-receipts.json",
+      "blob": "20e478c7a87585a2649c904588c4b37867a61efe",
+      "bytes": 6372,
+      "sha256": "06667668473d967f665fad4af3e2f1144db797780a2bcc38163427d68c301522"
+    }
+  ],
+  "prior_public_input": {
+    "run_id": 53319373276,
+    "job_id": 165124330883,
+    "commit": "b990fc3eb72dad72da779cbc6569ac849efd5d92",
+    "artifact_id": 18474710744,
+    "bytes": 4319,
+    "sha256": "b9a554d3949d03fa4ef7a233e03cc7b30a16f8c854251e3f2572f06c1956c18a",
+    "report_sha256": "20631aab9f803af2be5b038016a15777d3d59af36b65ddb21abd54bd65263ec4"
+  },
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "changes": [
+    "Use native systemd Requires and After between two one-shot templates on a disposable hosted runner. Keep separate non-root accounts and unit restrictions. Replace the ONNX fixture worker with a single echo marker, record systemd state and per-unit journals. No OPA policy change. No production service is installed.",
+    "Retain OpenSSL Ed25519 pkeyutl and sha256sum from the existing D06 checks. Bind each test instance name, archived comparison JSON and corresponding receipt. Sign only integrity inventories with a disposable test key. No Owner signature or private signing material is published.",
+    "Apply the earlier jq record consistency test to one archived document, require matching historical fields and explicit verification flags. Compare diagnostic measurements only. Test a synthetic control, the original unresolved finding, counts, conflicting steps, rights, missing and mistyped fields, mismatched receipt, extra document, altered byte, signature mismatch and a complete copy under another label.",
+    "Workflow performs read-only acquisition of one pinned public report, no model files or datasets, no script execution from reports. Limit overall runtime to seven minutes. Stop only the matching disposable services. Preserve diagnostics for 90 days."
+  ],
+  "tool_scope": "Native systemd, bash, dash, jq, openssl, coreutils, unzip, diffutils and GitHub CLI from the test environment. Repository source pins identify reused methods, not the runner's binary provenance. Package and executable observations are in the job. Full P13 remains open.",
+  "notices": [
+    "scripts/r98-d06-live/LICENSE.LGPL2.1",
+    "scripts/r98-d06-live/NOTICES.txt"
+  ],
+  "limits": "Test exercise only. Test issuer and files live on a single machine. No durable version protection, actual Owner proof, decision for a model, production authorization or new E4 grant.",
+  "adapted": [
+    {
+      "path": ".github/workflows/r98-d06-r30-records.yml",
+      "blob": "1c7b0d86ab0ab14f5e98dad826e80444d72bc615",
+      "bytes": 3595,
+      "sha256": "630ea052cb5109b56cb48bb94da52f78b7fb7ce1ddd5627b4362a8da3faab044"
+    },
+    {
+      "path": "scripts/r98-d06-records/exercise.sh",
+      "blob": "37634258ceecd4455c817e84abe1e923e59de444",
+      "bytes": 4984,
+      "sha256": "134a1dc5f2d6752a5fb1f8a20430832067e1e14c464e2108a288f1dbd1f01abe"
+    },
+    {
+      "path": "scripts/r98-d06-records/fixtures.sh",
+      "blob": "86c605f157fcb957dfb56132757c9fcbee865533",
+      "bytes": 3276,
+      "sha256": "5b34afa032726463e9df969b4342e33fa6270da903d670e82bad30ac4d6b6a70"
+    },
+    {
+      "path": "scripts/r98-d06-records/review.sh",
+      "blob": "54ed15667667f630d53d92597a687848b77dd410",
+      "bytes": 1273,
+      "sha256": "870dc968f7945fccf737dc1eb0d034cf2ff8142c81cf3d9750f149344aef5057"
+    },
+    {
+      "path": "scripts/r98-d06-records/r98-d06-record-marker@.service",
+      "blob": "5503411a05e2b43885a34a9de5181cb0edc21a29",
+      "bytes": 774,
+      "sha256": "529b6a997a40b4d9e17edd49052778b64fabcb89b42b5aaede44d5517b0596f9"
+    },
+    {
+      "path": "scripts/r98-d06-records/r98-d06-record-review@.service",
+      "blob": "29f07cdb5510a424c3f21d4835bf85201d876c31",
+      "bytes": 713,
+      "sha256": "0cf965ee5f703272e2f833ecf5b9e462ccf504a3877f090600fa86b14ec681a1"
+    }
+  ]
+}

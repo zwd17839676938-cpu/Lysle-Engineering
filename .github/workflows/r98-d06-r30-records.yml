@@ -1,0 +1,79 @@
+name: R98 verify D06 refusal of unresolved R30 training records
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-d06-r30-records.yml'
+      - 'scripts/r98-d06-records/*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Retrieve the pinned records job output only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = zwd17839676938-cpu/Lysle-Engineering
+          mkdir report
+          echo "$GITHUB_SHA" > report/commit
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18474710744/zip" > "$RUNNER_TEMP/training-records.zip"
+          echo 'b9a554d3949d03fa4ef7a233e03cc7b30a16f8c854251e3f2572f06c1956c18a  training-records.zip' > report/archive.sha256
+          (cd "$RUNNER_TEMP"; sha256sum --strict -c "$GITHUB_WORKSPACE/report/archive.sha256")
+      - name: Bind the original report and isolated controls to disposable signatures
+        run: |
+          set -euo pipefail
+          bash scripts/r98-d06-records/fixtures.sh "$RUNNER_TEMP/training-records.zip" manifests/r98-r30-training-records-receipts.json report/fixture
+      - name: Check native dependency result and process evidence
+        run: timeout 210 bash scripts/r98-d06-records/exercise.sh
+      - name: Stop and remove only the matching test units
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          if test -d report/units; then
+            sudo journalctl --sync
+            for role in marker review; do
+              template=r98-d06-record-$role@.service
+              path=/run/systemd/system/$template
+              if sudo test -f "$path"; then
+                sudo cmp "report/units/$template" "$path"
+                for label in control observed gap steps rights absent mistyped unbound multidoc changed signature replay; do
+                  unit=r98-d06-record-$role@$label.service
+                  sudo journalctl -q --no-pager -u "$unit" -o short-monotonic > "report/journal/$unit.log"
+                  sudo systemctl stop "$unit"
+                  test "$(sudo systemctl show "$unit" -p MainPID --value)" = 0
+                done
+                sudo rm "$path"
+              fi
+            done
+            sudo systemctl daemon-reload
+            echo 'disposable units stopped and removed' >report/cleanup.txt
+          fi
+      - name: Seal diagnostics including negative exits
+        id: seal
+        if: always()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type f ! -type d -print -quit)"
+          test -z "$(find . -type f \( -name '*.onnx' -o -name '*.bin' -o -name 'fixture.pem' \) -print -quit)"
+          if grep -rlaE -- 'BEGIN [A-Z ]*PRIVATE KEY|github_pat_|gh[pousr]_[a-zA-Z0-9]{30,}' .; then exit 1; fi
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict -c --quiet SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.seal.outcome == 'success'
+        with:
+          name: r98-d06-r30-static-review
+          path: report
+          retention-days: 90
+          if-no-files-found: error

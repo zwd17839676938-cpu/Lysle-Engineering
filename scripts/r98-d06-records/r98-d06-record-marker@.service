@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# D06 test marker only. No model or application launch path.
+[Unit]
+Description=R98 synthetic record marker for %i
+Requires=r98-d06-record-review@%i.service
+After=r98-d06-record-review@%i.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=r98d06fixture
+Group=r98d06fixture
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+CPUQuota=50%
+LimitNOFILE=128
+TimeoutStartSec=20
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+InaccessiblePaths=/run/r98-d06-record-test
+ExecStart=/usr/bin/echo diagnostic-marker %i
