@@ -1,0 +1,306 @@
+{
+  "candidate_branch": "r98/codex-independent-embedding",
+  "formal_baseline": "50/484/150/2280",
+  "candidate_baseline": "51/495/139/2278",
+  "formal_acceptance": {
+    "requirements": "0/78",
+    "V": "0/8",
+    "D": "0/7",
+    "A": "0/8"
+  },
+  "production_clearance": false,
+  "promotion": false,
+  "original_research_authorized": false,
+  "parent": "117505044d504d10daacce0f74a6522e69e22f72",
+  "scope": "D03 read-only comparison of the two exact public opset-11 graph exports. Account for every node, logical layer binding and quantization edge. Use the prior recorded file digests only as byte identities. No model inference, admission or new authorization.",
+  "inputs": [
+    {
+      "name": "fp32.onnx",
+      "repo": "Xenova/all-MiniLM-L6-v2",
+      "ref": "da5f6eac91a9596269707e15ec694e50e25a0d14",
+      "file": "onnx/model.onnx",
+      "bytes": 90387606,
+      "sha256": "759c3cd2b7fe7e93933ad23c4c9181b7396442a2ed746ec7c1d46192c469c46e"
+    },
+    {
+      "name": "r30.onnx",
+      "repo": "Xenova/all-MiniLM-L6-v2",
+      "ref": "da5f6eac91a9596269707e15ec694e50e25a0d14",
+      "file": "onnx/model_quantized.onnx",
+      "bytes": 22972370,
+      "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1"
+    }
+  ],
+  "source_map": {
+    "run_id": 53318667633,
+    "job_id": 165122047475,
+    "commit": "20fc71ede262721b1ab956eb5cc8f0af1781a3c0",
+    "artifact_id": 18474177516,
+    "bytes": 6710,
+    "sha256": "d4fc4e05bfc5f5e4ddf34cd3f3d9a5bd64f6ed055cbddd900127b9302d09f881",
+    "member": "compare.json",
+    "report_sha256": "cc82214f77484abde10ecd6fa4ec6da08fb1dcadfffeffbab1a1f9b61ed429e3"
+  },
+  "upstream": [
+    {
+      "repository": "microsoft/onnxruntime",
+      "commit": "638146b79ea52598ece514704d3f592c10fab2f1",
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "48bc6bb4996ac924359e8e28b9ae88970e5ed3fc",
+          "bytes": 1073,
+          "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/quant_utils.py",
+          "blob": "99460dd1de9e7f35da3133b5f1756bfdb6267caa",
+          "bytes": 19487,
+          "sha256": "41ada71128639d8019aa96892e9eeb232eb91159c005e85f71a819f16b3f75ef"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/onnx_quantizer.py",
+          "blob": "6625a15637ac68434f2e5fced6b5189abec35547",
+          "bytes": 45581,
+          "sha256": "3d0a85f82d3b04160dcc397ba4a5c3a6ec5c688027a191a3e5f13caa74c73524"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/operators/matmul.py",
+          "blob": "b12db0e55a56c2a8e9cdb8f8a6e9cabd95ff1167",
+          "bytes": 7551,
+          "sha256": "417c1ed396e39479249709566662a69d2f54bc2881c645553c1a69772fefe05f"
+        },
+        {
+          "path": "onnxruntime/python/tools/quantization/operators/gather.py",
+          "blob": "f48725d1e428fae6cd425dc9622043b331ae1889",
+          "bytes": 2102,
+          "sha256": "349b4f286fee20f756a6456708e94df5b2aeee11280abf2ef9ec7d040992758e"
+        }
+      ]
+    },
+    {
+      "repository": "python/cpython",
+      "commit": "2c2462afc5d978d31f3d073001fc202d269917ff",
+      "license": "PSF and included licenses",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+          "bytes": 13936,
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+        },
+        {
+          "path": "Lib/zipfile/__init__.py",
+          "blob": "1bb836a587dfc30f7f14b7d5dc08cc807c28e795",
+          "bytes": 90763,
+          "sha256": "6190320a1e64275b0b5d8f30eefa620ea6c95a3c2428f10a32140ae477efd32a"
+        }
+      ]
+    },
+    {
+      "repository": "onnx/onnx",
+      "commit": "1cdc48478a72bc507b0a1efce4188383ce28b22e",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "onnx/onnx.proto",
+          "blob": "d6d409c8b6edd33a05b2d1cea91d453128bcc916",
+          "bytes": 44486,
+          "sha256": "197604f4cb940271f18f832b4ccadacc8f8eba74c7361443d1f6958374b35865"
+        },
+        {
+          "path": "LICENSE",
+          "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "onnx/checker.cc",
+          "blob": "f52c639264c388e000559f6d4c9cdeb90a530c32",
+          "bytes": 101507,
+          "sha256": "eb7ec480742487d510b138317512bcff588cc05bab291f1e5105b4589498589b"
+        },
+        {
+          "path": "onnx/utils.py",
+          "blob": "a2134b01b213d05f6e781c6a0362b46426cd84ee",
+          "bytes": 14061,
+          "sha256": "31e2d62ceca2fb02aa1dd2778c3222cbd3b71cd6f7b88a260bacd54e58f96160"
+        },
+        {
+          "path": "tests/python/checker_test.py",
+          "blob": "cd4d489f3d99d2ade79f26e2155360fc945c29ad",
+          "bytes": 126829,
+          "sha256": "a654465074ac50d1a09a44a76e2670799b0e5cfc4247225615690bd140c9ac6c"
+        },
+        {
+          "path": "tests/python/utils_test.py",
+          "blob": "03cb4e780b875f613eee494f85c9c739e55b5e78",
+          "bytes": 9930,
+          "sha256": "ad9e2f93390fa4a2803ca78b142b64f4b750b89a70c682a9fe99f1d1b090cd58"
+        }
+      ]
+    },
+    {
+      "repository": "protocolbuffers/protobuf",
+      "commit": "cd9ea386b0feb3983d4e9ea59bd5c07bd36f8183",
+      "license": "BSD-3-Clause with additional terms in LICENSE",
+      "files": [
+        {
+          "path": "python/google/protobuf/internal/decoder.py",
+          "blob": "756ce345594ec5cad31399c14c06664e0ba129d4",
+          "bytes": 38274,
+          "sha256": "e4ae31a8b7f19a168952a18f538b5a42164988c01d11306f372af54b9038cd44"
+        },
+        {
+          "path": "python/google/protobuf/internal/wire_format.py",
+          "blob": "fb7a4cd28a03d4da6da45a1ac545642e5085d2da",
+          "bytes": 7109,
+          "sha256": "3aa64c99d0cea9579aae6088b18b5515f7511006f33f0574e6956456804cc167"
+        },
+        {
+          "path": "LICENSE",
+          "blob": "19b305b00060a774a9180fb916c14b49edb2008f",
+          "bytes": 1732,
+          "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+        }
+      ]
+    },
+    {
+      "repository": "huggingface/transformers",
+      "commit": "ba7054533fa455e8b2dd35feb077e0c7aae646b3",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "68b7d66c97d66c58de883ed0c451af2b3183e6f3",
+          "bytes": 11418,
+          "sha256": "77fd4710def9ec3c0f6225800e0235f15a425abd4a8b03559127fcd782612049"
+        },
+        {
+          "path": "src/transformers/models/bert/configuration_bert.py",
+          "blob": "589c2b0261854b924bdef009ba705095f4ee02bd",
+          "bytes": 10150,
+          "sha256": "36b261c5312ba9790121d6259daf954811f9d320474d4513ed6b8bc21583cfbd"
+        },
+        {
+          "path": "src/transformers/models/bert/modeling_bert.py",
+          "blob": "ee7dcd5e4363a7bc035e4dc70d7978f7dd76b498",
+          "bytes": 84191,
+          "sha256": "21dab0886c7b8c4635a3f57e9d4b15e9b075ac1ca3edf2dace44ee240d9b93b8"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "repository": "actions/checkout",
+      "tag": "v7.0.1",
+      "commit": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35",
+        "dist/index.js": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+      }
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "github_verified": true,
+      "license": "MIT",
+      "source_sha256": {
+        "LICENSE": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5",
+        "action.yml": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4",
+        "dist/upload/index.js": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+      }
+    }
+  ],
+  "reused": [
+    {
+      "path": "scripts/r98-r30-quantization-lineage.py",
+      "blob": "690fe80a3da5656b0e5c8b4f85f028fad197818f",
+      "sha256": "38f7796f54e0631ab2677bc26d0ba3f67f2badb840a50dcf9ec1088d711889e7",
+      "bytes": 6109
+    },
+    {
+      "path": "scripts/r98-r30-static-weight-controls.py",
+      "blob": "1e899d1add469478a5fa8ae62d424fba976c6c50",
+      "sha256": "4410d44cd05b5589c432ebf47769799cf4246a79b540fbc31432612c313867d2",
+      "bytes": 1823
+    },
+    {
+      "path": ".github/workflows/r98-r30-static-weight-comparison.yml",
+      "blob": "ad41f1e70b41e0366dbab192e9cc3ee83924d897",
+      "sha256": "8106a6791228904ed6864c0f927438ea5b7cd4a95593bf35b280d163e36b6499",
+      "bytes": 6311
+    },
+    {
+      "path": ".github/workflows/r98-d06-r30-records.yml",
+      "blob": "1c7b0d86ab0ab14f5e98dad826e80444d72bc615",
+      "sha256": "630ea052cb5109b56cb48bb94da52f78b7fb7ce1ddd5627b4362a8da3faab044",
+      "bytes": 3595
+    },
+    {
+      "path": "manifests/r98-r30-static-weight-comparison-origins.json",
+      "blob": "00a341dcaa94b6733030b8ac606e4ae241e2a3f3",
+      "sha256": "3059f717fc81715b28d0e650f7731c52fd3ba6d0ee9331237d7f87dd9902d930",
+      "bytes": 13810
+    },
+    {
+      "path": "manifests/r98-r30-static-weight-comparison-receipts.json",
+      "blob": "c173c33b4477d96ddeee247a25d135facd3261da",
+      "sha256": "57273e2a77b415192f80140946c526dab20c8fac7a5893c9a8fb2f27bc674544",
+      "bytes": 7599
+    },
+    {
+      "path": "manifests/r98-d03-bert-contract-origins.json",
+      "blob": "e753ae24d10df30d27e6f188e041e078b34f7ebe",
+      "sha256": "fa78a22ca413770744cec56c031647748171fc518c8498a9b0b46f65aa4c25ee",
+      "bytes": 27380
+    },
+    {
+      "path": "manifests/r98-r30-static-weight-comparison-NOTICES.txt",
+      "blob": "18dbc8c60d456e7c86a35cab921faa5c820e6112",
+      "sha256": "2bf97b30f1371dc8e214b97ac6a0f9d7f4533f8334995399a98ec106e01b9e70",
+      "bytes": 31826
+    }
+  ],
+  "adapted": [
+    {
+      "path": "scripts/r98-r30-layer-edges.py",
+      "blob": "f94c8d9dc936415ed38e32700e4eccea518dcb1e",
+      "sha256": "384a1c5a88e95b7ef05e3897f6d6915765a672c1beeb03171146f020b3889826",
+      "bytes": 13621
+    },
+    {
+      "path": "scripts/r98-r30-layer-controls.py",
+      "blob": "84e7a2eb68efcbc48a133144298ddc12ab7df70e",
+      "sha256": "f4c1dd565a28adb464a120023c00751093fe4a3964fd08edae819b8037d42dc9",
+      "bytes": 4386
+    },
+    {
+      "path": ".github/workflows/r98-r30-layer-edges.yml",
+      "blob": "f921f178afd57639e1d085112ac408c0d9d8c8ae",
+      "sha256": "95b23014c7b113e4919e62abf4e7b6cbd7e5a9ec0403fc24bbfbe45f1ff8f76e",
+      "bytes": 6469
+    }
+  ],
+  "adaptations": [
+    "Reuse the checked wire iterator on ModelProto, GraphProto, NodeProto and TensorProto from onnx.proto. Require the exact input digests before parsing metadata. Compare complete serialized operator attributes and interface types, skip raw tensor payloads. Read only the pinned checkpoint-to-FP32 table and its commit and exit from the earlier ZIP with Python ZipFile.",
+    "Adapt check_graph in ONNX checker.cc lines 1450-1568 and Extractor._dfs_search_reachable_nodes in utils.py lines 67-108 to flat required operands and single assignment. Visit every actual producer back from last_hidden_state. Require every graph value and node to participate. This is a specialized comparison for two hashed inputs, not a general checker.",
+    "Trace BertEmbeddings, BertSelfAttention, BertSelfOutput, BertIntermediate and BertOutput in modeling_bert.py lines 185-466. Match the named embedding lookups and layer projections to the exported transpose bindings and bias. Trace the mask, attention paths, GELU, normalization, residuals and final state. This checks edge identities and attribute preservation, without evaluating the tensor algebra.",
+    "Translate the ONNX Runtime IntegerOps MatMulInteger.quantize (matmul.py lines 41-111), GatherQuant.quantize (gather.py lines 21-50), quant_utils names and ONNXQuantizer._dequantize_value into expected metadata tuples only. Deduplicate shared activations. Check the complete target set and initializer dimensions and types against those tuples and the unchanged source nodes.",
+    "Use the checker_test.py duplicate output, ordering and missing output examples, utils_test.py extraction scope and existing Python unittest refusal style. Change only in-memory edge, label or attribute metadata in the two fixed graphs. Require failures at the intended assertion, including cases where traversal still succeeds.",
+    "Use the retained static comparison workflow isolation and D06 historical artifact download step. Limit GH_TOKEN to fetching the public report. Stage only the two required ONNX exports on the clean runner. Keep model data out of the diagnostic archive. Run offline as an unprivileged user with no capabilities, capture nonzero exits and keep outputs for 90 days."
+  ],
+  "notices": {
+    "file": "manifests/r98-r30-static-weight-comparison-NOTICES.txt",
+    "terms": "Existing MIT, Apache-2.0, BSD and Python notices apply to the reused methods. ONNX Project Contributors. Copyright 2018 The Google AI Language Team Authors and The HuggingFace Inc. team. Copyright (c) 2018, NVIDIA CORPORATION. All rights reserved. Transformers and ONNX under Apache-2.0. ONNX Runtime copyright (c) Microsoft Corporation, MIT."
+  },
+  "license_scope": "The sentence-transformers checkpoint and later named variant carry Apache-2.0 model card metadata at the pinned revisions. The Xenova release 751bff37182d3f1213fa05d7196b954e230abad9 declares Apache-2.0. The historical converted inputs are fixed public evidence. These declarations do not settle redistribution, dataset rights, all historical notices or the exact build environment.",
+  "dependencies": "Python standard library (3.11+), Bash, curl, coreutils, grep, iproute2, util-linux, jq and hosted ubuntu-24.04. The archive records actual interpreter and action evidence. Host binaries and all transitive source-to-binary mappings are outside this diagnostic and remain open under P13. The runner also uses the GitHub CLI and dpkg-query for retrieval and package observations.",
+  "limits": "Restricted to the pinned pair. Intermediate ValueInfo metadata and absolute semantic correctness of individual floating point computations are outside scope. No conversion command, training permission, safety clearance, real Owner approval or model execution established."
+}

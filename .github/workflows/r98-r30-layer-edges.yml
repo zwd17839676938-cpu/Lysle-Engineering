@@ -1,0 +1,116 @@
+name: R98 trace the six encoder layers and all ONNX quantization edges
+on:
+  push:
+    branches: [r98/codex-independent-embedding]
+    paths:
+      - '.github/workflows/r98-r30-layer-edges.yml'
+      - 'scripts/r98-r30-layer-edges.py'
+      - 'scripts/r98-r30-layer-controls.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  layer-edges:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reuse only the exact public source mapping from run 53318667633
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = zwd17839676938-cpu/Lysle-Engineering
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m0700 report
+          echo "$GITHUB_SHA" > report/commit
+          timeout 60s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18474177516/zip" > "$RUNNER_TEMP/evidence.zip"
+          echo 'd4fc4e05bfc5f5e4ddf34cd3f3d9a5bd64f6ed055cbddd900127b9302d09f881  evidence.zip' > report/payloads.sha256
+          (cd "$RUNNER_TEMP" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/payloads.sha256")
+      - name: Stage two fixed public ONNX releases for read-only metadata comparison
+        run: |
+          set -euo pipefail
+          umask 077
+          gh --version > report/github-cli.txt
+          dpkg-query -W python3 jq git curl coreutils grep util-linux iproute2 bash > report/tool-versions.tsv
+          type -P jq git gh curl sha256sum grep ip unshare setpriv bash timeout install > "$RUNNER_TEMP/edge-tools"
+          echo /usr/bin/python3 >> "$RUNNER_TEMP/edge-tools"
+          LC_ALL=C sort -u "$RUNNER_TEMP/edge-tools" | xargs -d '\n' sha256sum > report/tools.sha256
+          sha256sum .github/workflows/r98-r30-layer-edges.yml scripts/r98-r30-layer-edges.py scripts/r98-r30-layer-controls.py scripts/r98-r30-quantization-lineage.py > report/scripts.sha256
+          /usr/bin/python3 --version > report/python.txt
+          work=$(mktemp -d /tmp/r98-edges.XXXXXXXX)
+          chmod 0755 "$work"
+          echo "R98_STATIC=$work" >> "$GITHUB_ENV"
+          install -m0444 "$RUNNER_TEMP/evidence.zip" "$work/"
+          while read -r name size digest path; do
+            curl -fsSL --proto '=https' -H 'Accept-Encoding: identity' --max-time 120 --retry 1 \
+              --max-filesize "$((size + 65536))" -o "$work/$name" "https://huggingface.co/$path"
+            test "$(stat -c '%s' "$work/$name")" = "$size"
+            printf '%s  %s\n' "$digest" "$name" >> report/payloads.sha256
+            chmod 0444 "$work/$name"
+          done <<'LOCK'
+          fp32.onnx 90387606 759c3cd2b7fe7e93933ad23c4c9181b7396442a2ed746ec7c1d46192c469c46e Xenova/all-MiniLM-L6-v2/resolve/da5f6eac91a9596269707e15ec694e50e25a0d14/onnx/model.onnx
+          r30.onnx 22972370 afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1 Xenova/all-MiniLM-L6-v2/resolve/da5f6eac91a9596269707e15ec694e50e25a0d14/onnx/model_quantized.onnx
+          LOCK
+          (cd "$work" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/payloads.sha256")
+          install -m0444 scripts/r98-r30-layer-edges.py scripts/r98-r30-layer-controls.py scripts/r98-r30-quantization-lineage.py "$work/"
+      - name: Trace all nodes and exercise same-shape and graph controls offline
+        run: |
+          set -euo pipefail
+          umask 077
+          parent=$(readlink /proc/self/ns/net)
+          echo "$parent" > report/host.net
+          inspect() {
+            local label=$1 expected=$2 rc=0
+            shift 2
+            sudo unshare --net --fork setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all \
+              env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 R98_PARENT="$parent" timeout --kill-after=4s 130s bash -euc '
+                ulimit -v 768000
+                ulimit -c 0
+                ulimit -n 96
+                { readlink /proc/self/ns/net; id; ip -o link show; grep -E "^(Cap|NoNewPrivs:)" /proc/self/status; } >&2
+                test "$(readlink /proc/self/ns/net)" != "$R98_PARENT"
+                test "$(id -u)" -ne 0
+                cd "$1"
+                shift
+                test ! -w .
+                for item in ./*; do test ! -w "$item"; done
+                test "$(ip -o link show | wc -l)" -eq 1
+                ip -o link show | grep -q "^1: lo: .*state DOWN"
+                test "$(grep -Ec "^Cap(Inh|Prm|Eff|Bnd|Amb):[[:space:]]+0+$" /proc/self/status)" = 5
+                grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+                exec /usr/bin/python3 -IB "$@"
+              ' _ "$R98_STATIC" "$@" > "report/$label.json" 2> "report/$label.log" || rc=$?
+            echo "$rc" > "report/$label.exit"
+            if test "$rc" != "$expected"; then tail -15 "report/$label.log"; return 1; fi
+          }
+          inspect controls 0 r98-r30-layer-controls.py
+          grep -Fq 'Ran 14 tests' report/controls.log
+          grep -Fxq OK report/controls.log
+          inspect compare 0 r98-r30-layer-edges.py .
+          jq -e '.layers==6 and .reachable==[637,772] and .initializers==[102,180] and
+            .replaced==39 and .unchanged==598 and (.projections|length)==36 and
+            .replacements=={"Cast":36,"DequantizeLinear":3,"DynamicQuantizeLinear":24,"Gather":3,"MatMulInteger":36,"Mul":72} and
+            .inference==false and .admission==false' report/compare.json
+          jq 'del(.projections)' report/compare.json
+          (cd "$R98_STATIC" && sha256sum --strict -c "$GITHUB_WORKSPACE/report/payloads.sha256")
+      - name: Seal the diagnostic outputs
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cd report
+          test -z "$(find . ! -type d ! -type f -print -quit)"
+          test -z "$(find . -type f \( -name '*.onnx' -o -name '*.bin' -o -name '*.safetensors' -o -name '*.zip' \) -print -quit)"
+          find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --quiet -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() || failure()
+        with:
+          name: r98-r30-layer-edges
+          path: report/
+          retention-days: 90
+          if-no-files-found: error
